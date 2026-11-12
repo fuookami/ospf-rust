@@ -16,6 +16,9 @@ pub mod infrastructure;
 pub use application::{
     Csp2dConfiguration, Csp2dProblem, Csp2dSolution, Csp2dSolvers, Csp2dTerminationReason,
 };
+pub use domain::cutting_plan::{
+    CuttingItemRecord2, CuttingPlanRecord2, CuttingPlanRegistry2, CuttingPlanRegistryError2,
+};
 pub use domain::material::{
     Costar2, CuttingPlan2, DemandMode2, DemandValue2, Machine2, Material2, Material2Kind,
     MaterialOptimizationDemand2, MaterialOptimizationError, MaterialOptimizationShape2,

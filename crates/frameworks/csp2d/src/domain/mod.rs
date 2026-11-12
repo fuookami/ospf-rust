@@ -7,6 +7,7 @@
 //! modelling boundary), the sheet_assignment solving boundary and the application layer.
 
 pub(crate) mod compat_sort;
+pub mod cutting_plan;
 pub mod material;
 pub mod pattern_generation;
 pub mod produce;
