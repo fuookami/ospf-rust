@@ -135,9 +135,13 @@ pub fn node_dijkstra(
     }
 
     let mut visited = vec![false; unique_nodes.len()];
-    let mut distances = vec![None; unique_nodes.len()];
+    // Python 将所有已知节点初始化为正无穷；特殊成本必须与无穷比较，不能因
+    // “尚未赋值”而直接写入。 / Python initializes every known node to positive
+    // infinity; special costs must compare against infinity instead of writing
+    // directly into an unassigned slot.
+    let mut distances = vec![f64::INFINITY; unique_nodes.len()];
     let mut predecessors = vec![None; unique_nodes.len()];
-    distances[start] = Some(0.0);
+    distances[start] = 0.0;
     let mut queue = BinaryHeap::from([HeapEntry {
         cost: 0.0,
         node: start,
@@ -169,8 +173,8 @@ pub fn node_dijkstra(
                 continue;
             }
             let new_cost = current_cost + arc.cost;
-            if distances[neighbor].is_none_or(|distance| new_cost < distance) {
-                distances[neighbor] = Some(new_cost);
+            if new_cost < distances[neighbor] {
+                distances[neighbor] = new_cost;
                 predecessors[neighbor] = Some(current);
                 queue.push(HeapEntry {
                     cost: new_cost,
@@ -181,7 +185,7 @@ pub fn node_dijkstra(
         }
     }
 
-    if distances[target].is_none_or(|distance| distance == f64::INFINITY) {
+    if distances[target] == f64::INFINITY {
         return Ok(NodeDijkstraResult::Unreachable);
     }
 
@@ -323,6 +327,16 @@ mod tests {
                 NodeDijkstraResult::Found {
                     nodes: vec![node("A"), node("D")],
                 }
+            );
+            assert_eq!(
+                node_dijkstra(
+                    &nodes,
+                    &[arc("unhelpful", "A", "B", unhelpful)],
+                    &node("A"),
+                    &node("B")
+                )
+                .unwrap(),
+                NodeDijkstraResult::Unreachable
             );
         }
         assert_eq!(
