@@ -34,6 +34,7 @@ serde = { version = "1.0.229", features = ["derive"], optional = true }
 thiserror = "2.0.20"
 paste = "1.0.15"
 log = "0.4.34"
+num-bigint = "0.4.8"
 num-traits = "0.2.19"
 
 [dev-dependencies]

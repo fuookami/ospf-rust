@@ -3,11 +3,11 @@
 //! 本 crate 承接 Kotlin `ospf-kotlin-framework-csp1d` 的 Rust 迁移。
 //! This crate hosts the Rust migration of Kotlin `ospf-kotlin-framework-csp1d`.
 //!
-//! 目前提供核心领域模型、生成语义、应用入口与恢复骨架，后续会继续对齐 Kotlin
-//! 的完整求解行为与扩展点。
+//! 目前提供核心领域模型、生成与裸值恢复语义、应用入口及状态合同，后续会继续
+//! 对齐 Kotlin 的完整求解行为与扩展点。
 //! The crate currently provides core domain models, generation semantics,
-//! application entry points, and recovery skeletons, and will continue to align
-//! with the Kotlin solve behavior and extension points.
+//! bare-value recovery, application entry points, and state contracts, and will
+//! continue to align with the Kotlin solve behavior and extension points.
 
 pub mod application;
 pub mod domain;
@@ -24,6 +24,14 @@ pub use domain::error::{
 pub use application::bare_generation::{
     BareCuttingPlan, BareCuttingPlanGenerator, BareCuttingPlanStrategy, BareGenerationConstraints,
     BareGenerationProduct, BareProductConstraint, fill_costars,
+};
+pub use application::bare_recovery::{
+    BareCsp1dRecoveredAssignment, BareCsp1dRecoveredSolution, BareCsp1dRecoveryError,
+    recover_bare_cutting_solution,
+};
+pub use application::lifecycle::{
+    Csp1dColumnGenerationLifecycle, Csp1dColumnLifecycleRecord, Csp1dMilpCompatibilityStatus,
+    Csp1dMilpConstraintSpec, Csp1dMilpModelState, Csp1dMilpVariableSpec,
 };
 pub use application::model::{
     Csp1dAssignment, Csp1dConfiguration, Csp1dKpi, Csp1dKpiKeys, Csp1dProblem, Csp1dProblemBuilder,
