@@ -26,6 +26,9 @@ pub use domain::pattern_generation::{
     BottomLeftCuttingPlanGenerator2, BottomLeftDemand2, BottomLeftShape2, BottomLeftSheet2,
     GeneratedCuttingItem2, GeneratedCuttingPlan2,
 };
+pub use domain::product::{
+    ProductDemandRecord2, ProductRegistry2, ProductRegistryError2, ProductShapeRecord2,
+};
 pub use infrastructure::{
     Box2Geometry, Csp2dCapabilityError, Csp2dInternalError, Csp2dResult, Csp2dSolvingError,
     Csp2dValidationError, CutLine2, CutNode2, CutOrientation2, CutTree2, CuttingProcess2, Leaf2,

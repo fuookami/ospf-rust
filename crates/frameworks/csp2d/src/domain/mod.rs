@@ -10,6 +10,7 @@ pub(crate) mod compat_sort;
 pub mod material;
 pub mod pattern_generation;
 pub mod produce;
+pub mod product;
 pub mod sheet_assignment;
 pub mod wasting_minimization;
 pub mod r#yield;
