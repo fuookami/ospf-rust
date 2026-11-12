@@ -44,6 +44,9 @@ material、pattern-generation、produce、yield、wasting-minimization 与 appli
 - `ShelfPatternGenerator2`：逐行推进、刀缝节距、前缀候选、候选上限保留末尾。
 - 断头台切分树：按层级递增的平衡二叉树，级数等于层级；所需深度超过工艺上限时放弃构造。
 - `PatternGenerator2` trait 与 `shelf_pattern` 便捷构造。
+- `BottomLeftCuttingPlanGenerator2`：承接 Python 历史公开入口的左下网格启发式，
+  冻结候选顺序、浮点扫描、重叠、补偿求和、方案编号和特殊值行为；它与货架式
+  生成器及 CutTree2 语义分离。
 
 ### domain/produce
 

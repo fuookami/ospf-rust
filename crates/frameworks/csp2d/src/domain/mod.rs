@@ -6,6 +6,7 @@
 //! over `V` and physically quantified; solver value types appear only in the produce master problem (the
 //! modelling boundary), the sheet_assignment solving boundary and the application layer.
 
+pub(crate) mod compat_sort;
 pub mod material;
 pub mod pattern_generation;
 pub mod produce;

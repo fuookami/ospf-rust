@@ -41,7 +41,7 @@ Non-rectangular parts are explicitly out of scope.
 | --- | --- | --- |
 | [`src/infrastructure`](src/infrastructure) | `csp2d-infrastructure` | Cutting regions, kerf, guillotine cut lines and trees, cutting processes, errors. |
 | [`src/domain/material`](src/domain/material) | `csp2d-domain-material-context` | Dual-mode materials, products and demands, patterns and plans. |
-| [`src/domain/pattern_generation`](src/domain/pattern_generation) | `csp2d-domain-pattern-generation-context` | Pattern generation requests and the shelf generator. |
+| [`src/domain/pattern_generation`](src/domain/pattern_generation) | `csp2d-domain-pattern-generation-context` | Pattern generation requests, the shelf generator and the Python-compatible bottom-left plan generator. |
 | [`src/domain/produce`](src/domain/produce) | `csp2d-domain-produce-context` | Master problem: pattern usage, demand coverage, material availability, objectives. |
 | [`src/domain/yield`](src/domain/yield) | `csp2d-domain-yield-context` | Under- and over-production analysis, over-production bounds. |
 | [`src/domain/wasting_minimization`](src/domain/wasting_minimization) | `csp2d-domain-wasting-minimization-context` | Remnant area and ratio analysis, waste penalty terms. |

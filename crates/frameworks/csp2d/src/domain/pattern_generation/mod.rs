@@ -8,12 +8,17 @@
 //! Report-driven pricing composes the produce context/application; heuristic generators provide neither
 //! exact-pricing nor complete-candidate proofs.
 
+pub mod bottom_left;
+pub(crate) mod catalog;
 pub mod costar_filler;
 pub mod request;
 pub mod shelf_generator;
-pub(crate) mod catalog;
 
+pub use bottom_left::{
+    BottomLeftCuttingPlanGenerator2, BottomLeftDemand2, BottomLeftShape2, BottomLeftSheet2,
+    GeneratedCuttingItem2, GeneratedCuttingPlan2,
+};
+pub use catalog::PatternColumnKey;
 pub use costar_filler::{CostarFiller, CostarFillingResult};
 pub use request::{PatternGenerationRequest2, PatternGenerator2};
 pub use shelf_generator::{ShelfPatternGenerator2, shelf_pattern};
-pub use catalog::PatternColumnKey;

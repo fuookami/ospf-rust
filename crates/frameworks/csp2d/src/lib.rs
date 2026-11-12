@@ -22,6 +22,10 @@ pub use domain::material::{
     MaterialOptimizationSheet2, MaterialOptimizer2, MaterialSelection2, Pattern2, Product2,
     ProductDemand2, ProductDemands2,
 };
+pub use domain::pattern_generation::{
+    BottomLeftCuttingPlanGenerator2, BottomLeftDemand2, BottomLeftShape2, BottomLeftSheet2,
+    GeneratedCuttingItem2, GeneratedCuttingPlan2,
+};
 pub use infrastructure::{
     Box2Geometry, Csp2dCapabilityError, Csp2dInternalError, Csp2dResult, Csp2dSolvingError,
     Csp2dValidationError, CutLine2, CutNode2, CutOrientation2, CutTree2, CuttingProcess2, Leaf2,

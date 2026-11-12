@@ -39,7 +39,7 @@
 | --- | --- | --- |
 | [`src/infrastructure`](src/infrastructure) | `csp2d-infrastructure` | 裁切区域、刀缝、断头台刀线与切分树、裁切工艺与错误。 |
 | [`src/domain/material`](src/domain/material) | `csp2d-domain-material-context` | 双模式物料、产品与需求、裁切图案与裁切方案。 |
-| [`src/domain/pattern_generation`](src/domain/pattern_generation) | `csp2d-domain-pattern-generation-context` | 图案生成请求与货架式生成器。 |
+| [`src/domain/pattern_generation`](src/domain/pattern_generation) | `csp2d-domain-pattern-generation-context` | 图案生成请求、货架式生成器与 Python 兼容的左下方案生成器。 |
 | [`src/domain/produce`](src/domain/produce) | `csp2d-domain-produce-context` | 主问题：图案使用量、需求覆盖、物料可用量、目标项。 |
 | [`src/domain/yield`](src/domain/yield) | `csp2d-domain-yield-context` | 欠产与超产分析、超产上界。 |
 | [`src/domain/wasting_minimization`](src/domain/wasting_minimization) | `csp2d-domain-wasting-minimization-context` | 余料面积与余料率分析、余料惩罚项。 |
