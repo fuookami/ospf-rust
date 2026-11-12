@@ -21,14 +21,18 @@ pub use domain::error::{
     Csp1dTypeError as Csp1dDomainTypeError,
 };
 
+pub use application::bare_generation::{
+    BareCuttingPlan, BareCuttingPlanGenerator, BareCuttingPlanStrategy, BareGenerationConstraints,
+    BareGenerationProduct, BareProductConstraint, fill_costars,
+};
 pub use application::model::{
     Csp1dAssignment, Csp1dConfiguration, Csp1dKpi, Csp1dKpiKeys, Csp1dProblem, Csp1dProblemBuilder,
     Csp1dSolution, Csp1dSolutionAnalyzer, Csp1dSolutionStatus, Csp1dSolveConfig,
     Csp1dSolveConfigBuilder, DefaultCsp1dSolutionAnalyzer, csp1d_problem, csp1d_solve_config,
 };
 pub use application::report_solver::{
-    Csp1dExecutionOptions, Csp1dMilpBackend, Csp1dNativeBackend, Csp1dSolveStage,
-    Csp1dStageReport, validate_csp1d_report,
+    Csp1dExecutionOptions, Csp1dMilpBackend, Csp1dNativeBackend, Csp1dSolveStage, Csp1dStageReport,
+    validate_csp1d_report,
 };
 pub use application::service::{
     Csp1dColumnGeneration, Csp1dColumnGenerationRecovery, Csp1dColumnGenerationResult,
