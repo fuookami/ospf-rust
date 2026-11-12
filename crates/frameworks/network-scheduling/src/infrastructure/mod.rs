@@ -9,6 +9,7 @@ mod flow;
 mod id;
 mod network;
 mod node_dijkstra;
+mod node_flow_optimizer;
 mod solver_value_adapter;
 mod topology;
 
@@ -21,5 +22,9 @@ pub use network::{
     NetworkNode,
 };
 pub use node_dijkstra::{NodeDijkstraArc, NodeDijkstraResult, node_dijkstra};
+pub use node_flow_optimizer::{
+    NodeFlowAllocation, NodeFlowOptimizerDemand, NodeFlowOptimizerEdge, NodeFlowOptimizerError,
+    node_flow_optimizer,
+};
 pub use solver_value_adapter::{NetworkSchedulingSolverValueAdapter, validate_linear_units};
 pub use topology::{NetworkTopology, ShortestPathResult};
