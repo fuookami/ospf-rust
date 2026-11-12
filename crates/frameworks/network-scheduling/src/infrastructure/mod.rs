@@ -8,6 +8,7 @@ mod cost;
 mod flow;
 mod id;
 mod network;
+mod node_dijkstra;
 mod solver_value_adapter;
 mod topology;
 
@@ -15,6 +16,10 @@ pub use capacity::{CapacityBounds, Flow, NodeBalance};
 pub use cost::NetworkCost;
 pub use flow::{FlowIndex, FlowValue};
 pub use id::{NetworkArcId, NetworkNodeId};
-pub use network::{NetworkArc, NetworkGraph, NetworkGraphAccess, NetworkGraphBuilder, NetworkGraphView, NetworkNode};
+pub use network::{
+    NetworkArc, NetworkGraph, NetworkGraphAccess, NetworkGraphBuilder, NetworkGraphView,
+    NetworkNode,
+};
+pub use node_dijkstra::{NodeDijkstraArc, NodeDijkstraResult, node_dijkstra};
 pub use solver_value_adapter::{NetworkSchedulingSolverValueAdapter, validate_linear_units};
 pub use topology::{NetworkTopology, ShortestPathResult};
