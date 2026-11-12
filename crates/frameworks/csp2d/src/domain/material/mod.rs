@@ -9,6 +9,7 @@ pub mod material;
 pub mod optimization;
 pub mod pattern;
 pub mod product;
+pub mod registry;
 
 pub use ids::{
     CostarId2, MachineId2, MaterialId2, PatternId2, PlanId2, ProductId2, costar_id2, machine_id2,
@@ -21,3 +22,6 @@ pub use optimization::{
 };
 pub use pattern::{CuttingPlan2, Pattern2, fits_in, remnant_reaches};
 pub use product::{DemandMode2, DemandValue2, Product2, ProductDemand2, ProductDemands2};
+pub use registry::{
+    MaterialRegistry2, MaterialRegistryError2, SheetRecord2, StripRecord2,
+};

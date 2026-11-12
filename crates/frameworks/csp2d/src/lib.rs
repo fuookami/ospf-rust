@@ -19,8 +19,9 @@ pub use application::{
 pub use domain::material::{
     Costar2, CuttingPlan2, DemandMode2, DemandValue2, Machine2, Material2, Material2Kind,
     MaterialOptimizationDemand2, MaterialOptimizationError, MaterialOptimizationShape2,
-    MaterialOptimizationSheet2, MaterialOptimizer2, MaterialSelection2, Pattern2, Product2,
-    ProductDemand2, ProductDemands2,
+    MaterialOptimizationSheet2, MaterialOptimizer2, MaterialRegistry2, MaterialRegistryError2,
+    MaterialSelection2, Pattern2, Product2, ProductDemand2, ProductDemands2, SheetRecord2,
+    StripRecord2,
 };
 pub use domain::pattern_generation::{
     BottomLeftCuttingPlanGenerator2, BottomLeftDemand2, BottomLeftShape2, BottomLeftSheet2,
