@@ -38,6 +38,7 @@ serde = { version = "1.0.229", features = ["derive"], optional = true }
 thiserror = "2.0.20"
 log = "0.4.34"
 num-traits = "0.2.19"
+num-bigint = "0.4.8"
 serde_json = { version = "1.0.151", optional = true }
 
 [dev-dependencies]

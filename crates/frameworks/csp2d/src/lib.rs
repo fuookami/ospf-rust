@@ -18,7 +18,9 @@ pub use application::{
 };
 pub use domain::material::{
     Costar2, CuttingPlan2, DemandMode2, DemandValue2, Machine2, Material2, Material2Kind,
-    Pattern2, Product2, ProductDemand2, ProductDemands2,
+    MaterialOptimizationDemand2, MaterialOptimizationError, MaterialOptimizationShape2,
+    MaterialOptimizationSheet2, MaterialOptimizer2, MaterialSelection2, Pattern2, Product2,
+    ProductDemand2, ProductDemands2,
 };
 pub use infrastructure::{
     Box2Geometry, Csp2dCapabilityError, Csp2dInternalError, Csp2dResult, Csp2dSolvingError,

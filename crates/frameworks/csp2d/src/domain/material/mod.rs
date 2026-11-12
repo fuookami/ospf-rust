@@ -6,6 +6,7 @@
 
 pub mod ids;
 pub mod material;
+pub mod optimization;
 pub mod pattern;
 pub mod product;
 
@@ -14,5 +15,9 @@ pub use ids::{
     material_id2, pattern_id2, plan_id2, product_id2,
 };
 pub use material::{Costar2, Machine2, Material2, Material2Kind};
+pub use optimization::{
+    MaterialOptimizationDemand2, MaterialOptimizationError, MaterialOptimizationShape2,
+    MaterialOptimizationSheet2, MaterialOptimizer2, MaterialSelection2,
+};
 pub use pattern::{CuttingPlan2, Pattern2, fits_in, remnant_reaches};
 pub use product::{DemandMode2, DemandValue2, Product2, ProductDemand2, ProductDemands2};
