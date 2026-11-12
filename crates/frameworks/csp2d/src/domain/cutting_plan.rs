@@ -17,6 +17,18 @@ pub struct CuttingItemRecord2 {
     pub rotated: bool,
 }
 
+impl CuttingItemRecord2 {
+    /// 创建切割项快照 / Create a cutting-item snapshot
+    pub fn new(shape_key: String, x: f64, y: f64, rotated: bool) -> Self {
+        Self {
+            shape_key,
+            x,
+            y,
+            rotated,
+        }
+    }
+}
+
 /// 切割方案兼容快照 / Cutting-plan compatibility snapshot
 #[derive(Debug, Clone, PartialEq)]
 pub struct CuttingPlanRecord2 {
@@ -28,6 +40,125 @@ pub struct CuttingPlanRecord2 {
     pub items: Vec<CuttingItemRecord2>,
     /// 浪费率 / Waste ratio
     pub waste_ratio: f64,
+}
+
+/// 切割方案指标快照 / Cutting-plan metrics snapshot
+///
+/// 指标入口无需复制完整切割项列表；它们只保存计算所必需的方案字段。
+/// Metric operations need not copy the complete item list; they retain only
+/// the plan fields required by the existing calculations.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CuttingPlanMetrics2 {
+    /// 材料身份 / Material identity
+    pub material_key: String,
+    /// 切割项数量 / Cutting-item count
+    pub item_count: usize,
+    /// 浪费率 / Waste ratio
+    pub waste_ratio: f64,
+}
+
+impl CuttingPlanRecord2 {
+    /// 创建切割方案快照 / Create a cutting-plan snapshot
+    pub fn new(
+        plan_key: String,
+        material_key: String,
+        items: Vec<CuttingItemRecord2>,
+        waste_ratio: f64,
+    ) -> Self {
+        Self {
+            plan_key,
+            material_key,
+            items,
+            waste_ratio,
+        }
+    }
+
+    /// 提取低复制成本指标 / Extract low-copy-cost metrics
+    pub fn metrics(&self) -> CuttingPlanMetrics2 {
+        CuttingPlanMetrics2::new(
+            self.material_key.clone(),
+            self.items.len(),
+            self.waste_ratio,
+        )
+    }
+
+    /// 切割项数量 / Cutting-item count
+    pub fn item_count(&self) -> usize {
+        self.metrics().item_count()
+    }
+
+    /// 切割项总面积占位值 / Total-item-area placeholder value
+    pub fn total_item_area(&self) -> f64 {
+        self.metrics().total_item_area()
+    }
+
+    /// 已使用面积占比 / Used-area ratio
+    pub fn used_area(&self) -> f64 {
+        self.metrics().used_area()
+    }
+
+    /// 是否对指定材料有效 / Whether the plan is valid for a material
+    pub fn is_valid_for(&self, material_key: &str) -> bool {
+        self.metrics().is_valid_for(material_key)
+    }
+
+    /// 返回追加切割项后的新方案 / Return a new plan with one appended item
+    pub fn add_item(&self, item: CuttingItemRecord2) -> Self {
+        let mut result = self.clone();
+        result.items.push(item);
+        result
+    }
+
+    /// 计算浪费面积 / Calculate waste area
+    pub fn waste_area(&self, material_area: f64) -> f64 {
+        self.metrics().waste_area(material_area)
+    }
+}
+
+impl CuttingPlanMetrics2 {
+    /// 创建指标快照 / Create a metrics snapshot
+    pub fn new(material_key: String, item_count: usize, waste_ratio: f64) -> Self {
+        Self {
+            material_key,
+            item_count,
+            waste_ratio,
+        }
+    }
+
+    /// 切割项数量 / Cutting-item count
+    pub fn item_count(&self) -> usize {
+        self.item_count
+    }
+
+    /// 保留公共 API 的历史占位语义：返回项数转换的浮点值 /
+    /// Preserve the public placeholder semantics by returning the item count.
+    pub fn total_item_area(&self) -> f64 {
+        self.item_count as f64
+    }
+
+    /// 已使用面积占比 / Used-area ratio
+    pub fn used_area(&self) -> f64 {
+        1.0 - self.waste_ratio
+    }
+
+    /// 是否对指定材料有效 / Whether the plan is valid for a material
+    pub fn is_valid_for(&self, material_key: &str) -> bool {
+        if self.waste_ratio < 0.0 || self.waste_ratio > 1.0 {
+            return false;
+        }
+        if self.material_key != material_key {
+            return false;
+        }
+        if self.item_count == 0 {
+            return self.waste_ratio == 1.0;
+        }
+        0.0 <= self.waste_ratio && self.waste_ratio <= 1.0
+    }
+
+    /// 计算浪费面积 / Calculate waste area
+    pub fn waste_area(&self, material_area: f64) -> f64 {
+        material_area * self.waste_ratio
+    }
 }
 
 /// 切割方案注册失败 / Cutting-plan registry failure
@@ -250,5 +381,68 @@ mod tests {
 
         registry.register(plan("", "sheet-2")).unwrap();
         assert_eq!(registry.get("").unwrap().material_key, "sheet-2");
+    }
+
+    #[test]
+    fn plan_metrics_preserve_placeholder_and_validity_boundaries() {
+        let empty = CuttingPlanRecord2::new("empty".into(), "sheet-1".into(), Vec::new(), 1.0);
+        assert_eq!(empty.item_count(), 0);
+        assert_eq!(empty.total_item_area(), 0.0);
+        assert_eq!(empty.used_area(), 0.0);
+        assert!(empty.is_valid_for("sheet-1"));
+        assert!(!empty.is_valid_for("sheet-2"));
+
+        let populated = CuttingPlanRecord2::new(
+            "populated".into(),
+            "sheet-1".into(),
+            vec![
+                item("shape-1", 0.0, 0.0, false),
+                item("shape-2", 10.0, 0.0, true),
+            ],
+            -0.0,
+        );
+        assert_eq!(populated.item_count(), 2);
+        assert_eq!(populated.total_item_area(), 2.0);
+        assert_eq!(populated.used_area(), 1.0);
+        assert!(populated.is_valid_for("sheet-1"));
+        assert!(!populated.is_valid_for("sheet-2"));
+
+        for waste_ratio in [-0.1, 1.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let invalid = CuttingPlanRecord2::new(
+                "invalid".into(),
+                "sheet-1".into(),
+                vec![item("shape-1", 0.0, 0.0, false)],
+                waste_ratio,
+            );
+            assert!(!invalid.is_valid_for("sheet-1"), "{waste_ratio}");
+        }
+
+        let invalid_empty = CuttingPlanRecord2::new(
+            "empty-invalid".into(),
+            "sheet-1".into(),
+            Vec::new(),
+            f64::NAN,
+        );
+        assert!(!invalid_empty.is_valid_for("sheet-1"));
+    }
+
+    #[test]
+    fn add_item_returns_a_new_ordered_snapshot_and_waste_area_keeps_ieee_math() {
+        let original = plan("plan-1", "sheet-1");
+        let added_item = item("shape-added", 12.5, -4.0, true);
+        let extended = original.add_item(added_item.clone());
+
+        assert_eq!(original.items.len(), 1);
+        assert_eq!(extended.items.len(), 2);
+        assert_eq!(extended.items[0], original.items[0]);
+        assert_eq!(extended.items[1], added_item);
+        assert_eq!(extended.plan_key, original.plan_key);
+        assert_eq!(extended.material_key, original.material_key);
+        assert_eq!(extended.waste_ratio, original.waste_ratio);
+
+        assert_eq!(extended.waste_area(100.0), 25.0);
+        let nan_area = extended.waste_area(f64::NAN);
+        assert!(nan_area.is_nan());
+        assert_eq!(extended.waste_area(f64::INFINITY), f64::INFINITY);
     }
 }
