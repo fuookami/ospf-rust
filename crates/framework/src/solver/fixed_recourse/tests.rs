@@ -1,4 +1,5 @@
 use super::*;
+use ospf_rust_core::model::LinearObjectiveEvaluationFlt64;
 use ospf_rust_core::solver::{SolveFingerprints, SolveProof, SolveSolution};
 use ospf_rust_core::variable::{Binary, Continuous, VariableRange};
 
@@ -35,12 +36,11 @@ fn report(
 ) -> Result<SolveReport<f64>> {
     let mut solution = SolveSolution::vector(values);
     solution.objective_value = Some(
-        model
-            .c
-            .iter()
-            .zip(&solution.values)
-            .map(|(coefficient, value)| coefficient * value)
-            .sum(),
+        LinearObjectiveEvaluationFlt64::new(
+            model.c.iter().copied().zip(solution.values.iter().copied()),
+            model.objective_constant,
+        )?
+        .total_value()?,
     );
     solution.dual_solution = dual;
     SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)

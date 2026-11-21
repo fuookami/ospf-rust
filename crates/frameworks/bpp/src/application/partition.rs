@@ -345,7 +345,7 @@ fn source_report<U: UnitTrait>(
         solution.objective_value = Some(
             snapshot
                 .evaluate_objective_flt64(&candidate.values)?
-                .variable_value()?,
+                .total_value()?,
         );
         builder = builder.solution(solution);
     }

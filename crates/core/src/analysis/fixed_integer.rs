@@ -929,7 +929,21 @@ mod tests {
         }
 
         fn solve_linear_report(&self, model: &LinearTriadModel) -> Result<SolveReport<f64>> {
-            let values = vec![3.0, 7.0];
+            let values = model
+                .basic
+                .lb
+                .iter()
+                .zip(&model.basic.ub)
+                .map(|(lower, upper)| {
+                    if lower.is_finite() {
+                        *lower
+                    } else if upper.is_finite() {
+                        *upper
+                    } else {
+                        0.0
+                    }
+                })
+                .collect::<Vec<_>>();
             let objective = model
                 .c
                 .iter()
@@ -967,7 +981,7 @@ mod tests {
         );
         basic.add_variable_with_bounds(
             Token::from_generic(continuous, 1),
-            0.0,
+            4.0,
             10.0,
             VariableType::Continuous,
         );
@@ -976,7 +990,7 @@ mod tests {
         row.add(1, 1.0);
         basic.add_constraint_with_metadata(
             row,
-            10.0,
+            7.0,
             "capacity".to_owned(),
             None,
             false,

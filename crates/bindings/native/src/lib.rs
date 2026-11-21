@@ -6373,7 +6373,18 @@ mod tests {
             }),
             ..base.clone()
         };
-        assert!(engine.submit(accepted).is_ok());
+        #[cfg(feature = "scip")]
+        {
+            let view = engine.submit(accepted).unwrap();
+            engine.release(&view.id).unwrap();
+        }
+        #[cfg(not(feature = "scip"))]
+        {
+            assert_eq!(
+                engine.submit(accepted).unwrap_err().code,
+                "BackendNotCompiled"
+            );
+        }
         // 上界是两后端的交集：64 合法，65 必须在入口被拒，而不是让后端抛 ParameterWrongVal。
         // The bound is the intersection of both backends: 64 is valid and 65 must be rejected at the boundary instead of failing inside the backend.
         assert!(

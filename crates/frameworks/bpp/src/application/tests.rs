@@ -3,8 +3,8 @@ use crate::{
     AssignmentKey, DiscreteLoadingProblem, LoadingItem, LoadingPartition, LoadingPosition,
     PartitionLoadingOptions, SameUnitPackingValueAdapter,
 };
-use ospf_rust_core::model::SubObjective;
 use ospf_rust_core::model::flatten::{Linear, LinearMonomial};
+use ospf_rust_core::model::{LinearObjectiveEvaluationFlt64, SubObjective};
 use ospf_rust_core::solver::{SolveFingerprints, SolveProof, SolveSolution};
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::Kilogram;
@@ -92,7 +92,13 @@ fn ordinary_service_verifies_complete_source_objective_and_preserves_constant_on
         &SolveHandle::new(),
         |model, _, _| {
             let mut solution = SolveSolution::vector(vec![0.0; model.num_variables()]);
-            solution.objective_value = Some(0.0);
+            solution.objective_value = Some(
+                LinearObjectiveEvaluationFlt64::new(
+                    model.c.iter().copied().zip(solution.values.iter().copied()),
+                    model.objective_constant,
+                )?
+                .total_value()?,
+            );
             SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
                 .solution(solution)
                 .proof(SolveProof::optimality())
@@ -142,7 +148,6 @@ fn registered_cancelling_objective() -> RegisteredDiscreteLoading<f64, Kilogram>
 }
 
 fn cancelling_report(model: &LinearTriadModel) -> Result<SolveReport<f64>> {
-    use ospf_rust_core::model::LinearObjectiveEvaluationFlt64;
     let values = model
         .basic
         .variables
@@ -162,9 +167,9 @@ fn cancelling_report(model: &LinearTriadModel) -> Result<SolveReport<f64>> {
     solution.objective_value = Some(
         LinearObjectiveEvaluationFlt64::new(
             model.c.iter().copied().zip(solution.values.iter().copied()),
-            0.0,
+            model.objective_constant,
         )?
-        .variable_value()?,
+        .total_value()?,
     );
     solution.dual_solution = Some(vec![0.0; model.num_constraints()]);
     Ok(report)
@@ -180,10 +185,7 @@ fn all_application_entries_share_exact_objective_and_constant_evaluation() {
     )
     .unwrap();
     assert_eq!(ordinary.objective, Some(6.0));
-    assert_eq!(
-        ordinary.report.solution.unwrap().objective_value,
-        Some(-1.0)
-    );
+    assert_eq!(ordinary.report.solution.unwrap().objective_value, Some(6.0));
     let benders = DiscreteLoadingBendersApplicationService::solve(
         || Ok(registered_cancelling_objective()),
         Default::default(),
@@ -194,7 +196,7 @@ fn all_application_entries_share_exact_objective_and_constant_evaluation() {
     assert_eq!(benders.result.objective, Some(6.0));
     assert_eq!(
         benders.result.report.solution.unwrap().objective_value,
-        Some(-1.0)
+        Some(6.0)
     );
     let registration = registered_cancelling_objective();
     let partition = PartitionColumnGenerationApplicationService::solve(
@@ -208,7 +210,7 @@ fn all_application_entries_share_exact_objective_and_constant_evaluation() {
     assert_eq!(partition.objective, Some(6.0));
     assert_eq!(
         partition.report.solution.unwrap().objective_value,
-        Some(-1.0)
+        Some(6.0)
     );
     assert!(partition.solution.is_some());
 }
@@ -275,12 +277,11 @@ fn registered_resource() -> RegisteredDiscreteLoading<f64, Kilogram> {
 fn optimal_report(model: &LinearTriadModel, values: Vec<f64>) -> Result<SolveReport<f64>> {
     let mut solution = SolveSolution::vector(values);
     solution.objective_value = Some(
-        model
-            .c
-            .iter()
-            .zip(&solution.values)
-            .map(|(coefficient, value)| coefficient * value)
-            .sum(),
+        LinearObjectiveEvaluationFlt64::new(
+            model.c.iter().copied().zip(solution.values.iter().copied()),
+            model.objective_constant,
+        )?
+        .total_value()?,
     );
     SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
         .solution(solution)
@@ -736,7 +737,7 @@ fn fallback_without_an_incumbent_or_with_a_worse_one_keeps_the_verified_source_b
                     .solution
                     .unwrap()
                     .objective_value,
-                Some(2.0)
+                Some(9.0)
             );
         }
     }

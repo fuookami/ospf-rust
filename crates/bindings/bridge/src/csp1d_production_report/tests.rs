@@ -54,7 +54,8 @@ fn set_solution(record: &mut domain::Csp1dStageReport, values: Vec<f64>) {
             .iter()
             .zip(&record.model.c)
             .map(|(value, cost)| value * cost)
-            .sum(),
+            .sum::<f64>()
+            + record.model.objective_constant,
     );
     record.report = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
         .solution(solution)
@@ -136,7 +137,10 @@ fn independently_valid_child_models_cannot_be_attached_to_another_source_pool() 
             3 => different.model.ub[2] = 10.0,
             4 => different.model.var_types[2] = ospf_rust_core::variable::VariableType::Continuous,
             5 => different.model.constraint_lazy_flags[0] = true,
-            _ => different.objective_constant = 1.0,
+            _ => {
+                different.model.objective_constant = 1.0;
+                different.objective_constant = 1.0;
+            }
         }
         set_solution(&mut different, vec![0.0, 0.0, 2.0]);
         encode_csp1d_stage_report(&different).unwrap();

@@ -683,6 +683,8 @@ mod tests {
     use crate::solver::{
         CancellationOrigin, ProblemStatus, SolveHandle, SolverStatus, TerminationReason,
     };
+    use crate::token::Token;
+    use crate::variable::ContinuousVariableItem;
     use std::time::Duration;
 
     #[derive(Debug)]
@@ -708,6 +710,15 @@ mod tests {
         fn solve_quadratic(&self, _model: &QuadraticTetradModel) -> Result<SolverOutput> {
             Ok(SolverOutput::new(SolverStatus::Optimal).with_solution(vec![3.0]))
         }
+    }
+
+    fn report_model(name: &str) -> LinearTriadModel {
+        let mut basic = BasicLinearTriadModel::new(name);
+        basic.add_variable(Token::from_generic(
+            ContinuousVariableItem::auto(&format!("{name}_x")),
+            0,
+        ));
+        LinearTriadModel::from_basic(basic)
     }
 
     type PoolLimits = Option<(Option<Duration>, Option<usize>, Option<usize>)>;
@@ -919,7 +930,7 @@ mod tests {
     #[test]
     fn report_with_options_emits_one_start_and_one_final_callback() {
         let solver = DummySolver;
-        let model = LinearTriadModel::from_basic(BasicLinearTriadModel::new("report_callback"));
+        let model = report_model("report_callback");
         let statuses = Arc::new(Mutex::new(Vec::new()));
         let statuses_for_callback = statuses.clone();
         let callback: super::super::SolvingStatusCallback = Arc::new(move |status| {
@@ -1035,7 +1046,7 @@ mod tests {
     #[test]
     fn report_with_options_emits_structured_progress_start_and_terminal() {
         let solver = DummySolver;
-        let model = LinearTriadModel::from_basic(BasicLinearTriadModel::new("report_progress"));
+        let model = report_model("report_progress");
         let snapshots = Arc::new(Mutex::new(Vec::new()));
         let snapshots_for_reporter = Arc::clone(&snapshots);
         let reporter: super::super::SolveProgressReporter = Arc::new(move |snapshot| {

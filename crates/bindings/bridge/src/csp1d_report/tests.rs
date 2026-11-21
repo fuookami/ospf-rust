@@ -32,8 +32,8 @@ fn record(lp: bool) -> Csp1dStageReport {
         .compile_flt64()
         .unwrap();
     let mut solution = SolveSolution::vector(vec![2.0]);
-    solution.objective_value = Some(2.0);
-    solution.objective = Some(2.0);
+    solution.objective_value = Some(9.0);
+    solution.objective = Some(9.0);
     if lp {
         solution.dual_solution = Some(vec![-1.0]);
     }
@@ -81,7 +81,7 @@ fn actual_child_types_origins_constants_and_raw_report_identity_roundtrip() {
             serde_json::to_string(&source.report).unwrap()
         );
         assert_eq!(artifact.objective_constant, 7.0);
-        assert_eq!(report.solution.as_ref().unwrap().objective_value, Some(2.0));
+        assert_eq!(report.solution.as_ref().unwrap().objective_value, Some(9.0));
         let rebuilt = record(lp);
         assert_ne!(
             source.report.fingerprints.model,
@@ -182,8 +182,8 @@ fn stage_reader_rejects_forged_vectors_proofs_objectives_and_model_identity_with
                 3 => {
                     let solution = report.solution.as_mut().unwrap();
                     solution.values = vec![2.5];
-                    solution.objective = Some(2.5);
-                    solution.objective_value = Some(2.5);
+                    solution.objective = Some(9.5);
+                    solution.objective_value = Some(9.5);
                 }
                 4 => report.solution.as_mut().unwrap().objective = Some(100.0),
                 5 => {
@@ -227,6 +227,12 @@ fn stage_reader_rejects_forged_vectors_proofs_objectives_and_model_identity_with
         artifact = original.clone();
         artifact.objective_constant = f64::INFINITY;
         assert!(decode_csp1d_stage_report(&artifact).is_err());
+        artifact = original.clone();
+        artifact.objective_constant = 6.0;
+        assert_eq!(
+            decode_csp1d_stage_report(&artifact).unwrap_err().code,
+            "InvalidInput"
+        );
         artifact = original;
         artifact.solver_report_json = " ".repeat(8 * 1024 * 1024 + 1);
         assert_eq!(

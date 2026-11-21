@@ -331,8 +331,15 @@ fn indexed_registration_entry_returns_a_solvable_model_and_key_map() {
     let mut solve = base_request();
     solve.model_kind = Some(ModelKind::Linear);
     solve.model = report.model.clone();
-    let solved = settle(&engine, &engine.submit(solve).unwrap());
-    assert_eq!(solved.status, JobStatus::Completed, "{:?}", solved.error);
+    #[cfg(feature = "scip")]
+    {
+        let solved = settle(&engine, &engine.submit(solve).unwrap());
+        assert_eq!(solved.status, JobStatus::Completed, "{:?}", solved.error);
+    }
+    #[cfg(not(feature = "scip"))]
+    {
+        assert_eq!(engine.submit(solve).unwrap_err().code, "BackendNotCompiled");
+    }
     engine.release(&view.id).unwrap();
 }
 
@@ -571,6 +578,7 @@ fn benders_master_model() -> ospf_rust_core::model::intermediate::LinearTriadMod
     source.try_to_linear_triad_model().unwrap()
 }
 
+#[cfg(feature = "scip")]
 #[test]
 fn benders_master_entry_applies_cuts_and_reports_contradictions() {
     let engine = NativeEngine::default();
@@ -649,6 +657,19 @@ fn benders_master_entry_applies_cuts_and_reports_contradictions() {
         rhs: 1.0,
     }]);
     assert_eq!(engine.submit(broken).unwrap_err().code, "InvalidInput");
+}
+
+#[cfg(not(feature = "scip"))]
+#[test]
+fn benders_master_entry_reports_the_missing_backend() {
+    let engine = NativeEngine::default();
+    let mut request = base_request();
+    request.model_kind = Some(ModelKind::LinearBendersMaster);
+    request.model = ospf_rust_bridge::encode_model(&benders_master_model()).unwrap();
+    request.benders_cuts = Some(Vec::new());
+    let error = engine.submit(request).unwrap_err();
+    assert_eq!(error.code, "UnsupportedDialect");
+    assert!(error.message.contains("backend feature"));
 }
 
 #[test]

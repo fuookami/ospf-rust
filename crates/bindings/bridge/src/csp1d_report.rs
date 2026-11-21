@@ -79,6 +79,11 @@ pub fn decode_csp1d_stage_report(
         return Err(invalid("nonfinite CSP1D child objective constant"));
     }
     let model = decode_compiled_linear_model(&artifact.model).map_err(invalid)?;
+    if artifact.objective_constant != model.objective_constant {
+        return Err(invalid(
+            "CSP1D child objective constant differs from its actual model",
+        ));
+    }
     let report = crate::linear_report::decode_linear_report(
         &model,
         &artifact.solver_report_json,

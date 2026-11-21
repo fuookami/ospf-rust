@@ -150,7 +150,7 @@ fn source_certification_keeps_incumbent_and_recomputes_gaps_on_empty_final() {
         result.result.report.termination_reason,
         TerminationReason::TimeLimit
     );
-    assert_eq!(result.result.report.statistics.absolute_gap, Some(1.0));
+    assert_eq!(result.result.report.statistics.absolute_gap, Some(8.0));
     assert!(result.certification_report.unwrap().solution.is_none());
     result.result.report.validate().unwrap();
 }
@@ -345,7 +345,7 @@ fn source_certification_keeps_a_better_plan_and_rejects_a_worse_claimed_optimum(
             let result = result.unwrap();
             assert_eq!(result.result.objective, Some(8.0));
             let actual = result.certification_report.unwrap();
-            assert_eq!(actual.solution.as_ref().unwrap().objective_value, Some(2.0));
+            assert_eq!(actual.solution.as_ref().unwrap().objective_value, Some(9.0));
             let compiled = result
                 .result
                 .registration

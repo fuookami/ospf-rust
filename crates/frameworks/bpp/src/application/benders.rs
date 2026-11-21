@@ -169,7 +169,7 @@ fn verified_source_result<U: UnitTrait>(
         )?);
         let evaluation = snapshot.evaluate_objective_flt64(&decomposition.values)?;
         let mut candidate = SolveSolution::vector(ordered);
-        candidate.objective_value = Some(evaluation.variable_value()?);
+        candidate.objective_value = Some(evaluation.total_value()?);
         incumbent = Some(candidate);
     }
     let mut builder = SolveReport::builder(

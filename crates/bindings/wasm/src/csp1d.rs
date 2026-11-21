@@ -411,7 +411,8 @@ mod tests {
             .unwrap();
         compiled.model.basic.constraint_group_ids[0] = Some(u64::MAX);
         let mut solution = SolveSolution::vector(vec![2.0]);
-        solution.objective_value = Some(2.0);
+        solution.objective_value = Some(9.0);
+        solution.objective = Some(9.0);
         solution.dual_solution = Some(vec![-1.0]);
         let report = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
             .solution(solution)

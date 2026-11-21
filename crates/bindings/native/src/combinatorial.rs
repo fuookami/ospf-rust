@@ -299,11 +299,13 @@ mod tests {
             ) -> ospf_rust_core::Result<SolveReport<f64>> {
                 self.barrier.wait();
                 if self.winner {
+                    let mut solution = SolveSolution::vector(vec![]);
+                    solution.objective_value = Some(0.0);
                     return SolveReport::builder(
                         ProblemStatus::Feasible,
                         TerminationReason::Completed,
                     )
-                    .solution(SolveSolution::vector(vec![]))
+                    .solution(solution)
                     .fingerprints(ospf_rust_core::solver::SolveFingerprints {
                         model: Some(linear_model_fingerprint(model).unwrap()),
                         ..Default::default()

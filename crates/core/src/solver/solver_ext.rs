@@ -1507,6 +1507,7 @@ mod tests {
         LinearSolver, QuadraticSolver, SolverCapability, SolverInfo, SolverStatus,
     };
     use crate::symbol::flatten::{Linear, LinearMonomial};
+    use crate::token::Token;
     use crate::variable::ContinuousVariableItem;
     use bigdecimal::BigDecimal;
     use num_rational::BigRational;
@@ -1650,6 +1651,15 @@ mod tests {
         }
     }
 
+    fn native_pool_model(name: &str) -> LinearTriadModel {
+        let mut basic = BasicLinearTriadModel::new(name);
+        basic.add_variable(Token::from_generic(
+            ContinuousVariableItem::auto(&format!("{name}_x")),
+            0,
+        ));
+        LinearTriadModel::from_basic(basic)
+    }
+
     #[test]
     fn multi_solution_output_returns_primary_solution_for_linear() {
         let solver = DummySolver;
@@ -1691,7 +1701,7 @@ mod tests {
     #[test]
     fn report_multi_solution_callback_is_not_emitted_twice() {
         let solver = NativePoolSolver;
-        let model = LinearTriadModel::from_basic(BasicLinearTriadModel::new("native_pool_report"));
+        let model = native_pool_model("native_pool_report");
         let statuses = Arc::new(Mutex::new(Vec::new()));
         let statuses_for_callback = statuses.clone();
         let callback: SolvingStatusCallback = Arc::new(move |status| {
@@ -2008,6 +2018,9 @@ mod tests {
         let mut model = MetaModel::<f64>::new("dummy_meta_iis");
         let x = ContinuousVariableItem::auto("dummy_meta_iis_x");
         let x_index = model.register_variable(x).unwrap();
+        model
+            .register_variable(ContinuousVariableItem::auto("dummy_meta_iis_y"))
+            .unwrap();
         model
             .add_linear_constraint(
                 &[(x_index, 1.0)],

@@ -194,6 +194,19 @@ fn report_of(
     request: &SubproblemResultRequest,
     model: Option<&ospf_rust_core::solver::ModelFingerprint>,
 ) -> Result<SolveReport<i64>> {
+    // `failed` carries no report and its payload is intentionally unconstrained. Do not
+    // manufacture and validate an unused report from fields that the failed constructor
+    // will never observe.
+    if request.variant == "failed" {
+        return SolveReport::builder(ProblemStatus::Unknown, TerminationReason::Completed)
+            .build()
+            .map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("subproblem result failed validation: {error}"),
+                )
+            });
+    }
     let status = match request.status.as_deref() {
         Some(name) => status_of(name)?,
         None => ProblemStatus::Feasible,
@@ -260,7 +273,7 @@ pub fn verify_subproblem_result(
     // conflict 的构造错误**不**提前中断：它本身就是一条"被拒"的观测（空成员集会被 `new` 拒）。
     // A conflict construction error does **not** short-circuit: it is itself a refusal observation (an empty
     // member set is refused by `new`).
-    let conflict = if request.conflict_members.is_empty() {
+    let conflict = if request.variant == "failed" || request.conflict_members.is_empty() {
         Ok(None)
     } else {
         VerifiedMasterConflict::new(
@@ -854,6 +867,25 @@ mod tests {
         assert!(!report.has_report);
         assert!(!report.has_model_fingerprint);
         assert_eq!(report.issue_code, Some(String::new()));
+    }
+
+    #[test]
+    fn failed_does_not_validate_ignored_report_or_conflict_fields() {
+        let report = verify_subproblem_result(&SubproblemResultRequest {
+            status: Some("NotAStatus".to_owned()),
+            assignment: Vec::new(),
+            conflict_members: vec!["x".to_owned()],
+            conflict_reference: Some("   ".to_owned()),
+            issue_code: Some("failure".to_owned()),
+            issue_message: Some("ignored payload".to_owned()),
+            ..request("failed")
+        })
+        .unwrap();
+        assert!(report.accepted);
+        assert_eq!(report.state.as_deref(), Some("Failed"));
+        assert!(!report.has_report);
+        assert!(!report.has_model_fingerprint);
+        assert_eq!(report.issue_code.as_deref(), Some("failure"));
     }
 
     #[test]
