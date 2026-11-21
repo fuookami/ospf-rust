@@ -126,7 +126,7 @@ pub use domain::length_assignment::{
     LengthDerivation, LengthSlackAggregation, OverLengthRecord,
 };
 pub use domain::material::{
-    BareCsp1dDomainPolicy, BareDomainValueConversion, BareQuantityArithmeticError,
+    BareCsp1dDomainPolicy, BareCsp1dErrors, BareDomainValueConversion, BareQuantityArithmeticError,
     BareQuantityArithmeticOperation, Costar, Csp1dQuantity, Csp1dShadowPriceKey, CuttingPlan,
     CuttingPlanDemandContribution, CuttingPlanProduction, CuttingPlanSlice,
     DefaultQuantityArithmetic, DemandMode, Machine, MachineBatchShadowPriceKey,
