@@ -183,6 +183,12 @@ impl AxisPermutation2 {
         }
     }
 
+    /// 返回按结果位置排序的源分量下标。
+    /// Return source component indices ordered by result position.
+    pub const fn source_indices(self) -> [usize; 2] {
+        [self.width_axis.index(), self.height_axis.index()]
+    }
+
     /// 置换二维点坐标。
     /// Permute a two-dimensional point.
     pub fn apply_point<S>(self, point: &Point2<S>) -> Point2<S>
@@ -301,6 +307,16 @@ impl AxisPermutation3 {
         }
     }
 
+    /// 返回按结果位置排序的源分量下标。
+    /// Return source component indices ordered by result position.
+    pub const fn source_indices(self) -> [usize; 3] {
+        [
+            self.width_axis.index(),
+            self.height_axis.index(),
+            self.depth_axis.index(),
+        ]
+    }
+
     /// 将原始轴映射到置换后的标准轴。
     /// Map an original axis to its permuted standard axis.
     pub const fn map_axis(self, axis: Axis3) -> Option<Axis3> {
@@ -410,6 +426,8 @@ mod tests {
             AxisPermutation2::YX.apply_rectangle(&rectangle),
             Rectangle2::new(6.0, 5.0)
         );
+        assert_eq!(AxisPermutation2::XY.source_indices(), [0, 1]);
+        assert_eq!(AxisPermutation2::YX.source_indices(), [1, 0]);
     }
 
     #[test]
@@ -431,5 +449,7 @@ mod tests {
             permutation.apply_vector(&vector),
             Vector3::new(6.0, 4.0, 5.0)
         );
+        assert_eq!(AxisPermutation3::XYZ.source_indices(), [0, 1, 2]);
+        assert_eq!(permutation.source_indices(), [2, 0, 1]);
     }
 }
