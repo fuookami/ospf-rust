@@ -551,6 +551,57 @@ where
     }
 }
 
+/// 一次收集后按原全局查找顺序计算最小值与最大值。
+/// Collect once, then compute both extrema in the original global-lookup order.
+pub trait PythonExtremaPairRuntime<Value> {
+    /// 宿主错误。/ Host error.
+    type Error;
+
+    /// 按宿主 `LOAD_GLOBAL` 语义查找名称。
+    /// Resolve a name with host `LOAD_GLOBAL` semantics.
+    fn global(&mut self, name: &str) -> Result<Value, Self::Error>;
+
+    /// 调用单参数宿主 callable。
+    /// Call a host callable with one argument.
+    fn call_unary(&mut self, function: &Value, value: &Value) -> Result<Value, Self::Error>;
+
+    /// 在首次收集完成后保留宿主生命周期锚点。
+    /// Retain a host lifetime anchor after the initial collection completes.
+    fn retain_collection(&mut self, _collected: &Value) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    /// 调用当前 min/max 域的极值入口，不改变宿主协议。
+    /// Invoke the current min/max domain entry without changing its host protocol.
+    fn call_extreme(
+        &mut self,
+        function: &Value,
+        items: &Value,
+        minimum: bool,
+    ) -> Result<Value, Self::Error>;
+}
+
+/// 依次解析 `list`、调用 `list(items)`、解析 `min`、计算最小值、再解析 `max`
+/// 并计算最大值。`min` 的异常会短路，后续 `max` 不会查找或调用。
+/// Resolve and call `list`, resolve and call `min`, then resolve and call `max`.
+/// A `min` failure short-circuits before the later `max` lookup or call.
+pub fn apply_extrema_pair<Value, Runtime>(
+    runtime: &mut Runtime,
+    items: &Value,
+) -> Result<(Value, Value), Runtime::Error>
+where
+    Runtime: PythonExtremaPairRuntime<Value>,
+{
+    let list = runtime.global("list")?;
+    let collected = runtime.call_unary(&list, items)?;
+    runtime.retain_collection(&collected)?;
+    let min = runtime.global("min")?;
+    let minimum = runtime.call_extreme(&min, &collected, true)?;
+    let max = runtime.global("max")?;
+    let maximum = runtime.call_extreme(&max, &collected, false)?;
+    Ok((minimum, maximum))
+}
+
 /// nullable 工具所需的宿主 `None` 与回调协议。
 /// Host `None` and callback protocols required by nullable utilities.
 pub trait PythonNullableRuntime<Value> {
@@ -667,12 +718,13 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
-        MinMaxOperation, PythonChunkedRuntime, PythonDistinctRuntime, PythonExtremeRuntime,
-        PythonFlattenRuntime, PythonGlobalRuntime, PythonIteratorRuntime, PythonMapMergeRuntime,
-        PythonMapValueRuntime, PythonNumericRuntime, PythonPredicateCompositionRuntime,
-        PythonRangeRuntime, PythonSearchRuntime, PythonZipWithNextRuntime, all_of, apply_min_max,
-        chunked, contains, distinct_by, flatten, is_near_integer, map_values, max_by_or_none,
-        merge, step_index, zip_with_next,
+        MinMaxOperation, PythonChunkedRuntime, PythonDistinctRuntime, PythonExtremaPairRuntime,
+        PythonExtremeRuntime, PythonFlattenRuntime, PythonGlobalRuntime, PythonIteratorRuntime,
+        PythonMapMergeRuntime, PythonMapValueRuntime, PythonNumericRuntime,
+        PythonPredicateCompositionRuntime, PythonRangeRuntime, PythonSearchRuntime,
+        PythonZipWithNextRuntime, all_of, apply_extrema_pair, apply_min_max, chunked, contains,
+        distinct_by, flatten, is_near_integer, map_values, max_by_or_none, merge, step_index,
+        zip_with_next,
     };
 
     struct PredicateInput {
@@ -1034,6 +1086,103 @@ mod tests {
             Ok(3)
         );
         assert_eq!(runtime.lookups, ["max", "min"]);
+    }
+
+    struct ExtremaPairGlobals {
+        calls: Vec<&'static str>,
+        fail_min: bool,
+    }
+
+    impl PythonExtremaPairRuntime<i32> for ExtremaPairGlobals {
+        type Error = ();
+
+        fn global(&mut self, name: &str) -> Result<i32, Self::Error> {
+            match name {
+                "list" => {
+                    self.calls.push("list lookup");
+                    Ok(30)
+                }
+                "min" => {
+                    self.calls.push("min lookup");
+                    Ok(10)
+                }
+                "max" => {
+                    self.calls.push("max lookup");
+                    Ok(20)
+                }
+                _ => panic!("unexpected global"),
+            }
+        }
+
+        fn call_unary(&mut self, function: &i32, _: &i32) -> Result<i32, Self::Error> {
+            assert_eq!(*function, 30);
+            self.calls.push("list call");
+            Ok(40)
+        }
+
+        fn retain_collection(&mut self, _: &i32) -> Result<(), Self::Error> {
+            self.calls.push("retain collection");
+            Ok(())
+        }
+
+        fn call_extreme(
+            &mut self,
+            function: &i32,
+            _: &i32,
+            minimum: bool,
+        ) -> Result<i32, Self::Error> {
+            match (*function, minimum) {
+                (10, true) => {
+                    self.calls.push("min call");
+                    if self.fail_min { Err(()) } else { Ok(1) }
+                }
+                (20, false) => {
+                    self.calls.push("max call");
+                    Ok(9)
+                }
+                _ => panic!("unexpected extreme call"),
+            }
+        }
+    }
+
+    #[test]
+    fn extrema_pair_collects_once_then_resolves_max_after_min() {
+        let mut runtime = ExtremaPairGlobals {
+            calls: Vec::new(),
+            fail_min: false,
+        };
+        assert_eq!(apply_extrema_pair(&mut runtime, &7), Ok((1, 9)));
+        assert_eq!(
+            runtime.calls,
+            [
+                "list lookup",
+                "list call",
+                "retain collection",
+                "min lookup",
+                "min call",
+                "max lookup",
+                "max call",
+            ]
+        );
+    }
+
+    #[test]
+    fn extrema_pair_min_failure_short_circuits_before_max_lookup() {
+        let mut runtime = ExtremaPairGlobals {
+            calls: Vec::new(),
+            fail_min: true,
+        };
+        assert_eq!(apply_extrema_pair(&mut runtime, &7), Err(()));
+        assert_eq!(
+            runtime.calls,
+            [
+                "list lookup",
+                "list call",
+                "retain collection",
+                "min lookup",
+                "min call",
+            ]
+        );
     }
 
     #[test]
