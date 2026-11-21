@@ -328,6 +328,20 @@ pub fn registry_get_with_host<H: HeuristicHost>(
     host.get_item(registry, key).map(Some)
 }
 
+/// 按宿主映射键协议读取对象；缺失键由宿主回调返回。
+/// Read an object using host mapping-key semantics, with missing keys handled by a host callback.
+pub fn registry_get_or_missing_with_host<H: HeuristicHost>(
+    host: &H,
+    registry: &H::Object,
+    key: &H::Object,
+    missing: &H::Object,
+) -> Result<H::Object, H::Error> {
+    if !host.member(registry, key)? {
+        return host.call(missing, &[key.clone()], &[]);
+    }
+    host.get_item(registry, key)
+}
+
 /// 按宿主查询顺序构造公开值快照。 / Construct a public value snapshot in host query order.
 pub fn registry_values_with_host<H: HeuristicHost>(
     host: &H,
@@ -1410,4 +1424,295 @@ pub fn solve_adapter_with_host<H: HeuristicHost>(
     let solution = host.call(&pack, &[items], &[])?;
     let to_dto = host.attr(adapter, "_solution_to_dto")?;
     host.call(&to_dto, &[solution], &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Value {
+        Mapping(BTreeMap<&'static str, Value>),
+        Callable(&'static str),
+        Value(&'static str),
+    }
+
+    #[derive(Default)]
+    struct Host {
+        calls: RefCell<Vec<&'static str>>,
+        missing_fails: bool,
+    }
+
+    impl HeuristicHost for Host {
+        type Object = Value;
+        type Error = &'static str;
+
+        fn attr(&self, _: &Value, _: &str) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn global(&self, _: &Value, _: &str) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn global_or_builtin(&self, _: &Value, _: &str) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn call(
+            &self,
+            callable: &Value,
+            args: &[Value],
+            kwargs: &[(&str, &Value)],
+        ) -> Result<Value, Self::Error> {
+            assert_eq!(callable, &Value::Callable("missing"));
+            assert_eq!(args, &[Value::Value("missing-key")]);
+            assert!(kwargs.is_empty());
+            self.calls.borrow_mut().push("call");
+            if self.missing_fails {
+                Err("missing callback failed")
+            } else {
+                Ok(Value::Value("default"))
+            }
+        }
+
+        fn iter(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn next(&self, _: &Value) -> Result<Option<Value>, Self::Error> {
+            unreachable!()
+        }
+
+        fn list(&self) -> Value {
+            unreachable!()
+        }
+
+        fn list_from_iterable(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn dictionary(&self) -> Value {
+            unreachable!()
+        }
+
+        fn set(&self) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn copy_mapping(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn set_item(&self, _: &Value, _: &Value, _: &Value) -> Result<(), Self::Error> {
+            unreachable!()
+        }
+
+        fn get_item(&self, container: &Value, key: &Value) -> Result<Value, Self::Error> {
+            assert_eq!(key, &Value::Value("present"));
+            self.calls.borrow_mut().push("get_item");
+            match container {
+                Value::Mapping(values) => values.get("present").cloned().ok_or("missing item"),
+                _ => Err("invalid mapping"),
+            }
+        }
+
+        fn first(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn contains(&self, _: &Value, _: &Value) -> Result<bool, Self::Error> {
+            unreachable!()
+        }
+
+        fn set_add(&self, _: &Value, _: &Value) -> Result<(), Self::Error> {
+            unreachable!()
+        }
+
+        fn float(&self, _: f64) -> Value {
+            unreachable!()
+        }
+
+        fn exact_float(&self, _: &Value) -> Result<Option<f64>, Self::Error> {
+            unreachable!()
+        }
+
+        fn boolean(&self, _: bool) -> Value {
+            unreachable!()
+        }
+
+        fn add(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn divide(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn multiply(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn greater(&self, _: &Value, _: &Value) -> Result<bool, Self::Error> {
+            unreachable!()
+        }
+
+        fn less(&self, _: &Value, _: &Value) -> Result<bool, Self::Error> {
+            unreachable!()
+        }
+
+        fn less_equal(&self, _: &Value, _: &Value) -> Result<bool, Self::Error> {
+            unreachable!()
+        }
+
+        fn equal(&self, _: &Value, _: &Value) -> Result<bool, Self::Error> {
+            unreachable!()
+        }
+
+        fn member(&self, collection: &Value, value: &Value) -> Result<bool, Self::Error> {
+            self.calls.borrow_mut().push("member");
+            match collection {
+                Value::Mapping(values) => Ok(values.contains_key(match value {
+                    Value::Value(key) => key,
+                    _ => return Err("invalid key"),
+                })),
+                _ => Err("invalid mapping"),
+            }
+        }
+
+        fn len(&self, _: &Value) -> Result<usize, Self::Error> {
+            unreachable!()
+        }
+
+        fn weight_values(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn filtered_values(
+            &self,
+            _: &Value,
+            _: &Value,
+            _: &Value,
+            _: &Value,
+        ) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn is_builtin(&self, _: &Value, _: &str) -> Result<bool, Self::Error> {
+            unreachable!()
+        }
+
+        fn width_key(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn frozen_set(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn intersection(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn append(&self, _: &Value, _: &Value) -> Result<(), Self::Error> {
+            unreachable!()
+        }
+
+        fn extend(&self, _: &Value, _: &Value) -> Result<(), Self::Error> {
+            unreachable!()
+        }
+
+        fn tuple(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn pair(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn truth(&self, _: &Value) -> Result<bool, Self::Error> {
+            unreachable!()
+        }
+
+        fn constraint_error(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn capacity_error(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn placement_key(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn duplicate_error(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn weight_error(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn exclusion_error(&self, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+
+        fn grouping_error(&self, _: &Value, _: &Value) -> Result<Value, Self::Error> {
+            unreachable!()
+        }
+    }
+
+    fn registry() -> Value {
+        Value::Mapping(BTreeMap::from([("present", Value::Value("stored"))]))
+    }
+
+    #[test]
+    fn registry_get_or_missing_reads_existing_members_without_callback() {
+        let host = Host::default();
+        let value = registry_get_or_missing_with_host(
+            &host,
+            &registry(),
+            &Value::Value("present"),
+            &Value::Callable("missing"),
+        )
+        .unwrap();
+
+        assert_eq!(value, Value::Value("stored"));
+        assert_eq!(*host.calls.borrow(), ["member", "get_item"]);
+    }
+
+    #[test]
+    fn registry_get_or_missing_calls_host_for_absent_member() {
+        let host = Host::default();
+        let value = registry_get_or_missing_with_host(
+            &host,
+            &registry(),
+            &Value::Value("missing-key"),
+            &Value::Callable("missing"),
+        )
+        .unwrap();
+
+        assert_eq!(value, Value::Value("default"));
+        assert_eq!(*host.calls.borrow(), ["member", "call"]);
+    }
+
+    #[test]
+    fn registry_get_or_missing_propagates_missing_callback_error() {
+        let host = Host {
+            missing_fails: true,
+            ..Default::default()
+        };
+        let result = registry_get_or_missing_with_host(
+            &host,
+            &registry(),
+            &Value::Value("missing-key"),
+            &Value::Callable("missing"),
+        );
+
+        assert_eq!(result, Err("missing callback failed"));
+        assert_eq!(*host.calls.borrow(), ["member", "call"]);
+    }
 }
