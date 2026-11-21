@@ -35,6 +35,7 @@
 pub mod category;
 pub mod display_name;
 pub mod expression;
+pub mod index_counter;
 pub mod inequality;
 pub mod monomial;
 pub mod operation;
@@ -61,6 +62,7 @@ pub mod macros;
 pub use category::*;
 pub use display_name::*;
 pub use expression::*;
+pub use index_counter::*;
 pub use symbol::*;
 // 允许模糊的 glob 重导出（monomial 和 inequality 模块都有 linear/quadratic/canonical 子模块）
 // Allow ambiguous glob re-exports (monomial and inequality modules both have linear/quadratic/canonical submodules)
