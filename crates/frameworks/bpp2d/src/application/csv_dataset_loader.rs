@@ -167,7 +167,9 @@ impl CsvDatasetLoader {
             if let Some(previous) = seen.get(&record.item_id) {
                 if previous.shape_type != record.shape_type
                     || (previous.width - record.width).abs() > 1e-9
-                    || previous.height.map(|value| (value - record.height.unwrap_or(value)).abs() > 1e-9)
+                    || previous
+                        .height
+                        .map(|value| (value - record.height.unwrap_or(value)).abs() > 1e-9)
                         == Some(true)
                 {
                     return Err(validation_error(format!(
@@ -181,9 +183,7 @@ impl CsvDatasetLoader {
             records.push(record);
         }
         if records.is_empty() {
-            return Err(validation_error(
-                "CSV 没有数据行 / The CSV has no data row",
-            ));
+            return Err(validation_error("CSV 没有数据行 / The CSV has no data row"));
         }
         Ok(records)
     }
@@ -301,7 +301,7 @@ impl CsvDatasetLoader {
                 _ => {
                     return Err(validation_error(format!(
                         "第 {row_number} 行的 allow_rotate 非法：{raw} / illegal allow_rotate {raw} on row {row_number}"
-                    )))
+                    )));
                 }
             },
             _ => true,

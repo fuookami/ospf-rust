@@ -1,7 +1,7 @@
-use std::net::SocketAddr;
 use axum::http::HeaderValue;
 use ospf_rust_host::{HostState, router};
 use ospf_rust_native::NativeEngine;
+use std::net::SocketAddr;
 
 /// 工作线程栈大小：`SolveRequest` 已经长到 10 KB 以上，而 tokio 默认只给工作线程 2 MiB。
 /// 实测：默认栈上解一份真实检查点会直接 `has overflowed its stack`（进程当场消失，客户端只看到
@@ -21,14 +21,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
-    let token = std::env::var("OSPF_TOKEN").map_err(|_| "OSPF_TOKEN is required (at least 32 characters)")?;
-    let address: SocketAddr = std::env::var("OSPF_BIND").unwrap_or_else(|_| "127.0.0.1:8787".into()).parse()?;
-    if !address.ip().is_loopback() { return Err("only loopback binding is permitted; use a secured reverse proxy".into()); }
-    let origins = std::env::var("OSPF_ORIGINS").unwrap_or_default().split(',')
-        .map(str::trim).filter(|s| !s.is_empty()).map(str::parse::<HeaderValue>).collect::<Result<Vec<_>, _>>()?;
-    let app = router(HostState { engine: NativeEngine::default(), token }, origins)?;
+    let token = std::env::var("OSPF_TOKEN")
+        .map_err(|_| "OSPF_TOKEN is required (at least 32 characters)")?;
+    let address: SocketAddr = std::env::var("OSPF_BIND")
+        .unwrap_or_else(|_| "127.0.0.1:8787".into())
+        .parse()?;
+    if !address.ip().is_loopback() {
+        return Err("only loopback binding is permitted; use a secured reverse proxy".into());
+    }
+    let origins = std::env::var("OSPF_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::parse::<HeaderValue>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let app = router(
+        HostState {
+            engine: NativeEngine::default(),
+            token,
+        },
+        origins,
+    )?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("OSPF native host listening on {}", listener.local_addr()?);
-    axum::serve(listener, app).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
     Ok(())
 }

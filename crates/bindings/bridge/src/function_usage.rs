@@ -118,12 +118,20 @@ const MAX_CASES: usize = 64;
 /// Walk the four derived predicates and enumerate all 32 combinations as evidence.
 pub fn verify_function_usage(request: &FunctionUsageRequest) -> Result<FunctionUsageReport> {
     if request.cases.len() > MAX_CASES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "function usage failed validation: at most {MAX_CASES} cases are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("function usage failed validation: at most {MAX_CASES} cases are accepted"),
+        ));
     }
-    let cases = request.cases.iter().map(|flags| evaluate(*flags)).collect::<Vec<_>>();
+    let cases = request
+        .cases
+        .iter()
+        .map(|flags| evaluate(*flags))
+        .collect::<Vec<_>>();
     // 全格：五个布尔标志的 32 种组合，一个不漏。 / The full grid: all 32 combinations, none skipped.
-    let grid = (0u8..32).map(|mask| evaluate(decompose(mask))).collect::<Vec<_>>();
+    let grid = (0u8..32)
+        .map(|mask| evaluate(decompose(mask)))
+        .collect::<Vec<_>>();
     let mut consumed_but_not_referenceable = 0u32;
     let mut referenceable_count = 0u32;
     let mut forbidden_count = 0u32;
@@ -171,9 +179,13 @@ pub fn verify_function_usage(request: &FunctionUsageRequest) -> Result<FunctionU
 
 /// 一个组合的全部结论。 / Every verdict for one combination.
 fn evaluate(flags: UsageFlags) -> UsageRow {
-    let summary = FunctionUsageSummary { in_objective: flags.in_objective,
-        in_constraint: flags.in_constraint, nested_as_input: flags.nested_as_input,
-        externally_referenced: flags.externally_referenced, result_is_fixed: flags.result_is_fixed };
+    let summary = FunctionUsageSummary {
+        in_objective: flags.in_objective,
+        in_constraint: flags.in_constraint,
+        nested_as_input: flags.nested_as_input,
+        externally_referenced: flags.externally_referenced,
+        result_is_fixed: flags.result_is_fixed,
+    };
     UsageRow {
         flags,
         requires_referenceable_result: summary.requires_referenceable_result(),
@@ -198,11 +210,20 @@ fn decompose(mask: u8) -> UsageFlags {
 mod tests {
     use super::*;
 
-    fn flags(objective: bool, constraint: bool, nested: bool, external: bool, fixed: bool)
-        -> UsageFlags
-    {
-        UsageFlags { in_objective: objective, in_constraint: constraint,
-            nested_as_input: nested, externally_referenced: external, result_is_fixed: fixed }
+    fn flags(
+        objective: bool,
+        constraint: bool,
+        nested: bool,
+        external: bool,
+        fixed: bool,
+    ) -> UsageFlags {
+        UsageFlags {
+            in_objective: objective,
+            in_constraint: constraint,
+            nested_as_input: nested,
+            externally_referenced: external,
+            result_is_fixed: fixed,
+        }
     }
 
     fn request(cases: Vec<UsageFlags>) -> FunctionUsageRequest {
@@ -213,8 +234,8 @@ mod tests {
     fn objective_only_is_consumed_but_not_referenceable() {
         // 结果只进目标：**被消费**，但**不要求可被引用**——快捷原生接口能替代 `y = f(x)`。
         // An objective-only result is **consumed** but **not** required to stay referenceable.
-        let report = verify_function_usage(&request(vec![flags(true, false, false, false, false)]))
-            .unwrap();
+        let report =
+            verify_function_usage(&request(vec![flags(true, false, false, false, false)])).unwrap();
         let row = report.cases[0];
         assert!(row.result_is_consumed);
         assert!(!row.requires_referenceable_result);
@@ -229,8 +250,10 @@ mod tests {
     #[test]
     fn constraint_or_nested_requires_a_referenceable_result() {
         for (constraint, nested) in [(true, false), (false, true), (true, true)] {
-            let report = verify_function_usage(&request(vec![flags(false, constraint, nested,
-                false, false)])).unwrap();
+            let report = verify_function_usage(&request(vec![flags(
+                false, constraint, nested, false, false,
+            )]))
+            .unwrap();
             let row = report.cases[0];
             assert!(row.requires_referenceable_result, "{constraint}/{nested}");
             assert!(row.result_is_consumed, "{constraint}/{nested}");
@@ -256,16 +279,16 @@ mod tests {
         assert_eq!(report.referenceable_and_forbidden, 12);
         // 结果被固定但**没有**被消费、也不是可被引用的：仍禁止原生写入。
         // Fixed but neither consumed nor referenceable: still forbidden.
-        let report = verify_function_usage(&request(vec![flags(false, false, false, false, true)]))
-            .unwrap();
+        let report =
+            verify_function_usage(&request(vec![flags(false, false, false, false, true)])).unwrap();
         let row = report.cases[0];
         assert!(row.forbids_native_write);
         assert!(!row.result_is_consumed);
         assert!(!row.requires_referenceable_result);
         // 反过来说：要求可被引用**不**禁止原生写入，只要求保留结果列。
         // Conversely, requiring a referenceable result does not forbid a native write.
-        let report = verify_function_usage(&request(vec![flags(false, true, false, false, false)]))
-            .unwrap();
+        let report =
+            verify_function_usage(&request(vec![flags(false, true, false, false, false)])).unwrap();
         assert!(report.cases[0].requires_referenceable_result);
         assert!(!report.cases[0].forbids_native_write);
     }
@@ -277,22 +300,23 @@ mod tests {
         // 辅助列独占只看 `externally_referenced`，所以 32 种里 16 种。 / Sixteen of thirty-two.
         assert_eq!(report.exclusive_count, 16);
         // 结果列被消费也不影响辅助列的独占性。 / A consumed result does not change helper exclusivity.
-        let report = verify_function_usage(&request(vec![flags(true, true, true, false, true)]))
-            .unwrap();
+        let report =
+            verify_function_usage(&request(vec![flags(true, true, true, false, true)])).unwrap();
         let row = report.cases[0];
         assert!(row.helpers_are_exclusive);
         assert!(row.requires_referenceable_result);
         assert!(row.forbids_native_write);
-        let report = verify_function_usage(&request(vec![flags(true, true, true, true, true)]))
-            .unwrap();
+        let report =
+            verify_function_usage(&request(vec![flags(true, true, true, true, true)])).unwrap();
         assert!(!report.cases[0].helpers_are_exclusive);
     }
 
     #[test]
     fn bad_input_is_refused_and_all_zero_is_the_quiet_case() {
         // 全零：什么都没用、什么都没固定。 / All false: nothing used, nothing fixed.
-        let report = verify_function_usage(&request(vec![flags(false, false, false, false, false)]))
-            .unwrap();
+        let report =
+            verify_function_usage(&request(vec![flags(false, false, false, false, false)]))
+                .unwrap();
         let row = report.cases[0];
         assert!(!row.result_is_consumed);
         assert!(!row.requires_referenceable_result);
@@ -304,7 +328,15 @@ mod tests {
         assert!(report.cases.is_empty());
         assert_eq!(report.grid_size, 32);
         // 上限。 / The cap.
-        let many = request(vec![flags(false, false, false, false, false); MAX_CASES + 1]);
-        assert!(verify_function_usage(&many).unwrap_err().message.contains("at most"));
+        let many = request(vec![
+            flags(false, false, false, false, false);
+            MAX_CASES + 1
+        ]);
+        assert!(
+            verify_function_usage(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 }

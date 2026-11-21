@@ -18,8 +18,8 @@ use ospf_rust_core::variable::VariableRange;
 
 use crate::GanttError;
 use crate::GanttResult;
-use crate::domain::bunch_compilation::model::{BunchCompilation, BunchEntry, BunchSolution};
 use crate::domain::bunch_compilation::master::{BunchMaster, BunchMasterConfiguration};
+use crate::domain::bunch_compilation::model::{BunchCompilation, BunchEntry, BunchSolution};
 use crate::domain::common::{ExecutorId, ExecutorIdTrait};
 use crate::domain::task_compilation::adapter::{
     IndexedLinearExpressionSymbols1, extract_value, next_gantt_symbol_id, symbols_to_indexed_1d,
@@ -119,7 +119,11 @@ where
     /// 注册前选择标准主问题组件；自定义管道仍可独立追加。 / Select the standard master before registration; custom pipelines remain independent extensions.
     pub fn configure_master(&mut self, configuration: BunchMasterConfiguration) -> GanttResult<()> {
         if self.base.is_registered() {
-            return Err(GanttError::Calculation { message: "注册后不能更换任务束主问题 / cannot reconfigure a registered bunch master".into() });
+            return Err(GanttError::Calculation {
+                message:
+                    "注册后不能更换任务束主问题 / cannot reconfigure a registered bunch master"
+                        .into(),
+            });
         }
         self.master = Some(BunchMaster::new(configuration, self.base.n_tasks)?);
         Ok(())
@@ -165,7 +169,8 @@ where
         model: &mut MetaModel<f64>,
     ) -> GanttResult<Vec<usize>> {
         let mut next = self.clone();
-        let added = model.transaction(|model| next.add_columns_inner(iteration, new_bunches, model))?;
+        let added =
+            model.transaction(|model| next.add_columns_inner(iteration, new_bunches, model))?;
         *self = next;
         Ok(added)
     }
@@ -239,16 +244,27 @@ where
     ///
     /// 原子退休列、固定旧变量为零、清理目标并刷新受管主问题；重加须用新索引。
     /// Atomically retire columns, fix old variables at zero, clear objective terms and refresh the owned master; re-addition requires a fresh index.
-    pub fn remove_columns(&mut self, bunch_indices: &[usize], model: &mut MetaModel<f64>) -> GanttResult<()> {
+    pub fn remove_columns(
+        &mut self,
+        bunch_indices: &[usize],
+        model: &mut MetaModel<f64>,
+    ) -> GanttResult<()> {
         self.base.validate_model(model)?;
-        let variables = bunch_indices.iter().filter_map(|index| self.bunch_x_map.get(index).copied()).collect::<HashSet<_>>();
+        let variables = bunch_indices
+            .iter()
+            .filter_map(|index| self.bunch_x_map.get(index).copied())
+            .collect::<HashSet<_>>();
         if variables.is_empty() {
             return Ok(());
         }
         let mut next = self.clone();
         model.transaction(|model| {
             for &variable in &variables {
-                model.fix_variable_by_index(variable, 0.0).map_err(|error| GanttError::Calculation { message: error.to_string() })?;
+                model
+                    .fix_variable_by_index(variable, 0.0)
+                    .map_err(|error| GanttError::Calculation {
+                        message: error.to_string(),
+                    })?;
             }
             model.remove_objective_terms(&variables);
             next.remove_column_terms(bunch_indices);
@@ -281,7 +297,6 @@ where
                 self.bunch_x_map.remove(&bunch_idx);
             }
         }
-
     }
 
     /// 重建中间表达式 / Rebuild intermediate expressions
@@ -709,14 +724,33 @@ where
     }
 
     /// 生产提取校验完整当前模型；取消任务只从实际 y 变量读取，不由缺失分配猜测。 / Production extraction validates the complete current model and reads actual y variables instead of inferring cancellation from missing assignments.
-    pub fn extract_solution_checked(&self, model: &MetaModel<f64>, values: &[f64]) -> GanttResult<BunchSolution> {
+    pub fn extract_solution_checked(
+        &self,
+        model: &MetaModel<f64>,
+        values: &[f64],
+    ) -> GanttResult<BunchSolution> {
         self.base.validate_model(model)?;
-        let current = model.try_to_linear_triad_model().map_err(|error| GanttError::Calculation { message: error.to_string() })?;
+        let current =
+            model
+                .try_to_linear_triad_model()
+                .map_err(|error| GanttError::Calculation {
+                    message: error.to_string(),
+                })?;
         super::validation::validate_bunch_incumbent(&current, values, None)?;
-        let invalid = || GanttError::Calculation { message: "任务束变量映射已改变或退休列非零 / changed bunch variable mapping or nonzero retired column".into() };
-        let active = self.base.aggregation.bunches().iter().map(|entry| entry.index).collect::<HashSet<_>>();
+        let invalid = || {
+            GanttError::Calculation { message: "任务束变量映射已改变或退休列非零 / changed bunch variable mapping or nonzero retired column".into() }
+        };
+        let active = self
+            .base
+            .aggregation
+            .bunches()
+            .iter()
+            .map(|entry| entry.index)
+            .collect::<HashSet<_>>();
         if self.bunch_x_map.len() != active.len()
-            || self.bunch_x_map.iter().any(|(&bunch, &index)| !active.contains(&bunch) || self.base.x_index(bunch) != Some(index))
+            || self.bunch_x_map.iter().any(|(&bunch, &index)| {
+                !active.contains(&bunch) || self.base.x_index(bunch) != Some(index)
+            })
         {
             return Err(invalid());
         }
@@ -725,7 +759,9 @@ where
             let index = self.base.x_index(entry.index).ok_or_else(invalid)?;
             let value = *values.get(index).ok_or_else(invalid)?;
             if active.contains(&entry.index) {
-                if value > 0.5 { selected_bunches.push(entry.index); }
+                if value > 0.5 {
+                    selected_bunches.push(entry.index);
+                }
             } else if value.abs() > super::validation::SOLUTION_TOLERANCE {
                 return Err(invalid());
             }
@@ -733,9 +769,14 @@ where
         selected_bunches.sort_unstable();
         let mut canceled_tasks = Vec::new();
         for (task, &index) in self.base.y_indices.iter().enumerate() {
-            if *values.get(index).ok_or_else(invalid)? > 0.5 { canceled_tasks.push(task); }
+            if *values.get(index).ok_or_else(invalid)? > 0.5 {
+                canceled_tasks.push(task);
+            }
         }
-        Ok(BunchSolution { selected_bunches, canceled_tasks })
+        Ok(BunchSolution {
+            selected_bunches,
+            canceled_tasks,
+        })
     }
 
     /// 活跃束数量 / Active bunch count
@@ -784,27 +825,81 @@ mod tests {
         let mut model = MetaModel::new("checked-bunch-extraction");
         let mut compilation = IterativeBunchCompilation::new(1, vec!["e"], false);
         compilation.register(&mut model).unwrap();
-        assert!(compilation.extract_solution_checked(&model, &[0.0]).unwrap().canceled_tasks.is_empty());
-        assert_eq!(compilation.extract_solution_checked(&model, &[1.0]).unwrap().canceled_tasks, vec![0]);
-        compilation.add_columns(0, vec![BunchEntry {
-            id: "candidate".into(), index: 40, executor_id: "e".into(), task_indices: vec![0], cost: 1.0, iteration: 0, slot_index: None,
-        }], &mut model).unwrap();
+        assert!(
+            compilation
+                .extract_solution_checked(&model, &[0.0])
+                .unwrap()
+                .canceled_tasks
+                .is_empty()
+        );
+        assert_eq!(
+            compilation
+                .extract_solution_checked(&model, &[1.0])
+                .unwrap()
+                .canceled_tasks,
+            vec![0]
+        );
+        compilation
+            .add_columns(
+                0,
+                vec![BunchEntry {
+                    id: "candidate".into(),
+                    index: 40,
+                    executor_id: "e".into(),
+                    task_indices: vec![0],
+                    cost: 1.0,
+                    iteration: 0,
+                    slot_index: None,
+                }],
+                &mut model,
+            )
+            .unwrap();
         let original = compilation.clone();
-        assert_eq!(compilation.extract_solution_checked(&model, &[0.0, 1.0]).unwrap().selected_bunches, vec![40]);
+        assert_eq!(
+            compilation
+                .extract_solution_checked(&model, &[0.0, 1.0])
+                .unwrap()
+                .selected_bunches,
+            vec![40]
+        );
         compilation.bunch_x_map.insert(40, usize::MAX);
-        assert!(compilation.extract_solution_checked(&model, &[0.0, 1.0]).is_err());
+        assert!(
+            compilation
+                .extract_solution_checked(&model, &[0.0, 1.0])
+                .is_err()
+        );
         compilation = original.clone();
         compilation.bunch_x_map.clear();
-        assert!(compilation.extract_solution_checked(&model, &[0.0, 1.0]).is_err());
+        assert!(
+            compilation
+                .extract_solution_checked(&model, &[0.0, 1.0])
+                .is_err()
+        );
         compilation = original.clone();
         compilation.base.y_indices[0] = 1;
-        assert!(compilation.extract_solution_checked(&model, &[0.0, 1.0]).is_err());
+        assert!(
+            compilation
+                .extract_solution_checked(&model, &[0.0, 1.0])
+                .is_err()
+        );
         compilation = original;
         compilation.remove_columns(&[40], &mut model).unwrap();
         let retired = compilation.base.x_index(40).unwrap();
-        model.set_variable_range_by_index(retired, VariableRange::bounded(0.0, 1.0)).unwrap();
-        assert!(compilation.extract_solution_checked(&model, &[0.0, 1.0]).is_err());
-        assert!(compilation.extract_solution_checked(&model, &[0.0, 0.0]).unwrap().selected_bunches.is_empty());
+        model
+            .set_variable_range_by_index(retired, VariableRange::bounded(0.0, 1.0))
+            .unwrap();
+        assert!(
+            compilation
+                .extract_solution_checked(&model, &[0.0, 1.0])
+                .is_err()
+        );
+        assert!(
+            compilation
+                .extract_solution_checked(&model, &[0.0, 0.0])
+                .unwrap()
+                .selected_bunches
+                .is_empty()
+        );
     }
 
     #[test]

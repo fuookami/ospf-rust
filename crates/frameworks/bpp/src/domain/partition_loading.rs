@@ -1,24 +1,31 @@
 //! 完整源模型上的显式分区组合列。 / Explicit partition-configuration columns over a complete source model.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Deref;
+use super::discrete_loading::DiscreteLoadingContext;
 use num_traits::{FromPrimitive, One, ToPrimitive};
 use ospf_rust_core::error::{ModelError, Result};
 use ospf_rust_core::model::flatten::{Linear, LinearMonomial};
 use ospf_rust_core::model::{ConstraintRelation, LinearInequality, LinearModelValue, MetaModel};
 use ospf_rust_core::token::TokenVariableData;
 use ospf_rust_core::variable::{VariableId, VariableType, new_standalone_id};
-use ospf_rust_framework::solver::column_projection::{ColumnDecision, ColumnMasterOptions, ColumnMasterRegistration, ColumnPricingRequest, ColumnProjection, ProjectedColumn};
+use ospf_rust_framework::solver::column_projection::{
+    ColumnDecision, ColumnMasterOptions, ColumnMasterRegistration, ColumnPricingRequest,
+    ColumnProjection, ProjectedColumn,
+};
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::UnitTrait;
-use super::discrete_loading::DiscreteLoadingContext;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 
 fn invalid(message: impl Into<String>) -> ospf_rust_core::error::CoreError {
     ModelError::InvalidConstraint(message.into()).into()
 }
 
 fn index<V: LinearModelValue>(model: &MetaModel<V>, variable: VariableId) -> Result<usize> {
-    model.tokens().iter().position(|token| token.id() == variable).ok_or_else(|| invalid("missing partition variable"))
+    model
+        .tokens()
+        .iter()
+        .position(|token| token.id() == variable)
+        .ok_or_else(|| invalid("missing partition variable"))
 }
 
 /// 显式分区，不从几何或名字推断。 / Explicit partition, never inferred from geometry or names.
@@ -89,7 +96,10 @@ enum LoadingContext<'a, V: LinearModelValue, U: UnitTrait> {
 impl<V: LinearModelValue, U: UnitTrait> Deref for LoadingContext<'_, V, U> {
     type Target = DiscreteLoadingContext<V, U>;
     fn deref(&self) -> &Self::Target {
-        match self { Self::Borrowed(context) => context, Self::Owned(context) => context }
+        match self {
+            Self::Borrowed(context) => context,
+            Self::Owned(context) => context,
+        }
     }
 }
 
@@ -136,48 +146,114 @@ where
         options: PartitionLoadingOptions<V>,
     ) -> Result<Self> {
         loading.require_model(source)?;
-        if !options.tolerance.is_finite_value() || options.tolerance < V::zero()
+        if !options.tolerance.is_finite_value()
+            || options.tolerance < V::zero()
             || options.tolerance.clone() + options.tolerance.clone() >= V::one()
-        { return Err(invalid("invalid partition tolerance")); }
+        {
+            return Err(invalid("invalid partition tolerance"));
+        }
         let mut owners = BTreeMap::new();
         let mut blocks = BTreeSet::new();
         for partition in &options.partitions {
-            if partition.id.trim().is_empty() || partition.position_ids.is_empty() || !blocks.insert(partition.id.clone()) {
+            if partition.id.trim().is_empty()
+                || partition.position_ids.is_empty()
+                || !blocks.insert(partition.id.clone())
+            {
                 return Err(invalid("invalid or duplicate partition identity"));
             }
             for position in &partition.position_ids {
-                if owners.insert(position.clone(), partition.id.clone()).is_some() { return Err(invalid("duplicate position ownership")); }
+                if owners
+                    .insert(position.clone(), partition.id.clone())
+                    .is_some()
+                {
+                    return Err(invalid("duplicate position ownership"));
+                }
             }
         }
-        if owners.keys().collect::<BTreeSet<_>>() != loading.problem().positions.iter().map(|position| &position.id).collect() {
-            return Err(invalid("partitions must exhaustively cover source positions"));
+        if owners.keys().collect::<BTreeSet<_>>()
+            != loading
+                .problem()
+                .positions
+                .iter()
+                .map(|position| &position.id)
+                .collect()
+        {
+            return Err(invalid(
+                "partitions must exhaustively cover source positions",
+            ));
         }
         let mut decisions = Vec::new();
         for (key, variable) in &loading.aggregation().assignments {
-            decisions.push(ColumnDecision { id: format!("assignment:{}:{}:{}:{}", key.item_id.len(), key.item_id, key.position_id.len(), key.position_id),
-                block_id: owners[&key.position_id].clone(), variable: *variable });
+            decisions.push(ColumnDecision {
+                id: format!(
+                    "assignment:{}:{}:{}:{}",
+                    key.item_id.len(),
+                    key.item_id,
+                    key.position_id.len(),
+                    key.position_id
+                ),
+                block_id: owners[&key.position_id].clone(),
+                variable: *variable,
+            });
         }
         for (position, variable) in &loading.aggregation().occupied {
-            decisions.push(ColumnDecision { id: format!("occupied:{}:{position}", position.len()), block_id: owners[position].clone(), variable: *variable });
+            decisions.push(ColumnDecision {
+                id: format!("occupied:{}:{position}", position.len()),
+                block_id: owners[position].clone(),
+                variable: *variable,
+            });
         }
-        let core = decisions.iter().map(|decision| decision.variable).collect::<BTreeSet<_>>();
-        decisions.extend(options.extra_decisions.iter().map(|decision| ColumnDecision {
-            id: decision.id.clone(), block_id: decision.partition_id.clone(), variable: decision.variable,
-        }));
+        let core = decisions
+            .iter()
+            .map(|decision| decision.variable)
+            .collect::<BTreeSet<_>>();
+        decisions.extend(
+            options
+                .extra_decisions
+                .iter()
+                .map(|decision| ColumnDecision {
+                    id: decision.id.clone(),
+                    block_id: decision.partition_id.clone(),
+                    variable: decision.variable,
+                }),
+        );
         let snapshot = source.linear_model_snapshot()?;
-        if options.refinable_resources.iter().any(|variable| core.contains(variable)
-            || !options.extra_decisions.iter().any(|decision| decision.variable == *variable)
-            || !snapshot.variables.iter().any(|state| state.variable == *variable))
-        { return Err(invalid("refinable resources must be explicitly owned non-core variables")); }
+        if options.refinable_resources.iter().any(|variable| {
+            core.contains(variable)
+                || !options
+                    .extra_decisions
+                    .iter()
+                    .any(|decision| decision.variable == *variable)
+                || !snapshot
+                    .variables
+                    .iter()
+                    .any(|state| state.variable == *variable)
+        }) {
+            return Err(invalid(
+                "refinable resources must be explicitly owned non-core variables",
+            ));
+        }
         let projection = ColumnProjection::new(source, decisions.clone(), blocks)?;
-        Ok(Self { loading, options, decisions, projection, columns: BTreeMap::new(), sequence: 0, refinement: None })
+        Ok(Self {
+            loading,
+            options,
+            decisions,
+            projection,
+            columns: BTreeMap::new(),
+            sequence: 0,
+            refinement: None,
+        })
     }
 
     /// 显式局部变量归属。 / Explicit local-variable ownership.
-    pub fn decisions(&self) -> &[ColumnDecision] { &self.decisions }
+    pub fn decisions(&self) -> &[ColumnDecision] {
+        &self.decisions
+    }
 
     /// 全部冻结分区列。 / Every frozen partition column.
-    pub fn columns(&self) -> &BTreeMap<String, PartitionLoadingColumn<V, U>> { &self.columns }
+    pub fn columns(&self) -> &BTreeMap<String, PartitionLoadingColumn<V, U>> {
+        &self.columns
+    }
 
     /// 按同一领域归一化口径检查配置是否已存在，不签发新列身份或消耗列额度。
     /// Check an existing configuration using the same domain normalization, without issuing an identity or consuming column capacity.
@@ -188,14 +264,20 @@ where
         values: &BTreeMap<String, V>,
     ) -> Result<bool> {
         let candidate = self.metadata(source, partition, values.clone(), self.sequence)?;
-        Ok(self.columns.values().any(|column| column.partition_id == candidate.partition_id && column.decisions == candidate.decisions))
+        Ok(self.columns.values().any(|column| {
+            column.partition_id == candidate.partition_id && column.decisions == candidate.decisions
+        }))
     }
 
     /// 不可变领域入口。 / Immutable domain entry.
-    pub fn loading(&self) -> &DiscreteLoadingContext<V, U> { &self.loading }
+    pub fn loading(&self) -> &DiscreteLoadingContext<V, U> {
+        &self.loading
+    }
 
     /// 显式分区。 / Explicit partitions.
-    pub fn partitions(&self) -> &[LoadingPartition] { &self.options.partitions }
+    pub fn partitions(&self) -> &[LoadingPartition] {
+        &self.options.partitions
+    }
 
     fn metadata(
         &self,
@@ -204,63 +286,144 @@ where
         mut values: BTreeMap<String, V>,
         sequence: u64,
     ) -> Result<PartitionLoadingColumn<V, U>> {
-        let positions = &self.options.partitions.iter().find(|block| block.id == partition)
-            .ok_or_else(|| invalid("unknown loading partition"))?.position_ids;
-        let local = self.decisions.iter().filter(|decision| decision.block_id == partition).collect::<Vec<_>>();
-        if values.keys().collect::<BTreeSet<_>>() != local.iter().map(|decision| &decision.id).collect() {
+        let positions = &self
+            .options
+            .partitions
+            .iter()
+            .find(|block| block.id == partition)
+            .ok_or_else(|| invalid("unknown loading partition"))?
+            .position_ids;
+        let local = self
+            .decisions
+            .iter()
+            .filter(|decision| decision.block_id == partition)
+            .collect::<Vec<_>>();
+        if values.keys().collect::<BTreeSet<_>>()
+            != local.iter().map(|decision| &decision.id).collect()
+        {
             return Err(invalid("partition column must include all local decisions"));
         }
         let snapshot = self.projection.snapshot(source)?;
         for decision in &local {
-            let value = values.get_mut(&decision.id).ok_or_else(|| invalid("missing decision"))?;
-            let state = snapshot.variables.iter().find(|state| state.variable == decision.variable).ok_or_else(|| invalid("unknown decision"))?;
-            if !value.is_finite_value() { return Err(invalid("nonfinite partition value")); }
+            let value = values
+                .get_mut(&decision.id)
+                .ok_or_else(|| invalid("missing decision"))?;
+            let state = snapshot
+                .variables
+                .iter()
+                .find(|state| state.variable == decision.variable)
+                .ok_or_else(|| invalid("unknown decision"))?;
+            if !value.is_finite_value() {
+                return Err(invalid("nonfinite partition value"));
+            }
             if state.var_type == VariableType::Binary {
-                if value.clone() >= -self.options.tolerance.clone() && value.clone() <= self.options.tolerance {
+                if value.clone() >= -self.options.tolerance.clone()
+                    && value.clone() <= self.options.tolerance
+                {
                     *value = V::zero();
-                } else if value.clone() >= V::one() - self.options.tolerance.clone() && value.clone() <= V::one() + self.options.tolerance.clone() {
+                } else if value.clone() >= V::one() - self.options.tolerance.clone()
+                    && value.clone() <= V::one() + self.options.tolerance.clone()
+                {
                     *value = V::one();
-                } else { return Err(invalid("nonbinary partition core value")); }
+                } else {
+                    return Err(invalid("nonbinary partition core value"));
+                }
             }
         }
-        let by_variable = local.iter().map(|decision| (decision.variable, values[&decision.id].clone())).collect::<BTreeMap<_, _>>();
-        let selected = |variable| by_variable.get(&variable).is_some_and(|value| value >= &(V::one() - self.options.tolerance.clone()));
+        let by_variable = local
+            .iter()
+            .map(|decision| (decision.variable, values[&decision.id].clone()))
+            .collect::<BTreeMap<_, _>>();
+        let selected = |variable| {
+            by_variable
+                .get(&variable)
+                .is_some_and(|value| value >= &(V::one() - self.options.tolerance.clone()))
+        };
         let mut assignments = BTreeMap::new();
         for (key, variable) in &self.loading.aggregation().assignments {
-            if selected(*variable) && assignments.insert(key.item_id.clone(), key.position_id.clone()).is_some() {
+            if selected(*variable)
+                && assignments
+                    .insert(key.item_id.clone(), key.position_id.clone())
+                    .is_some()
+            {
                 return Err(invalid("partition column uses cargo more than once"));
             }
         }
-        let occupied_positions = self.loading.aggregation().occupied.iter().filter(|(_, variable)| selected(**variable))
-            .map(|(position, _)| position.clone()).collect::<BTreeSet<_>>();
-        if self.loading.conflict_index().edges().iter().any(|edge| occupied_positions.contains(&edge.first) && occupied_positions.contains(&edge.second)) {
+        let occupied_positions = self
+            .loading
+            .aggregation()
+            .occupied
+            .iter()
+            .filter(|(_, variable)| selected(**variable))
+            .map(|(position, _)| position.clone())
+            .collect::<BTreeSet<_>>();
+        if self.loading.conflict_index().edges().iter().any(|edge| {
+            occupied_positions.contains(&edge.first) && occupied_positions.contains(&edge.second)
+        }) {
             return Err(invalid("internal partition occupancy conflict"));
         }
         let mut compatible_layouts = BTreeMap::new();
         for group in &self.loading.problem().layout_groups {
-            let occupied = occupied_positions.intersection(&group.position_ids).collect::<Vec<_>>();
-            let compatible = group.layouts.iter().filter(|layout| occupied.iter().all(|position| layout.position_ids.contains(*position)))
-                .map(|layout| layout.id.clone()).collect::<BTreeSet<_>>();
-            if compatible.is_empty() { return Err(invalid("partition column has no compatible layout")); }
+            let occupied = occupied_positions
+                .intersection(&group.position_ids)
+                .collect::<Vec<_>>();
+            let compatible = group
+                .layouts
+                .iter()
+                .filter(|layout| {
+                    occupied
+                        .iter()
+                        .all(|position| layout.position_ids.contains(*position))
+                })
+                .map(|layout| layout.id.clone())
+                .collect::<BTreeSet<_>>();
+            if compatible.is_empty() {
+                return Err(invalid("partition column has no compatible layout"));
+            }
             compatible_layouts.insert(group.id.clone(), compatible);
         }
         let mut counts = BTreeMap::new();
         let mut weights = BTreeMap::new();
         for position in positions {
-            counts.insert(position.clone(), assignments.values().filter(|selected| *selected == position).count() as u64);
+            counts.insert(
+                position.clone(),
+                assignments
+                    .values()
+                    .filter(|selected| *selected == position)
+                    .count() as u64,
+            );
             let expression = &self.loading.aggregation().weights[position];
             let mut weight = expression.constant_term().clone();
             for term in expression.monomials() {
-                let variable = source.tokens().get(term.var_index()).ok_or_else(|| invalid("unknown cargo weight variable"))?.id();
-                let value = by_variable.get(&variable).ok_or_else(|| invalid("cargo weight variable has wrong partition ownership"))?;
+                let variable = source
+                    .tokens()
+                    .get(term.var_index())
+                    .ok_or_else(|| invalid("unknown cargo weight variable"))?
+                    .id();
+                let value = by_variable.get(&variable).ok_or_else(|| {
+                    invalid("cargo weight variable has wrong partition ownership")
+                })?;
                 weight = weight + term.coefficient().clone() * value.clone();
-                if !weight.is_finite_value() { return Err(invalid("nonfinite partition cargo weight")); }
+                if !weight.is_finite_value() {
+                    return Err(invalid("nonfinite partition cargo weight"));
+                }
             }
-            weights.insert(position.clone(), Quantity::new(weight, self.loading.problem().weight_unit.clone()));
+            weights.insert(
+                position.clone(),
+                Quantity::new(weight, self.loading.problem().weight_unit.clone()),
+            );
         }
-        Ok(PartitionLoadingColumn { id: format!("partition_column_{sequence}"), partition_id: partition.into(), decisions: values,
-            cargo_usage: assignments.keys().map(|item| (item.clone(), 1)).collect(), assignments, occupied_positions,
-            counts, weights, compatible_layouts })
+        Ok(PartitionLoadingColumn {
+            id: format!("partition_column_{sequence}"),
+            partition_id: partition.into(),
+            decisions: values,
+            cargo_usage: assignments.keys().map(|item| (item.clone(), 1)).collect(),
+            assignments,
+            occupied_positions,
+            counts,
+            weights,
+            compatible_layouts,
+        })
     }
 
     fn prepare(
@@ -272,27 +435,50 @@ where
         let mut sequence = self.sequence;
         for (partition, values) in values {
             let column = self.metadata(source, &partition, values, sequence)?;
-            if self.columns.values().chain(&pending).any(|previous| previous.partition_id == column.partition_id && previous.decisions == column.decisions) { continue; }
-            sequence = sequence.checked_add(1).ok_or_else(|| invalid("partition column identity exhausted"))?;
+            if self.columns.values().chain(&pending).any(|previous| {
+                previous.partition_id == column.partition_id
+                    && previous.decisions == column.decisions
+            }) {
+                continue;
+            }
+            sequence = sequence
+                .checked_add(1)
+                .ok_or_else(|| invalid("partition column identity exhausted"))?;
             pending.push(column);
         }
         Ok((pending, sequence))
     }
 
     fn projected(columns: &[PartitionLoadingColumn<V, U>]) -> Vec<ProjectedColumn<V>> {
-        columns.iter().map(|column| ProjectedColumn { id: column.id.clone(), block_id: column.partition_id.clone(), values: column.decisions.clone() }).collect()
+        columns
+            .iter()
+            .map(|column| ProjectedColumn {
+                id: column.id.clone(),
+                block_id: column.partition_id.clone(),
+                values: column.decisions.clone(),
+            })
+            .collect()
     }
 
     fn commit_metadata(&mut self, columns: Vec<PartitionLoadingColumn<V, U>>, sequence: u64) {
         self.sequence = sequence;
-        self.columns.extend(columns.into_iter().map(|column| (column.id.clone(), column)));
+        self.columns.extend(
+            columns
+                .into_iter()
+                .map(|column| (column.id.clone(), column)),
+        );
     }
 
     /// 先验证全部领域元数据和源局部行，再一次提交共享投影与元数据。
     /// Validate every domain metadata record and source-local row before committing projection and metadata together.
-    pub fn add_columns(&mut self, source: &MetaModel<V>, values: Vec<(String, BTreeMap<String, V>)>) -> Result<()> {
+    pub fn add_columns(
+        &mut self,
+        source: &MetaModel<V>,
+        values: Vec<(String, BTreeMap<String, V>)>,
+    ) -> Result<()> {
         let (pending, sequence) = self.prepare(source, values)?;
-        self.projection.add_columns(source, Self::projected(&pending))?;
+        self.projection
+            .add_columns(source, Self::projected(&pending))?;
         self.commit_metadata(pending, sequence);
         Ok(())
     }
@@ -313,11 +499,24 @@ where
         integer: bool,
         refine_resources: bool,
     ) -> Result<ColumnMasterRegistration<V>> {
-        if refine_resources && (!integer || phase_one) { return Err(invalid("resource completion requires an artificial-free integer master")); }
-        let registration = self.projection.master(source, ColumnMasterOptions {
-            phase_one, integer, tolerance: self.options.tolerance.clone(),
-            refined_resources: if refine_resources { self.options.refinable_resources.clone() } else { BTreeSet::new() },
-        })?;
+        if refine_resources && (!integer || phase_one) {
+            return Err(invalid(
+                "resource completion requires an artificial-free integer master",
+            ));
+        }
+        let registration = self.projection.master(
+            source,
+            ColumnMasterOptions {
+                phase_one,
+                integer,
+                tolerance: self.options.tolerance.clone(),
+                refined_resources: if refine_resources {
+                    self.options.refinable_resources.clone()
+                } else {
+                    BTreeSet::new()
+                },
+            },
+        )?;
         self.refinement = refine_resources.then_some(registration.model().model_identity());
         Ok(registration)
     }
@@ -330,7 +529,8 @@ where
         partition: &str,
         phase_one: bool,
     ) -> Result<ColumnPricingRequest<V>> {
-        self.projection.pricing_request(source, master, partition, phase_one)
+        self.projection
+            .pricing_request(source, master, partition, phase_one)
     }
 
     /// 在通用完全局部行之外补上局部货物唯一性、跨区团的区内部分及布局兼容。
@@ -342,38 +542,105 @@ where
         request: &ColumnPricingRequest<V>,
     ) -> Result<MetaModel<V>> {
         let mut model = self.projection.pricing_model(source, master, request)?;
-        let positions = &self.options.partitions.iter().find(|partition| partition.id == request.block_id())
-            .ok_or_else(|| invalid("unknown pricing partition"))?.position_ids;
+        let positions = &self
+            .options
+            .partitions
+            .iter()
+            .find(|partition| partition.id == request.block_id())
+            .ok_or_else(|| invalid("unknown pricing partition"))?
+            .position_ids;
         for (i, item) in self.loading.problem().items.iter().enumerate() {
-            let terms = self.loading.aggregation().assignments.iter().filter(|(key, _)| key.item_id == item.id && positions.contains(&key.position_id))
-                .map(|(_, variable)| Ok(LinearMonomial::new(V::one(), index(&model, *variable)?))).collect::<Result<Vec<_>>>()?;
-            model.register_linear_row(&format!("local_cargo_{i}"), LinearInequality::new(
-                Linear::new(terms, V::zero()), ConstraintRelation::LessEqual, V::one()))?;
+            let terms = self
+                .loading
+                .aggregation()
+                .assignments
+                .iter()
+                .filter(|(key, _)| key.item_id == item.id && positions.contains(&key.position_id))
+                .map(|(_, variable)| Ok(LinearMonomial::new(V::one(), index(&model, *variable)?)))
+                .collect::<Result<Vec<_>>>()?;
+            model.register_linear_row(
+                &format!("local_cargo_{i}"),
+                LinearInequality::new(
+                    Linear::new(terms, V::zero()),
+                    ConstraintRelation::LessEqual,
+                    V::one(),
+                ),
+            )?;
         }
         for (i, clique) in self.loading.conflict_index().cliques().iter().enumerate() {
             let local = clique.intersection(positions).collect::<Vec<_>>();
-            if local.len() < 2 { continue; }
-            let terms = local.iter().map(|position| Ok(LinearMonomial::new(V::one(), index(&model, self.loading.aggregation().occupied[*position])?)))
+            if local.len() < 2 {
+                continue;
+            }
+            let terms = local
+                .iter()
+                .map(|position| {
+                    Ok(LinearMonomial::new(
+                        V::one(),
+                        index(&model, self.loading.aggregation().occupied[*position])?,
+                    ))
+                })
                 .collect::<Result<Vec<_>>>()?;
-            model.register_linear_row(&format!("local_conflict_{i}"), LinearInequality::new(
-                Linear::new(terms, V::zero()), ConstraintRelation::LessEqual, V::one()))?;
+            model.register_linear_row(
+                &format!("local_conflict_{i}"),
+                LinearInequality::new(
+                    Linear::new(terms, V::zero()),
+                    ConstraintRelation::LessEqual,
+                    V::one(),
+                ),
+            )?;
         }
         for (g, group) in self.loading.problem().layout_groups.iter().enumerate() {
-            if group.position_ids.is_disjoint(positions) { continue; }
+            if group.position_ids.is_disjoint(positions) {
+                continue;
+            }
             let mut layouts = Vec::new();
             for (i, layout) in group.layouts.iter().enumerate() {
                 let variable = new_standalone_id();
-                model.register_variable_data(TokenVariableData { id: variable, index: 0, name: format!("local_layout_{g}_{i}"), display_name: None,
-                    var_type: VariableType::Binary, lower_bound: Some(V::zero()), upper_bound: Some(V::one()) })?;
+                model.register_variable_data(TokenVariableData {
+                    id: variable,
+                    index: 0,
+                    name: format!("local_layout_{g}_{i}"),
+                    display_name: None,
+                    var_type: VariableType::Binary,
+                    lower_bound: Some(V::zero()),
+                    upper_bound: Some(V::one()),
+                })?;
                 layouts.push((layout, index(&model, variable)?));
             }
-            model.register_linear_row(&format!("local_layout_choice_{g}"), LinearInequality::new(
-                Linear::new(layouts.iter().map(|(_, index)| LinearMonomial::new(V::one(), *index)).collect(), V::zero()), ConstraintRelation::Equal, V::one()))?;
+            model.register_linear_row(
+                &format!("local_layout_choice_{g}"),
+                LinearInequality::new(
+                    Linear::new(
+                        layouts
+                            .iter()
+                            .map(|(_, index)| LinearMonomial::new(V::one(), *index))
+                            .collect(),
+                        V::zero(),
+                    ),
+                    ConstraintRelation::Equal,
+                    V::one(),
+                ),
+            )?;
             for (p, position) in group.position_ids.intersection(positions).enumerate() {
-                let mut terms = vec![LinearMonomial::new(V::one(), index(&model, self.loading.aggregation().occupied[position])?)];
-                terms.extend(layouts.iter().filter(|(layout, _)| layout.position_ids.contains(position)).map(|(_, index)| LinearMonomial::new(-V::one(), *index)));
-                model.register_linear_row(&format!("local_layout_member_{g}_{p}"), LinearInequality::new(
-                    Linear::new(terms, V::zero()), ConstraintRelation::LessEqual, V::zero()))?;
+                let mut terms = vec![LinearMonomial::new(
+                    V::one(),
+                    index(&model, self.loading.aggregation().occupied[position])?,
+                )];
+                terms.extend(
+                    layouts
+                        .iter()
+                        .filter(|(layout, _)| layout.position_ids.contains(position))
+                        .map(|(_, index)| LinearMonomial::new(-V::one(), *index)),
+                );
+                model.register_linear_row(
+                    &format!("local_layout_member_{g}_{p}"),
+                    LinearInequality::new(
+                        Linear::new(terms, V::zero()),
+                        ConstraintRelation::LessEqual,
+                        V::zero(),
+                    ),
+                )?;
             }
         }
         Ok(model)
@@ -387,15 +654,36 @@ where
         master: &ColumnMasterRegistration<V>,
         batches: Vec<PartitionPricingBatch<V>>,
     ) -> Result<()> {
-        for (request, _) in &batches { self.projection.require_pricing_current(source, Some(master), request)?; }
-        let values = batches.iter().flat_map(|(request, values)| values.iter().map(|values| (request.block_id().to_string(), values.clone()))).collect();
+        for (request, _) in &batches {
+            self.projection
+                .require_pricing_current(source, Some(master), request)?;
+        }
+        let values = batches
+            .iter()
+            .flat_map(|(request, values)| {
+                values
+                    .iter()
+                    .map(|values| (request.block_id().to_string(), values.clone()))
+            })
+            .collect();
         let (pending, sequence) = self.prepare(source, values)?;
         let mut assigned = BTreeSet::new();
-        let projected = batches.into_iter().map(|(request, _)| {
-            let columns = pending.iter().filter(|column| column.partition_id == request.block_id() && assigned.insert(column.id.clone())).cloned().collect::<Vec<_>>();
-            (request, Self::projected(&columns))
-        }).collect();
-        self.projection.add_priced_batch(source, master, projected)?;
+        let projected = batches
+            .into_iter()
+            .map(|(request, _)| {
+                let columns = pending
+                    .iter()
+                    .filter(|column| {
+                        column.partition_id == request.block_id()
+                            && assigned.insert(column.id.clone())
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
+                (request, Self::projected(&columns))
+            })
+            .collect();
+        self.projection
+            .add_priced_batch(source, master, projected)?;
         self.commit_metadata(pending, sequence);
         Ok(())
     }
@@ -407,7 +695,8 @@ where
         master: &ColumnMasterRegistration<V>,
         values: &[V],
     ) -> Result<BTreeMap<VariableId, V>> {
-        self.projection.extract_solution(source, master, values, &self.options.tolerance)
+        self.projection
+            .extract_solution(source, master, values, &self.options.tolerance)
     }
 
     /// 将资源补全解物化为每分区一套完整列，整批验证后才修改池。
@@ -418,14 +707,31 @@ where
         master: &ColumnMasterRegistration<V>,
         values: &[V],
     ) -> Result<()> {
-        if self.refinement != Some(master.model().model_identity()) { return Err(invalid("master is not this context's resource-completion registration")); }
+        if self.refinement != Some(master.model().model_identity()) {
+            return Err(invalid(
+                "master is not this context's resource-completion registration",
+            ));
+        }
         let full = self.extract_solution(source, master, values)?;
-        let vectors = self.options.partitions.iter().map(|partition| {
-            let values = self.decisions.iter().filter(|decision| decision.block_id == partition.id).map(|decision| {
-                full.get(&decision.variable).cloned().map(|value| (decision.id.clone(), value)).ok_or_else(|| invalid("incomplete resource completion"))
-            }).collect::<Result<BTreeMap<_, _>>>()?;
-            Ok((partition.id.clone(), values))
-        }).collect::<Result<Vec<_>>>()?;
+        let vectors = self
+            .options
+            .partitions
+            .iter()
+            .map(|partition| {
+                let values = self
+                    .decisions
+                    .iter()
+                    .filter(|decision| decision.block_id == partition.id)
+                    .map(|decision| {
+                        full.get(&decision.variable)
+                            .cloned()
+                            .map(|value| (decision.id.clone(), value))
+                            .ok_or_else(|| invalid("incomplete resource completion"))
+                    })
+                    .collect::<Result<BTreeMap<_, _>>>()?;
+                Ok((partition.id.clone(), values))
+            })
+            .collect::<Result<Vec<_>>>()?;
         self.add_columns(source, vectors)
     }
 }
@@ -443,7 +749,9 @@ where
         solve: F,
     ) -> Result<ospf_rust_core::solver::SolveReport<f64>>
     where
-        F: FnOnce(&ospf_rust_core::model::intermediate::LinearTriadModel) -> Result<ospf_rust_core::solver::SolveReport<f64>>,
+        F: FnOnce(
+            &ospf_rust_core::model::intermediate::LinearTriadModel,
+        ) -> Result<ospf_rust_core::solver::SolveReport<f64>>,
     {
         self.projection.solve_master_lp(source, master, solve)
     }
@@ -458,9 +766,12 @@ where
     ) -> Result<ospf_rust_core::solver::SolveReport<f64, C>>
     where
         C: Copy + Ord + TryFrom<usize>,
-        F: FnOnce(&ospf_rust_core::model::intermediate::LinearTriadModel) -> Result<ospf_rust_core::solver::SolveReport<f64, C>>,
+        F: FnOnce(
+            &ospf_rust_core::model::intermediate::LinearTriadModel,
+        ) -> Result<ospf_rust_core::solver::SolveReport<f64, C>>,
     {
-        self.projection.solve_master_lp_report(source, master, solve)
+        self.projection
+            .solve_master_lp_report(source, master, solve)
     }
 }
 

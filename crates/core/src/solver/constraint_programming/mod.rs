@@ -909,9 +909,13 @@ fn validate_assumption_domain(
     let entry = validate_assumption_variable(snapshot, variable)?;
     domain.validate()?;
     let contained = match (&entry.domain, domain) {
-        (IntegerDomain::Range { lower, upper }, IntegerDomain::Range { lower: assumed_lower, upper: assumed_upper }) => {
-            lower <= assumed_lower && assumed_upper <= upper
-        }
+        (
+            IntegerDomain::Range { lower, upper },
+            IntegerDomain::Range {
+                lower: assumed_lower,
+                upper: assumed_upper,
+            },
+        ) => lower <= assumed_lower && assumed_upper <= upper,
         (source, IntegerDomain::Values(values)) => {
             values.iter().all(|value| source.contains(*value))
         }
@@ -1503,7 +1507,11 @@ mod tests {
         );
         let error = validate_assumptions(&snapshot, &[range_with_gap])
             .expect_err("a range containing the missing value 1 must be rejected");
-        assert!(error.to_string().contains("not contained in the source domain"));
+        assert!(
+            error
+                .to_string()
+                .contains("not contained in the source domain")
+        );
     }
 
     #[test]

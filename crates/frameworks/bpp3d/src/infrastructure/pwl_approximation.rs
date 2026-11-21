@@ -204,6 +204,12 @@ impl PwlRadiusSquaredApproximation {
         self.slopes.len()
     }
 
+    /// 按断点数量计算分段数，空断点返回 -1。
+    /// Compute the segment count from the breakpoint count, returning -1 when empty.
+    pub fn segment_count_from_breakpoint_count(breakpoint_count: usize) -> i128 {
+        breakpoint_count as i128 - 1
+    }
+
     /// 从半径区间构建 PWL 近似（兼容入口）/ Build PWL approximation from radius interval (compatibility entry)
     #[deprecated(note = "use try_from_radius_interval so invalid PWL input can be handled")]
     pub fn from_radius_interval(
@@ -748,6 +754,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pwl_segment_count_from_breakpoints_preserves_empty_and_large_counts() {
+        assert_eq!(
+            PwlRadiusSquaredApproximation::segment_count_from_breakpoint_count(0),
+            -1
+        );
+        assert_eq!(
+            PwlRadiusSquaredApproximation::segment_count_from_breakpoint_count(1),
+            0
+        );
+        assert_eq!(
+            PwlRadiusSquaredApproximation::segment_count_from_breakpoint_count(5),
+            4
+        );
+        assert_eq!(
+            PwlRadiusSquaredApproximation::segment_count_from_breakpoint_count(usize::MAX),
+            usize::MAX as i128 - 1,
+        );
+    }
+
+    #[test]
     fn pwl_uniform_approximation_for_r_squared() {
         let config = PwlRadiusApproximationConfig {
             max_segments: 4,
@@ -816,28 +842,26 @@ mod tests {
             max_segments: 0,
             ..PwlRadiusApproximationConfig::default()
         };
-        assert!(PwlRadiusSquaredApproximation::try_from_radius_interval(
-            1.0,
-            3.0,
-            &invalid_segments,
-        )
-        .is_err());
-        assert!(PwlRadiusSquaredApproximation::try_from_radius_interval(
-            f64::NAN,
-            3.0,
-            &PwlRadiusApproximationConfig::default(),
-        )
-        .is_err());
+        assert!(
+            PwlRadiusSquaredApproximation::try_from_radius_interval(1.0, 3.0, &invalid_segments,)
+                .is_err()
+        );
+        assert!(
+            PwlRadiusSquaredApproximation::try_from_radius_interval(
+                f64::NAN,
+                3.0,
+                &PwlRadiusApproximationConfig::default(),
+            )
+            .is_err()
+        );
         let invalid_tolerance = PwlRadiusApproximationConfig {
             relative_error_tolerance: -1.0,
             ..PwlRadiusApproximationConfig::default()
         };
-        assert!(PwlRadiusSquaredApproximation::try_from_radius_interval(
-            1.0,
-            3.0,
-            &invalid_tolerance,
-        )
-        .is_err());
+        assert!(
+            PwlRadiusSquaredApproximation::try_from_radius_interval(1.0, 3.0, &invalid_tolerance,)
+                .is_err()
+        );
         for (r_min, r_max) in [(0.0, 3.0), (3.0, 1.0), (1.0, 1.0), (1.0, f64::INFINITY)] {
             assert!(
                 PwlRadiusSquaredApproximation::try_from_radius_interval(
@@ -873,10 +897,12 @@ mod tests {
             PwlRadiusSquaredApproximation::try_from_radius_interval(1.0, 9.0, &error_driven)
                 .unwrap();
         assert!(approximation.num_segments() <= 3);
-        assert!(approximation
-            .breakpoints
-            .windows(2)
-            .all(|window| window[0] < window[1]));
+        assert!(
+            approximation
+                .breakpoints
+                .windows(2)
+                .all(|window| window[0] < window[1])
+        );
         assert_eq!(approximation.breakpoints, vec![1.0, 3.0, 5.0, 9.0]);
     }
 
@@ -941,10 +967,12 @@ mod tests {
 
         assert_eq!(approximation.num_segments(), 2);
         assert!(approximation.max_relative_error <= 1.0);
-        assert!(approximation
-            .breakpoints
-            .windows(2)
-            .all(|window| window[1] > window[0]));
+        assert!(
+            approximation
+                .breakpoints
+                .windows(2)
+                .all(|window| window[1] > window[0])
+        );
     }
 
     #[test]

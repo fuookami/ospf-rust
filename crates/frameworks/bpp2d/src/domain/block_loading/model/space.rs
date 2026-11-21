@@ -8,9 +8,9 @@
 use std::collections::BTreeMap;
 
 use ospf_rust_framework_geometry2d::{
-    Placement2, PackingShape2, quantity_greater_or_equal, quantity_less_or_equal,
-    quantity_is_non_positive, quantity_is_positive, quantity_multiply, quantity_zero_of,
-    quantity_sum, quantity_plus_safe, quantity_minus_safe,
+    PackingShape2, Placement2, quantity_greater_or_equal, quantity_is_non_positive,
+    quantity_is_positive, quantity_less_or_equal, quantity_minus_safe, quantity_multiply,
+    quantity_plus_safe, quantity_sum, quantity_zero_of,
 };
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::concept::UnitTrait;
@@ -45,7 +45,12 @@ where
         width: Quantity<V, U>,
         height: Quantity<V, U>,
     ) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     /// 区域面积 / Region area
@@ -147,7 +152,11 @@ where
     U: UnitTrait + CTUnit + Clone,
 {
     /// 创建块 / Create a block
-    pub fn new(space: Space2<V, U>, placements: Vec<Placement2<V, U>>, source: impl Into<String>) -> Self {
+    pub fn new(
+        space: Space2<V, U>,
+        placements: Vec<Placement2<V, U>>,
+        source: impl Into<String>,
+    ) -> Self {
         Self {
             space,
             placements,
@@ -199,10 +208,7 @@ where
 /// 使用闭区间：贴边属于在内，与「相切不算重叠」并不冲突。
 /// Uses closed intervals: touching the boundary counts as inside, which does not conflict with
 /// "tangency is not overlap".
-pub fn placement_inside_space<V, U>(
-    placement: &Placement2<V, U>,
-    space: &Space2<V, U>,
-) -> bool
+pub fn placement_inside_space<V, U>(placement: &Placement2<V, U>, space: &Space2<V, U>) -> bool
 where
     V: ospf_rust_math::algebra::concept::Field + Clone + PartialOrd + num_traits::Float,
     U: UnitTrait + CTUnit + Clone,

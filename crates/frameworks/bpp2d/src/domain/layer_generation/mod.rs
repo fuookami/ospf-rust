@@ -92,7 +92,13 @@ impl LayerGenerationContext {
         U: UnitTrait + CTUnit + Clone,
     {
         let selected = select_generators(generators, request);
-        generate_selected(request, selected.into_iter().map(|generator| generator.as_ref()).collect())
+        generate_selected(
+            request,
+            selected
+                .into_iter()
+                .map(|generator| generator.as_ref())
+                .collect(),
+        )
     }
 
     /// 严格使用调用方给出的生成器链，不按生成器名字推断形状能力。
@@ -109,7 +115,13 @@ impl LayerGenerationContext {
         V: ospf_rust_math::algebra::concept::Field + Clone + PartialOrd + num_traits::Float,
         U: UnitTrait + CTUnit + Clone,
     {
-        generate_selected(request, generators.iter().map(|generator| generator.as_ref()).collect())
+        generate_selected(
+            request,
+            generators
+                .iter()
+                .map(|generator| generator.as_ref())
+                .collect(),
+        )
     }
 }
 

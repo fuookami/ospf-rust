@@ -1,11 +1,11 @@
 //! 恢复模型模块 / Recovery model module
 
-use std::error::Error;
-use std::fmt::{Display, Formatter};
-use time::OffsetDateTime;
 use super::aircraft::Aircraft;
 use super::airport::Route;
 use super::flight_task::FlightTaskImpl;
+use std::error::Error;
+use std::fmt::{Display, Formatter};
+use time::OffsetDateTime;
 
 /// 恢复记录的结构错误，不表示优化模型不可行。 / Structural recovery errors, distinct from model infeasibility.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,23 +52,38 @@ impl FlightTaskRecovery {
         if time.0 >= time.1 {
             return Err(RecoveryError::InvalidTime(original.plan.id.clone()));
         }
-        Ok(Self { original, aircraft, route, time })
+        Ok(Self {
+            original,
+            aircraft,
+            route,
+            time,
+        })
     }
 
     /// 未改写的原任务 / Unmodified original task.
-    pub fn original(&self) -> &FlightTaskImpl { &self.original }
+    pub fn original(&self) -> &FlightTaskImpl {
+        &self.original
+    }
 
     /// 实际执行飞机 / Actual executor aircraft.
-    pub fn aircraft(&self) -> &Aircraft { &self.aircraft }
+    pub fn aircraft(&self) -> &Aircraft {
+        &self.aircraft
+    }
 
     /// 实际恢复航线 / Actual recovery route.
-    pub fn route(&self) -> &Route { &self.route }
+    pub fn route(&self) -> &Route {
+        &self.route
+    }
 
     /// 实际活动开始和结束时间 / Actual activity start and end times.
-    pub fn time(&self) -> (OffsetDateTime, OffsetDateTime) { self.time }
+    pub fn time(&self) -> (OffsetDateTime, OffsetDateTime) {
+        self.time
+    }
 
     /// 是否消耗飞行小时和循环 / Whether flight hours and cycles are consumed.
-    pub fn is_flight(&self) -> bool { self.original.task_type.category.is_flight_type() }
+    pub fn is_flight(&self) -> bool {
+        self.original.task_type.category.is_flight_type()
+    }
 }
 
 /// 恢复航班任务键 / Recovery flight task key (对齐 Kotlin RecoveryFlightTaskKey)

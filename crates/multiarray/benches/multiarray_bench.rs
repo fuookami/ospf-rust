@@ -9,8 +9,10 @@
 //! 1. 编译时维度 vs 运行时维度
 //! 2. 行优先 vs 列优先存储顺序
 
+use criterion::{
+    BatchSize, BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main,
+};
 use ospf_rust_base::collection_traits::Iter;
-use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use ospf_rust_multiarray::*;
 
 // ============================================================================
@@ -398,42 +400,57 @@ fn bench_index_calculation_benchmark(c: &mut Criterion) {
 fn bench_from_list_order(c: &mut Criterion) {
     let mut group = c.benchmark_group("from_list_order");
     for size in [16, 128] {
-        let values = (0..size * (size + 1)).map(|value| value as f64).collect::<Vec<_>>();
+        let values = (0..size * (size + 1))
+            .map(|value| value as f64)
+            .collect::<Vec<_>>();
         group.throughput(Throughput::Elements(values.len() as u64));
         for (name, storage_order, access_order) in [
-            ("row_matching", StorageOrder::RowMajor, AccessOrder::RowMajor),
-            ("column_matching", StorageOrder::ColumnMajor, AccessOrder::ColumnMajor),
-            ("row_to_column", StorageOrder::ColumnMajor, AccessOrder::RowMajor),
+            (
+                "row_matching",
+                StorageOrder::RowMajor,
+                AccessOrder::RowMajor,
+            ),
+            (
+                "column_matching",
+                StorageOrder::ColumnMajor,
+                AccessOrder::ColumnMajor,
+            ),
+            (
+                "row_to_column",
+                StorageOrder::ColumnMajor,
+                AccessOrder::RowMajor,
+            ),
         ] {
             let shape = Shape::<2, StorageOrder>::new_with_order([size, size + 1], storage_order);
-            group.bench_with_input(
-                BenchmarkId::new(name, size),
-                &size,
-                |b, _| {
-                    b.iter_batched(
-                        || (shape.clone(), values.clone()),
-                        |(shape, values)| black_box(MultiArrayBuilder::from_list_with_order(
+            group.bench_with_input(BenchmarkId::new(name, size), &size, |b, _| {
+                b.iter_batched(
+                    || (shape.clone(), values.clone()),
+                    |(shape, values)| {
+                        black_box(MultiArrayBuilder::from_list_with_order(
                             shape,
                             values,
                             access_order,
-                        )),
-                        BatchSize::SmallInput,
-                    );
-                },
-            );
+                        ))
+                    },
+                    BatchSize::SmallInput,
+                );
+            });
         }
-        let shape: DynShape = DynShape::new_with_order(vec![size, size + 1], StorageOrder::ColumnMajor);
+        let shape: DynShape =
+            DynShape::new_with_order(vec![size, size + 1], StorageOrder::ColumnMajor);
         group.bench_with_input(
             BenchmarkId::new("dynamic_column_matching", size),
             &size,
             |b, _| {
                 b.iter_batched(
                     || (shape.clone(), values.clone()),
-                    |(shape, values)| black_box(MultiArrayBuilder::from_list_with_order(
-                        shape,
-                        values,
-                        AccessOrder::ColumnMajor,
-                    )),
+                    |(shape, values)| {
+                        black_box(MultiArrayBuilder::from_list_with_order(
+                            shape,
+                            values,
+                            AccessOrder::ColumnMajor,
+                        ))
+                    },
                     BatchSize::SmallInput,
                 );
             },

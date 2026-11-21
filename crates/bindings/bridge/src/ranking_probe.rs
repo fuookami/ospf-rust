@@ -32,15 +32,15 @@
 //! points**.
 
 use ospf_rust_core::model::callback::Solution;
+use ospf_rust_core::variable::VariableId;
 use ospf_rust_core_plugin_heuristic::heuristic::individual::Individual;
 use ospf_rust_core_plugin_heuristic::heuristic::model::{ObjectiveModel, VariableModel};
 use ospf_rust_core_plugin_heuristic::heuristic::operator::ranking::{
     IdentityRanking, ObjectiveRanking, Ranking, ReversedObjectiveRanking,
 };
-use ospf_rust_core::variable::VariableId;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 use std::cmp::Ordering;
+use ts_rs::TS;
 
 use crate::{BridgeError, Result};
 
@@ -102,18 +102,36 @@ struct ProbeModel {
 }
 
 impl VariableModel<f64> for ProbeModel {
-    fn num_variables(&self) -> usize { 0 }
-    fn variable_order(&self) -> Vec<VariableId> { Vec::new() }
-    fn lower_bound(&self, _index: usize) -> Option<f64> { None }
-    fn upper_bound(&self, _index: usize) -> Option<f64> { None }
-    fn coerce_in(&self, _index: usize, value: f64) -> f64 { value }
-    fn initial_solutions(&self, _amount: usize) -> Vec<Solution<f64>> { Vec::new() }
-    fn constraint_satisfied(&self, _solution: &Solution<f64>) -> Option<bool> { Some(true) }
+    fn num_variables(&self) -> usize {
+        0
+    }
+    fn variable_order(&self) -> Vec<VariableId> {
+        Vec::new()
+    }
+    fn lower_bound(&self, _index: usize) -> Option<f64> {
+        None
+    }
+    fn upper_bound(&self, _index: usize) -> Option<f64> {
+        None
+    }
+    fn coerce_in(&self, _index: usize, value: f64) -> f64 {
+        value
+    }
+    fn initial_solutions(&self, _amount: usize) -> Vec<Solution<f64>> {
+        Vec::new()
+    }
+    fn constraint_satisfied(&self, _solution: &Solution<f64>) -> Option<bool> {
+        Some(true)
+    }
 }
 
 impl ObjectiveModel<(u32, f64), f64> for ProbeModel {
-    fn default_objective(&self) -> Option<(u32, f64)> { None }
-    fn objective(&self, _solution: &Solution<f64>) -> Option<(u32, f64)> { None }
+    fn default_objective(&self) -> Option<(u32, f64)> {
+        None
+    }
+    fn objective(&self, _solution: &Solution<f64>) -> Option<(u32, f64)> {
+        None
+    }
 
     fn compare_objective(&self, lhs: &(u32, f64), rhs: &(u32, f64)) -> Option<Ordering> {
         lhs.1.partial_cmp(&rhs.1)
@@ -124,7 +142,13 @@ impl ObjectiveModel<(u32, f64), f64> for ProbeModel {
             // 反过来：排序算子会照抄成降序。 / Reversed: the ranking operator copies it into a descending list.
             "reverse" => (0..entries.len()).rev().collect(),
             // 重复第一个下标。 / Repeat the first index.
-            "duplicate" => if entries.is_empty() { Vec::new() } else { vec![0, 0] },
+            "duplicate" => {
+                if entries.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![0, 0]
+                }
+            }
             // 丢掉所有下标。 / Drop every index.
             "drop" => Vec::new(),
             // 越界下标。 / An out-of-range index.
@@ -141,42 +165,75 @@ impl ObjectiveModel<(u32, f64), f64> for ProbeModel {
 
 /// 造一批个体；目标值带上原始下标。 / Build the individuals, tagging each objective with its original index.
 fn individuals(fitnesses: &[f64]) -> Vec<Individual<(u32, f64), f64>> {
-    fitnesses.iter().enumerate().map(|(index, fitness)| Individual::new(Solution::new(),
-        (u32::try_from(index).unwrap_or(u32::MAX), *fitness))).collect()
+    fitnesses
+        .iter()
+        .enumerate()
+        .map(|(index, fitness)| {
+            Individual::new(
+                Solution::new(),
+                (u32::try_from(index).unwrap_or(u32::MAX), *fitness),
+            )
+        })
+        .collect()
 }
 
 /// 把排好的列表转成读面。 / Turn a ranked list into the readable face.
 fn rows(entries: &[Individual<(u32, f64), f64>]) -> Vec<RankingItemRow> {
-    entries.iter().map(|entry| RankingItemRow { index: entry.fitness.0,
-        fitness: entry.fitness.1 }).collect()
+    entries
+        .iter()
+        .map(|entry| RankingItemRow {
+            index: entry.fitness.0,
+            fitness: entry.fitness.1,
+        })
+        .collect()
 }
 
 /// 跑三路排序（`ObjectiveRanking` 的 panic 被兜住）。 / Run all three, catching the `ObjectiveRanking` panic.
-fn rank_all(fitnesses: &[f64], mode: &'static str)
-    -> (Vec<RankingItemRow>, Vec<RankingItemRow>, Vec<RankingItemRow>, bool)
-{
+fn rank_all(
+    fitnesses: &[f64],
+    mode: &'static str,
+) -> (
+    Vec<RankingItemRow>,
+    Vec<RankingItemRow>,
+    Vec<RankingItemRow>,
+    bool,
+) {
     let model = ProbeModel { mode };
     let entries = individuals(fitnesses);
     let objective = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         ObjectiveRanking.rank(&model, &entries)
-    })).ok();
+    }))
+    .ok();
     let reversed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         ReversedObjectiveRanking.rank(&model, &entries)
-    })).ok().map(|ranked| rows(&ranked)).unwrap_or_default();
+    }))
+    .ok()
+    .map(|ranked| rows(&ranked))
+    .unwrap_or_default();
     let identity = rows(&IdentityRanking.rank(&model, &entries));
     let panicked = objective.is_none();
-    (objective.map(|ranked| rows(&ranked)).unwrap_or_default(), reversed, identity, panicked)
+    (
+        objective.map(|ranked| rows(&ranked)).unwrap_or_default(),
+        reversed,
+        identity,
+        panicked,
+    )
 }
 
 /// 走一遍排序探针。非法输入是**错误**。 / Walk the ranking probe.
 pub fn verify_ranking(request: &RankingProbeRequest) -> Result<RankingProbeReport> {
     if request.fitnesses.len() > 32 {
-        return Err(BridgeError::new("InvalidInput",
-            "ranking probe failed validation: at most 32 individuals are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "ranking probe failed validation: at most 32 individuals are accepted",
+        ));
     }
     if request.fitnesses.iter().any(|fitness| !fitness.is_finite()) {
-        return Err(BridgeError::new("InvalidInput", "ranking probe failed validation: \
-            non-finite fitness cannot cross the boundary"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "ranking probe failed validation: \
+            non-finite fitness cannot cross the boundary",
+        ));
     }
     let mode: &'static str = match request.rank_mode.as_deref().unwrap_or("default") {
         "default" => "default",
@@ -184,28 +241,35 @@ pub fn verify_ranking(request: &RankingProbeRequest) -> Result<RankingProbeRepor
         "duplicate" => "duplicate",
         "drop" => "drop",
         "out_of_range" | "outOfRange" => "out_of_range",
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "ranking probe failed validation: unknown rank mode `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("ranking probe failed validation: unknown rank mode `{other}`"),
+            ));
+        }
     };
     let findings = canonical_findings();
     let (objective, reversed, identity, objective_panicked) = rank_all(&request.fitnesses, mode);
     Ok(RankingProbeReport {
-        input: individuals(&request.fitnesses).iter().map(|entry| RankingItemRow {
-            index: entry.fitness.0, fitness: entry.fitness.1 }).collect(),
+        input: individuals(&request.fitnesses)
+            .iter()
+            .map(|entry| RankingItemRow {
+                index: entry.fitness.0,
+                fitness: entry.fitness.1,
+            })
+            .collect(),
         objective,
         reversed,
         identity,
         objective_panicked,
-        objective_ranking_delegates_to_the_model:
-            findings.objective_ranking_delegates_to_the_model,
+        objective_ranking_delegates_to_the_model: findings.objective_ranking_delegates_to_the_model,
         reversed_ranking_flips_the_tie_blocks: findings.reversed_ranking_flips_the_tie_blocks,
         the_default_rank_indices_is_stable: findings.the_default_rank_indices_is_stable,
         a_duplicate_index_is_cloned_twice: findings.a_duplicate_index_is_cloned_twice,
         an_out_of_range_index_panics: findings.an_out_of_range_index_panics,
-        identity_ranking_never_touches_the_model:
-            findings.identity_ranking_never_touches_the_model,
-        ranking_returns_clones_and_leaves_the_input_untouched:
-            findings.ranking_returns_clones_and_leaves_the_input_untouched,
+        identity_ranking_never_touches_the_model: findings.identity_ranking_never_touches_the_model,
+        ranking_returns_clones_and_leaves_the_input_untouched: findings
+            .ranking_returns_clones_and_leaves_the_input_untouched,
         empty_and_single_inputs_are_fixed_points: findings.empty_and_single_inputs_are_fixed_points,
     })
 }
@@ -231,7 +295,7 @@ fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         // 1) `ObjectiveRanking` 只委托 `rank_indices`。 / It only delegates to `rank_indices`.
         let objective_ranking_delegates_to_the_model = {
-            // 模型把下标反过来 → 输出降序，而适应度是升序的 `[1, 2, 3]`。 
+            // 模型把下标反过来 → 输出降序，而适应度是升序的 `[1, 2, 3]`。
             // The model reverses the indices, so the output is descending even though the fitness values ascend.
             let (objective, _, _, panicked) = rank_all(&[1.0, 2.0, 3.0], "reverse");
             !panicked && objective.iter().map(|row| row.index).collect::<Vec<_>>()
@@ -242,7 +306,7 @@ fn canonical_findings() -> &'static Findings {
         };
         // 2) `ReversedObjectiveRanking` 倒的是并列块。 / It flips the tie blocks.
         let reversed_ranking_flips_the_tie_blocks = {
-            // 并列的三条：升序保持 `[0, 1, 2]`，反向却是 `[2, 1, 0]` —— **顺序被倒过来**。 
+            // 并列的三条：升序保持 `[0, 1, 2]`，反向却是 `[2, 1, 0]` —— **顺序被倒过来**。
             // Three tied entries: ascending keeps `[0, 1, 2]` while the reversed variant emits `[2, 1, 0]`, which is the
             // tie block flipped.
             let (objective, reversed, _, _) = rank_all(&[5.0, 5.0, 5.0], "default");
@@ -260,17 +324,18 @@ fn canonical_findings() -> &'static Findings {
         };
         // 3) 默认实现是稳定排序。 / The default is a stable sort.
         let the_default_rank_indices_is_stable = {
-            // 混合并列：`[0(1), 1(9), 2(1), 3(9)]` → 升序按值、并列保序。 
+            // 混合并列：`[0(1), 1(9), 2(1), 3(9)]` → 升序按值、并列保序。
             // A mix: ascending by value with ties keeping the input order.
             let (objective, _, _, _) = rank_all(&[1.0, 9.0, 1.0, 9.0], "default");
-            objective.iter().map(|row| row.index).collect::<Vec<_>>() == vec![0, 2, 1, 3]
-                && { let (tied, _, _, _) = rank_all(&[4.0, 4.0, 4.0, 4.0], "default");
-                    tied.iter().map(|row| row.index).collect::<Vec<_>>() == vec![0, 1, 2, 3] }
+            objective.iter().map(|row| row.index).collect::<Vec<_>>() == vec![0, 2, 1, 3] && {
+                let (tied, _, _, _) = rank_all(&[4.0, 4.0, 4.0, 4.0], "default");
+                tied.iter().map(|row| row.index).collect::<Vec<_>>() == vec![0, 1, 2, 3]
+            }
         };
         // 4) 重复下标会被克隆两次。 / A duplicate index is cloned twice.
         let a_duplicate_index_is_cloned_twice = {
             let (objective, reversed, _, panicked) = rank_all(&[7.0, 8.0], "duplicate");
-            // 输出两条都是同一个原始个体——**长度不必等于输入长度**。 
+            // 输出两条都是同一个原始个体——**长度不必等于输入长度**。
             // Both rows are the same original individual, so the output length need not match the input length.
             !panicked && objective.len() == 2
                 && objective.iter().all(|row| row.index == 0 && row.fitness == 7.0)
@@ -310,10 +375,14 @@ fn canonical_findings() -> &'static Findings {
         // 8) 空与单元素是不动点。 / Empty and single inputs are fixed points.
         let empty_and_single_inputs_are_fixed_points = {
             let (objective, reversed, identity, panicked) = rank_all(&[], "default");
-            objective.is_empty() && reversed.is_empty() && identity.is_empty() && !panicked
-                && { let (objective, reversed, identity, _) = rank_all(&[42.0], "default");
-                    objective.len() == 1 && reversed.len() == 1 && identity.len() == 1
-                        && objective[0].index == 0 && objective[0].fitness == 42.0 }
+            objective.is_empty() && reversed.is_empty() && identity.is_empty() && !panicked && {
+                let (objective, reversed, identity, _) = rank_all(&[42.0], "default");
+                objective.len() == 1
+                    && reversed.len() == 1
+                    && identity.len() == 1
+                    && objective[0].index == 0
+                    && objective[0].fitness == 42.0
+            }
         };
         Findings {
             objective_ranking_delegates_to_the_model,
@@ -333,7 +402,10 @@ mod tests {
     use super::*;
 
     fn request() -> RankingProbeRequest {
-        RankingProbeRequest { fitnesses: vec![3.0, 1.0, 2.0], rank_mode: None }
+        RankingProbeRequest {
+            fitnesses: vec![3.0, 1.0, 2.0],
+            rank_mode: None,
+        }
     }
 
     fn indices(rows: &[RankingItemRow]) -> Vec<u32> {
@@ -362,9 +434,12 @@ mod tests {
 
     #[test]
     fn a_reversing_model_turns_the_ascending_ranking_descending() {
-        let report = verify_ranking(&RankingProbeRequest { fitnesses: vec![1.0, 2.0, 3.0],
-            rank_mode: Some("reverse".to_owned()) }).unwrap();
-        // 适应度升序，输出却是降序——排序算子一个比较都没做。 
+        let report = verify_ranking(&RankingProbeRequest {
+            fitnesses: vec![1.0, 2.0, 3.0],
+            rank_mode: Some("reverse".to_owned()),
+        })
+        .unwrap();
+        // 适应度升序，输出却是降序——排序算子一个比较都没做。
         // The fitness values ascend yet the output descends: the operator itself compared nothing.
         assert_eq!(indices(&report.objective), vec![2, 1, 0]);
         assert_eq!(report.objective[0].fitness, 3.0);
@@ -372,16 +447,22 @@ mod tests {
 
     #[test]
     fn ties_keep_the_input_order_but_the_reversed_variant_flips_them() {
-        let report = verify_ranking(&RankingProbeRequest { fitnesses: vec![5.0, 5.0, 5.0],
-            rank_mode: None }).unwrap();
+        let report = verify_ranking(&RankingProbeRequest {
+            fitnesses: vec![5.0, 5.0, 5.0],
+            rank_mode: None,
+        })
+        .unwrap();
         assert_eq!(indices(&report.objective), vec![0, 1, 2]);
         assert_eq!(indices(&report.reversed), vec![2, 1, 0]);
     }
 
     #[test]
     fn a_duplicate_index_shows_up_twice() {
-        let report = verify_ranking(&RankingProbeRequest { fitnesses: vec![7.0, 8.0],
-            rank_mode: Some("duplicate".to_owned()) }).unwrap();
+        let report = verify_ranking(&RankingProbeRequest {
+            fitnesses: vec![7.0, 8.0],
+            rank_mode: Some("duplicate".to_owned()),
+        })
+        .unwrap();
         assert_eq!(report.objective.len(), 2);
         assert!(report.objective.iter().all(|row| row.index == 0));
         assert!(report.reversed.iter().all(|row| row.index == 0));
@@ -389,8 +470,11 @@ mod tests {
 
     #[test]
     fn an_out_of_range_index_panics_the_objective_path_only() {
-        let report = verify_ranking(&RankingProbeRequest { fitnesses: vec![1.0, 2.0],
-            rank_mode: Some("outOfRange".to_owned()) }).unwrap();
+        let report = verify_ranking(&RankingProbeRequest {
+            fitnesses: vec![1.0, 2.0],
+            rank_mode: Some("outOfRange".to_owned()),
+        })
+        .unwrap();
         assert!(report.objective_panicked);
         assert!(report.objective.is_empty());
         assert!(report.reversed.is_empty());
@@ -400,14 +484,33 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_ranking(&RankingProbeRequest { fitnesses: (0..33).map(f64::from)
-            .collect(), rank_mode: None }).unwrap_err().message
-            .contains("at most 32 individuals"));
-        assert!(verify_ranking(&RankingProbeRequest { fitnesses: vec![f64::INFINITY],
-            rank_mode: None }).unwrap_err().message.contains("non-finite fitness"));
-        assert!(verify_ranking(&RankingProbeRequest { fitnesses: vec![1.0],
-            rank_mode: Some("nope".to_owned()) }).unwrap_err().message
-            .contains("unknown rank mode"));
+        assert!(
+            verify_ranking(&RankingProbeRequest {
+                fitnesses: (0..33).map(f64::from).collect(),
+                rank_mode: None
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 32 individuals")
+        );
+        assert!(
+            verify_ranking(&RankingProbeRequest {
+                fitnesses: vec![f64::INFINITY],
+                rank_mode: None
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite fitness")
+        );
+        assert!(
+            verify_ranking(&RankingProbeRequest {
+                fitnesses: vec![1.0],
+                rank_mode: Some("nope".to_owned())
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown rank mode")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -417,7 +520,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"objectivePanicked\""), "{json}");
         assert!(json.contains("\"theDefaultRankIndicesIsStable\""), "{json}");
-        assert!(json.contains("\"reversedRankingFlipsTheTieBlocks\""), "{json}");
+        assert!(
+            json.contains("\"reversedRankingFlipsTheTieBlocks\""),
+            "{json}"
+        );
         assert!(!json.contains("objective_panicked"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

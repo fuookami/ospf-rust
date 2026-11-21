@@ -12,7 +12,7 @@ pub use circle_grid_generator::{
     CircleGridGenerator, CircleGridLayout, CircleGridMode, translate_placements,
 };
 pub use generators::{
-    BlaLayerGenerator, BlockGlobalLayerGenerator, BlockLocalLayerGenerator, CircleGridLayerGenerator,
-    HistoryLayerGenerator, MixedShapeLayerGenerator, PatternLayerGenerator, SpaceSplitLayerGenerator,
-    initial_space_of, layer_of,
+    BlaLayerGenerator, BlockGlobalLayerGenerator, BlockLocalLayerGenerator,
+    CircleGridLayerGenerator, HistoryLayerGenerator, MixedShapeLayerGenerator,
+    PatternLayerGenerator, SpaceSplitLayerGenerator, initial_space_of, layer_of,
 };

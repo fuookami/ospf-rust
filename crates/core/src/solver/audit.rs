@@ -42,7 +42,8 @@ pub struct LinearModelMapping {
 /// This check runs before any solver row/column mapping so malformed sparse indices cannot reach
 /// direct indexing in a backend binding.
 pub fn validate_linear_model_for_backend(model: &LinearTriadModel) -> Result<()> {
-    validate_linear_parts_for_backend(&model.basic, &model.c, "linear")
+    validate_linear_parts_for_backend(&model.basic, &model.c, "linear")?;
+    validate_finite_value(model.objective_constant, "linear objective constant")
 }
 
 /// 校验 native backend 使用的二次模型结构 / Validate quadratic model structure before native backend use.
@@ -303,6 +304,10 @@ pub fn linear_model_mapping(model: &LinearTriadModel) -> Result<LinearModelMappi
             &[
                 &model.basic.name,
                 &format!("{:?}", model.objective_category),
+                &format!(
+                    "{:016x}",
+                    normalized_f64_identity_bits(model.objective_constant)
+                ),
             ],
         ),
     };
@@ -316,6 +321,7 @@ pub fn quadratic_model_mapping(model: &QuadraticTetradModel) -> Result<LinearMod
     let linear = LinearTriadModel {
         basic: model.basic.linear.clone(),
         c: model.c.clone(),
+        objective_constant: 0.0,
         objective_category: model.objective_category,
     };
     let mut mapping = linear_model_mapping(&linear)?;
@@ -462,6 +468,7 @@ pub fn attach_linear_model_mapping(
 ) -> Result<SolveReport<f64>> {
     let mapping = linear_model_mapping(model)?;
     report.model_mapping = Some(mapping.clone());
+    attach_stable_solution_values(&mut report, &mapping)?;
     attach_farkas_evidence(&mut report, &mapping);
     report.validate()?;
     Ok(report)
@@ -486,6 +493,7 @@ pub fn attach_linear_solution_audit(
 ) -> Result<SolveReport<f64>> {
     let mapping = linear_model_mapping(model)?;
     report.model_mapping = Some(mapping.clone());
+    attach_stable_solution_values(&mut report, &mapping)?;
     attach_farkas_evidence(&mut report, &mapping);
     if let Some(solution) = report.solution.as_ref()
         && !solution.values.is_empty()
@@ -510,6 +518,62 @@ pub fn attach_linear_solution_audit(
     }
     report.validate()?;
     Ok(report)
+}
+
+/// 用完整 solver 向量补齐稳定解映射 / Materialize stable values from the complete solver vector.
+fn attach_stable_solution_values(
+    report: &mut SolveReport<f64>,
+    mapping: &LinearModelMapping,
+) -> Result<()> {
+    let Some(solution) = report.solution.as_mut() else {
+        return Ok(());
+    };
+    if solution.stable_values.is_empty() && !solution.values.is_empty() {
+        if solution.values.len() != mapping.variables_by_column.len() {
+            return Err(audit_error(
+                "solver solution vector does not match the model mapping",
+            ));
+        }
+        if solution.values.iter().any(|value| !value.is_finite()) {
+            return Err(audit_error(
+                "solver solution vector contains a non-finite value",
+            ));
+        }
+        solution.stable_values = mapping
+            .variables_by_column
+            .iter()
+            .cloned()
+            .zip(solution.values.iter().copied())
+            .collect();
+    }
+    if !solution.stable_values.is_empty()
+        && (solution.stable_values.len() != mapping.variables_by_column.len()
+            || mapping
+                .variables_by_column
+                .iter()
+                .any(|id| !solution.stable_values.contains_key(id))
+            || solution
+                .stable_values
+                .values()
+                .any(|value| !value.is_finite()))
+    {
+        return Err(audit_error(
+            "stable solution values do not exactly cover the model mapping",
+        ));
+    }
+    if !solution.stable_values.is_empty() && !solution.values.is_empty() {
+        if solution.values.len() != mapping.variables_by_column.len()
+            || solution.values.iter().copied().ne(mapping
+                .variables_by_column
+                .iter()
+                .filter_map(|id| solution.stable_values.get(id).copied()))
+        {
+            return Err(audit_error(
+                "stable solution values differ from the solver-column vector",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn attach_farkas_evidence(report: &mut SolveReport<f64>, mapping: &LinearModelMapping) {
@@ -583,6 +647,11 @@ pub fn stable_element_id(kind: &str, parts: &[&str]) -> String {
     value
 }
 
+/// 生成与模型指纹一致的 f64 身份位；正负零归一为零。 / Build fingerprint-compatible f64 identity bits, normalizing signed zero.
+pub fn normalized_f64_identity_bits(value: f64) -> u64 {
+    if value == 0.0 { 0 } else { value.to_bits() }
+}
+
 fn audit_error(message: &str) -> CoreError {
     CoreError::Solver(SolverError::ContractViolation(format!(
         "invalid solver model audit: {}",
@@ -599,6 +668,7 @@ mod tests {
         BasicLinearTriadModel, BasicQuadraticTetradModel, QuadraticTetradModel, SparseMatrix,
         SparseVector,
     };
+    use crate::solver::report::{SolveProof, SolveReport, SolveSolution, SolveStatistics};
 
     fn model() -> LinearTriadModel {
         let mut basic = BasicLinearTriadModel::new("audit");
@@ -640,6 +710,82 @@ mod tests {
             Some(&mapping.variables_by_column[0])
         );
         assert_eq!(mapping.solver_row(&mapping.constraints_by_row[0]), Some(0));
+    }
+
+    #[test]
+    fn objective_identity_normalizes_signed_zero_and_tracks_nonzero_constants() {
+        let mut model = model();
+        model.objective_constant = 0.0;
+        let positive_zero = linear_model_mapping(&model).unwrap().objective_id;
+        model.objective_constant = -0.0;
+        assert_eq!(
+            linear_model_mapping(&model).unwrap().objective_id,
+            positive_zero
+        );
+        model.objective_constant = 5.0;
+        let nonzero = linear_model_mapping(&model).unwrap().objective_id;
+        assert_ne!(nonzero, positive_zero);
+        model.objective_constant = -5.0;
+        assert_ne!(linear_model_mapping(&model).unwrap().objective_id, nonzero);
+    }
+
+    #[test]
+    fn model_mapping_materializes_and_validates_complete_stable_values() {
+        let model = model();
+        let report = SolveReport::builder(
+            ProblemStatus::Feasible,
+            crate::solver::TerminationReason::Completed,
+        )
+        .solution(SolveSolution {
+            value: None,
+            values: vec![1.0, 2.0],
+            stable_values: BTreeMap::new(),
+            objective: Some(4.0),
+            objective_value: Some(4.0),
+            dual_solution: None,
+            quadratic_dual_solution: None,
+            pool: Vec::new(),
+        })
+        .proof(SolveProof::optimality())
+        .statistics(SolveStatistics {
+            best_bound_value: Some(4.0),
+            ..SolveStatistics::default()
+        })
+        .build()
+        .unwrap();
+        let report = attach_linear_model_mapping(report, &model).unwrap();
+        let stable = &report.solution.as_ref().unwrap().stable_values;
+        assert_eq!(stable.values().copied().collect::<Vec<_>>(), vec![1.0, 2.0]);
+
+        let mut invalid = report.clone();
+        invalid.solution.as_mut().unwrap().stable_values.pop_first();
+        assert!(
+            attach_stable_solution_values(&mut invalid, &linear_model_mapping(&model).unwrap())
+                .is_err()
+        );
+
+        let mut invalid = report.clone();
+        invalid.solution.as_mut().unwrap().values.push(3.0);
+        invalid.solution.as_mut().unwrap().stable_values.clear();
+        assert!(
+            attach_stable_solution_values(&mut invalid, &linear_model_mapping(&model).unwrap())
+                .is_err()
+        );
+
+        let mut invalid = report.clone();
+        let value = invalid
+            .solution
+            .as_mut()
+            .unwrap()
+            .stable_values
+            .first_entry()
+            .unwrap()
+            .into_mut();
+        *value = 3.0;
+        assert!(
+            attach_stable_solution_values(&mut invalid, &linear_model_mapping(&model).unwrap())
+                .is_err()
+        );
     }
 
     #[test]

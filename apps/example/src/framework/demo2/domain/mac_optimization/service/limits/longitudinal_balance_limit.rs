@@ -20,7 +20,11 @@ pub fn apply_longitudinal_balance_limits(
     let target = context.request.target_longitudinal_moment;
 
     let slack_idx = crate::framework::demo2::domain::shared::deviation::register(
-        model, &aggregation.long_moment, target, &format!("long_balance_slack_{}", mode_name(context.mode)))?;
+        model,
+        &aggregation.long_moment,
+        target,
+        &format!("long_balance_slack_{}", mode_name(context.mode)),
+    )?;
 
     // 最小化 long_balance_slack
     let obj = LinearObjectiveInput::minimize(&format!(

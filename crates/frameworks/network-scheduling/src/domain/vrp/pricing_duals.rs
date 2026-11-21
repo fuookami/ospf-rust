@@ -85,7 +85,9 @@ impl VrpShadowPriceMap {
     }
 
     /// 写入声明扩展行价格 / Set a declared extension-row price.
-    pub fn set_extension_dual(&mut self, id: String, value: f64) { self.extension.insert(id, value); }
+    pub fn set_extension_dual(&mut self, id: String, value: f64) {
+        self.extension.insert(id, value);
+    }
 
     /// 读取客户对偶 / Read a customer dual.
     pub fn customer_dual(&self, id: &CustomerId) -> f64 {
@@ -99,6 +101,7 @@ impl VrpShadowPriceMap {
 
     /// 输出不可变对偶快照 / Export an immutable dual snapshot.
     pub fn snapshot(&self, phase: PricingPhase) -> PricingDuals {
-        PricingDuals::new(phase, self.customer.clone(), self.fleet.clone()).with_extension_duals(self.extension.clone())
+        PricingDuals::new(phase, self.customer.clone(), self.fleet.clone())
+            .with_extension_duals(self.extension.clone())
     }
 }

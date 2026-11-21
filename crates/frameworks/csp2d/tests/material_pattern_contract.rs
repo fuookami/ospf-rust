@@ -9,9 +9,9 @@
 //! thresholds.
 
 use ospf_rust_framework_csp2d::domain::material::{
-    Costar2, CuttingPlan2, DemandMode2, DemandValue2, Material2, Material2Kind, Pattern2,
-    Product2, ProductDemand2, ProductDemands2, costar_id2, material_id2, pattern_id2, plan_id2,
-    product_id2, remnant_reaches,
+    Costar2, CuttingPlan2, DemandMode2, DemandValue2, Material2, Material2Kind, Pattern2, Product2,
+    ProductDemand2, ProductDemands2, costar_id2, material_id2, pattern_id2, plan_id2, product_id2,
+    remnant_reaches,
 };
 use ospf_rust_framework_csp2d::infrastructure::{
     CutLine2, CutOrientation2, CutTree2, CuttingProcess2, region2_of,
@@ -333,7 +333,10 @@ fn guillotine_with_cut_tree_validates() {
 /// 方案消耗面积与余料 / Plan consumption and remnant
 #[test]
 fn plan_consumption_and_waste() {
-    let plan = CuttingPlan2::new(plan_id2("plan-1"), pattern(sheet_material(10.0, 8.0), 10.0, 8.0));
+    let plan = CuttingPlan2::new(
+        plan_id2("plan-1"),
+        pattern(sheet_material(10.0, 8.0), 10.0, 8.0),
+    );
 
     assert!((plan.consumed_area().value - 80.0).abs() < 1e-9);
     assert!((plan.waste_area().value - 76.0).abs() < 1e-9);
@@ -362,7 +365,10 @@ fn coil_plan_reports_segment_height() {
 /// 方案身份键与校验 / Plan identity key and validation
 #[test]
 fn plan_identity_and_validation() {
-    let plan = CuttingPlan2::new(plan_id2("plan-1"), pattern(sheet_material(10.0, 8.0), 10.0, 8.0));
+    let plan = CuttingPlan2::new(
+        plan_id2("plan-1"),
+        pattern(sheet_material(10.0, 8.0), 10.0, 8.0),
+    );
 
     assert!(plan.validate(&meters(0.0)).is_ok());
     assert!(plan.identity_key().contains("m1"));

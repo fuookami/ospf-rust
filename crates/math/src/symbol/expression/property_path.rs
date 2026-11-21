@@ -224,6 +224,84 @@ impl PropertyPath {
     }
 }
 
+/// 宿主属性路径访问协议。
+/// Host property-path access protocol.
+///
+/// Rust 控制路径顺序、尾切片迭代和字典/属性分支，宿主只执行首段索引、一次尾切片、
+/// 迭代器推进、绑定查找、容器分类、字典项访问或属性访问。
+/// Rust controls path order, tail-slice iteration, and the dictionary/attribute branch. The
+/// host performs only the root index, one tail slice, iterator advancement, binding lookup,
+/// container classification, item access, or attribute access.
+pub trait HostPropertyPathRuntime<P: ?Sized, T> {
+    /// 宿主访问错误。
+    /// Host access error.
+    type Error;
+
+    /// 宿主尾切片迭代器。
+    /// Host tail-slice iterator.
+    type Tail;
+
+    /// 按宿主协议索引路径首段。
+    /// Index the root path segment through the host protocol.
+    fn path_root(&mut self, path: &P) -> Result<T, Self::Error>;
+
+    /// 按宿主协议取得路径尾切片的迭代器。
+    /// Obtain the iterator for the path tail slice through the host protocol.
+    fn path_tail(&mut self, path: &P) -> Result<Self::Tail, Self::Error>;
+
+    /// 按宿主迭代协议推进尾切片。
+    /// Advance the tail slice through the host iteration protocol.
+    fn tail_next(&mut self, tail: &mut Self::Tail) -> Result<Option<T>, Self::Error>;
+
+    /// 按宿主协议从绑定中查找路径根段。
+    /// Look up the path root segment in bindings through the host protocol.
+    fn binding_get(&mut self, bindings: &T, key: &T) -> Result<T, Self::Error>;
+
+    /// 按宿主协议判断当前值是否为字典。
+    /// Determine whether the current value is a dictionary through the host protocol.
+    fn is_dictionary(&mut self, value: &T) -> Result<bool, Self::Error>;
+
+    /// 按宿主协议读取字典项。
+    /// Read a dictionary item through the host protocol.
+    fn dictionary_get(&mut self, value: &T, key: &T) -> Result<T, Self::Error>;
+
+    /// 按宿主协议读取对象属性。
+    /// Read an object attribute through the host protocol.
+    fn attribute_get(&mut self, value: &T, name: &T) -> Result<T, Self::Error>;
+}
+
+/// 沿宿主属性路径逐段访问嵌套值。
+/// Resolve a nested value through a host property path.
+///
+/// 空路径先请求宿主索引第零段，因此保留既有宿主 `IndexError`；首段从绑定读取后，
+/// 宿主执行一次 `path[1:]` 尾切片，Rust 再迭代该切片并逐段在字典项和对象属性之间
+/// 动态选择。
+/// An empty path first requests host index zero, preserving the existing host `IndexError`.
+/// After the root is read from bindings, the host performs one `path[1:]` tail slice. Rust
+/// iterates that slice and dynamically chooses dictionary item access or object attributes.
+pub fn evaluate_host_property_path<P, T, R>(
+    path: &P,
+    bindings: &T,
+    runtime: &mut R,
+) -> Result<T, R::Error>
+where
+    R: HostPropertyPathRuntime<P, T>,
+{
+    let root = runtime.path_root(path)?;
+    let mut current = runtime.binding_get(bindings, &root)?;
+
+    let mut tail = runtime.path_tail(path)?;
+    while let Some(key) = runtime.tail_next(&mut tail)? {
+        current = if runtime.is_dictionary(&current)? {
+            runtime.dictionary_get(&current, &key)?
+        } else {
+            runtime.attribute_get(&current, &key)?
+        };
+    }
+
+    Ok(current)
+}
+
 impl Display for PropertyPath {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.value)
@@ -494,6 +572,142 @@ mod tests {
         assert!(!PropertyPath::is_valid_identifier("na.me"));
     }
 
+    #[derive(Default)]
+    struct EvaluationRuntime {
+        events: Vec<String>,
+        dictionary: bool,
+    }
+
+    impl HostPropertyPathRuntime<Vec<String>, usize> for EvaluationRuntime {
+        type Error = &'static str;
+        type Tail = std::vec::IntoIter<usize>;
+
+        fn path_root(&mut self, path: &Vec<String>) -> Result<usize, Self::Error> {
+            self.events.push("path:0".to_string());
+            let value = path.first().ok_or("index out of range")?;
+            value.parse::<usize>().map_err(|_| "invalid path index")
+        }
+
+        fn path_tail(&mut self, path: &Vec<String>) -> Result<Self::Tail, Self::Error> {
+            self.events.push("path:tail".to_string());
+            path.iter()
+                .skip(1)
+                .map(|value| value.parse::<usize>().map_err(|_| "invalid path index"))
+                .collect::<Result<Vec<_>, _>>()
+                .map(Vec::into_iter)
+        }
+
+        fn tail_next(&mut self, tail: &mut Self::Tail) -> Result<Option<usize>, Self::Error> {
+            let value = tail.next();
+            self.events.push(match value {
+                Some(value) => format!("tail:{value}"),
+                None => "tail:end".to_string(),
+            });
+            Ok(value)
+        }
+
+        fn binding_get(&mut self, bindings: &usize, key: &usize) -> Result<usize, Self::Error> {
+            self.events.push(format!("binding:{key}"));
+            Ok(bindings + key)
+        }
+
+        fn is_dictionary(&mut self, value: &usize) -> Result<bool, Self::Error> {
+            self.events.push(format!("is_dict:{value}"));
+            Ok(self.dictionary)
+        }
+
+        fn dictionary_get(&mut self, value: &usize, key: &usize) -> Result<usize, Self::Error> {
+            self.events.push(format!("dict:{value}:{key}"));
+            Ok(value * 10 + key)
+        }
+
+        fn attribute_get(&mut self, value: &usize, name: &usize) -> Result<usize, Self::Error> {
+            self.events.push(format!("attr:{value}:{name}"));
+            Ok(value + name)
+        }
+    }
+
+    #[test]
+    fn host_property_path_evaluates_ordered_dictionary_segments() {
+        let path = vec!["2", "3", "4"]
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let mut runtime = EvaluationRuntime {
+            dictionary: true,
+            ..EvaluationRuntime::default()
+        };
+
+        let value = evaluate_host_property_path(&path, &5, &mut runtime).unwrap();
+
+        assert_eq!(value, 734);
+        assert_eq!(
+            runtime.events,
+            [
+                "path:0",
+                "binding:2",
+                "path:tail",
+                "tail:3",
+                "is_dict:7",
+                "dict:7:3",
+                "tail:4",
+                "is_dict:73",
+                "dict:73:4",
+                "tail:end",
+            ]
+        );
+    }
+
+    #[test]
+    fn host_property_path_selects_each_segment_from_the_current_value() {
+        let path = vec!["2", "3"]
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let mut runtime = EvaluationRuntime::default();
+
+        let value = evaluate_host_property_path(&path, &5, &mut runtime).unwrap();
+
+        assert_eq!(value, 10);
+        assert_eq!(
+            runtime.events,
+            [
+                "path:0",
+                "binding:2",
+                "path:tail",
+                "tail:3",
+                "is_dict:7",
+                "attr:7:3",
+                "tail:end",
+            ]
+        );
+    }
+
+    #[test]
+    fn host_property_path_empty_input_requests_index_zero_first() {
+        let mut runtime = EvaluationRuntime::default();
+
+        let path = Vec::<String>::new();
+        let result = evaluate_host_property_path(&path, &5, &mut runtime);
+
+        assert_eq!(result, Err("index out of range"));
+        assert_eq!(runtime.events, ["path:0"]);
+    }
+
+    #[test]
+    fn host_property_path_requests_tail_after_binding_lookup() {
+        let path = vec!["2".to_string()];
+        let mut runtime = EvaluationRuntime::default();
+
+        let value = evaluate_host_property_path(&path, &5, &mut runtime).unwrap();
+
+        assert_eq!(value, 7);
+        assert_eq!(
+            runtime.events,
+            ["path:0", "binding:2", "path:tail", "tail:end"]
+        );
+    }
+
     // ========================================================================
     // 路径结构 / Path structure
     // ========================================================================
@@ -610,7 +824,10 @@ mod tests {
         let left = PropertyPath::parse("user");
         let right = PropertyPath::parse("address.city");
 
-        assert_eq!(left.concat(&right), PropertyPath::parse("user.address.city"));
+        assert_eq!(
+            left.concat(&right),
+            PropertyPath::parse("user.address.city")
+        );
     }
 
     #[test]
@@ -628,7 +845,10 @@ mod tests {
     fn concat_segment_appends_one_level() {
         let path = PropertyPath::parse("user");
 
-        assert_eq!(path.concat_segment("name"), PropertyPath::parse("user.name"));
+        assert_eq!(
+            path.concat_segment("name"),
+            PropertyPath::parse("user.name")
+        );
         assert_eq!(
             path.concat_segment("address").concat_segment("city"),
             PropertyPath::parse("user.address.city")
@@ -671,7 +891,10 @@ mod tests {
 
     #[test]
     fn path_symbol_id_prefixes_the_path_value() {
-        assert_eq!(path_symbol_id(&PropertyPath::parse("user.age")), "path:user.age");
+        assert_eq!(
+            path_symbol_id(&PropertyPath::parse("user.age")),
+            "path:user.age"
+        );
         assert_eq!(path_symbol_id(&PropertyPath::EMPTY), "path:");
     }
 
@@ -762,6 +985,9 @@ mod tests {
             stable_path_symbol_hash(b"path:user.name"),
             stable_path_symbol_hash(b"path:user.age")
         );
-        assert_eq!(stable_path_symbol_hash(b""), 0xcbf29ce484222325_u64 as usize);
+        assert_eq!(
+            stable_path_symbol_hash(b""),
+            0xcbf29ce484222325_u64 as usize
+        );
     }
 }

@@ -46,62 +46,63 @@ where
         .iter()
         .enumerate()
         .flat_map(|(commodity_index, commodity)| {
-            graph.arcs.iter().enumerate()
+            graph
+                .arcs
+                .iter()
+                .enumerate()
                 .filter(move |(_, arc)| graph.is_allowed(commodity, &arc.id))
                 .map(move |(arc_index, arc)| {
-                (
-                    commodity_index,
-                    arc_index,
-                    commodity.commodity.clone(),
-                    arc.id.clone(),
-                    arc.from.clone(),
-                    arc.to.clone(),
-                )
+                    (
+                        commodity_index,
+                        arc_index,
+                        commodity.commodity.clone(),
+                        arc.id.clone(),
+                        arc.from.clone(),
+                        arc.to.clone(),
+                    )
+                })
+        })
+        .map(|(commodity_index, arc_index, commodity, arc, from, to)| {
+            let from_index = graph
+                .nodes
+                .iter()
+                .position(|node| node.id == from)
+                .ok_or_else(|| {
+                    NetworkSchedulingError::structure(format!(
+                        "弧 {} 的起点 {} 不存在 / arc {} references missing origin {}",
+                        arc, from, arc, from
+                    ))
+                })?;
+            let to_index = graph
+                .nodes
+                .iter()
+                .position(|node| node.id == to)
+                .ok_or_else(|| {
+                    NetworkSchedulingError::structure(format!(
+                        "弧 {} 的终点 {} 不存在 / arc {} references missing destination {}",
+                        arc, to, arc, to
+                    ))
+                })?;
+            let item = &graph.commodities[commodity_index];
+            let step = graph.step(item)?;
+            let consumption = graph.capacity_coefficient(item, &arc)?;
+            let cost = graph.cost_coefficient(item, &graph.arcs[arc_index])?;
+            let upper = graph.arcs[arc_index].capacity.upper.value.clone()
+                / (consumption.clone() * step.clone());
+            let max_flow = integral_upper_bound(&upper, &arc)?;
+            Ok(FlowOracleVariable {
+                commodity_index,
+                arc_index,
+                commodity,
+                arc,
+                from_index,
+                to_index,
+                cost,
+                step,
+                consumption,
+                max_flow,
             })
         })
-        .map(
-            |(commodity_index, arc_index, commodity, arc, from, to)| {
-                let from_index = graph
-                    .nodes
-                    .iter()
-                    .position(|node| node.id == from)
-                    .ok_or_else(|| {
-                        NetworkSchedulingError::structure(format!(
-                            "弧 {} 的起点 {} 不存在 / arc {} references missing origin {}",
-                            arc, from, arc, from
-                        ))
-                    })?;
-                let to_index = graph
-                    .nodes
-                    .iter()
-                    .position(|node| node.id == to)
-                    .ok_or_else(|| {
-                        NetworkSchedulingError::structure(format!(
-                            "弧 {} 的终点 {} 不存在 / arc {} references missing destination {}",
-                            arc, to, arc, to
-                        ))
-                    })?;
-                let item = &graph.commodities[commodity_index];
-                let step = graph.step(item)?;
-                let consumption = graph.capacity_coefficient(item, &arc)?;
-                let cost = graph.cost_coefficient(item, &graph.arcs[arc_index])?;
-                let upper = graph.arcs[arc_index].capacity.upper.value.clone()
-                    / (consumption.clone() * step.clone());
-                let max_flow = integral_upper_bound(&upper, &arc)?;
-                Ok(FlowOracleVariable {
-                    commodity_index,
-                    arc_index,
-                    commodity,
-                    arc,
-                    from_index,
-                    to_index,
-                    cost,
-                    step,
-                    consumption,
-                    max_flow,
-                })
-            },
-        )
         .collect::<Result<Vec<_>>>()?;
 
     let variable_count = variables.len();
@@ -217,7 +218,9 @@ where
         if !self.capacities_are_satisfied() || !self.resources_are_satisfied()? {
             return Ok(());
         }
-        let Some(penalty) = self.conservation_penalty() else { return Ok(()); };
+        let Some(penalty) = self.conservation_penalty() else {
+            return Ok(());
+        };
         let objective = self.objective.clone() + penalty;
 
         let is_better = self
@@ -234,10 +237,7 @@ where
             .zip(self.assignments.iter().copied())
             .map(|(variable, flow)| ((variable.commodity.clone(), variable.arc.clone()), flow))
             .collect();
-        self.best = Some(IntegralFlowOracleResult {
-            objective,
-            flows,
-        });
+        self.best = Some(IntegralFlowOracleResult { objective, flows });
         Ok(())
     }
 
@@ -252,11 +252,16 @@ where
         for resource in self.graph.resources() {
             let mut total = self.zero.clone();
             for (variable, amount) in self.variables.iter().zip(&self.flow_values) {
-                if let Some(usage) = resource.consumptions.get(&(variable.commodity.clone(), variable.arc.clone())) {
+                if let Some(usage) = resource
+                    .consumptions
+                    .get(&(variable.commodity.clone(), variable.arc.clone()))
+                {
                     total = total + usage.value.clone() * amount.clone();
                 }
             }
-            if !at_least(&total, &resource.capacity.lower.value) || !at_most(&total, &resource.capacity.upper.value) {
+            if !at_least(&total, &resource.capacity.lower.value)
+                || !at_most(&total, &resource.capacity.upper.value)
+            {
                 return Ok(false);
             }
         }
@@ -268,16 +273,26 @@ where
         for (commodity_index, commodity) in self.graph.commodities.iter().enumerate() {
             for (node_index, node) in self.graph.nodes.iter().enumerate() {
                 let actual = &self.node_balances[commodity_index][node_index];
-                let expected = commodity.balances.get(&node.id).map(|value| &value.value).unwrap_or(&self.zero);
-                if equal_values(actual, expected) { continue; }
+                let expected = commodity
+                    .balances
+                    .get(&node.id)
+                    .map(|value| &value.value)
+                    .unwrap_or(&self.zero);
+                if equal_values(actual, expected) {
+                    continue;
+                }
                 let slack = commodity.slacks.get(&node.id)?;
                 if actual < expected {
                     let spill = expected.clone() - actual.clone();
-                    if !at_most(&spill, &slack.spill_limit.value) { return None; }
+                    if !at_most(&spill, &slack.spill_limit.value) {
+                        return None;
+                    }
                     penalty = penalty + spill * slack.spill_cost.quantity.value.clone();
                 } else {
                     let shortage = actual.clone() - expected.clone();
-                    if !at_most(&shortage, &slack.shortage_limit.value) { return None; }
+                    if !at_most(&shortage, &slack.shortage_limit.value) {
+                        return None;
+                    }
                     penalty = penalty + shortage * slack.shortage_cost.quantity.value.clone();
                 }
             }
@@ -318,7 +333,7 @@ mod tests {
     #![allow(clippy::borrow_interior_mutable_const)]
 
     use super::solve_bounded_integral_min_cost_flow;
-    use crate::domain::flow::{FlowArc, FlowProblem, FlowNode, FlowUnits, FlowCommodity};
+    use crate::domain::flow::{FlowArc, FlowCommodity, FlowNode, FlowProblem, FlowUnits};
     use crate::domain::vrp::VrptwUnits;
     use crate::infrastructure::{CapacityBounds, NetworkCost};
     use ospf_rust_quantities::Quantity;

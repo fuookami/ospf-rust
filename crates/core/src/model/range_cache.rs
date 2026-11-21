@@ -268,8 +268,14 @@ mod tests {
     fn clear_drops_every_entry() {
         // 全量清理后必须回到空状态 / A full clear must return to the empty state.
         let mut context = context();
-        context.set(RangeCacheKey::from_symbol(1), VariableRange::bounded(0.0, 1.0));
-        context.set(RangeCacheKey::from_symbol(2), VariableRange::bounded(2.0, 3.0));
+        context.set(
+            RangeCacheKey::from_symbol(1),
+            VariableRange::bounded(0.0, 1.0),
+        );
+        context.set(
+            RangeCacheKey::from_symbol(2),
+            VariableRange::bounded(2.0, 3.0),
+        );
         assert!(!context.is_empty());
 
         context.clear();

@@ -30,22 +30,28 @@ fn semi_registers_two_bound_rows_with_result_and_indicator_helpers() {
         .mechanism_constraints(&symbol_to_index)
         .expect("semi rows should be constructible");
     assert_eq!(constraints.len(), 2);
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "semi_rows_semi_upper"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "semi_rows_semi_lower"));
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "semi_rows_semi_upper")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "semi_rows_semi_lower")
+    );
     let upper = constraints
         .iter()
         .find(|row| row.name == "semi_rows_semi_upper")
         .unwrap();
-    assert!(upper
-        .inequality
-        .polynomial
-        .monomials()
-        .iter()
-        .any(|monomial| (*monomial.coefficient() + 5.0).abs() < 1e-12));
+    assert!(
+        upper
+            .inequality
+            .polynomial
+            .monomials()
+            .iter()
+            .any(|monomial| (*monomial.coefficient() + 5.0).abs() < 1e-12)
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! 共享离散装载的普通求解编排。 / Ordinary solve orchestration for shared discrete loading.
 
-use std::time::{Duration, Instant};
+use crate::{DiscreteLoadingContext, DiscreteLoadingSolution};
 use ospf_rust_core::error::{ModelError, Result};
 use ospf_rust_core::model::intermediate::LinearTriadModel;
 use ospf_rust_core::model::{LinearModelValue, LinearObjectiveEvaluationFlt64, MetaModel};
@@ -8,15 +8,15 @@ use ospf_rust_core::solver::audit::linear_model_mapping;
 use ospf_rust_core::solver::fingerprint::linear_model_fingerprint;
 use ospf_rust_core::solver::{ProblemStatus, SolveHandle, SolveReport, TerminationReason};
 use ospf_rust_quantities::unit::UnitTrait;
-use crate::{DiscreteLoadingContext, DiscreteLoadingSolution};
+use std::time::{Duration, Instant};
 
-mod partition;
 mod benders;
 mod certification;
+mod partition;
 
-pub use partition::*;
 pub use benders::*;
 pub use certification::*;
+pub use partition::*;
 
 fn invalid(message: &str) -> ospf_rust_core::error::CoreError {
     ModelError::InvalidConstraint(format!("discrete loading solve: {message}")).into()
@@ -39,10 +39,14 @@ impl<U: UnitTrait> RegisteredDiscreteLoading<f64, U> {
     }
 
     /// 完整不可变源模型。 / Complete immutable source model.
-    pub fn model(&self) -> &MetaModel<f64> { &self.model }
+    pub fn model(&self) -> &MetaModel<f64> {
+        &self.model
+    }
 
     /// 完整领域 context。 / Complete domain context.
-    pub fn context(&self) -> &DiscreteLoadingContext<f64, U> { &self.context }
+    pub fn context(&self) -> &DiscreteLoadingContext<f64, U> {
+        &self.context
+    }
 }
 
 /// 总预算和同域复核容差。 / Total budget and same-domain validation tolerance.
@@ -55,7 +59,12 @@ pub struct DiscreteLoadingSolveOptions {
 }
 
 impl Default for DiscreteLoadingSolveOptions {
-    fn default() -> Self { Self { time_limit: Duration::from_secs(60), tolerance: 1e-7 } }
+    fn default() -> Self {
+        Self {
+            time_limit: Duration::from_secs(60),
+            tolerance: 1e-7,
+        }
+    }
 }
 
 /// 原报告与独立验证的领域方案；不会另造状态或证明系统。
@@ -90,30 +99,74 @@ impl DiscreteLoadingApplicationService {
         S: FnOnce(&LinearTriadModel, Duration, &SolveHandle) -> Result<SolveReport<f64>>,
     {
         let started = Instant::now();
-        if !options.tolerance.is_finite() || !(0.0..0.5).contains(&options.tolerance) { return Err(invalid("invalid tolerance")); }
-        let terminal = |reason| Ok(DiscreteLoadingSolveResult { report: SolveReport::builder(ProblemStatus::Unknown, reason).build()?,
-            registration: None, solution: None, objective: None });
-        if handle.is_cancelled() { return terminal(TerminationReason::Cancelled); }
-        if options.time_limit.is_zero() { return terminal(TerminationReason::TimeLimit); }
+        if !options.tolerance.is_finite() || !(0.0..0.5).contains(&options.tolerance) {
+            return Err(invalid("invalid tolerance"));
+        }
+        let terminal = |reason| {
+            Ok(DiscreteLoadingSolveResult {
+                report: SolveReport::builder(ProblemStatus::Unknown, reason).build()?,
+                registration: None,
+                solution: None,
+                objective: None,
+            })
+        };
+        if handle.is_cancelled() {
+            return terminal(TerminationReason::Cancelled);
+        }
+        if options.time_limit.is_zero() {
+            return terminal(TerminationReason::TimeLimit);
+        }
         let registration = factory()?;
-        let compilation = registration.model.linear_model_snapshot()?.compile_flt64()?;
+        let compilation = registration
+            .model
+            .linear_model_snapshot()?
+            .compile_flt64()?;
         let remaining = options.time_limit.saturating_sub(started.elapsed());
-        if handle.is_cancelled() { return terminal(TerminationReason::Cancelled); }
-        if remaining.is_zero() { return terminal(TerminationReason::TimeLimit); }
+        if handle.is_cancelled() {
+            return terminal(TerminationReason::Cancelled);
+        }
+        if remaining.is_zero() {
+            return terminal(TerminationReason::TimeLimit);
+        }
         let report = solve(&compilation.model, remaining, handle)?;
         report.validate()?;
         if report.model_mapping.as_ref() != Some(&linear_model_mapping(&compilation.model)?)
-            || report.fingerprints.model.as_ref() != Some(&linear_model_fingerprint(&compilation.model)?)
-        { return Err(invalid("report does not identify the actual compiled source model")); }
+            || report.fingerprints.model.as_ref()
+                != Some(&linear_model_fingerprint(&compilation.model)?)
+        {
+            return Err(invalid(
+                "report does not identify the actual compiled source model",
+            ));
+        }
         let mut solution = None;
         let mut objective = None;
         if let Some(incumbent) = &report.solution {
-            solution = Some(registration.context.extract_solution(&registration.model, &incumbent.values, &options.tolerance)?);
-            let evaluation = LinearObjectiveEvaluationFlt64::new(compilation.model.c.iter().copied().zip(incumbent.values.iter().copied()), compilation.objective_constant)?;
-            evaluation.validate_reported(incumbent.objective_value.or(incumbent.objective), options.tolerance.max(1e-7))?;
+            solution = Some(registration.context.extract_solution(
+                &registration.model,
+                &incumbent.values,
+                &options.tolerance,
+            )?);
+            let evaluation = LinearObjectiveEvaluationFlt64::new(
+                compilation
+                    .model
+                    .c
+                    .iter()
+                    .copied()
+                    .zip(incumbent.values.iter().copied()),
+                compilation.model.objective_constant,
+            )?;
+            evaluation.validate_total_reported(
+                incumbent.objective_value.or(incumbent.objective),
+                options.tolerance.max(1e-7),
+            )?;
             objective = Some(evaluation.total_value()?);
         }
-        Ok(DiscreteLoadingSolveResult { report, registration: Some(registration), solution, objective })
+        Ok(DiscreteLoadingSolveResult {
+            report,
+            registration: Some(registration),
+            solution,
+            objective,
+        })
     }
 }
 

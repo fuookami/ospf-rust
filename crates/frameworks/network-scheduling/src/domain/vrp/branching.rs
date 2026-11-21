@@ -542,7 +542,9 @@ mod tests {
             BTreeSet::new(),
             BTreeSet::from([resource_arc("v1", "a1", "c1", "c2")]),
         )
-        .expect_err("必选弧落在被禁节点必须被拒绝 / a required arc on a forbidden node must be rejected");
+        .expect_err(
+            "必选弧落在被禁节点必须被拒绝 / a required arc on a forbidden node must be rejected",
+        );
         assert_validation_error(&error, "必选弧资源同时被禁止");
     }
 

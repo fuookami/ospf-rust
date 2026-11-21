@@ -3,8 +3,8 @@
 //! 跟踪迭代次数、收敛状态、上下界和最优比率。
 //! Tracks iteration count, convergence status, bounds, and optimal rate.
 
-use std::time::{Duration, Instant};
 use ospf_rust_core::model::ObjectiveCategory;
+use std::time::{Duration, Instant};
 
 /// 列生成迭代状态 / Column generation iteration state
 ///
@@ -83,8 +83,16 @@ impl Iteration {
     pub fn reset_for_objective(&mut self, category: ObjectiveCategory) {
         *self = Self {
             objective_category: category,
-            best_lp_obj: if category.is_minimum() { f64::INFINITY } else { f64::NEG_INFINITY },
-            best_ip_obj: if category.is_minimum() { f64::INFINITY } else { f64::NEG_INFINITY },
+            best_lp_obj: if category.is_minimum() {
+                f64::INFINITY
+            } else {
+                f64::NEG_INFINITY
+            },
+            best_ip_obj: if category.is_minimum() {
+                f64::INFINITY
+            } else {
+                f64::NEG_INFINITY
+            },
             improvement_slow_step: self.improvement_slow_step,
             improvement_slow_threshold: self.improvement_slow_threshold,
             ..Self::new()
@@ -92,7 +100,12 @@ impl Iteration {
     }
 
     fn improves(&self, candidate: f64, current: f64) -> bool {
-        candidate.is_finite() && if self.objective_category.is_minimum() { candidate < current } else { candidate > current }
+        candidate.is_finite()
+            && if self.objective_category.is_minimum() {
+                candidate < current
+            } else {
+                candidate > current
+            }
     }
 
     /// 创建带自定义收敛参数的迭代状态 / Create iteration state with custom convergence parameters
@@ -116,7 +129,9 @@ impl Iteration {
     /// 返回 `true` 如果目标值有改进。
     /// Returns `true` if the objective value improved.
     pub fn record_lp(&mut self, lp_obj: f64) -> bool {
-        if !lp_obj.is_finite() { return false; }
+        if !lp_obj.is_finite() {
+            return false;
+        }
         self.lp_obj_history.push(lp_obj);
 
         if self.improves(lp_obj, self.best_lp_obj) {
@@ -136,7 +151,9 @@ impl Iteration {
     /// 返回 `true` 如果目标值有改进。
     /// Returns `true` if the objective value improved.
     pub fn record_ip(&mut self, ip_obj: f64) -> bool {
-        if !ip_obj.is_finite() { return false; }
+        if !ip_obj.is_finite() {
+            return false;
+        }
         self.ip_obj_history.push(ip_obj);
 
         if self.improves(ip_obj, self.best_ip_obj) {
@@ -185,7 +202,9 @@ impl Iteration {
     /// capped at 1.0. With upper bound, max(actual_rate, (upper - best) / upper).
     pub fn optimal_rate(&self) -> Option<f64> {
         let lower_bound = self.lower_bound?;
-        if !self.best_ip_obj.is_finite() { return None; }
+        if !self.best_ip_obj.is_finite() {
+            return None;
+        }
 
         let denominator = self.best_ip_obj + 1.0;
         if denominator.abs() < f64::EPSILON {
@@ -194,7 +213,9 @@ impl Iteration {
 
         let numerator = lower_bound + 1.0;
         let ratio = numerator / denominator;
-        if ratio < 0.0 || !ratio.is_finite() { return None; }
+        if ratio < 0.0 || !ratio.is_finite() {
+            return None;
+        }
         let actual_rate = ratio.sqrt().min(1.0);
 
         if let Some(upper) = self.upper_bound {
@@ -224,7 +245,9 @@ impl Iteration {
     /// 通常在首次 MILP 求解后设置。
     /// Typically set after the first MILP solve.
     pub fn set_upper_bound(&mut self, upper: f64) {
-        if !upper.is_finite() { return; }
+        if !upper.is_finite() {
+            return;
+        }
         match self.upper_bound {
             None => self.upper_bound = Some(upper),
             Some(current) => {
@@ -237,7 +260,9 @@ impl Iteration {
 
     /// 仅在 incumbent 已独立校验后按方向更新原始界，不作为定价证明。 / Update the directional primal bound only after independent incumbent validation; this is not pricing proof.
     pub fn record_incumbent_bound(&mut self, value: f64) {
-        if !value.is_finite() { return; }
+        if !value.is_finite() {
+            return;
+        }
         if self.objective_category.is_minimum() {
             self.set_upper_bound(value);
         } else {

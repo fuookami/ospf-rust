@@ -2,12 +2,12 @@
 //!
 //! 为共享装载决策注册航空派生量及目标。 / Register aviation derived values and objectives over shared loading decisions.
 
-use std::error::Error;
+use super::pipeline_mode::Demo2PipelineMode;
+use crate::framework::demo2::infrastructure::dto::Demo2Request;
 use ospf_rust_core::model::object::ObjectiveCategory;
 use ospf_rust_core::model::{ConstraintRelation, MetaModel};
 use ospf_rust_core::variable::{UContinuousVariableItem, VariableRange};
-use super::pipeline_mode::Demo2PipelineMode;
-use crate::framework::demo2::infrastructure::dto::Demo2Request;
+use std::error::Error;
 
 /// 变量注册结果 / Variable registration result
 ///
@@ -71,7 +71,10 @@ pub fn register_derived_variables(
             0.0,
             &format!("define_estimate_load_weight_{}", p),
         )?;
-        model.set_variable_range_by_index(index, VariableRange::bounded(0.0, request.positions[p].max_weight))?;
+        model.set_variable_range_by_index(
+            index,
+            VariableRange::bounded(0.0, request.positions[p].max_weight),
+        )?;
         estimate_load_weight_idx[p] = index;
     }
 
@@ -128,7 +131,9 @@ pub fn construct_objective(
             if let Some(column) = z {
                 objective[*column] = if mode == Demo2PipelineMode::WeightRecommendation {
                     request.weight_recommendation_objective.balance_priority
-                } else { 1.0 };
+                } else {
+                    1.0
+                };
             }
             model.set_linear_objective(objective, ObjectiveCategory::Minimum);
         }
@@ -143,9 +148,21 @@ mod tests {
 
     #[test]
     fn derived_variable_indices_are_valid_solver_columns() {
-        let registration = super::super::loading_context::Demo2LoadingContext::register(&Demo2Request::sample(), Demo2PipelineMode::FullLoad).unwrap();
+        let registration = super::super::loading_context::Demo2LoadingContext::register(
+            &Demo2Request::sample(),
+            Demo2PipelineMode::FullLoad,
+        )
+        .unwrap();
         let model = registration.model();
-        let triad = model.linear_model_snapshot().unwrap().compile_flt64().unwrap();
-        assert!(triad.model.A.rows.iter().all(|row| row.entries.iter().all(|(index, _)| *index < triad.model.num_variables())));
+        let triad = model
+            .linear_model_snapshot()
+            .unwrap()
+            .compile_flt64()
+            .unwrap();
+        assert!(triad.model.A.rows.iter().all(|row| {
+            row.entries
+                .iter()
+                .all(|(index, _)| *index < triad.model.num_variables())
+        }));
     }
 }

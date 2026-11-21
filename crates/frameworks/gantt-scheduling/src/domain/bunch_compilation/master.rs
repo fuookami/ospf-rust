@@ -1,15 +1,15 @@
 //! 受管任务束主问题组件，增删列共用同一注册路径。 / Managed bunch master component sharing registration across column additions and removals.
 
-use std::sync::Arc;
+use super::iterative::IterativeBunchCompilation;
+use crate::domain::common::ExecutorIdTrait;
+use crate::domain::task_compilation::adapter::next_gantt_symbol_id;
+use crate::{GanttError, GanttResult};
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::model::flatten::{Linear, LinearMonomial};
 use ospf_rust_core::model::mechanism::constraint::{ConstraintRelation, LinearInequality};
 use ospf_rust_core::model::mechanism::constraint_group::ConstraintGroup;
 use ospf_rust_core::model::object::SubObjective;
-use crate::domain::common::ExecutorIdTrait;
-use crate::domain::task_compilation::adapter::next_gantt_symbol_id;
-use crate::{GanttError, GanttResult};
-use super::iterative::IterativeBunchCompilation;
+use std::sync::Arc;
 
 /// 每个执行器可选择的任务束数量。 / Number of bunches selectable per executor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,11 +39,22 @@ pub(super) struct BunchMaster {
 impl BunchMaster {
     pub(super) fn new(configuration: BunchMasterConfiguration, tasks: usize) -> GanttResult<Self> {
         if configuration.cancellation_costs.len() != tasks
-            || configuration.cancellation_costs.iter().flatten().any(|cost| !cost.is_finite())
+            || configuration
+                .cancellation_costs
+                .iter()
+                .flatten()
+                .any(|cost| !cost.is_finite())
         {
-            return Err(GanttError::Calculation { message: "任务取消费用数量或数值无效 / invalid cancellation cost count or value".into() });
+            return Err(GanttError::Calculation {
+                message: "任务取消费用数量或数值无效 / invalid cancellation cost count or value"
+                    .into(),
+            });
         }
-        Ok(Self { configuration, group: None, objective_name: String::new() })
+        Ok(Self {
+            configuration,
+            group: None,
+            objective_name: String::new(),
+        })
     }
 
     pub(super) fn refresh<I>(
@@ -65,7 +76,11 @@ impl BunchMaster {
                     }
                 }
             }
-            let group = self.group.clone().ok_or_else(|| ospf_rust_core::error::ModelError::ConstraintConflict("missing bunch master group".into()))?;
+            let group = self.group.clone().ok_or_else(|| {
+                ospf_rust_core::error::ModelError::ConstraintConflict(
+                    "missing bunch master group".into(),
+                )
+            })?;
             model.remove_constraints_by_group_id(group.id);
             for (task, terms) in compilation.task_compilation_terms.iter().enumerate() {
                 model.add_inequality_with_metadata(
@@ -77,7 +92,12 @@ impl BunchMaster {
                     None,
                 )?;
             }
-            for (executor, terms) in compilation.base.executor_ids.iter().zip(&compilation.executor_compilation_terms) {
+            for (executor, terms) in compilation
+                .base
+                .executor_ids
+                .iter()
+                .zip(&compilation.executor_compilation_terms)
+            {
                 let relation = match self.configuration.executor_selection {
                     BunchExecutorSelection::AtMostOne => ConstraintRelation::LessEqual,
                     BunchExecutorSelection::ExactlyOne => ConstraintRelation::Equal,
@@ -92,18 +112,35 @@ impl BunchMaster {
                 )?;
             }
             let mut terms = compilation.cost_terms.clone();
-            terms.extend(self.configuration.cancellation_costs.iter().enumerate().filter_map(|(task, cost)| {
-                cost.map(|cost| (compilation.base.y_indices[task], cost))
-            }));
-            model.replace_sub_objective(&self.objective_name, SubObjective::minimize(polynomial(&terms), &self.objective_name));
+            terms.extend(
+                self.configuration
+                    .cancellation_costs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(task, cost)| {
+                        cost.map(|cost| (compilation.base.y_indices[task], cost))
+                    }),
+            );
+            model.replace_sub_objective(
+                &self.objective_name,
+                SubObjective::minimize(polynomial(&terms), &self.objective_name),
+            );
             ospf_rust_core::error::Result::Ok(())
         })();
-        result.map_err(|error| GanttError::Calculation { message: format!("任务束主问题注册失败 / failed to refresh bunch master: {error}") })
+        result.map_err(|error| GanttError::Calculation {
+            message: format!("任务束主问题注册失败 / failed to refresh bunch master: {error}"),
+        })
     }
 }
 
 fn polynomial(terms: &[(usize, f64)]) -> Linear<f64> {
-    Linear::new(terms.iter().map(|&(index, coefficient)| LinearMonomial::new(coefficient, index)).collect(), 0.0)
+    Linear::new(
+        terms
+            .iter()
+            .map(|&(index, coefficient)| LinearMonomial::new(coefficient, index))
+            .collect(),
+        0.0,
+    )
 }
 
 #[cfg(test)]

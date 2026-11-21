@@ -287,7 +287,11 @@ where
         let arcs = arcs
             .into_iter()
             .map(|mut arc| {
-                validate_linear_units([&arc.capacity.lower.unit, &arc.capacity.upper.unit, &arc.cost.quantity.unit])?;
+                validate_linear_units([
+                    &arc.capacity.lower.unit,
+                    &arc.capacity.upper.unit,
+                    &arc.cost.quantity.unit,
+                ])?;
                 let lower = arc
                     .capacity
                     .lower
@@ -340,9 +344,15 @@ where
                     .collect::<Result<HashMap<_, _>>>()?;
                 if let Some(step) = &mut commodity.integer_step {
                     validate_linear_units([&step.unit])?;
-                    *step = step.to_unit(&unit).map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
+                    *step = step.to_unit(&unit).map_err(|error| {
+                        NetworkSchedulingError::Conversion {
+                            message: error.to_string(),
+                        }
+                    })?;
                     if adapter.to_solver(&step.value)? <= 0.0 {
-                        return Err(NetworkSchedulingError::validation("整数步长必须为正 / integer step must be positive"));
+                        return Err(NetworkSchedulingError::validation(
+                            "整数步长必须为正 / integer step must be positive",
+                        ));
                     }
                 }
                 let cost_unit = (&total_cost_unit / &unit).build();
@@ -350,29 +360,51 @@ where
                 for slack in commodity.slacks.values_mut() {
                     for limit in [&mut slack.spill_limit, &mut slack.shortage_limit] {
                         validate_linear_units([&limit.unit])?;
-                        *limit = limit.to_unit(&unit).map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
+                        *limit = limit.to_unit(&unit).map_err(|error| {
+                            NetworkSchedulingError::Conversion {
+                                message: error.to_string(),
+                            }
+                        })?;
                         if adapter.to_solver(&limit.value)? < 0.0 {
-                            return Err(NetworkSchedulingError::validation("松弛上界不能为负 / slack upper bound cannot be negative"));
+                            return Err(NetworkSchedulingError::validation(
+                                "松弛上界不能为负 / slack upper bound cannot be negative",
+                            ));
                         }
                     }
                     for cost in [&mut slack.spill_cost, &mut slack.shortage_cost] {
                         validate_linear_units([&cost.quantity.unit])?;
-                        cost.quantity = cost.quantity.to_unit(&cost_unit).map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
+                        cost.quantity = cost.quantity.to_unit(&cost_unit).map_err(|error| {
+                            NetworkSchedulingError::Conversion {
+                                message: error.to_string(),
+                            }
+                        })?;
                         if adapter.to_solver(&cost.quantity.value)? < 0.0 {
-                            return Err(NetworkSchedulingError::validation("松弛费用不能为负 / slack cost cannot be negative"));
+                            return Err(NetworkSchedulingError::validation(
+                                "松弛费用不能为负 / slack cost cannot be negative",
+                            ));
                         }
                     }
                 }
                 for cost in commodity.costs.values_mut() {
                     validate_linear_units([&cost.quantity.unit])?;
-                    cost.quantity = cost.quantity.to_unit(&cost_unit).map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
+                    cost.quantity = cost.quantity.to_unit(&cost_unit).map_err(|error| {
+                        NetworkSchedulingError::Conversion {
+                            message: error.to_string(),
+                        }
+                    })?;
                     adapter.to_solver(&cost.quantity.value)?;
                 }
                 for consumption in commodity.capacity_consumption.values_mut() {
                     validate_linear_units([&consumption.unit])?;
-                    *consumption = consumption.to_unit(&consumption_unit).map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
+                    *consumption = consumption.to_unit(&consumption_unit).map_err(|error| {
+                        NetworkSchedulingError::Conversion {
+                            message: error.to_string(),
+                        }
+                    })?;
                     if adapter.to_solver(&consumption.value)? <= 0.0 {
-                        return Err(NetworkSchedulingError::validation("弧容量用量必须为正 / arc capacity consumption must be positive"));
+                        return Err(NetworkSchedulingError::validation(
+                            "弧容量用量必须为正 / arc capacity consumption must be positive",
+                        ));
                     }
                 }
                 commodity.unit = Some(unit);
@@ -424,23 +456,30 @@ where
                 )));
             }
             for node in commodity.balances.keys() {
-                    if !node_indices.contains_key(node) {
-                        return Err(NetworkSchedulingError::structure(format!(
-                            "商品 {} 引用了不存在的节点 {} / commodity {} references missing node {}",
-                            commodity.commodity, node, commodity.commodity, node
-                        )));
-                    }
+                if !node_indices.contains_key(node) {
+                    return Err(NetworkSchedulingError::structure(format!(
+                        "商品 {} 引用了不存在的节点 {} / commodity {} references missing node {}",
+                        commodity.commodity, node, commodity.commodity, node
+                    )));
+                }
             }
             for node in commodity.slacks.keys() {
                 if !node_indices.contains_key(node) {
-                    return Err(NetworkSchedulingError::structure("松弛引用了未知节点 / slack references an unknown node"));
+                    return Err(NetworkSchedulingError::structure(
+                        "松弛引用了未知节点 / slack references an unknown node",
+                    ));
                 }
             }
-            for arc in commodity.costs.keys().chain(commodity.capacity_consumption.keys())
+            for arc in commodity
+                .costs
+                .keys()
+                .chain(commodity.capacity_consumption.keys())
                 .chain(commodity.allowed_arcs.iter().flatten())
             {
                 if !arc_indices.contains_key(arc) {
-                    return Err(NetworkSchedulingError::structure("商品引用了未知弧 / commodity references an unknown arc"));
+                    return Err(NetworkSchedulingError::structure(
+                        "商品引用了未知弧 / commodity references an unknown arc",
+                    ));
                 }
             }
         }
@@ -456,7 +495,11 @@ where
             resources: Vec::new(),
         };
         for commodity in problem.commodities() {
-            for arc in problem.arcs().iter().filter(|arc| problem.is_allowed(commodity, &arc.id)) {
+            for arc in problem
+                .arcs()
+                .iter()
+                .filter(|arc| problem.is_allowed(commodity, &arc.id))
+            {
                 problem.capacity_coefficient(commodity, &arc.id)?;
                 problem.cost_coefficient(commodity, arc)?;
             }
@@ -465,19 +508,29 @@ where
     }
 
     /// 节点快照 / Node snapshot.
-    pub fn nodes(&self) -> &[FlowNode] { &self.nodes }
+    pub fn nodes(&self) -> &[FlowNode] {
+        &self.nodes
+    }
 
     /// 弧快照 / Arc snapshot.
-    pub fn arcs(&self) -> &[FlowArc<V>] { &self.arcs }
+    pub fn arcs(&self) -> &[FlowArc<V>] {
+        &self.arcs
+    }
 
     /// 商品快照 / Commodity snapshot.
-    pub fn commodities(&self) -> &[FlowCommodity<V>] { &self.commodities }
+    pub fn commodities(&self) -> &[FlowCommodity<V>] {
+        &self.commodities
+    }
 
     /// 默认单位口径 / Default unit contract.
-    pub fn units(&self) -> &FlowUnits { &self.units }
+    pub fn units(&self) -> &FlowUnits {
+        &self.units
+    }
 
     /// 共享资源行 / Shared resource rows.
-    pub fn resources(&self) -> &[FlowResource<V>] { &self.resources }
+    pub fn resources(&self) -> &[FlowResource<V>] {
+        &self.resources
+    }
 
     /// 消费问题快照并附加资源，所有转换在建模前完成。 / Consume the snapshot and attach resources, converting everything before modeling.
     pub fn with_resources(mut self, resources: Vec<FlowResource<V>>) -> Result<Self> {
@@ -486,28 +539,49 @@ where
         let mut normalized = Vec::new();
         for mut resource in resources {
             if resource.id.is_empty() || !ids.insert(resource.id.clone()) {
-                return Err(NetworkSchedulingError::validation("资源 ID 为空或重复 / empty or duplicate resource ID"));
+                return Err(NetworkSchedulingError::validation(
+                    "资源 ID 为空或重复 / empty or duplicate resource ID",
+                ));
             }
             validate_linear_units([&resource.capacity.lower.unit, &resource.capacity.upper.unit])?;
             let unit = resource.capacity.lower.unit.clone();
-            resource.capacity.upper = resource.capacity.upper.to_unit(&unit)
-                .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
+            resource.capacity.upper = resource.capacity.upper.to_unit(&unit).map_err(|error| {
+                NetworkSchedulingError::Conversion {
+                    message: error.to_string(),
+                }
+            })?;
             let lower = adapter.to_solver(&resource.capacity.lower.value)?;
             let upper = adapter.to_solver(&resource.capacity.upper.value)?;
             if lower < 0.0 || upper < lower {
-                return Err(NetworkSchedulingError::validation("资源容量非法 / invalid resource capacity"));
+                return Err(NetworkSchedulingError::validation(
+                    "资源容量非法 / invalid resource capacity",
+                ));
             }
             for ((commodity_id, arc), amount) in &mut resource.consumptions {
-                let commodity = self.commodities.iter().find(|item| &item.commodity == commodity_id)
-                    .ok_or_else(|| NetworkSchedulingError::structure("资源引用未知商品 / resource references unknown commodity"))?;
+                let commodity = self
+                    .commodities
+                    .iter()
+                    .find(|item| &item.commodity == commodity_id)
+                    .ok_or_else(|| {
+                        NetworkSchedulingError::structure(
+                            "资源引用未知商品 / resource references unknown commodity",
+                        )
+                    })?;
                 if self.arc(arc).is_none() {
-                    return Err(NetworkSchedulingError::structure("资源引用未知弧 / resource references unknown arc"));
+                    return Err(NetworkSchedulingError::structure(
+                        "资源引用未知弧 / resource references unknown arc",
+                    ));
                 }
                 validate_linear_units([&amount.unit])?;
-                *amount = amount.to_unit(&(&unit / self.commodity_unit(commodity)).build())
-                    .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
+                *amount = amount
+                    .to_unit(&(&unit / self.commodity_unit(commodity)).build())
+                    .map_err(|error| NetworkSchedulingError::Conversion {
+                        message: error.to_string(),
+                    })?;
                 if adapter.to_solver(&amount.value)? < 0.0 {
-                    return Err(NetworkSchedulingError::validation("资源用量不能为负 / resource usage cannot be negative"));
+                    return Err(NetworkSchedulingError::validation(
+                        "资源用量不能为负 / resource usage cannot be negative",
+                    ));
                 }
             }
             normalized.push(resource);
@@ -522,33 +596,57 @@ where
         let adapter = NetworkSchedulingSolverValueAdapter::<V>::default();
         for capacity in capacities {
             if self.node(&capacity.node).is_none() {
-                return Err(NetworkSchedulingError::structure("处理能力引用未知节点 / processing capacity references unknown node"));
+                return Err(NetworkSchedulingError::structure(
+                    "处理能力引用未知节点 / processing capacity references unknown node",
+                ));
             }
             validate_linear_units([&capacity.capacity.lower.unit, &capacity.capacity.upper.unit])?;
             for commodity in capacity.consumptions.keys() {
-                if !self.commodities.iter().any(|item| &item.commodity == commodity) {
-                    return Err(NetworkSchedulingError::structure("处理能力引用未知商品 / processing capacity references unknown commodity"));
+                if !self
+                    .commodities
+                    .iter()
+                    .any(|item| &item.commodity == commodity)
+                {
+                    return Err(NetworkSchedulingError::structure(
+                        "处理能力引用未知商品 / processing capacity references unknown commodity",
+                    ));
                 }
             }
             let mut terms = HashMap::new();
             for commodity in &self.commodities {
-                for arc in self.arcs.iter().filter(|arc| self.is_allowed(commodity, &arc.id) && match capacity.direction {
-                    FlowThroughput::Incoming => arc.to == capacity.node,
-                    FlowThroughput::Outgoing => arc.from == capacity.node,
+                for arc in self.arcs.iter().filter(|arc| {
+                    self.is_allowed(commodity, &arc.id)
+                        && match capacity.direction {
+                            FlowThroughput::Incoming => arc.to == capacity.node,
+                            FlowThroughput::Outgoing => arc.from == capacity.node,
+                        }
                 }) {
-                    let unit = (&capacity.capacity.lower.unit / self.commodity_unit(commodity)).build();
-                    let usage = if let Some(usage) = capacity.consumptions.get(&commodity.commodity) {
+                    let unit =
+                        (&capacity.capacity.lower.unit / self.commodity_unit(commodity)).build();
+                    let usage = if let Some(usage) = capacity.consumptions.get(&commodity.commodity)
+                    {
                         usage.clone()
                     } else {
-                        let one = Quantity::new(adapter.from_solver(1.0)?, self.commodity_unit(commodity).clone());
-                        let value = one.to_unit(&capacity.capacity.lower.unit)
-                            .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?.value;
+                        let one = Quantity::new(
+                            adapter.from_solver(1.0)?,
+                            self.commodity_unit(commodity).clone(),
+                        );
+                        let value = one
+                            .to_unit(&capacity.capacity.lower.unit)
+                            .map_err(|error| NetworkSchedulingError::Conversion {
+                                message: error.to_string(),
+                            })?
+                            .value;
                         Quantity::new(value, unit)
                     };
                     terms.insert((commodity.commodity.clone(), arc.id.clone()), usage);
                 }
             }
-            resources.push(FlowResource { id: capacity.id, capacity: capacity.capacity, consumptions: terms });
+            resources.push(FlowResource {
+                id: capacity.id,
+                capacity: capacity.capacity,
+                consumptions: terms,
+            });
         }
         self.with_resources(resources)
     }
@@ -560,31 +658,56 @@ where
 
     /// 商品是否允许使用弧 / Whether the commodity may use an arc.
     pub fn is_allowed(&self, commodity: &FlowCommodity<V>, arc: &NetworkArcId) -> bool {
-        commodity.allowed_arcs.as_ref().is_none_or(|allowed| allowed.contains(arc))
+        commodity
+            .allowed_arcs
+            .as_ref()
+            .is_none_or(|allowed| allowed.contains(arc))
     }
 
     pub(super) fn step(&self, commodity: &FlowCommodity<V>) -> Result<V> {
-        commodity.integer_step.as_ref().map(|step| Ok(step.value.clone())).unwrap_or_else(||
-            V::from_f64_with_policy(1.0, SolveValueConversionPolicy::AllowRounding)
-                .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() }))
+        commodity
+            .integer_step
+            .as_ref()
+            .map(|step| Ok(step.value.clone()))
+            .unwrap_or_else(|| {
+                V::from_f64_with_policy(1.0, SolveValueConversionPolicy::AllowRounding).map_err(
+                    |error| NetworkSchedulingError::Conversion {
+                        message: error.to_string(),
+                    },
+                )
+            })
     }
 
-    pub(super) fn capacity_coefficient(&self, commodity: &FlowCommodity<V>, arc: &NetworkArcId) -> Result<V> {
+    pub(super) fn capacity_coefficient(
+        &self,
+        commodity: &FlowCommodity<V>,
+        arc: &NetworkArcId,
+    ) -> Result<V> {
         if let Some(consumption) = commodity.capacity_consumption.get(arc) {
             return Ok(consumption.value.clone());
         }
         let one = NetworkSchedulingSolverValueAdapter::<V>::default().from_solver(1.0)?;
-        Quantity::new(one, self.commodity_unit(commodity).clone()).to_unit(&self.units.flow_unit)
+        Quantity::new(one, self.commodity_unit(commodity).clone())
+            .to_unit(&self.units.flow_unit)
             .map(|quantity| quantity.value)
-            .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })
+            .map_err(|error| NetworkSchedulingError::Conversion {
+                message: error.to_string(),
+            })
     }
 
-    pub(super) fn cost_coefficient(&self, commodity: &FlowCommodity<V>, arc: &FlowArc<V>) -> Result<V> {
+    pub(super) fn cost_coefficient(
+        &self,
+        commodity: &FlowCommodity<V>,
+        arc: &FlowArc<V>,
+    ) -> Result<V> {
         let cost = commodity.costs.get(&arc.id).unwrap_or(&arc.cost);
         let total = (&self.units.cost_unit * &self.units.flow_unit).build();
-        cost.quantity.to_unit(&(&total / self.commodity_unit(commodity)).build())
+        cost.quantity
+            .to_unit(&(&total / self.commodity_unit(commodity)).build())
             .map(|quantity| quantity.value)
-            .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })
+            .map_err(|error| NetworkSchedulingError::Conversion {
+                message: error.to_string(),
+            })
     }
 
     /// 获取节点 / Get a node.

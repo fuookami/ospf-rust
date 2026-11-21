@@ -33,9 +33,10 @@ mod standalone;
 
 pub use branch_node_solver::{BranchNodeSolver, BranchNodeSolverConfig, LinearProgrammingSolver};
 pub use standalone::{
-    AllocationApplicationService, FlowApplicationService, GeneralizedFlowApplicationService, NetworkApplicationContext,
-    NetworkApplicationService, NetworkDesignApplicationService, NetworkResilienceApplicationService,
-    NetworkStructureApplicationService, PathCompilationApplicationService,
+    AllocationApplicationService, FlowApplicationService, GeneralizedFlowApplicationService,
+    NetworkApplicationContext, NetworkApplicationService, NetworkDesignApplicationService,
+    NetworkResilienceApplicationService, NetworkStructureApplicationService,
+    PathCompilationApplicationService,
 };
 
 /// 不可变分支决策 / Immutable branching decision.

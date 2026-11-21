@@ -121,15 +121,31 @@ const MAX_BINDINGS: usize = 64;
 fn binding(spec: &BindingLiteral) -> Result<MasterVariableBinding> {
     let id = StableVariableId(spec.id.clone());
     match spec.kind.as_deref().unwrap_or("binary") {
-        "binary" => Ok(MasterVariableBinding { id, domain: MasterVariableDomain::Binary }),
-        "integer" => Ok(MasterVariableBinding { id,
+        "binary" => Ok(MasterVariableBinding {
+            id,
+            domain: MasterVariableDomain::Binary,
+        }),
+        "integer" => Ok(MasterVariableBinding {
+            id,
             domain: MasterVariableDomain::Integer {
-                lower: spec.lower.ok_or_else(|| BridgeError::new("InvalidInput",
-                    "binding failed validation: an integer domain needs a lower bound"))?,
-                upper: spec.upper.ok_or_else(|| BridgeError::new("InvalidInput",
-                    "binding failed validation: an integer domain needs an upper bound"))? } }),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "binding failed validation: unknown domain `{other}`"))),
+                lower: spec.lower.ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "binding failed validation: an integer domain needs a lower bound",
+                    )
+                })?,
+                upper: spec.upper.ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "binding failed validation: an integer domain needs an upper bound",
+                    )
+                })?,
+            },
+        }),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("binding failed validation: unknown domain `{other}`"),
+        )),
     }
 }
 
@@ -143,29 +159,42 @@ fn domain_name(domain: Option<MasterVariableDomain>) -> String {
 }
 
 /// 走一遍成对契约。非法输入是**错误**。 / Walk the paired contract.
-pub fn verify_binding_assignment(request: &BindingAssignmentRequest)
-    -> Result<BindingAssignmentReport>
-{
+pub fn verify_binding_assignment(
+    request: &BindingAssignmentRequest,
+) -> Result<BindingAssignmentReport> {
     if request.bindings.len() > MAX_BINDINGS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "binding failed validation: at most {MAX_BINDINGS} bindings are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("binding failed validation: at most {MAX_BINDINGS} bindings are accepted"),
+        ));
     }
-    let declarations = request.bindings.iter().map(binding).collect::<Result<Vec<_>>>()?;
+    let declarations = request
+        .bindings
+        .iter()
+        .map(binding)
+        .collect::<Result<Vec<_>>>()?;
     let binding_outcome = MasterBinding::new(declarations.iter().cloned());
     let (binding_accepted, binding_error) = match &binding_outcome {
         Ok(_) => (true, None),
         Err(failure) => (false, Some(failure.to_string())),
     };
     let (binding_count, binding_ids, domains) = match &binding_outcome {
-        Ok(binding) => (binding.len() as u64,
+        Ok(binding) => (
+            binding.len() as u64,
             binding.ids().map(|id| id.0.clone()).collect::<Vec<_>>(),
-            binding.ids().map(|id| domain_name(binding.domain(id))).collect::<Vec<_>>()),
+            binding
+                .ids()
+                .map(|id| domain_name(binding.domain(id)))
+                .collect::<Vec<_>>(),
+        ),
         Err(_) => (0, Vec::new(), Vec::new()),
     };
     let values = |skip_one: bool, extra: Option<&BindingLiteral>| {
         let mut values = BTreeMap::new();
         for (position, spec) in request.bindings.iter().enumerate() {
-            if skip_one && position == 0 { continue; }
+            if skip_one && position == 0 {
+                continue;
+            }
             if let Some(value) = spec.value {
                 values.insert(StableVariableId(spec.id.clone()), value);
             }
@@ -185,24 +214,35 @@ pub fn verify_binding_assignment(request: &BindingAssignmentRequest)
         Err(_) => (false, None),
     };
     let short_error = match &binding_outcome {
-        Ok(binding) => MasterAssignment::new(values(true, None), binding).err()
+        Ok(binding) => MasterAssignment::new(values(true, None), binding)
+            .err()
             .map(|failure| failure.to_string()),
         Err(_) => None,
     };
     let extra_error = match &binding_outcome {
         Ok(binding) => MasterAssignment::new(values(false, request.extra.as_ref()), binding)
-            .err().map(|failure| failure.to_string()),
+            .err()
+            .map(|failure| failure.to_string()),
         Err(_) => None,
     };
     let findings = canonical_findings();
-    Ok(BindingAssignmentReport { binding_accepted, binding_error, binding_count, binding_ids,
-        domains, assignment_accepted, assignment_error, short_error, extra_error,
+    Ok(BindingAssignmentReport {
+        binding_accepted,
+        binding_error,
+        binding_count,
+        binding_ids,
+        domains,
+        assignment_accepted,
+        assignment_error,
+        short_error,
+        extra_error,
         empty_binding_is_refused: findings.empty_binding_is_refused,
         duplicate_is_refused_in_new: findings.duplicate_is_refused_in_new,
         new_validates_the_domains: findings.new_validates_the_domains,
         exact_coverage_is_required: findings.exact_coverage_is_required,
         out_of_domain_differs_from_extra: findings.out_of_domain_differs_from_extra,
-        ids_are_lexicographic: findings.ids_are_lexicographic })
+        ids_are_lexicographic: findings.ids_are_lexicographic,
+    })
 }
 
 /// 六条规则属性的内部固定探针。 / The six rule properties measured by fixed internal probes.
@@ -217,14 +257,18 @@ struct Findings {
 
 /// 一个二进制绑定。 / One binary binding.
 fn binary(id: &str) -> MasterVariableBinding {
-    MasterVariableBinding { id: StableVariableId(id.to_owned()),
-        domain: MasterVariableDomain::Binary }
+    MasterVariableBinding {
+        id: StableVariableId(id.to_owned()),
+        domain: MasterVariableDomain::Binary,
+    }
 }
 
 /// 一个整数绑定。 / One integer binding.
 fn integer(id: &str, lower: i64, upper: i64) -> MasterVariableBinding {
-    MasterVariableBinding { id: StableVariableId(id.to_owned()),
-        domain: MasterVariableDomain::Integer { lower, upper } }
+    MasterVariableBinding {
+        id: StableVariableId(id.to_owned()),
+        domain: MasterVariableDomain::Integer { lower, upper },
+    }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -235,57 +279,91 @@ fn canonical_findings() -> Findings {
         Err(failure) => failure.to_string().contains("at least one master binding"),
         Ok(_) => false,
     };
-    // 2) 重复 ID 在 `new` 里被拒，措辞与 `normalize()` 那条不同。 
+    // 2) 重复 ID 在 `new` 里被拒，措辞与 `normalize()` 那条不同。
     // 2) A duplicate ID is refused in `new`, worded differently from the `normalize()` error.
     let duplicate_is_refused_in_new = match MasterBinding::new(vec![binary("a"), binary("a")]) {
         Err(failure) => failure.to_string().contains("duplicate master binding ID"),
         Ok(_) => false,
     };
     // 3) `new` 也校验域。 / `new` validates the domains too.
-    let new_validates_the_domains =
-        MasterBinding::new(vec![integer("a", 5, 1)]).is_err()
-            && MasterBinding::new(vec![integer("a", 0, (1_i64 << 53) + 1)]).is_err()
-            && MasterBinding::new(vec![integer("a", 0, 1_i64 << 53)]).is_ok();
+    let new_validates_the_domains = MasterBinding::new(vec![integer("a", 5, 1)]).is_err()
+        && MasterBinding::new(vec![integer("a", 0, (1_i64 << 53) + 1)]).is_err()
+        && MasterBinding::new(vec![integer("a", 0, 1_i64 << 53)]).is_ok();
     // 4) 恰好覆盖：少给与多给是同一个错误。 / Exact coverage: too few and too many are one error.
     let exact_coverage_is_required = {
         let binding = MasterBinding::new(vec![binary("a"), binary("b")]).unwrap();
-        let complete = MasterAssignment::new(BTreeMap::from([
-            (StableVariableId("a".to_owned()), 1i64),
-            (StableVariableId("b".to_owned()), 0i64)]), &binding);
-        let short = MasterAssignment::new(BTreeMap::from([
-            (StableVariableId("a".to_owned()), 1i64)]), &binding);
-        let extra = MasterAssignment::new(BTreeMap::from([
-            (StableVariableId("a".to_owned()), 1i64),
-            (StableVariableId("b".to_owned()), 0i64),
-            (StableVariableId("c".to_owned()), 0i64)]), &binding);
+        let complete = MasterAssignment::new(
+            BTreeMap::from([
+                (StableVariableId("a".to_owned()), 1i64),
+                (StableVariableId("b".to_owned()), 0i64),
+            ]),
+            &binding,
+        );
+        let short = MasterAssignment::new(
+            BTreeMap::from([(StableVariableId("a".to_owned()), 1i64)]),
+            &binding,
+        );
+        let extra = MasterAssignment::new(
+            BTreeMap::from([
+                (StableVariableId("a".to_owned()), 1i64),
+                (StableVariableId("b".to_owned()), 0i64),
+                (StableVariableId("c".to_owned()), 0i64),
+            ]),
+            &binding,
+        );
         complete.is_ok()
-            && short.as_ref().err().is_some_and(|failure| failure.to_string()
-                .contains("does not match the stable binding set"))
-            && extra.as_ref().err().is_some_and(|failure| failure.to_string()
-                .contains("does not match the stable binding set"))
+            && short.as_ref().err().is_some_and(|failure| {
+                failure
+                    .to_string()
+                    .contains("does not match the stable binding set")
+            })
+            && extra.as_ref().err().is_some_and(|failure| {
+                failure
+                    .to_string()
+                    .contains("does not match the stable binding set")
+            })
     };
-    // 5) 越界是另一条报错；`Binary` 按 `0..=1` 判定。 
+    // 5) 越界是另一条报错；`Binary` 按 `0..=1` 判定。
     // 5) Out of domain is a different error; `Binary` judges by `0..=1`.
     let out_of_domain_differs_from_extra = {
         let binding = MasterBinding::new(vec![binary("a"), integer("b", 0, 3)]).unwrap();
-        let out_of_range = MasterAssignment::new(BTreeMap::from([
-            (StableVariableId("a".to_owned()), 1i64),
-            (StableVariableId("b".to_owned()), 4i64)]), &binding);
-        let twice = MasterAssignment::new(BTreeMap::from([
-            (StableVariableId("a".to_owned()), 2i64),
-            (StableVariableId("b".to_owned()), 0i64)]), &binding);
-        let negative = MasterAssignment::new(BTreeMap::from([
-            (StableVariableId("a".to_owned()), -1i64),
-            (StableVariableId("b".to_owned()), 0i64)]), &binding);
-        let ok = MasterAssignment::new(BTreeMap::from([
-            (StableVariableId("a".to_owned()), 0i64),
-            (StableVariableId("b".to_owned()), 3i64)]), &binding);
+        let out_of_range = MasterAssignment::new(
+            BTreeMap::from([
+                (StableVariableId("a".to_owned()), 1i64),
+                (StableVariableId("b".to_owned()), 4i64),
+            ]),
+            &binding,
+        );
+        let twice = MasterAssignment::new(
+            BTreeMap::from([
+                (StableVariableId("a".to_owned()), 2i64),
+                (StableVariableId("b".to_owned()), 0i64),
+            ]),
+            &binding,
+        );
+        let negative = MasterAssignment::new(
+            BTreeMap::from([
+                (StableVariableId("a".to_owned()), -1i64),
+                (StableVariableId("b".to_owned()), 0i64),
+            ]),
+            &binding,
+        );
+        let ok = MasterAssignment::new(
+            BTreeMap::from([
+                (StableVariableId("a".to_owned()), 0i64),
+                (StableVariableId("b".to_owned()), 3i64),
+            ]),
+            &binding,
+        );
         ok.is_ok()
-            && out_of_range.as_ref().err().is_some_and(|failure| failure.to_string()
-                .contains("is outside its domain"))
-            && twice.is_err() && negative.is_err()
+            && out_of_range
+                .as_ref()
+                .err()
+                .is_some_and(|failure| failure.to_string().contains("is outside its domain"))
+            && twice.is_err()
+            && negative.is_err()
     };
-    // 6) `ids()` 是字典序：插入顺序反过来也给出同样的序列。 
+    // 6) `ids()` 是字典序：插入顺序反过来也给出同样的序列。
     // 6) `ids()` is lexicographic: reversing the insertion order gives the same sequence.
     let ids_are_lexicographic = {
         let forward = MasterBinding::new(vec![binary("a"), binary("b"), binary("c")]).unwrap();
@@ -293,9 +371,14 @@ fn canonical_findings() -> Findings {
         forward.ids().map(|id| id.0.clone()).collect::<Vec<_>>()
             == reversed.ids().map(|id| id.0.clone()).collect::<Vec<_>>()
     };
-    Findings { empty_binding_is_refused, duplicate_is_refused_in_new,
-        new_validates_the_domains, exact_coverage_is_required,
-        out_of_domain_differs_from_extra, ids_are_lexicographic }
+    Findings {
+        empty_binding_is_refused,
+        duplicate_is_refused_in_new,
+        new_validates_the_domains,
+        exact_coverage_is_required,
+        out_of_domain_differs_from_extra,
+        ids_are_lexicographic,
+    }
 }
 
 #[cfg(test)]
@@ -303,12 +386,26 @@ mod tests {
     use super::*;
 
     fn request() -> BindingAssignmentRequest {
-        BindingAssignmentRequest { bindings: vec![
-            BindingLiteral { id: "a".to_owned(), kind: Some("binary".to_owned()), lower: None,
-                upper: None, value: Some(1) },
-            BindingLiteral { id: "b".to_owned(), kind: Some("integer".to_owned()), lower: Some(0),
-                upper: Some(3), value: Some(2) },
-        ], extra: None, drop_one: false }
+        BindingAssignmentRequest {
+            bindings: vec![
+                BindingLiteral {
+                    id: "a".to_owned(),
+                    kind: Some("binary".to_owned()),
+                    lower: None,
+                    upper: None,
+                    value: Some(1),
+                },
+                BindingLiteral {
+                    id: "b".to_owned(),
+                    kind: Some("integer".to_owned()),
+                    lower: Some(0),
+                    upper: Some(3),
+                    value: Some(2),
+                },
+            ],
+            extra: None,
+            drop_one: false,
+        }
     }
 
     #[test]
@@ -317,7 +414,10 @@ mod tests {
         assert!(report.binding_accepted);
         assert_eq!(report.binding_count, 2);
         assert_eq!(report.binding_ids, vec!["a".to_owned(), "b".to_owned()]);
-        assert_eq!(report.domains, vec!["binary".to_owned(), "integer:0..3".to_owned()]);
+        assert_eq!(
+            report.domains,
+            vec!["binary".to_owned(), "integer:0..3".to_owned()]
+        );
         assert!(report.assignment_accepted, "{:?}", report.assignment_error);
         assert!(report.ids_are_lexicographic);
         assert!(report.exact_coverage_is_required);
@@ -337,16 +437,31 @@ mod tests {
         short.drop_one = true;
         let report = verify_binding_assignment(&short).unwrap();
         assert!(report.assignment_accepted);
-        assert!(report.short_error.as_deref().unwrap_or_default()
-            .contains("does not match the stable binding set"));
+        assert!(
+            report
+                .short_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("does not match the stable binding set")
+        );
         let mut extra = request();
-        extra.extra = Some(BindingLiteral { id: "c".to_owned(),
-            kind: Some("binary".to_owned()), lower: None, upper: None, value: Some(0) });
+        extra.extra = Some(BindingLiteral {
+            id: "c".to_owned(),
+            kind: Some("binary".to_owned()),
+            lower: None,
+            upper: None,
+            value: Some(0),
+        });
         let report = verify_binding_assignment(&extra).unwrap();
         assert!(report.assignment_accepted);
         // 多给与少给是**同一个**错误消息。 / Too many and too few are the **same** error message.
-        assert!(report.extra_error.as_deref().unwrap_or_default()
-            .contains("does not match the stable binding set"));
+        assert!(
+            report
+                .extra_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("does not match the stable binding set")
+        );
         assert_eq!(report.short_error, report.extra_error);
     }
 
@@ -356,54 +471,104 @@ mod tests {
         document.bindings[0].value = Some(2);
         let report = verify_binding_assignment(&document).unwrap();
         assert!(!report.assignment_accepted);
-        assert!(report.assignment_error.as_deref().unwrap_or_default()
-            .contains("is outside its domain"));
+        assert!(
+            report
+                .assignment_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("is outside its domain")
+        );
         // 负数同样越界。 / A negative value is out of domain too.
         document.bindings[0].value = Some(-1);
         let report = verify_binding_assignment(&document).unwrap();
-        assert!(report.assignment_error.as_deref().unwrap_or_default()
-            .contains("is outside its domain"));
+        assert!(
+            report
+                .assignment_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("is outside its domain")
+        );
     }
 
     #[test]
     fn the_binding_set_is_refused_early() {
-        let empty = BindingAssignmentRequest { bindings: Vec::new(), extra: None,
-            drop_one: false };
+        let empty = BindingAssignmentRequest {
+            bindings: Vec::new(),
+            extra: None,
+            drop_one: false,
+        };
         let report = verify_binding_assignment(&empty).unwrap();
         assert!(!report.binding_accepted);
-        assert!(report.binding_error.as_deref().unwrap_or_default()
-            .contains("at least one master binding"));
+        assert!(
+            report
+                .binding_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("at least one master binding")
+        );
         assert_eq!(report.binding_count, 0);
         let mut duplicated = request();
         duplicated.bindings[1].id = "a".to_owned();
         let report = verify_binding_assignment(&duplicated).unwrap();
         assert!(!report.binding_accepted);
-        assert!(report.binding_error.as_deref().unwrap_or_default()
-            .contains("duplicate master binding ID"));
+        assert!(
+            report
+                .binding_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("duplicate master binding ID")
+        );
         let mut inverted = request();
         inverted.bindings[1].lower = Some(5);
         inverted.bindings[1].upper = Some(1);
         let report = verify_binding_assignment(&inverted).unwrap();
         assert!(!report.binding_accepted);
-        assert!(report.binding_error.as_deref().unwrap_or_default()
-            .contains("lower 5 above upper 1"));
+        assert!(
+            report
+                .binding_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("lower 5 above upper 1")
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
         let mut missing = request();
         missing.bindings[1].upper = None;
-        assert!(verify_binding_assignment(&missing).unwrap_err().message
-            .contains("needs an upper bound"));
+        assert!(
+            verify_binding_assignment(&missing)
+                .unwrap_err()
+                .message
+                .contains("needs an upper bound")
+        );
         let mut unknown = request();
         unknown.bindings[0].kind = Some("real".to_owned());
-        assert!(verify_binding_assignment(&unknown).unwrap_err().message
-            .contains("unknown domain"));
-        let too_many = BindingAssignmentRequest { bindings: (0..65).map(|index| BindingLiteral {
-            id: format!("v{index}"), kind: Some("binary".to_owned()), lower: None, upper: None,
-            value: Some(0) }).collect(), extra: None, drop_one: false };
-        assert!(verify_binding_assignment(&too_many).unwrap_err().message
-            .contains("at most 64 bindings"));
+        assert!(
+            verify_binding_assignment(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown domain")
+        );
+        let too_many = BindingAssignmentRequest {
+            bindings: (0..65)
+                .map(|index| BindingLiteral {
+                    id: format!("v{index}"),
+                    kind: Some("binary".to_owned()),
+                    lower: None,
+                    upper: None,
+                    value: Some(0),
+                })
+                .collect(),
+            extra: None,
+            drop_one: false,
+        };
+        assert!(
+            verify_binding_assignment(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 64 bindings")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

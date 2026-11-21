@@ -134,4 +134,3 @@ where
     where
         M: crate::heuristic::model::VariableModel<V>;
 }
-

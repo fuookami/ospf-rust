@@ -3,14 +3,14 @@
 
 use super::config::GurobiStage;
 use super::solver::GurobiSolver;
+#[cfg(any(feature = "gurobi10", feature = "gurobi11", feature = "gurobi12"))]
+use grb::expr::LinExpr;
 use ospf_rust_core::MechanismModel;
 use ospf_rust_core::error::{CoreError, Result, SolverError, SolverModelingError};
 use ospf_rust_core::intermediate::{FallbackReason, NativeLoweringReport, NativeWriteOutcome};
 use ospf_rust_core::model::intermediate::LinearTriadModel;
 use ospf_rust_core::solver::{SolveHandle, SolveOptions, SolverOutput};
 use ospf_rust_core::variable::{VariableId, VariableType};
-#[cfg(any(feature = "gurobi10", feature = "gurobi11", feature = "gurobi12"))]
-use grb::expr::LinExpr;
 use std::time::Instant;
 
 fn set_model_int_param(model: &mut grb::Model, name: &str, value: i32) -> Result<()> {
@@ -59,7 +59,15 @@ pub(crate) fn solve_linear_with_solution_pool(
     model: &LinearTriadModel,
     solution_amount: usize,
 ) -> Result<(SolverOutput, Vec<Vec<f64>>)> {
-    solve_linear_internal(solver, model, solution_amount.max(1), true, None, None, None)
+    solve_linear_internal(
+        solver,
+        model,
+        solution_amount.max(1),
+        true,
+        None,
+        None,
+        None,
+    )
 }
 
 pub(crate) fn solve_linear_with_solution_pool_with_options(
@@ -273,6 +281,7 @@ fn solve_linear_internal(
 
     // 构建目标表达式
     let mut obj_expr = LinExpr::new();
+    obj_expr.add_constant(model.objective_constant);
     for (i, &coeff) in model.c.iter().enumerate() {
         if coeff.abs() > zero_tolerance {
             obj_expr.add_term(coeff, grb_vars[i]);
@@ -291,7 +300,9 @@ fn solve_linear_internal(
         model.objective_category,
         Some(&grb_vars),
         cancellation_handle,
-        per_solve_options.and_then(|options| options.progress_reporter).map(|reporter| (reporter, start_time)),
+        per_solve_options
+            .and_then(|options| options.progress_reporter)
+            .map(|reporter| (reporter, start_time)),
     )?;
 
     // 获取结果；当状态为 InfOrUnbd 时，关闭 DualReductions 再优化一次以区分 Infeasible/Unbounded
@@ -307,7 +318,9 @@ fn solve_linear_internal(
             model.objective_category,
             Some(&grb_vars),
             cancellation_handle,
-            per_solve_options.and_then(|options| options.progress_reporter).map(|reporter| (reporter, start_time)),
+            per_solve_options
+                .and_then(|options| options.progress_reporter)
+                .map(|reporter| (reporter, start_time)),
         )?;
         status = grb_model
             .status()
@@ -394,7 +407,6 @@ fn solve_linear_internal(
             solver_status,
             has_solution,
             model.var_types.iter().any(VariableType::is_integer),
-            solver.config().mip_gap,
             output.mip_gap,
         );
         output.status = solver_status;
@@ -547,9 +559,10 @@ pub(crate) fn solve_linear_with_native_lowering(
     use ospf_rust_core::model::intermediate::NativeFunctionWriterRegistry;
 
     use super::native::{
-        GurobiAbsWriter, GurobiBinaryzationWriter, GurobiConditionalValueWriter,
-        GurobiBalanceTernWriter, GurobiExtremumWriter, GurobiIfWriter, GurobiInValuesWriter, GurobiImplyWriter, GurobiIndicatorWriter,
-        GurobiLogicalWriter, GurobiMaskingWriter, GurobiNativeContainer, GurobiNotWriter, GurobiPolyMaskWriter, GurobiPwlWriter,
+        GurobiAbsWriter, GurobiBalanceTernWriter, GurobiBinaryzationWriter,
+        GurobiConditionalValueWriter, GurobiExtremumWriter, GurobiIfWriter, GurobiImplyWriter,
+        GurobiInValuesWriter, GurobiIndicatorWriter, GurobiLogicalWriter, GurobiMaskingWriter,
+        GurobiNativeContainer, GurobiNotWriter, GurobiPolyMaskWriter, GurobiPwlWriter,
     };
 
     let mut registry: NativeFunctionWriterRegistry<GurobiNativeContainer, f64> =

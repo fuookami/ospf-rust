@@ -92,30 +92,59 @@ where
     }
 
     /// 按稳定 ID 原子增列；相同 ID 只在 payload 一致时幂等，退休后须用新索引重加。 / Atomically add by stable ID; identical payloads are idempotent and retired candidates require a fresh index.
-    pub fn add_bunches(&mut self, iteration: usize, new_bunches: Vec<BunchEntry<I>>) -> GanttResult<Vec<usize>> {
-        let iteration_count = iteration.checked_add(1).ok_or_else(|| GanttError::Calculation {
-            message: "任务束迭代索引耗尽 / bunch iteration index exhausted".into(),
-        })?;
+    pub fn add_bunches(
+        &mut self,
+        iteration: usize,
+        new_bunches: Vec<BunchEntry<I>>,
+    ) -> GanttResult<Vec<usize>> {
+        let iteration_count = iteration
+            .checked_add(1)
+            .ok_or_else(|| GanttError::Calculation {
+                message: "任务束迭代索引耗尽 / bunch iteration index exhausted".into(),
+            })?;
         let mut staged = self.clone();
         let mut added = Vec::new();
         for mut bunch in new_bunches {
-            if bunch.id.is_empty() || bunch.executor_id.is_empty() || !bunch.cost.is_finite()
-                || bunch.task_indices.iter().collect::<HashSet<_>>().len() != bunch.task_indices.len()
+            if bunch.id.is_empty()
+                || bunch.executor_id.is_empty()
+                || !bunch.cost.is_finite()
+                || bunch.task_indices.iter().collect::<HashSet<_>>().len()
+                    != bunch.task_indices.len()
             {
                 return Err(GanttError::Calculation { message: "非法任务束身份、费用或重复任务 / invalid bunch identity, cost or duplicate tasks".into() });
             }
-            let same_payload = |existing: &BunchEntry<I>| existing.id == bunch.id
-                && existing.executor_id == bunch.executor_id && existing.task_indices == bunch.task_indices
-                && existing.slot_index == bunch.slot_index && existing.cost == bunch.cost;
-            if staged.bunches.iter().any(|existing| existing.id == bunch.id && !same_payload(existing)) {
-                return Err(GanttError::Calculation { message: format!("任务束 ID 的 payload 冲突 / conflicting payload for bunch {}", bunch.id) });
+            let same_payload = |existing: &BunchEntry<I>| {
+                existing.id == bunch.id
+                    && existing.executor_id == bunch.executor_id
+                    && existing.task_indices == bunch.task_indices
+                    && existing.slot_index == bunch.slot_index
+                    && existing.cost == bunch.cost
+            };
+            if staged
+                .bunches
+                .iter()
+                .any(|existing| existing.id == bunch.id && !same_payload(existing))
+            {
+                return Err(GanttError::Calculation {
+                    message: format!(
+                        "任务束 ID 的 payload 冲突 / conflicting payload for bunch {}",
+                        bunch.id
+                    ),
+                });
             }
             if let Some(existing) = staged.get_bunch(bunch.index)
                 && (!same_payload(existing) || staged.removed.contains(&existing.index))
             {
-                return Err(GanttError::Calculation { message: format!("任务束索引已使用或退休 / bunch index already used or retired: {}", bunch.index) });
+                return Err(GanttError::Calculation {
+                    message: format!(
+                        "任务束索引已使用或退休 / bunch index already used or retired: {}",
+                        bunch.index
+                    ),
+                });
             }
-            if staged.bunches.iter().any(|existing| existing.id == bunch.id && !staged.removed.contains(&existing.index)) {
+            if staged.bunches.iter().any(|existing| {
+                existing.id == bunch.id && !staged.removed.contains(&existing.index)
+            }) {
                 continue;
             }
             bunch.iteration = iteration;
@@ -164,7 +193,10 @@ where
 
     /// 活跃束数量 / Active bunch count
     pub fn active_count(&self) -> usize {
-        self.bunches.iter().filter(|bunch| !self.removed.contains(&bunch.index)).count()
+        self.bunches
+            .iter()
+            .filter(|bunch| !self.removed.contains(&bunch.index))
+            .count()
     }
 
     /// 获取所有束条目（包含已移除的）/ Get all bunch entries (including removed)
@@ -298,11 +330,18 @@ where
         if self.executor_ids.iter().any(|executor| executor.is_empty())
             || self.executor_ids.iter().collect::<HashSet<_>>().len() != self.executor_ids.len()
         {
-            return Err(GanttError::Calculation { message: "执行器 ID 为空或重复 / empty or duplicate executor ID".into() });
+            return Err(GanttError::Calculation {
+                message: "执行器 ID 为空或重复 / empty or duplicate executor ID".into(),
+            });
         }
         let mut next = self.clone();
         model.transaction(|model| next.register_initial(model))?;
-        next.registration = Some((model.model_identity(), next.n_tasks, next.executor_ids.clone(), next.with_executor_leisure));
+        next.registration = Some((
+            model.model_identity(),
+            next.n_tasks,
+            next.executor_ids.clone(),
+            next.with_executor_leisure,
+        ));
         next.registered_auxiliary_indices = Some((next.y_indices.clone(), next.z_indices.clone()));
         *self = next;
         Ok(())
@@ -313,10 +352,20 @@ where
     }
 
     pub(crate) fn validate_model(&self, model: &MetaModel<f64>) -> GanttResult<()> {
-        if self.registration.as_ref().is_none_or(|(identity, tasks, executors, leisure)| {
-            *identity != model.model_identity() || *tasks != self.n_tasks
-                || *executors != self.executor_ids || *leisure != self.with_executor_leisure
-        }) || self.registered_auxiliary_indices.as_ref().is_none_or(|(y, z)| *y != self.y_indices || *z != self.z_indices) {
+        if self
+            .registration
+            .as_ref()
+            .is_none_or(|(identity, tasks, executors, leisure)| {
+                *identity != model.model_identity()
+                    || *tasks != self.n_tasks
+                    || *executors != self.executor_ids
+                    || *leisure != self.with_executor_leisure
+            })
+            || self
+                .registered_auxiliary_indices
+                .as_ref()
+                .is_none_or(|(y, z)| *y != self.y_indices || *z != self.z_indices)
+        {
             return Err(GanttError::Calculation { message: "任务束编译未注册、跨模型使用或定义已改变 / unregistered, foreign-model or changed bunch compilation".into() });
         }
         Ok(())
@@ -448,10 +497,15 @@ where
         model: &mut MetaModel<f64>,
     ) -> GanttResult<Vec<usize>> {
         self.validate_model(model)?;
-        if new_bunches.iter().any(|bunch| !self.executor_ids.contains(&bunch.executor_id)
-            || bunch.task_indices.iter().any(|&task| task >= self.n_tasks))
-        {
-            return Err(GanttError::Calculation { message: "任务束引用未知执行器或任务 / bunch references an unknown executor or task".into() });
+        if new_bunches.iter().any(|bunch| {
+            !self.executor_ids.contains(&bunch.executor_id)
+                || bunch.task_indices.iter().any(|&task| task >= self.n_tasks)
+        }) {
+            return Err(GanttError::Calculation {
+                message:
+                    "任务束引用未知执行器或任务 / bunch references an unknown executor or task"
+                        .into(),
+            });
         }
         let mut next = self.clone();
         let deduped = next.aggregation.add_bunches(iteration, new_bunches)?;
@@ -469,7 +523,6 @@ where
         deduped: &[usize],
         model: &mut MetaModel<f64>,
     ) -> GanttResult<()> {
-
         // 为每个新束注册 x 变量
         let mut iteration_x_indices = Vec::with_capacity(deduped.len());
         for &bunch_idx in deduped {
@@ -662,24 +715,56 @@ mod tests {
     }
 
     fn entry(index: usize) -> BunchEntry {
-        BunchEntry { id: format!("candidate-{index}").into(), index, executor_id: "exec_1".into(), task_indices: vec![0], cost: 10.0, iteration: 0, slot_index: None }
+        BunchEntry {
+            id: format!("candidate-{index}").into(),
+            index,
+            executor_id: "exec_1".into(),
+            task_indices: vec![0],
+            cost: 10.0,
+            iteration: 0,
+            slot_index: None,
+        }
     }
 
     #[test]
     fn stable_id_is_idempotent_but_rejects_payload_conflicts_atomically() {
         let mut aggregation = BunchAggregation::new();
         let first = entry(40);
-        assert_eq!(aggregation.add_bunches(2, vec![first.clone()]).unwrap(), vec![40]);
+        assert_eq!(
+            aggregation.add_bunches(2, vec![first.clone()]).unwrap(),
+            vec![40]
+        );
         let mut duplicate = first.clone();
         duplicate.index = 90;
-        assert!(aggregation.add_bunches(3, vec![duplicate]).unwrap().is_empty());
+        assert!(
+            aggregation
+                .add_bunches(3, vec![duplicate])
+                .unwrap()
+                .is_empty()
+        );
         for conflicting in [
-            BunchEntry { cost: 9.0, ..first.clone() },
-            BunchEntry { task_indices: vec![1], ..first.clone() },
-            BunchEntry { executor_id: "exec_2".into(), ..first.clone() },
-            BunchEntry { slot_index: Some(0), ..first.clone() },
+            BunchEntry {
+                cost: 9.0,
+                ..first.clone()
+            },
+            BunchEntry {
+                task_indices: vec![1],
+                ..first.clone()
+            },
+            BunchEntry {
+                executor_id: "exec_2".into(),
+                ..first.clone()
+            },
+            BunchEntry {
+                slot_index: Some(0),
+                ..first.clone()
+            },
         ] {
-            assert!(aggregation.add_bunches(3, vec![entry(41), conflicting]).is_err());
+            assert!(
+                aggregation
+                    .add_bunches(3, vec![entry(41), conflicting])
+                    .is_err()
+            );
             assert_eq!(aggregation.all_bunches().len(), 1);
             assert!(aggregation.bunches_for_iteration(3).is_empty());
         }
@@ -696,8 +781,24 @@ mod tests {
         aggregation.remove(999);
         assert_eq!(aggregation.active_count(), 0);
         assert!(aggregation.add_bunches(1, vec![first.clone()]).is_err());
-        assert!(aggregation.add_bunches(1, vec![BunchEntry { index: 41, cost: 20.0, ..first.clone() }]).is_err());
-        assert_eq!(aggregation.add_bunches(1, vec![BunchEntry { index: 41, ..first }]).unwrap(), vec![41]);
+        assert!(
+            aggregation
+                .add_bunches(
+                    1,
+                    vec![BunchEntry {
+                        index: 41,
+                        cost: 20.0,
+                        ..first.clone()
+                    }]
+                )
+                .is_err()
+        );
+        assert_eq!(
+            aggregation
+                .add_bunches(1, vec![BunchEntry { index: 41, ..first }])
+                .unwrap(),
+            vec![41]
+        );
         assert!(aggregation.bunches_for_iteration(0).is_empty());
         assert_eq!(aggregation.bunches_for_iteration(1)[0].index, 41);
         assert_eq!(aggregation.active_count(), 1);
@@ -708,7 +809,11 @@ mod tests {
         let mut compilation = BunchCompilation::new(1, vec!["exec_1"], false);
         let mut model = MetaModel::<f64>::new("owner");
         let mut foreign = MetaModel::<f64>::new("foreign");
-        assert!(compilation.add_columns(0, vec![entry(40)], &mut model).is_err());
+        assert!(
+            compilation
+                .add_columns(0, vec![entry(40)], &mut model)
+                .is_err()
+        );
         compilation.register(&mut model).unwrap();
         let tokens = model.as_basic().num_tokens();
         let symbols = model.as_basic().symbols().len();
@@ -716,7 +821,11 @@ mod tests {
         assert_eq!(model.as_basic().num_tokens(), tokens);
         assert_eq!(model.as_basic().symbols().len(), symbols);
         assert!(compilation.register(&mut foreign).is_err());
-        assert!(compilation.add_columns(0, vec![entry(40)], &mut foreign).is_err());
+        assert!(
+            compilation
+                .add_columns(0, vec![entry(40)], &mut foreign)
+                .is_err()
+        );
         assert_eq!(foreign.as_basic().num_tokens(), 0);
         compilation.n_tasks = 2;
         assert!(compilation.register(&mut model).is_err());
@@ -735,15 +844,37 @@ mod tests {
         let mut model = MetaModel::<f64>::new("batch");
         compilation.register(&mut model).unwrap();
         let invalid = [
-            BunchEntry { executor_id: "unknown".into(), ..entry(41) },
-            BunchEntry { task_indices: vec![1], ..entry(41) },
-            BunchEntry { task_indices: vec![0, 0], ..entry(41) },
-            BunchEntry { cost: f64::NAN, ..entry(41) },
-            BunchEntry { id: "".into(), ..entry(41) },
-            BunchEntry { index: 40, ..entry(41) },
+            BunchEntry {
+                executor_id: "unknown".into(),
+                ..entry(41)
+            },
+            BunchEntry {
+                task_indices: vec![1],
+                ..entry(41)
+            },
+            BunchEntry {
+                task_indices: vec![0, 0],
+                ..entry(41)
+            },
+            BunchEntry {
+                cost: f64::NAN,
+                ..entry(41)
+            },
+            BunchEntry {
+                id: "".into(),
+                ..entry(41)
+            },
+            BunchEntry {
+                index: 40,
+                ..entry(41)
+            },
         ];
         for invalid in invalid {
-            assert!(compilation.add_columns(0, vec![entry(40), invalid], &mut model).is_err());
+            assert!(
+                compilation
+                    .add_columns(0, vec![entry(40), invalid], &mut model)
+                    .is_err()
+            );
             assert_eq!(model.as_basic().num_tokens(), 1);
             assert!(compilation.aggregation.all_bunches().is_empty());
             assert!(compilation.x_indices.is_empty());

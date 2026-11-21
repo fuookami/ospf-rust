@@ -44,7 +44,10 @@ fn circle_area_and_bounding_area_differ() {
 
     assert!((area - PI * 4.0).abs() < 1e-9, "area={area}");
     assert!((bounding - 16.0).abs() < 1e-9, "bounding={bounding}");
-    assert!(area < bounding, "a circle's actual area is below its bounding area");
+    assert!(
+        area < bounding,
+        "a circle's actual area is below its bounding area"
+    );
 }
 
 /// 圆形包围尺寸取直径 / A circle's bounding size is its diameter
@@ -80,8 +83,14 @@ fn touching_rectangles_do_not_overlap() {
     let right = Box2Geometry::of_rectangle(meters(2.0), meters(0.0), meters(2.0), meters(2.0));
     let above = Box2Geometry::of_rectangle(meters(0.0), meters(2.0), meters(2.0), meters(2.0));
 
-    assert!(!left.overlapped(&right), "edge-sharing rectangles must not overlap");
-    assert!(!left.overlapped(&above), "edge-sharing rectangles must not overlap");
+    assert!(
+        !left.overlapped(&right),
+        "edge-sharing rectangles must not overlap"
+    );
+    assert!(
+        !left.overlapped(&above),
+        "edge-sharing rectangles must not overlap"
+    );
 }
 
 /// 内部相交才算重叠 / Only interior intersection counts as overlap
@@ -97,9 +106,7 @@ fn intersecting_rectangles_overlap() {
 /// 相切圆不算重叠 / Tangent circles do not overlap
 #[test]
 fn tangent_circles_do_not_overlap() {
-    let circle = || {
-        PackingShape2::Circle(circle_shape2(meters(1.0)).expect("circle"))
-    };
+    let circle = || PackingShape2::Circle(circle_shape2(meters(1.0)).expect("circle"));
     let left = Box2Geometry::new(meters(0.0), meters(0.0), circle());
     // 圆心距离恰好等于直径 2，两个外接正方形贴边。
     // The centre distance equals the diameter 2, so the enclosing squares share an edge.
@@ -138,7 +145,11 @@ fn exact_disk_intersection_differs_from_bounding_squares() {
     assert!(left.overlapped(&near), "bounding squares overlap");
     // 圆心距 sqrt(1.5² + 1.5²) ≈ 2.121 > 2，圆盘实际不相交。
     // Centre distance sqrt(1.5² + 1.5²) ≈ 2.121 > 2, so the disks do not actually intersect.
-    assert_eq!(left.disk_overlaps(&near), Some(false), "exact disks must not intersect");
+    assert_eq!(
+        left.disk_overlaps(&near),
+        Some(false),
+        "exact disks must not intersect"
+    );
 
     // 圆心距 sqrt(1.0² + 1.0²) ≈ 1.414 < 2，圆盘确实相交。
     // Centre distance sqrt(1.0² + 1.0²) ≈ 1.414 < 2, so the disks do intersect.
@@ -150,13 +161,21 @@ fn exact_disk_intersection_differs_from_bounding_squares() {
 /// Exact disk intersection only accepts two circles; a rectangle has no disk semantics.
 #[test]
 fn exact_disk_intersection_rejects_non_circles() {
-    let circle = Box2Geometry::new(meters(0.0), meters(0.0), PackingShape2::Circle(circle_shape2(meters(1.0)).expect("circle")));
+    let circle = Box2Geometry::new(
+        meters(0.0),
+        meters(0.0),
+        PackingShape2::Circle(circle_shape2(meters(1.0)).expect("circle")),
+    );
     let rectangle = Box2Geometry::of_rectangle(meters(0.0), meters(0.0), meters(2.0), meters(2.0));
 
     assert_eq!(circle.disk_overlaps(&rectangle), None);
     assert_eq!(rectangle.disk_overlaps(&circle), None);
     // 相切圆盘恰好相交边界不算相交 / Tangent disks sit exactly on the boundary and do not intersect.
-    let tangent = Box2Geometry::new(meters(2.0), meters(0.0), PackingShape2::Circle(circle_shape2(meters(1.0)).expect("circle")));
+    let tangent = Box2Geometry::new(
+        meters(2.0),
+        meters(0.0),
+        PackingShape2::Circle(circle_shape2(meters(1.0)).expect("circle")),
+    );
     assert_eq!(circle.disk_overlaps(&tangent), Some(false));
 }
 
@@ -219,8 +238,11 @@ fn double_inflation_detects_insufficient_gap() {
     let right = PackingShape2::Rectangle(rectangle_shape2(meters(2.0), meters(2.0)).expect("rect"));
     let left_inflated =
         Box2Geometry::new(meters(0.0), meters(0.0), inflated_by_shape(&left, &spacing));
-    let right_inflated =
-        Box2Geometry::new(meters(2.3), meters(0.0), inflated_by_shape(&right, &spacing));
+    let right_inflated = Box2Geometry::new(
+        meters(2.3),
+        meters(0.0),
+        inflated_by_shape(&right, &spacing),
+    );
     let right_raw = Box2Geometry::new(meters(2.3), meters(0.0), right.clone());
 
     assert!(
@@ -295,7 +317,8 @@ fn rotatable_rectangle_yields_two_candidates() {
 /// 正方形与圆形只给一个候选 / Squares and circles yield a single candidate
 #[test]
 fn square_and_circle_yield_one_candidate() {
-    let square = PackingShape2::Rectangle(rectangle_shape2(meters(2.0), meters(2.0)).expect("rect"));
+    let square =
+        PackingShape2::Rectangle(rectangle_shape2(meters(2.0), meters(2.0)).expect("rect"));
     assert_eq!(candidate_shapes(&square, true).len(), 1);
 
     let circle = PackingShape2::Circle(circle_shape2(meters(1.0)).expect("circle"));
@@ -358,12 +381,18 @@ fn sorting_follows_quantities() {
     let values = vec![meters(3.0), meters(1.0), meters(2.0)];
     let ascending = sorted_by_quantity(values.clone(), |value| value.clone());
     assert_eq!(
-        ascending.iter().map(|value| value.value).collect::<Vec<_>>(),
+        ascending
+            .iter()
+            .map(|value| value.value)
+            .collect::<Vec<_>>(),
         vec![1.0, 2.0, 3.0]
     );
     let descending = sorted_by_descending_quantity(values, |value| value.clone());
     assert_eq!(
-        descending.iter().map(|value| value.value).collect::<Vec<_>>(),
+        descending
+            .iter()
+            .map(|value| value.value)
+            .collect::<Vec<_>>(),
         vec![3.0, 2.0, 1.0]
     );
 }

@@ -38,8 +38,13 @@ impl ColumnGenerationApplicationService {
         type U = ospf_rust_quantities::unit::derived::Meter;
         let generators = LayerGenerationContext::default_generators::<f64, U>();
         let generator = LayerGenerationContext::new();
-        let mut algorithm: ColumnGenerationAlgorithm =
-            ColumnGenerationAlgorithm::new(Box::new(CompositeGenerator { generator, generators }), input.demands.clone());
+        let mut algorithm: ColumnGenerationAlgorithm = ColumnGenerationAlgorithm::new(
+            Box::new(CompositeGenerator {
+                generator,
+                generators,
+            }),
+            input.demands.clone(),
+        );
         if let Some(solver) = rmp_solver {
             algorithm = algorithm.with_rmp_solver(solver);
         }
@@ -86,8 +91,11 @@ where
     }
 }
 
-impl crate::domain::layer_generation::Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>
-    for CompositeGenerator<f64, ospf_rust_quantities::unit::derived::Meter>
+impl
+    crate::domain::layer_generation::Bpp2dLayerGenerator<
+        f64,
+        ospf_rust_quantities::unit::derived::Meter,
+    > for CompositeGenerator<f64, ospf_rust_quantities::unit::derived::Meter>
 {
     fn name(&self) -> &str {
         "composite"

@@ -1,14 +1,19 @@
 //! 一维装箱的无损协议、领域适配及共享校验。 / Lossless one-dimensional packing protocol, domain adapters and shared validation.
 
-use std::collections::BTreeMap;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use ospf_rust_core::solver::{CURRENT_SOLVE_REPORT_SCHEMA_VERSION, ProblemStatus, ProofKind, ProofStatus, SolveReport, sha256_fingerprint};
+use crate::{
+    BridgeError, ModelArtifact, NativeBackend, PhysicalQuantity, QuantityUnit, Result, invalid,
+};
+use ospf_rust_core::solver::{
+    CURRENT_SOLVE_REPORT_SCHEMA_VERSION, ProblemStatus, ProofKind, ProofStatus, SolveReport,
+    sha256_fingerprint,
+};
 use ospf_rust_framework_bpp::infrastructure::RuntimePackingValueAdapter;
 use ospf_rust_framework_bpp1d::application::{Bpp1dSolution, Bpp1dSolveConfig};
-use ospf_rust_framework_bpp1d::domain as domain;
+use ospf_rust_framework_bpp1d::domain;
 use ospf_rust_quantities::unit::Unit;
-use crate::{BridgeError, ModelArtifact, NativeBackend, PhysicalQuantity, QuantityUnit, Result, invalid};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ts_rs::TS;
 
 /// 当前绑定的运行时单位领域上下文。 / Current binding's runtime-unit domain context.
 pub type Bpp1dContext = domain::PackingContext<f64, Unit, Unit>;
@@ -93,40 +98,95 @@ pub struct Bpp1dCsvOptions {
 /// 严格读取两张 CSV 并返回常规 BPP1D 问题 DTO；后续校验与编码完全复用既有链路。
 /// Read the two strict CSV tables and return an ordinary BPP1D problem DTO; later validation and encoding
 /// reuse the existing path unchanged.
-pub fn load_bpp1d_csv(items_text: &str, bins_text: &str, options: &Bpp1dCsvOptions) -> Result<Bpp1dProblem> {
-    if items_text.len() + bins_text.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "BPP1D CSV input exceeds 8 MiB")); }
-    let declared = ospf_rust_framework_bpp1d::infrastructure::PackingCsvOptions { length_unit: options.length_unit.unit(), weight_unit: options.weight_unit.unit(),
-        spacing: options.spacing.quantity()?, objective: match options.objective { Bpp1dObjective::BinCount => domain::PackingObjective::BinCount,
-            Bpp1dObjective::ConsumedLength => domain::PackingObjective::ConsumedLength, Bpp1dObjective::Cost => domain::PackingObjective::Cost } };
+pub fn load_bpp1d_csv(
+    items_text: &str,
+    bins_text: &str,
+    options: &Bpp1dCsvOptions,
+) -> Result<Bpp1dProblem> {
+    if items_text.len() + bins_text.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP1D CSV input exceeds 8 MiB",
+        ));
+    }
+    let declared = ospf_rust_framework_bpp1d::infrastructure::PackingCsvOptions {
+        length_unit: options.length_unit.unit(),
+        weight_unit: options.weight_unit.unit(),
+        spacing: options.spacing.quantity()?,
+        objective: match options.objective {
+            Bpp1dObjective::BinCount => domain::PackingObjective::BinCount,
+            Bpp1dObjective::ConsumedLength => domain::PackingObjective::ConsumedLength,
+            Bpp1dObjective::Cost => domain::PackingObjective::Cost,
+        },
+    };
     // CSV 文本里是十进制数字，先按 f64 解析；量纲与有限性仍由原域 context 复核。
     // CSV text carries decimal numbers, parsed as f64 first; the original domain context still checks dimensions and finiteness.
-    let parse = |text: &str| text.parse::<f64>().map_err(|_| -> ospf_rust_core::error::CoreError {
-        ospf_rust_core::error::ModelError::InvalidConstraint("invalid BPP1D CSV number".into()).into()
-    });
-    let context = ospf_rust_framework_bpp1d::infrastructure::load_packing_csv(items_text, bins_text, declared, parse,
-        &RuntimePackingValueAdapter, &RuntimePackingValueAdapter).map_err(invalid)?;
+    let parse = |text: &str| {
+        text.parse::<f64>()
+            .map_err(|_| -> ospf_rust_core::error::CoreError {
+                ospf_rust_core::error::ModelError::InvalidConstraint(
+                    "invalid BPP1D CSV number".into(),
+                )
+                .into()
+            })
+    };
+    let context = ospf_rust_framework_bpp1d::infrastructure::load_packing_csv(
+        items_text,
+        bins_text,
+        declared,
+        parse,
+        &RuntimePackingValueAdapter,
+        &RuntimePackingValueAdapter,
+    )
+    .map_err(invalid)?;
     let problem = context.problem();
     let quantity = |value: f64, unit: QuantityUnit| PhysicalQuantity { value, unit };
     Ok(Bpp1dProblem {
-        items: problem.items.iter().map(|item| Bpp1dItem { id: item.id.clone(), length: quantity(item.length.value, options.length_unit),
-            weight: quantity(item.weight.value, options.weight_unit), amount: item.amount.to_string(),
-            materials: item.materials.iter().map(|(id, value)| (id.clone(), value.to_string())).collect() }).collect(),
-        bin_types: problem.bin_types.iter().map(|bin| Bpp1dBinType { id: bin.id.clone(), length: quantity(bin.length.value, options.length_unit),
-            max_weight: quantity(bin.max_weight.value, options.weight_unit), cost: bin.cost,
-            inventory: bin.inventory.map(|value| value.to_string()) }).collect(),
+        items: problem
+            .items
+            .iter()
+            .map(|item| Bpp1dItem {
+                id: item.id.clone(),
+                length: quantity(item.length.value, options.length_unit),
+                weight: quantity(item.weight.value, options.weight_unit),
+                amount: item.amount.to_string(),
+                materials: item
+                    .materials
+                    .iter()
+                    .map(|(id, value)| (id.clone(), value.to_string()))
+                    .collect(),
+            })
+            .collect(),
+        bin_types: problem
+            .bin_types
+            .iter()
+            .map(|bin| Bpp1dBinType {
+                id: bin.id.clone(),
+                length: quantity(bin.length.value, options.length_unit),
+                max_weight: quantity(bin.max_weight.value, options.weight_unit),
+                cost: bin.cost,
+                inventory: bin.inventory.map(|value| value.to_string()),
+            })
+            .collect(),
         spacing: quantity(problem.spacing.value, options.length_unit),
-        length_unit: options.length_unit, weight_unit: options.weight_unit, objective: options.objective,
+        length_unit: options.length_unit,
+        weight_unit: options.weight_unit,
+        objective: options.objective,
     })
 }
 
 fn count(value: &str) -> Result<u64> {
     let parsed = value.parse::<u64>().map_err(invalid)?;
-    if parsed.to_string() != value { return Err(invalid("expected canonical decimal u64 text")); }
+    if parsed.to_string() != value {
+        return Err(invalid("expected canonical decimal u64 text"));
+    }
     Ok(parsed)
 }
 
 fn identity(id: &str) -> Result<()> {
-    if id.trim().is_empty() || id.len() > 256 { return Err(invalid("blank or oversized BPP1D identity")); }
+    if id.trim().is_empty() || id.len() > 256 {
+        return Err(invalid("blank or oversized BPP1D identity"));
+    }
     Ok(())
 }
 
@@ -135,8 +195,15 @@ mod csv_tests {
     use super::*;
 
     fn options() -> Bpp1dCsvOptions {
-        Bpp1dCsvOptions { length_unit: QuantityUnit::Centimeter, weight_unit: QuantityUnit::Kilogram,
-            spacing: PhysicalQuantity { value: 1.0, unit: QuantityUnit::Centimeter }, objective: Bpp1dObjective::BinCount }
+        Bpp1dCsvOptions {
+            length_unit: QuantityUnit::Centimeter,
+            weight_unit: QuantityUnit::Kilogram,
+            spacing: PhysicalQuantity {
+                value: 1.0,
+                unit: QuantityUnit::Centimeter,
+            },
+            objective: Bpp1dObjective::BinCount,
+        }
     }
 
     #[test]
@@ -154,24 +221,57 @@ bin,10,1,2,2
         assert_eq!(problem.bin_types[0].inventory.as_deref(), Some("2"));
         assert_eq!(problem.length_unit, QuantityUnit::Centimeter);
         // 空库存表示无限 / An empty inventory means unlimited stock.
-        let unlimited = load_bpp1d_csv(items, "id,length,max_weight,cost,inventory
+        let unlimited = load_bpp1d_csv(
+            items,
+            "id,length,max_weight,cost,inventory
 bin,10,1,2,
-", &options()).unwrap();
+",
+            &options(),
+        )
+        .unwrap();
         assert!(unlimited.bin_types[0].inventory.is_none());
         // 表头必须闭合且不能重复 / The header must be closed and free of duplicates.
-        assert!(load_bpp1d_csv("id,length,weight,amount,extra
+        assert!(
+            load_bpp1d_csv(
+                "id,length,weight,amount,extra
 a,4,0.1,2,1
-", bins, &options()).is_err());
-        assert!(load_bpp1d_csv("id,length,weight
+",
+                bins,
+                &options()
+            )
+            .is_err()
+        );
+        assert!(
+            load_bpp1d_csv(
+                "id,length,weight
 a,4,0.1
-", bins, &options()).is_err());
+",
+                bins,
+                &options()
+            )
+            .is_err()
+        );
         // 引号未闭合与非数字必须失败，不静默截断 / An unclosed quote or a non-numeric cell must fail without silent truncation.
-        assert!(load_bpp1d_csv("id,length,weight,amount
+        assert!(
+            load_bpp1d_csv(
+                "id,length,weight,amount
 \"a,4,0.1,2
-", bins, &options()).is_err());
-        assert!(load_bpp1d_csv("id,length,weight,amount
+",
+                bins,
+                &options()
+            )
+            .is_err()
+        );
+        assert!(
+            load_bpp1d_csv(
+                "id,length,weight,amount
 a,four,0.1,2
-", bins, &options()).is_err());
+",
+                bins,
+                &options()
+            )
+            .is_err()
+        );
         // 产物必须能走既有指纹编码 / The result must encode through the existing fingerprint path.
         assert!(encode_bpp1d_problem(load_bpp1d_csv(items, bins, &options()).unwrap()).is_ok());
     }
@@ -180,45 +280,121 @@ a,four,0.1,2
 impl Bpp1dProblem {
     /// 调用既有单位 adapter 和 PackingContext，保留所有领域校验。 / Call the existing unit adapter and PackingContext, retaining all domain validation.
     pub fn context(&self) -> Result<Bpp1dContext> {
-        if self.items.len() > 1000 || self.bin_types.len() > 128 { return Err(BridgeError::new("PayloadTooLarge", "BPP1D input exceeds item/bin limits")); }
-        let items = self.items.iter().map(|item| {
-            identity(&item.id)?;
-            if item.materials.len() > 1000 { return Err(invalid("too many material contributions")); }
-            let materials = item.materials.iter().map(|(id, value)| { identity(id)?; Ok((id.clone(), count(value)?)) }).collect::<Result<_>>()?;
-            Ok(domain::Item { id: item.id.clone(), length: item.length.quantity()?, weight: item.weight.quantity()?, amount: count(&item.amount)?, materials })
-        }).collect::<Result<_>>()?;
-        let bin_types = self.bin_types.iter().map(|bin| {
-            identity(&bin.id)?;
-            Ok(domain::BinType { id: bin.id.clone(), length: bin.length.quantity()?, max_weight: bin.max_weight.quantity()?, cost: bin.cost,
-                inventory: bin.inventory.as_deref().map(count).transpose()? })
-        }).collect::<Result<_>>()?;
-        domain::PackingContext::new(domain::PackingProblem { items, bin_types, spacing: self.spacing.quantity()?, length_unit: self.length_unit.unit(),
-            weight_unit: self.weight_unit.unit(), objective: match self.objective { Bpp1dObjective::BinCount => domain::PackingObjective::BinCount,
-                Bpp1dObjective::ConsumedLength => domain::PackingObjective::ConsumedLength, Bpp1dObjective::Cost => domain::PackingObjective::Cost } },
-            &RuntimePackingValueAdapter, &RuntimePackingValueAdapter).map_err(invalid)
+        if self.items.len() > 1000 || self.bin_types.len() > 128 {
+            return Err(BridgeError::new(
+                "PayloadTooLarge",
+                "BPP1D input exceeds item/bin limits",
+            ));
+        }
+        let items = self
+            .items
+            .iter()
+            .map(|item| {
+                identity(&item.id)?;
+                if item.materials.len() > 1000 {
+                    return Err(invalid("too many material contributions"));
+                }
+                let materials = item
+                    .materials
+                    .iter()
+                    .map(|(id, value)| {
+                        identity(id)?;
+                        Ok((id.clone(), count(value)?))
+                    })
+                    .collect::<Result<_>>()?;
+                Ok(domain::Item {
+                    id: item.id.clone(),
+                    length: item.length.quantity()?,
+                    weight: item.weight.quantity()?,
+                    amount: count(&item.amount)?,
+                    materials,
+                })
+            })
+            .collect::<Result<_>>()?;
+        let bin_types = self
+            .bin_types
+            .iter()
+            .map(|bin| {
+                identity(&bin.id)?;
+                Ok(domain::BinType {
+                    id: bin.id.clone(),
+                    length: bin.length.quantity()?,
+                    max_weight: bin.max_weight.quantity()?,
+                    cost: bin.cost,
+                    inventory: bin.inventory.as_deref().map(count).transpose()?,
+                })
+            })
+            .collect::<Result<_>>()?;
+        domain::PackingContext::new(
+            domain::PackingProblem {
+                items,
+                bin_types,
+                spacing: self.spacing.quantity()?,
+                length_unit: self.length_unit.unit(),
+                weight_unit: self.weight_unit.unit(),
+                objective: match self.objective {
+                    Bpp1dObjective::BinCount => domain::PackingObjective::BinCount,
+                    Bpp1dObjective::ConsumedLength => domain::PackingObjective::ConsumedLength,
+                    Bpp1dObjective::Cost => domain::PackingObjective::Cost,
+                },
+            },
+            &RuntimePackingValueAdapter,
+            &RuntimePackingValueAdapter,
+        )
+        .map_err(invalid)
     }
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ProblemEnvelope { schema_version: String, problem: Bpp1dProblem }
+struct ProblemEnvelope {
+    schema_version: String,
+    problem: Bpp1dProblem,
+}
 
 /// 用共享审计指纹编码 canonical 问题文本，不经 JS 摘要或整数解析。 / Encode canonical problem text with shared audit fingerprints, without JS hashing or integer parsing.
 pub fn encode_bpp1d_problem(problem: Bpp1dProblem) -> Result<ModelArtifact> {
     problem.context()?;
-    let model_json = serde_json::to_string(&ProblemEnvelope { schema_version: "1.0".into(), problem }).map_err(invalid)?;
-    if model_json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "BPP1D problem exceeds 8 MiB")); }
+    let model_json = serde_json::to_string(&ProblemEnvelope {
+        schema_version: "1.0".into(),
+        problem,
+    })
+    .map_err(invalid)?;
+    if model_json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP1D problem exceeds 8 MiB",
+        ));
+    }
     let fingerprint = sha256_fingerprint("ospf.bpp1d.problem.v1", model_json.as_bytes()).value;
-    Ok(ModelArtifact { model_json, fingerprint })
+    Ok(ModelArtifact {
+        model_json,
+        fingerprint,
+    })
 }
 
 /// 复验 canonical 字节、协议主版本、领域输入和外层指纹。 / Recheck canonical bytes, protocol major, domain input and outer fingerprint.
 pub fn decode_bpp1d_problem(artifact: &ModelArtifact) -> Result<(Bpp1dProblem, Bpp1dContext)> {
-    if artifact.model_json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "BPP1D problem exceeds 8 MiB")); }
+    if artifact.model_json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP1D problem exceeds 8 MiB",
+        ));
+    }
     let envelope: ProblemEnvelope = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
-    if envelope.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP1D problem schema")); }
+    if envelope.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported BPP1D problem schema",
+        ));
+    }
     let encoded = encode_bpp1d_problem(envelope.problem.clone())?;
-    if encoded.model_json != artifact.model_json || encoded.fingerprint != artifact.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "BPP1D canonical problem or fingerprint mismatch")); }
+    if encoded.model_json != artifact.model_json || encoded.fingerprint != artifact.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "BPP1D canonical problem or fingerprint mismatch",
+        ));
+    }
     let context = envelope.problem.context()?;
     Ok((envelope.problem, context))
 }
@@ -236,11 +412,25 @@ pub struct Bpp1dPattern {
 impl Bpp1dPattern {
     /// 解码精确整数，不给缺失项补零。 / Decode exact integers without filling absent entries with zero.
     pub fn pattern(&self) -> Result<domain::PackingPattern> {
-        Ok(domain::PackingPattern { bin_type_id: self.bin_type_id.clone(), amounts: self.amounts.iter().map(|(id, value)| Ok((id.clone(), count(value)?))).collect::<Result<_>>()? })
+        Ok(domain::PackingPattern {
+            bin_type_id: self.bin_type_id.clone(),
+            amounts: self
+                .amounts
+                .iter()
+                .map(|(id, value)| Ok((id.clone(), count(value)?)))
+                .collect::<Result<_>>()?,
+        })
     }
 
     fn from_pattern(pattern: &domain::PackingPattern) -> Self {
-        Self { bin_type_id: pattern.bin_type_id.clone(), amounts: pattern.amounts.iter().map(|(id, value)| (id.clone(), value.to_string())).collect() }
+        Self {
+            bin_type_id: pattern.bin_type_id.clone(),
+            amounts: pattern
+                .amounts
+                .iter()
+                .map(|(id, value)| (id.clone(), value.to_string()))
+                .collect(),
+        }
     }
 }
 
@@ -256,10 +446,17 @@ pub struct Bpp1dUsage {
 
 /// 拒绝重复组合，避免集合收集时静默覆盖。 / Reject duplicate patterns instead of silently overwriting during collection.
 pub fn bpp1d_usages(usages: &[Bpp1dUsage]) -> Result<BTreeMap<domain::PackingPattern, u64>> {
-    if usages.len() > 10_000 { return Err(invalid("too many BPP1D usages")); }
+    if usages.len() > 10_000 {
+        return Err(invalid("too many BPP1D usages"));
+    }
     let mut result = BTreeMap::new();
     for usage in usages {
-        if result.insert(usage.pattern.pattern()?, count(&usage.count)?).is_some() { return Err(invalid("duplicate BPP1D usage pattern")); }
+        if result
+            .insert(usage.pattern.pattern()?, count(&usage.count)?)
+            .is_some()
+        {
+            return Err(invalid("duplicate BPP1D usage pattern"));
+        }
     }
     Ok(result)
 }
@@ -280,9 +477,21 @@ impl Bpp1dGenerationOptions {
     /// 保留 Rust 默认值并限制纯计算工作量。 / Retain Rust defaults and bound portable computation work.
     pub fn config(&self) -> Result<domain::PatternGenerationConfig> {
         let defaults = domain::PatternGenerationConfig::default();
-        let config = domain::PatternGenerationConfig { max_patterns: self.max_patterns.map_or(defaults.max_patterns, |value| value as usize),
-            max_nodes: self.max_nodes.map_or(defaults.max_nodes, |value| value as usize) };
-        if config.max_patterns == 0 || config.max_patterns > 10_000 || config.max_nodes == 0 || config.max_nodes > 100_000 { return Err(invalid("invalid BPP1D generation budgets")); }
+        let config = domain::PatternGenerationConfig {
+            max_patterns: self
+                .max_patterns
+                .map_or(defaults.max_patterns, |value| value as usize),
+            max_nodes: self
+                .max_nodes
+                .map_or(defaults.max_nodes, |value| value as usize),
+        };
+        if config.max_patterns == 0
+            || config.max_patterns > 10_000
+            || config.max_nodes == 0
+            || config.max_nodes > 100_000
+        {
+            return Err(invalid("invalid BPP1D generation budgets"));
+        }
         Ok(config)
     }
 }
@@ -300,10 +509,22 @@ pub struct Bpp1dPatterns {
 }
 
 /// 委托原有领域搜索，明确保留截断状态。 / Delegate to the existing domain search, retaining explicit truncation state.
-pub fn generate_bpp1d_patterns(context: &Bpp1dContext, options: &Bpp1dGenerationOptions) -> Result<Bpp1dPatterns> {
-    let generated = context.generate_patterns(options.config()?, &domain::AcceptAllPatterns).map_err(invalid)?;
-    Ok(Bpp1dPatterns { patterns: generated.patterns.iter().map(Bpp1dPattern::from_pattern).collect(), complete: generated.complete,
-        visited_nodes: u32::try_from(generated.visited_nodes).map_err(invalid)? })
+pub fn generate_bpp1d_patterns(
+    context: &Bpp1dContext,
+    options: &Bpp1dGenerationOptions,
+) -> Result<Bpp1dPatterns> {
+    let generated = context
+        .generate_patterns(options.config()?, &domain::AcceptAllPatterns)
+        .map_err(invalid)?;
+    Ok(Bpp1dPatterns {
+        patterns: generated
+            .patterns
+            .iter()
+            .map(Bpp1dPattern::from_pattern)
+            .collect(),
+        complete: generated.complete,
+        visited_nodes: u32::try_from(generated.visited_nodes).map_err(invalid)?,
+    })
 }
 
 /// 单件坐标。 / Piece coordinates.
@@ -377,30 +598,105 @@ pub struct Bpp1dPacking {
 }
 
 /// 归一并独立复核输入坐标，拒绝重叠、尺寸伪造与超额需求/库存。 / Normalize and independently verify coordinates, rejecting overlaps, forged sizes and excess demand/stock.
-pub fn verify_bpp1d_plans(context: &Bpp1dContext, plans: &[Bpp1dPlan]) -> Result<domain::PackingResult<f64, Unit>> {
-    if plans.len() > 100_000 || plans.iter().map(|plan| plan.placements.len()).sum::<usize>() > 100_000 { return Err(invalid("BPP1D plan expansion exceeds 100000 pieces")); }
+pub fn verify_bpp1d_plans(
+    context: &Bpp1dContext,
+    plans: &[Bpp1dPlan],
+) -> Result<domain::PackingResult<f64, Unit>> {
+    if plans.len() > 100_000
+        || plans
+            .iter()
+            .map(|plan| plan.placements.len())
+            .sum::<usize>()
+            > 100_000
+    {
+        return Err(invalid("BPP1D plan expansion exceeds 100000 pieces"));
+    }
     let unit = &context.problem().length_unit;
-    let plans = plans.iter().map(|plan| {
-        Ok(domain::PackingPlan { bin_id: plan.bin_id.clone(), bin_type_id: plan.bin_type_id.clone(), placements: plan.placements.iter().map(|placement| {
-            Ok(domain::Placement { item_id: placement.item_id.clone(), start: placement.start.quantity()?.to_unit(unit).map_err(invalid)?,
-                length: placement.length.quantity()?.to_unit(unit).map_err(invalid)? })
-        }).collect::<Result<_>>()? })
-    }).collect::<Result<_>>()?;
+    let plans = plans
+        .iter()
+        .map(|plan| {
+            Ok(domain::PackingPlan {
+                bin_id: plan.bin_id.clone(),
+                bin_type_id: plan.bin_type_id.clone(),
+                placements: plan
+                    .placements
+                    .iter()
+                    .map(|placement| {
+                        Ok(domain::Placement {
+                            item_id: placement.item_id.clone(),
+                            start: placement.start.quantity()?.to_unit(unit).map_err(invalid)?,
+                            length: placement
+                                .length
+                                .quantity()?
+                                .to_unit(unit)
+                                .map_err(invalid)?,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            })
+        })
+        .collect::<Result<_>>()?;
     context.verify_plans(plans).map_err(invalid)
 }
 
 /// 使用领域提取和 KPI，不在桥接层重写几何或目标算法。 / Use domain extraction and KPIs without rewriting geometry or objectives in the bridge.
-pub fn encode_bpp1d_packing(context: &Bpp1dContext, result: &domain::PackingResult<f64, Unit>, unit: QuantityUnit) -> Result<Bpp1dPacking> {
-    if context.problem().length_unit != unit.unit() { return Err(invalid("packing output unit differs from the normalized context")); }
-    let result = context.verify_plans(result.plans.clone()).map_err(invalid)?;
+pub fn encode_bpp1d_packing(
+    context: &Bpp1dContext,
+    result: &domain::PackingResult<f64, Unit>,
+    unit: QuantityUnit,
+) -> Result<Bpp1dPacking> {
+    if context.problem().length_unit != unit.unit() {
+        return Err(invalid(
+            "packing output unit differs from the normalized context",
+        ));
+    }
+    let result = context
+        .verify_plans(result.plans.clone())
+        .map_err(invalid)?;
     let kpi = context.kpi(&result).map_err(invalid)?;
     let quantity = |value| PhysicalQuantity { value, unit };
-    Ok(Bpp1dPacking { plans: result.plans.iter().map(|plan| Bpp1dPlan { bin_id: plan.bin_id.clone(), bin_type_id: plan.bin_type_id.clone(),
-        placements: plan.placements.iter().map(|placement| Bpp1dPlacement { item_id: placement.item_id.clone(), start: quantity(placement.start.value), length: quantity(placement.length.value) }).collect() }).collect(),
-        free_intervals: result.free_intervals.iter().map(|interval| Bpp1dFreeInterval { bin_id: interval.bin_id.clone(), start: quantity(interval.start.value), length: quantity(interval.length.value) }).collect(),
-        materials: result.materials.iter().map(|(id, value)| (id.clone(), value.to_string())).collect(), objective: result.objective,
-        kpi: Bpp1dKpi { bin_count: kpi.bin_count.to_string(), item_count: kpi.item_count.to_string(), consumed_length: quantity(kpi.consumed_length.value),
-            remnant_length: quantity(kpi.remnant_length.value), utilization: kpi.utilization, cost: kpi.cost } })
+    Ok(Bpp1dPacking {
+        plans: result
+            .plans
+            .iter()
+            .map(|plan| Bpp1dPlan {
+                bin_id: plan.bin_id.clone(),
+                bin_type_id: plan.bin_type_id.clone(),
+                placements: plan
+                    .placements
+                    .iter()
+                    .map(|placement| Bpp1dPlacement {
+                        item_id: placement.item_id.clone(),
+                        start: quantity(placement.start.value),
+                        length: quantity(placement.length.value),
+                    })
+                    .collect(),
+            })
+            .collect(),
+        free_intervals: result
+            .free_intervals
+            .iter()
+            .map(|interval| Bpp1dFreeInterval {
+                bin_id: interval.bin_id.clone(),
+                start: quantity(interval.start.value),
+                length: quantity(interval.length.value),
+            })
+            .collect(),
+        materials: result
+            .materials
+            .iter()
+            .map(|(id, value)| (id.clone(), value.to_string()))
+            .collect(),
+        objective: result.objective,
+        kpi: Bpp1dKpi {
+            bin_count: kpi.bin_count.to_string(),
+            item_count: kpi.item_count.to_string(),
+            consumed_length: quantity(kpi.consumed_length.value),
+            remnant_length: quantity(kpi.remnant_length.value),
+            utilization: kpi.utilization,
+            cost: kpi.cost,
+        },
+    })
 }
 
 /// 渲染单件，只含展示数值。 / Rendered piece containing display numbers only.
@@ -444,15 +740,41 @@ pub struct Bpp1dRenderSchema {
 
 /// 用原域渲染适配器生成展示方案：先复核完整放置，再显式换单位。
 /// Render through the original domain adapter: complete placements are revalidated before any unit conversion.
-pub fn render_bpp1d_packing(context: &Bpp1dContext, plans: &[Bpp1dPlan], unit: QuantityUnit) -> Result<Bpp1dRenderSchema> {
+pub fn render_bpp1d_packing(
+    context: &Bpp1dContext,
+    plans: &[Bpp1dPlan],
+    unit: QuantityUnit,
+) -> Result<Bpp1dRenderSchema> {
     let result = verify_bpp1d_plans(context, plans)?;
     let target = unit.unit();
-    let schema = ospf_rust_framework_bpp1d::infrastructure::PackingRendererAdapter::to_schema(context, &result, &target,
-        &ospf_rust_framework_bpp::infrastructure::RuntimePackingValueAdapter, |value: &f64| Ok(*value)).map_err(invalid)?;
+    let schema = ospf_rust_framework_bpp1d::infrastructure::PackingRendererAdapter::to_schema(
+        context,
+        &result,
+        &target,
+        &ospf_rust_framework_bpp::infrastructure::RuntimePackingValueAdapter,
+        |value: &f64| Ok(*value),
+    )
+    .map_err(invalid)?;
     Ok(Bpp1dRenderSchema {
         length_unit: unit,
-        bins: schema.bins.into_iter().map(|bin| Bpp1dRenderBin { id: bin.id, bin_type_id: bin.bin_type_id, length: bin.length,
-            items: bin.items.into_iter().map(|item| Bpp1dRenderItem { item_id: item.item_id, start: item.start, length: item.length }).collect() }).collect(),
+        bins: schema
+            .bins
+            .into_iter()
+            .map(|bin| Bpp1dRenderBin {
+                id: bin.id,
+                bin_type_id: bin.bin_type_id,
+                length: bin.length,
+                items: bin
+                    .items
+                    .into_iter()
+                    .map(|item| Bpp1dRenderItem {
+                        item_id: item.item_id,
+                        start: item.start,
+                        length: item.length,
+                    })
+                    .collect(),
+            })
+            .collect(),
         utilization: schema.utilization,
     })
 }
@@ -500,13 +822,37 @@ impl Bpp1dOptions {
     /// 复用原配置默认值并校验工作量。 / Reuse original configuration defaults and validate work bounds.
     pub fn config(&self) -> Result<Bpp1dSolveConfig> {
         let defaults = Bpp1dSolveConfig::default();
-        let config = Bpp1dSolveConfig { generation: self.generation.clone().unwrap_or_default().config()?,
-            iteration_limit: self.iteration_limit.map_or(defaults.iteration_limit, |value| value as usize),
-            columns_per_iteration: self.columns_per_iteration.map_or(defaults.columns_per_iteration, |value| value as usize),
-            expansion_limit: self.expansion_limit.map_or(defaults.expansion_limit, u64::from), tolerance: self.tolerance.unwrap_or(defaults.tolerance), ..defaults };
-        if self.tail_window.is_some_and(|window| window == 0 || window > 1000) { return Err(invalid("BPP1D tail window must be in [1, 1000]")); }
-        if config.iteration_limit == 0 || config.iteration_limit > 10_000 || config.columns_per_iteration == 0 || config.columns_per_iteration > 10_000
-            || config.expansion_limit == 0 || config.expansion_limit > 100_000 || !config.tolerance.is_finite() || !(0.0..0.5).contains(&config.tolerance) { return Err(invalid("invalid BPP1D execution options")); }
+        let config = Bpp1dSolveConfig {
+            generation: self.generation.clone().unwrap_or_default().config()?,
+            iteration_limit: self
+                .iteration_limit
+                .map_or(defaults.iteration_limit, |value| value as usize),
+            columns_per_iteration: self
+                .columns_per_iteration
+                .map_or(defaults.columns_per_iteration, |value| value as usize),
+            expansion_limit: self
+                .expansion_limit
+                .map_or(defaults.expansion_limit, u64::from),
+            tolerance: self.tolerance.unwrap_or(defaults.tolerance),
+            ..defaults
+        };
+        if self
+            .tail_window
+            .is_some_and(|window| window == 0 || window > 1000)
+        {
+            return Err(invalid("BPP1D tail window must be in [1, 1000]"));
+        }
+        if config.iteration_limit == 0
+            || config.iteration_limit > 10_000
+            || config.columns_per_iteration == 0
+            || config.columns_per_iteration > 10_000
+            || config.expansion_limit == 0
+            || config.expansion_limit > 100_000
+            || !config.tolerance.is_finite()
+            || !(0.0..0.5).contains(&config.tolerance)
+        {
+            return Err(invalid("invalid BPP1D execution options"));
+        }
         Ok(config)
     }
 }
@@ -559,28 +905,63 @@ pub struct Bpp1dReport {
 }
 
 /// 编码既有领域执行结果，不伪造源问题身份到候选模型报告。 / Encode existing domain results without relabeling candidate-model reports with source-problem identities.
-pub fn encode_bpp1d_result(result: &Bpp1dSolution<Unit>, artifact: &ModelArtifact, algorithm: Bpp1dAlgorithm) -> Result<String> {
+pub fn encode_bpp1d_result(
+    result: &Bpp1dSolution<f64, Unit>,
+    artifact: &ModelArtifact,
+    algorithm: Bpp1dAlgorithm,
+) -> Result<String> {
     encode_bpp1d_result_with_tail(result, artifact, algorithm, None, false)
 }
 
 /// 附带尾箱优化来源的编码：`tail_optimized` 为真时不再主张全局最优性。
 /// Encode with tail-optimization provenance: when `tail_optimized` is true no global optimality is claimed.
-pub fn encode_bpp1d_result_with_tail(result: &Bpp1dSolution<Unit>, artifact: &ModelArtifact, algorithm: Bpp1dAlgorithm,
-    tail_window: Option<u32>, tail_optimized: bool) -> Result<String> {
+pub fn encode_bpp1d_result_with_tail(
+    result: &Bpp1dSolution<f64, Unit>,
+    artifact: &ModelArtifact,
+    algorithm: Bpp1dAlgorithm,
+    tail_window: Option<u32>,
+    tail_optimized: bool,
+) -> Result<String> {
     let (problem, context) = decode_bpp1d_problem(artifact)?;
-    let packing = result.packing.as_ref().map(|packing| encode_bpp1d_packing(&context, packing, problem.length_unit)).transpose()?;
-    let enum_text = |value| serde_json::to_value(value).map_err(invalid)?.as_str().map(str::to_owned).ok_or_else(|| invalid("expected a core enum string"));
-    let report = Bpp1dReport { schema_version: "1.0".into(), fingerprint: artifact.fingerprint.clone(),
-        summary: Bpp1dSummary { algorithm, candidate_complete: result.candidate_complete, column_count: u32::try_from(result.column_count).map_err(invalid)?,
-            pricing_iterations: u32::try_from(result.pricing_iterations).map_err(invalid)?, pricing_converged: result.pricing_converged,
-            tail_window, tail_optimized,
+    let packing = result
+        .packing
+        .as_ref()
+        .map(|packing| encode_bpp1d_packing(&context, packing, problem.length_unit))
+        .transpose()?;
+    let enum_text = |value| {
+        serde_json::to_value(value)
+            .map_err(invalid)?
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| invalid("expected a core enum string"))
+    };
+    let report = Bpp1dReport {
+        schema_version: "1.0".into(),
+        fingerprint: artifact.fingerprint.clone(),
+        summary: Bpp1dSummary {
+            algorithm,
+            candidate_complete: result.candidate_complete,
+            column_count: u32::try_from(result.column_count).map_err(invalid)?,
+            pricing_iterations: u32::try_from(result.pricing_iterations).map_err(invalid)?,
+            pricing_converged: result.pricing_converged,
+            tail_window,
+            tail_optimized,
             // 尾箱优化改动了排样后，原全局最优性主张只覆盖首轮模型，必须收回。
             // Once tail optimization changed the packing, the original optimality claim only covered the first
             // model and must be withdrawn.
-            globally_optimal: result.globally_optimal && !tail_optimized, globally_infeasible: result.globally_infeasible,
-            problem_status: enum_text(result.report.problem_status)?, termination_reason: serde_json::to_value(result.report.termination_reason).map_err(invalid)?.as_str().ok_or_else(|| invalid("expected a termination string"))?.into(),
-            objective_value: packing.as_ref().map(|packing| packing.objective) },
-        solver_report_json: serde_json::to_string(&result.report).map_err(invalid)?, packing };
+            globally_optimal: result.globally_optimal && !tail_optimized,
+            globally_infeasible: result.globally_infeasible,
+            problem_status: enum_text(result.report.problem_status)?,
+            termination_reason: serde_json::to_value(result.report.termination_reason)
+                .map_err(invalid)?
+                .as_str()
+                .ok_or_else(|| invalid("expected a termination string"))?
+                .into(),
+            objective_value: packing.as_ref().map(|packing| packing.objective),
+        },
+        solver_report_json: serde_json::to_string(&result.report).map_err(invalid)?,
+        packing,
+    };
     let json = serde_json::to_string(&report).map_err(invalid)?;
     decode_bpp1d_report(&json, artifact)?;
     Ok(json)
@@ -589,33 +970,83 @@ pub fn encode_bpp1d_result_with_tail(result: &Bpp1dSolution<Unit>, artifact: &Mo
 /// 复核 schema、问题身份、完整物理方案/KPI 和 core 契约；不重放候选完整性证明。
 /// Recheck schema, problem identity, complete physical plans/KPIs and core contracts, without replaying candidate-completeness proofs.
 pub fn decode_bpp1d_report(json: &str, artifact: &ModelArtifact) -> Result<Bpp1dReport> {
-    if json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "BPP1D report exceeds 8 MiB")); }
+    if json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP1D report exceeds 8 MiB",
+        ));
+    }
     let report: Bpp1dReport = serde_json::from_str(json).map_err(invalid)?;
-    if report.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP1D report schema")); }
+    if report.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported BPP1D report schema",
+        ));
+    }
     let (problem, context) = decode_bpp1d_problem(artifact)?;
-    if report.fingerprint != artifact.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "BPP1D report belongs to another problem")); }
-    let solver: SolveReport<f64, u64> = serde_json::from_str(&report.solver_report_json).map_err(invalid)?;
-    if solver.schema_version != CURRENT_SOLVE_REPORT_SCHEMA_VERSION { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported solver report schema")); }
+    if report.fingerprint != artifact.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "BPP1D report belongs to another problem",
+        ));
+    }
+    let solver: SolveReport<f64, u64> =
+        serde_json::from_str(&report.solver_report_json).map_err(invalid)?;
+    if solver.schema_version != CURRENT_SOLVE_REPORT_SCHEMA_VERSION {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported solver report schema",
+        ));
+    }
     solver.validate().map_err(invalid)?;
     let summary = &report.summary;
-    if summary.column_count > 210_000 || summary.pricing_iterations > 10_000 || (summary.pricing_converged && summary.pricing_iterations == 0)
-        || (matches!(summary.algorithm, Bpp1dAlgorithm::Milp) && (summary.pricing_iterations != 0 || summary.pricing_converged))
-        || serde_json::to_value(solver.problem_status).map_err(invalid)?.as_str() != Some(&summary.problem_status)
-        || serde_json::to_value(solver.termination_reason).map_err(invalid)?.as_str() != Some(&summary.termination_reason)
-        || solver.has_incumbent() != report.packing.is_some() || summary.objective_value != report.packing.as_ref().map(|packing| packing.objective)
-        || (summary.globally_optimal && (!summary.candidate_complete || !solver.is_optimal() || report.packing.is_none()))
-        || (summary.globally_infeasible && (!summary.candidate_complete || solver.problem_status != ProblemStatus::Infeasible || report.packing.is_some()
-            || !solver.proof.as_ref().is_some_and(|proof| proof.kind == ProofKind::Infeasibility && proof.status == ProofStatus::Verified))) {
+    if summary.column_count > 210_000
+        || summary.pricing_iterations > 10_000
+        || (summary.pricing_converged && summary.pricing_iterations == 0)
+        || (matches!(summary.algorithm, Bpp1dAlgorithm::Milp)
+            && (summary.pricing_iterations != 0 || summary.pricing_converged))
+        || serde_json::to_value(solver.problem_status)
+            .map_err(invalid)?
+            .as_str()
+            != Some(&summary.problem_status)
+        || serde_json::to_value(solver.termination_reason)
+            .map_err(invalid)?
+            .as_str()
+            != Some(&summary.termination_reason)
+        || solver.has_incumbent() != report.packing.is_some()
+        || summary.objective_value != report.packing.as_ref().map(|packing| packing.objective)
+        || (summary.globally_optimal
+            && (!summary.candidate_complete || !solver.is_optimal() || report.packing.is_none()))
+        || (summary.globally_infeasible
+            && (!summary.candidate_complete
+                || solver.problem_status != ProblemStatus::Infeasible
+                || report.packing.is_some()
+                || !solver.proof.as_ref().is_some_and(|proof| {
+                    proof.kind == ProofKind::Infeasibility && proof.status == ProofStatus::Verified
+                })))
+    {
         return Err(invalid("inconsistent BPP1D result metadata"));
     }
     if let Some(packing) = &report.packing {
-        let objective = solver.solution.as_ref().and_then(|solution| solution.objective_value.or(solution.objective));
-        if !objective.is_some_and(|value| (value - packing.objective).abs() <= 1e-7 * value.abs().max(packing.objective.abs()).max(1.0)) {
-            return Err(invalid("BPP1D solver objective differs from the physical packing"));
+        let objective = solver
+            .solution
+            .as_ref()
+            .and_then(|solution| solution.objective_value.or(solution.objective));
+        if !objective.is_some_and(|value| {
+            (value - packing.objective).abs()
+                <= 1e-7 * value.abs().max(packing.objective.abs()).max(1.0)
+        }) {
+            return Err(invalid(
+                "BPP1D solver objective differs from the physical packing",
+            ));
         }
         let actual = verify_bpp1d_plans(&context, &packing.plans)?;
         let verified = encode_bpp1d_packing(&context, &actual, problem.length_unit)?;
-        if &verified != packing { return Err(invalid("BPP1D physical result, material totals or KPIs were altered")); }
+        if &verified != packing {
+            return Err(invalid(
+                "BPP1D physical result, material totals or KPIs were altered",
+            ));
+        }
     }
     Ok(report)
 }
@@ -634,7 +1065,13 @@ mod tests {
     }
 
     fn usages() -> Vec<Bpp1dUsage> {
-        vec![Bpp1dUsage { pattern: Bpp1dPattern { bin_type_id: "bin".into(), amounts: BTreeMap::from([("a".into(), "2".into()), ("b".into(), "1".into())]) }, count: "1".into() }]
+        vec![Bpp1dUsage {
+            pattern: Bpp1dPattern {
+                bin_type_id: "bin".into(),
+                amounts: BTreeMap::from([("a".into(), "2".into()), ("b".into(), "1".into())]),
+            },
+            count: "1".into(),
+        }]
     }
 
     #[test]
@@ -670,9 +1107,21 @@ mod tests {
         problem.items[0].materials.clear();
         problem.bin_types[0].inventory = None;
         let context = problem.context().unwrap();
-        let usage = Bpp1dUsage { pattern: Bpp1dPattern { bin_type_id: "bin".into(), amounts: BTreeMap::from([("a".into(), "1".into())]) }, count: u64::MAX.to_string() };
-        context.verify_usages(&bpp1d_usages(&[usage.clone()]).unwrap()).unwrap();
-        assert!(context.pack(&bpp1d_usages(&[usage.clone()]).unwrap(), 100_000).is_err());
+        let usage = Bpp1dUsage {
+            pattern: Bpp1dPattern {
+                bin_type_id: "bin".into(),
+                amounts: BTreeMap::from([("a".into(), "1".into())]),
+            },
+            count: u64::MAX.to_string(),
+        };
+        context
+            .verify_usages(&bpp1d_usages(&[usage.clone()]).unwrap())
+            .unwrap();
+        assert!(
+            context
+                .pack(&bpp1d_usages(&[usage.clone()]).unwrap(), 100_000)
+                .is_err()
+        );
         assert!(bpp1d_usages(&[usage.clone(), usage]).is_err());
         for count in ["01", "+1", "-1", "18446744073709551616", "1.0"] {
             problem.items[0].amount = count.into();
@@ -686,14 +1135,40 @@ mod tests {
         let context = problem.context().unwrap();
         let full = generate_bpp1d_patterns(&context, &Bpp1dGenerationOptions::default()).unwrap();
         assert!(full.complete);
-        assert!(!generate_bpp1d_patterns(&context, &Bpp1dGenerationOptions { max_patterns: Some(1), max_nodes: Some(1) }).unwrap().complete);
-        assert!(Bpp1dGenerationOptions { max_nodes: Some(100_001), ..Default::default() }.config().is_err());
+        assert!(
+            !generate_bpp1d_patterns(
+                &context,
+                &Bpp1dGenerationOptions {
+                    max_patterns: Some(1),
+                    max_nodes: Some(1)
+                }
+            )
+            .unwrap()
+            .complete
+        );
+        assert!(
+            Bpp1dGenerationOptions {
+                max_nodes: Some(100_001),
+                ..Default::default()
+            }
+            .config()
+            .is_err()
+        );
         problem.spacing.value = 10.0;
-        assert!(problem.context().unwrap().validate_pattern(&usages()[0].pattern.pattern().unwrap()).is_err());
+        assert!(
+            problem
+                .context()
+                .unwrap()
+                .validate_pattern(&usages()[0].pattern.pattern().unwrap())
+                .is_err()
+        );
         problem.weight_unit = QuantityUnit::Second;
         assert!(problem.context().is_err());
         let mut artifact = encode_bpp1d_problem(self::problem()).unwrap();
         artifact.fingerprint.push('0');
-        assert_eq!(decode_bpp1d_problem(&artifact).err().unwrap().code, "FingerprintMismatch");
+        assert_eq!(
+            decode_bpp1d_problem(&artifact).err().unwrap().code,
+            "FingerprintMismatch"
+        );
     }
 }

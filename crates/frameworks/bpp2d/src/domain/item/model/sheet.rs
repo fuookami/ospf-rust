@@ -4,9 +4,7 @@
 //! Mirrors BPP3D `Bin` / `BinType`: a sheet type describes area capacity and the load limit, while a sheet
 //! instance carries the placed layers.
 
-use ospf_rust_framework_geometry2d::{
-    Sheet2Shape, area_of, quantity_multiply,
-};
+use ospf_rust_framework_geometry2d::{Sheet2Shape, area_of, quantity_multiply};
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::concept::UnitTrait;
 

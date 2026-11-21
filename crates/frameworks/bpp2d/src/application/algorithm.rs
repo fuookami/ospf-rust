@@ -68,9 +68,10 @@ pub trait ColumnGenerationFailureAnalyzer: std::fmt::Debug + Send + Sync {
 /// 候选过滤函数 / Candidate filter function
 pub type CandidateFilter = Box<
     dyn Fn(
-        &ColumnGenerationState<f64, ospf_rust_quantities::unit::derived::Meter>,
-        &[Bpp2dLayerGenerationResult<f64, ospf_rust_quantities::unit::derived::Meter>],
-    ) -> Ret<Vec<Bpp2dLayerGenerationResult<f64, ospf_rust_quantities::unit::derived::Meter>>>
+            &ColumnGenerationState<f64, ospf_rust_quantities::unit::derived::Meter>,
+            &[Bpp2dLayerGenerationResult<f64, ospf_rust_quantities::unit::derived::Meter>],
+        )
+            -> Ret<Vec<Bpp2dLayerGenerationResult<f64, ospf_rust_quantities::unit::derived::Meter>>>
         + Send
         + Sync,
 >;
@@ -82,7 +83,8 @@ pub type CandidateFilter = Box<
 /// 列生成编排器 / Column generation orchestrator
 pub struct ColumnGenerationAlgorithm {
     /// 层生成器 / Layer generator
-    pub layer_generator: Box<dyn Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>>,
+    pub layer_generator:
+        Box<dyn Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>>,
     /// RMP 求解器 / RMP solver
     pub rmp_solver: Option<Box<dyn ColumnGenerationRmpSolver>>,
     /// 最终 MILP 求解器 / Final MILP solver
@@ -90,9 +92,9 @@ pub struct ColumnGenerationAlgorithm {
     /// 需求项 / Demand entries
     pub demand_entries: Vec<Bpp2dAssignmentDemandEntry>,
     /// 列去重函数 / Column deduplication function
-    pub deduplicate:
-        fn(Vec<Layer<f64, ospf_rust_quantities::unit::derived::Meter>>)
-            -> Vec<Layer<f64, ospf_rust_quantities::unit::derived::Meter>>,
+    pub deduplicate: fn(
+        Vec<Layer<f64, ospf_rust_quantities::unit::derived::Meter>>,
+    ) -> Vec<Layer<f64, ospf_rust_quantities::unit::derived::Meter>>,
 }
 
 impl std::fmt::Debug for ColumnGenerationAlgorithm {
@@ -109,7 +111,9 @@ impl std::fmt::Debug for ColumnGenerationAlgorithm {
 impl ColumnGenerationAlgorithm {
     /// 创建编排器 / Create the orchestrator
     pub fn new(
-        layer_generator: Box<dyn Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>>,
+        layer_generator: Box<
+            dyn Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>,
+        >,
         demand_entries: Vec<Bpp2dAssignmentDemandEntry>,
     ) -> Self {
         Self {
@@ -191,13 +195,15 @@ impl ColumnGenerationAlgorithm {
                 // Without an RMP solver no meaningful pricing is possible, so the loop ends here.
                 break;
             };
-            let lp_result = solver.solve(&rmp_state, &self.demand_entries).map_err(|error| {
-                solving_error(format!(
-                    "RMP 求解失败（{}）/ RMP solve failed ({}): {error}",
-                    ColumnGenerationFailureStage::RestrictedMasterProblem.as_str(),
-                    ColumnGenerationFailureStage::RestrictedMasterProblem.as_str()
-                ))
-            })?;
+            let lp_result = solver
+                .solve(&rmp_state, &self.demand_entries)
+                .map_err(|error| {
+                    solving_error(format!(
+                        "RMP 求解失败（{}）/ RMP solve failed ({}): {error}",
+                        ColumnGenerationFailureStage::RestrictedMasterProblem.as_str(),
+                        ColumnGenerationFailureStage::RestrictedMasterProblem.as_str()
+                    ))
+                })?;
             latest_shadow_prices = lp_result.shadow_prices.clone();
             latest_additional_shadow_prices = lp_result.additional_shadow_prices.clone();
             lp_objectives.push(lp_result.objective);
@@ -216,11 +222,16 @@ impl ColumnGenerationAlgorithm {
                 break;
             }
 
-            columns = (self.deduplicate)([columns, candidates
-                .into_iter()
-                .map(|candidate| candidate.layer)
-                .collect()]
-            .concat());
+            columns = (self.deduplicate)(
+                [
+                    columns,
+                    candidates
+                        .into_iter()
+                        .map(|candidate| candidate.layer)
+                        .collect(),
+                ]
+                .concat(),
+            );
             iterations += 1;
         }
 
@@ -238,13 +249,15 @@ impl ColumnGenerationAlgorithm {
                     additional_shadow_prices: latest_additional_shadow_prices.clone(),
                 };
                 let final_result =
-                    solver.solve(&final_state, &self.demand_entries).map_err(|error| {
-                        solving_error(format!(
-                            "最终 MILP 求解失败（{}）/ Final MILP solve failed ({}): {error}",
-                            ColumnGenerationFailureStage::FinalMilp.as_str(),
-                            ColumnGenerationFailureStage::FinalMilp.as_str()
-                        ))
-                    })?;
+                    solver
+                        .solve(&final_state, &self.demand_entries)
+                        .map_err(|error| {
+                            solving_error(format!(
+                                "最终 MILP 求解失败（{}）/ Final MILP solve failed ({}): {error}",
+                                ColumnGenerationFailureStage::FinalMilp.as_str(),
+                                ColumnGenerationFailureStage::FinalMilp.as_str()
+                            ))
+                        })?;
                 columns = final_result.columns.clone();
                 sheets = final_result.sheets.clone();
                 final_objective = final_result.objective;

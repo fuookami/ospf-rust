@@ -119,11 +119,13 @@ impl ChannelProjection {
                     ))
                 }
             }
-            ChannelProjection::Component(index) => components.get(*index).copied().ok_or_else(|| {
-                SequenceError::new(format!(
-                    "component index {index} is out of range / 分量下标 {index} 越界"
-                ))
-            }),
+            ChannelProjection::Component(index) => {
+                components.get(*index).copied().ok_or_else(|| {
+                    SequenceError::new(format!(
+                        "component index {index} is out of range / 分量下标 {index} 越界"
+                    ))
+                })
+            }
             ChannelProjection::Magnitude => {
                 let squared: f64 = components.iter().map(|value| value * value).sum();
                 Ok(squared.sqrt())
@@ -147,10 +149,7 @@ mod tests {
 
     #[test]
     fn scalar_channel_accepts_scalars_and_magnitude_takes_abs() {
-        assert_eq!(
-            ChannelProjection::Scalar.project_scalar(1.5).unwrap(),
-            1.5
-        );
+        assert_eq!(ChannelProjection::Scalar.project_scalar(1.5).unwrap(), 1.5);
         assert_eq!(
             ChannelProjection::Magnitude.project_scalar(-2.5).unwrap(),
             2.5
@@ -166,10 +165,10 @@ mod tests {
             ChannelProjection::Component(1).project(&point).unwrap(),
             4.0
         );
-        assert!((ChannelProjection::Phase.project(&point).unwrap()
-            - 4.0_f64.atan2(3.0))
-        .abs()
-            < 1.0e-12);
+        assert!(
+            (ChannelProjection::Phase.project(&point).unwrap() - 4.0_f64.atan2(3.0)).abs()
+                < 1.0e-12
+        );
         assert!(ChannelProjection::Component(2).project(&point).is_err());
         assert!(ChannelProjection::Scalar.project(&point).is_err());
     }

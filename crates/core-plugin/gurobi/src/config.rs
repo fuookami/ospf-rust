@@ -167,7 +167,9 @@ pub type GurobiEnvCallback = Arc<dyn Fn(&mut grb::Env) -> Result<()> + Send + Sy
 pub struct GurobiConfig {
     /// 时间限制（秒）/ Time limit (seconds)
     pub time_limit: Option<f64>,
-    /// MIP Gap 容差 / MIP Gap tolerance
+    /// 相对 MIP gap 容差；`None` 表示委托后端，但不构成精确最优证明。 /
+    /// Relative MIP gap tolerance; `None` delegates to the backend and cannot by itself
+    /// certify exact optimality.
     pub mip_gap: Option<f64>,
     /// 最大迭代次数 / Maximum iterations
     pub max_iterations: Option<i32>,
@@ -296,6 +298,9 @@ impl Default for GurobiConfig {
     fn default() -> Self {
         Self {
             time_limit: None,
+            // `None` 保留后端的实际默认值；求解状态由 incumbent/best-bound 实值复核。
+            // `None` preserves the backend default; solve status is refined from the actual
+            // incumbent/best-bound gap.
             mip_gap: None,
             max_iterations: None,
             output_flag: true,

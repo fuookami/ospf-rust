@@ -338,10 +338,8 @@ where
                 continue;
             }
 
-            let batch: Vec<NativeWriteRequest<'_, V>> = claimed
-                .iter()
-                .map(|index| requests[*index])
-                .collect();
+            let batch: Vec<NativeWriteRequest<'_, V>> =
+                claimed.iter().map(|index| requests[*index]).collect();
             let written = writer.write_batch(container, &batch)?;
             let Some(written) = written else {
                 // writer 主动跳过整批：交给后续 writer，而不是当作 fallback。
@@ -367,7 +365,9 @@ where
 
         Ok(outcomes
             .into_iter()
-            .map(|outcome| outcome.unwrap_or(NativeWriteOutcome::Fallback(FallbackReason::NoWriter)))
+            .map(|outcome| {
+                outcome.unwrap_or(NativeWriteOutcome::Fallback(FallbackReason::NoWriter))
+            })
             .collect())
     }
 }
@@ -505,11 +505,12 @@ mod tests {
                     self.name
                 ))
                 .into()),
-                FakeBehaviour::WrongLength(length) => {
-                    Ok(Some(vec![NativeWriteOutcome::Native(NativeWriteRecord::new(
-                        self.name, "functions-fake-1",
-                    )); *length]))
-                }
+                FakeBehaviour::WrongLength(length) => Ok(Some(vec![
+                    NativeWriteOutcome::Native(
+                        NativeWriteRecord::new(self.name, "functions-fake-1",)
+                    );
+                    *length
+                ])),
                 FakeBehaviour::Native => Ok(Some(
                     requests
                         .iter()
@@ -531,9 +532,7 @@ mod tests {
         }
     }
 
-    fn requests<'a>(
-        structures: &'a [FakeStructure],
-    ) -> Vec<NativeWriteRequest<'a, f64>> {
+    fn requests<'a>(structures: &'a [FakeStructure]) -> Vec<NativeWriteRequest<'a, f64>> {
         structures
             .iter()
             .enumerate()
@@ -625,13 +624,13 @@ mod tests {
         let mut container = FakeContainer::default();
         let outcomes = registry.write_batch(&mut container, &batch).unwrap();
 
-        assert_eq!(container.writes, vec!["skip_writer:abs_a", "real_writer:abs_a"]);
+        assert_eq!(
+            container.writes,
+            vec!["skip_writer:abs_a", "real_writer:abs_a"]
+        );
         assert_eq!(
             outcomes[0],
-            NativeWriteOutcome::Native(NativeWriteRecord::new(
-                "real_writer",
-                "functions-fake-1"
-            ))
+            NativeWriteOutcome::Native(NativeWriteRecord::new("real_writer", "functions-fake-1"))
         );
     }
 
@@ -751,7 +750,10 @@ mod tests {
         fn new(name: &'static str, native_functions: &[&str], fail: bool) -> Self {
             Self {
                 name,
-                native_functions: native_functions.iter().map(|name| name.to_string()).collect(),
+                native_functions: native_functions
+                    .iter()
+                    .map(|name| name.to_string())
+                    .collect(),
                 fail,
             }
         }
@@ -902,7 +904,11 @@ mod tests {
     fn model_level_lowering_failure_keeps_the_model_unchanged() {
         let mut mechanism = deferred_abs_model().try_into_mechanism_model().unwrap();
         let mut registry = NativeFunctionWriterRegistry::<FakeContainer, f64>::new();
-        registry.register(Box::new(FakeAbsWriter::new("broken_abs", &["abs_native"], true)));
+        registry.register(Box::new(FakeAbsWriter::new(
+            "broken_abs",
+            &["abs_native"],
+            true,
+        )));
 
         let mut container = FakeContainer::default();
         assert!(

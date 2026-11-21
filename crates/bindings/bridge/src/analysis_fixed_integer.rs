@@ -123,29 +123,47 @@ pub fn verify_fixed_integer_lp(
         },
     };
     config.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("fixed-integer LP config failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("fixed-integer LP config failed validation: {error}"),
+        )
     })?;
     let mut summary = FixedIntegerLpReport {
         integrality_tolerance: config.integrality_tolerance,
         dual_tolerance: config.dual_tolerance,
         has_report: false,
-        schema_version: None, scope: None, baseline_objective: None, lp_objective: None,
-        fixed_integer_count: None, status: None,
+        schema_version: None,
+        scope: None,
+        baseline_objective: None,
+        lp_objective: None,
+        fixed_integer_count: None,
+        status: None,
         has_duals: false,
         row_count: 0,
         duplicate_constraint_ids: Vec::new(),
         rows: Vec::new(),
         unavailable_reason: None,
     };
-    let Some(json) = report_json else { return Ok(summary) };
+    let Some(json) = report_json else {
+        return Ok(summary);
+    };
     if json.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the sensitivity report exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the sensitivity report exceeds 8 MiB",
+        ));
     }
     let report: LocalConstraintSensitivityReport = serde_json::from_str(json).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("sensitivity report is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("sensitivity report is not decodable: {error}"),
+        )
     })?;
     report.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("sensitivity report failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("sensitivity report failed validation: {error}"),
+        )
     })?;
     // 重复 ID 由这里显式列出：领域校验放行，但查表会静默取第一条，调用方有权知道。
     // Duplicate IDs are listed explicitly here: domain validation allows them but `constraint(id)` silently returns the
@@ -162,20 +180,25 @@ pub fn verify_fixed_integer_lp(
     summary.scope = Some(report.scope.stable_name().to_owned());
     summary.baseline_objective = Some(report.baseline_objective);
     summary.lp_objective = report.lp_objective;
-    summary.fixed_integer_count = Some(u32::try_from(report.fixed_integer_count).unwrap_or(u32::MAX));
+    summary.fixed_integer_count =
+        Some(u32::try_from(report.fixed_integer_count).unwrap_or(u32::MAX));
     summary.status = Some(status_name(report.status).to_owned());
     summary.has_duals = report.has_duals();
     summary.row_count = u32::try_from(report.constraints.len()).unwrap_or(u32::MAX);
     summary.duplicate_constraint_ids = duplicates.into_iter().collect();
-    summary.rows = report.constraints.iter().map(|constraint| FixedIntegerSensitivityRow {
-        constraint_id: constraint.constraint_id.0.clone(),
-        status: status_name(constraint.status).to_owned(),
-        scope: constraint.scope.stable_name().to_owned(),
-        has_dual: constraint.dual_value.is_some(),
-        dual_value: constraint.dual_value,
-        local_effective: constraint.local_effective,
-        has_activity: constraint.activity.is_some(),
-    }).collect();
+    summary.rows = report
+        .constraints
+        .iter()
+        .map(|constraint| FixedIntegerSensitivityRow {
+            constraint_id: constraint.constraint_id.0.clone(),
+            status: status_name(constraint.status).to_owned(),
+            scope: constraint.scope.stable_name().to_owned(),
+            has_dual: constraint.dual_value.is_some(),
+            dual_value: constraint.dual_value,
+            local_effective: constraint.local_effective,
+            has_activity: constraint.activity.is_some(),
+        })
+        .collect();
     summary.unavailable_reason = report.unavailable_reason.clone();
     Ok(summary)
 }
@@ -194,8 +217,8 @@ fn status_name(status: ospf_rust_core::analysis::AnalysisStatus) -> &'static str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ospf_rust_core::analysis::fixed_integer::{LocalConstraintSensitivity, SensitivityScope};
     use ospf_rust_core::analysis::AnalysisStatus;
+    use ospf_rust_core::analysis::fixed_integer::{LocalConstraintSensitivity, SensitivityScope};
     use ospf_rust_core::solver::StableConstraintId as ConstraintId;
 
     const SCHEMA: &str = "1.0";
@@ -243,7 +266,13 @@ mod tests {
         assert!(!summary.has_duals);
 
         let summary = verify_fixed_integer_lp(
-            Some(&FixedIntegerConfigInput { integrality_tolerance: 1e-4, dual_tolerance: 1e-6 }), None).unwrap();
+            Some(&FixedIntegerConfigInput {
+                integrality_tolerance: 1e-4,
+                dual_tolerance: 1e-6,
+            }),
+            None,
+        )
+        .unwrap();
         assert_eq!(summary.integrality_tolerance, 1e-4);
         assert_eq!(summary.dual_tolerance, 1e-6);
     }
@@ -288,21 +317,37 @@ mod tests {
         });
         // 领域自己确实放行。 / The domain really does accept it.
         assert!(duplicated.validate().is_ok());
-        assert_eq!(duplicated.constraint(&ConstraintId("capacity".to_owned())).unwrap().dual_value, Some(1.5));
+        assert_eq!(
+            duplicated
+                .constraint(&ConstraintId("capacity".to_owned()))
+                .unwrap()
+                .dual_value,
+            Some(1.5)
+        );
 
         let summary = verify_fixed_integer_lp(None, Some(&encode(&duplicated))).unwrap();
         assert_eq!(summary.row_count, 4);
-        assert_eq!(summary.duplicate_constraint_ids, vec!["capacity".to_owned()]);
+        assert_eq!(
+            summary.duplicate_constraint_ids,
+            vec!["capacity".to_owned()]
+        );
     }
 
     #[test]
     fn illegal_inputs_are_refused_with_the_domain_reason() {
         // 负容差：领域拒绝（`NaN`/`Infinity` 走不到线上，serde 会写成 `null`）。
         // A negative tolerance: refused by the domain (`NaN`/`Infinity` cannot cross the wire, serde writes `null`).
-        let negative = FixedIntegerConfigInput { integrality_tolerance: -1.0, dual_tolerance: 1e-9 };
+        let negative = FixedIntegerConfigInput {
+            integrality_tolerance: -1.0,
+            dual_tolerance: 1e-9,
+        };
         let error = verify_fixed_integer_lp(Some(&negative), None).unwrap_err();
         assert_eq!(error.code, "InvalidInput");
-        assert!(error.message.contains("finite and non-negative"), "{}", error.message);
+        assert!(
+            error.message.contains("finite and non-negative"),
+            "{}",
+            error.message
+        );
 
         // 空白 schema / 空白约束 ID：线上可触发的两条。 / Blank schema and blank constraint ID: the two reachable rules.
         let mut blank_schema = report();
@@ -315,8 +360,17 @@ mod tests {
         let error = verify_fixed_integer_lp(None, Some(&encode(&blank_id))).unwrap_err();
         assert!(error.message.contains("invalid"), "{}", error.message);
 
-        assert_eq!(verify_fixed_integer_lp(None, Some("not json")).unwrap_err().code, "InvalidInput");
-        assert_eq!(verify_fixed_integer_lp(None, Some(&"x".repeat(9 * 1024 * 1024))).unwrap_err().code,
-            "InvalidInput");
+        assert_eq!(
+            verify_fixed_integer_lp(None, Some("not json"))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
+        assert_eq!(
+            verify_fixed_integer_lp(None, Some(&"x".repeat(9 * 1024 * 1024)))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 }

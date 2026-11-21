@@ -1,9 +1,11 @@
 //! 消费实际恢复事件与完整停场间隔的有限机场流控。 / Finite airport flow controls consuming actual recovery events and complete stay intervals.
 
+use crate::framework::demo4::domain::task::model::{
+    FlightTaskBunch, FlightTaskRecovery, FlightType, RecoveryError,
+};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use time::{Duration, OffsetDateTime};
-use crate::framework::demo4::domain::task::model::{FlightTaskBunch, FlightTaskRecovery, FlightType, RecoveryError};
 
 /// 流量控制场景 / Flow control scene (对齐 Kotlin FlowControlScene)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,18 +28,42 @@ impl FlowControlScene {
         activity: Option<&FlightTaskRecovery>,
         evaluation: &FlowControlEvaluation<'_>,
     ) -> bool {
-        let accepts = |activity: &FlightTaskRecovery| evaluation.condition.is_none_or(|condition| condition.matches(activity));
-        let departure = |activity: &FlightTaskRecovery| activity.route().dep.icao.0 == evaluation.airport
-            && evaluation.slot.contains_event(activity.time().0);
-        let arrival = |activity: &FlightTaskRecovery| activity.route().arr.icao.0 == evaluation.airport
-            && evaluation.slot.contains_event(activity.time().1);
+        let accepts = |activity: &FlightTaskRecovery| {
+            evaluation
+                .condition
+                .is_none_or(|condition| condition.matches(activity))
+        };
+        let departure = |activity: &FlightTaskRecovery| {
+            activity.route().dep.icao.0 == evaluation.airport
+                && evaluation.slot.contains_event(activity.time().0)
+        };
+        let arrival = |activity: &FlightTaskRecovery| {
+            activity.route().arr.icao.0 == evaluation.airport
+                && evaluation.slot.contains_event(activity.time().1)
+        };
         match self {
-            Self::Departure => activity.is_some_and(|activity| accepts(activity) && departure(activity)),
-            Self::Arrival => activity.is_some_and(|activity| accepts(activity) && arrival(activity)),
-            Self::DepartureArrival => activity.is_some_and(|activity| accepts(activity) && (departure(activity) || arrival(activity))),
+            Self::Departure => {
+                activity.is_some_and(|activity| accepts(activity) && departure(activity))
+            }
+            Self::Arrival => {
+                activity.is_some_and(|activity| accepts(activity) && arrival(activity))
+            }
+            Self::DepartureArrival => activity.is_some_and(|activity| {
+                accepts(activity) && (departure(activity) || arrival(activity))
+            }),
             Self::Stay => match (previous, activity) {
-                (Some(previous), Some(activity)) => accepts(activity) && previous.route().arr.icao.0 == evaluation.airport
-                    && evaluation.slot.contains_interval((previous.time().1, if activity.is_flight() { activity.time().0 } else { activity.time().1 })),
+                (Some(previous), Some(activity)) => {
+                    accepts(activity)
+                        && previous.route().arr.icao.0 == evaluation.airport
+                        && evaluation.slot.contains_interval((
+                            previous.time().1,
+                            if activity.is_flight() {
+                                activity.time().0
+                            } else {
+                                activity.time().1
+                            },
+                        ))
+                }
                 (Some(previous), None) => accepts(previous) && arrival(previous),
                 (None, Some(activity)) => accepts(activity) && departure(activity),
                 (None, None) => false,
@@ -67,10 +93,19 @@ impl FlowControlCondition {
     /// 有条件过滤只针对飞行活动，类型从实际航线推导。 / Conditional filtering applies to flight activities, deriving type from the actual route.
     pub fn matches(&self, activity: &FlightTaskRecovery) -> bool {
         activity.is_flight()
-            && (self.flight_types.is_empty() || self.flight_types.contains(&FlightType::from_airport_types(
-                activity.route().dep.airport_type, activity.route().arr.airport_type)))
-            && (self.aircraft_minor_types.is_empty() || self.aircraft_minor_types.contains(&activity.aircraft().minor_type.code.0))
-            && self.predicate.as_ref().is_none_or(|predicate| predicate.matches(activity))
+            && (self.flight_types.is_empty()
+                || self.flight_types.contains(&FlightType::from_airport_types(
+                    activity.route().dep.airport_type,
+                    activity.route().arr.airport_type,
+                )))
+            && (self.aircraft_minor_types.is_empty()
+                || self
+                    .aircraft_minor_types
+                    .contains(&activity.aircraft().minor_type.code.0))
+            && self
+                .predicate
+                .as_ref()
+                .is_none_or(|predicate| predicate.matches(activity))
     }
 }
 
@@ -148,21 +183,39 @@ impl FlowControl {
 
     /// 在修改模型前生成有限容量窗，拒绝非正间隔及非法时间/费用。 / Prepare finite capacity windows before model mutation, rejecting nonpositive intervals and invalid times/costs.
     pub fn slots(&self) -> Result<Vec<FlowControlSlot>, RecoveryError> {
-        if self.id.is_empty() || self.airport.is_empty() || self.time_range.0 >= self.time_range.1 || self.capacity.interval <= Duration::ZERO
-            || self.capacity.max_capacity > (1_u64 << 53) || self.capacity.current_usage > (1_u64 << 53)
-            || self.over_cost.is_some_and(|cost| !cost.is_finite() || cost < 0.0)
-        { return Err(RecoveryError::InvalidRule("invalid flow-control identity, window, capacity or cost".into())); }
+        if self.id.is_empty()
+            || self.airport.is_empty()
+            || self.time_range.0 >= self.time_range.1
+            || self.capacity.interval <= Duration::ZERO
+            || self.capacity.max_capacity > (1_u64 << 53)
+            || self.capacity.current_usage > (1_u64 << 53)
+            || self
+                .over_cost
+                .is_some_and(|cost| !cost.is_finite() || cost < 0.0)
+        {
+            return Err(RecoveryError::InvalidRule(
+                "invalid flow-control identity, window, capacity or cost".into(),
+            ));
+        }
         let mut slots = Vec::new();
         let duration = (self.time_range.1 - self.time_range.0).whole_nanoseconds();
         let interval = self.capacity.interval.whole_nanoseconds();
         let count = usize::try_from((duration - 1) / interval + 1)
             .map_err(|_| RecoveryError::InvalidRule("flow-control slot count overflow".into()))?;
-        slots.try_reserve_exact(count).map_err(|_| RecoveryError::InvalidRule("flow-control slot allocation failed".into()))?;
+        slots.try_reserve_exact(count).map_err(|_| {
+            RecoveryError::InvalidRule("flow-control slot allocation failed".into())
+        })?;
         let mut start = self.time_range.0;
         while start < self.time_range.1 {
             let duration = self.capacity.interval.min(self.time_range.1 - start);
-            let end = start.checked_add(duration).ok_or_else(|| RecoveryError::InvalidRule("flow-control window overflow".into()))?;
-            slots.push(FlowControlSlot { start, end, include_end: end == self.time_range.1 });
+            let end = start
+                .checked_add(duration)
+                .ok_or_else(|| RecoveryError::InvalidRule("flow-control window overflow".into()))?;
+            slots.push(FlowControlSlot {
+                start,
+                end,
+                include_end: end == self.time_range.1,
+            });
             start = end;
         }
         Ok(slots)
@@ -175,11 +228,18 @@ impl FlowControl {
         previous: Option<&FlightTaskRecovery>,
         slot: &FlowControlSlot,
     ) -> u64 {
-        let evaluation = FlowControlEvaluation { airport: &self.airport, slot, condition: self.condition.as_ref() };
+        let evaluation = FlowControlEvaluation {
+            airport: &self.airport,
+            slot,
+            condition: self.condition.as_ref(),
+        };
         let mut predecessor = previous;
         let mut usage = 0;
         for activity in bunch.activities() {
-            usage += u64::from(self.scene.evaluate(predecessor, Some(activity), &evaluation));
+            usage += u64::from(
+                self.scene
+                    .evaluate(predecessor, Some(activity), &evaluation),
+            );
             predecessor = Some(activity);
         }
         usage

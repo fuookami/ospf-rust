@@ -112,10 +112,7 @@ where
 /// `min weight · Σ_j y_j`。默认权重应极小，只在面积相同的解之间打破平局。
 /// `min weight · Σ_j y_j`. The default weight should be tiny so it only breaks ties between equal-area
 /// solutions.
-pub fn sheet_amount_terms<V, U>(
-    layers: &[Layer<V, U>],
-    weight: f64,
-) -> Vec<ObjectiveTerm>
+pub fn sheet_amount_terms<V, U>(layers: &[Layer<V, U>], weight: f64) -> Vec<ObjectiveTerm>
 where
     V: Clone,
     U: ospf_rust_quantities::unit::concept::UnitTrait + Clone,

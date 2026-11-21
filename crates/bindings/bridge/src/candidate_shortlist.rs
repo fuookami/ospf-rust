@@ -126,8 +126,12 @@ fn activity_of(name: &str) -> Result<ActivityStatus> {
         "SATISFIED_WITHOUT_SLACK_METRIC" => ActivityStatus::SatisfiedWithoutSlackMetric,
         "VIOLATED" => ActivityStatus::Violated,
         "UNKNOWN" => ActivityStatus::Unknown,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "candidate shortlist failed validation: unknown activity `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("candidate shortlist failed validation: unknown activity `{other}`"),
+            ));
+        }
     })
 }
 
@@ -138,45 +142,73 @@ fn tier_of(name: &str) -> Result<CandidateTier> {
         "B" => CandidateTier::TierB,
         "C" => CandidateTier::TierC,
         "UNCLASSIFIED" => CandidateTier::Unclassified,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "candidate shortlist failed validation: unknown tier `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("candidate shortlist failed validation: unknown tier `{other}`"),
+            ));
+        }
     })
 }
 
 /// 造一条候选。 / Build one candidate.
 fn candidate_of(spec: &CandidateEntrySpec, position: usize) -> Result<ConstraintCandidate> {
-    Ok(ConstraintCandidate { constraint_id: StableConstraintId(spec.id.clone()),
+    Ok(ConstraintCandidate {
+        constraint_id: StableConstraintId(spec.id.clone()),
         group: spec.group.clone(),
         tier: tier_of(spec.tier.as_deref().unwrap_or("UNCLASSIFIED"))?,
         activity: activity_of(spec.activity.as_deref().unwrap_or("UNKNOWN"))?,
-        slack: spec.slack, dual_value: spec.dual_value, local_effective: None,
-        priority: position })
+        slack: spec.slack,
+        dual_value: spec.dual_value,
+        local_effective: None,
+        priority: position,
+    })
 }
 
 /// 走一遍短名单。非法输入是**错误**。 / Walk the shortlist.
 pub fn verify_candidate_shortlist(request: &ShortlistRequest) -> Result<ShortlistReport> {
     if request.candidates.len() > MAX_CANDIDATES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "candidate shortlist failed validation: at most {MAX_CANDIDATES} candidates are \
-             accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "candidate shortlist failed validation: at most {MAX_CANDIDATES} candidates are \
+             accepted"
+            ),
+        ));
     }
-    let candidates = request.candidates.iter().enumerate()
+    let candidates = request
+        .candidates
+        .iter()
+        .enumerate()
         .map(|(position, spec)| candidate_of(spec, position))
         .collect::<Result<Vec<_>>>()?;
     let dual_threshold = request.dual_threshold.unwrap_or(1e-9);
     if !dual_threshold.is_finite() || dual_threshold < 0.0 {
-        return Err(BridgeError::new("InvalidInput",
+        return Err(BridgeError::new(
+            "InvalidInput",
             "candidate shortlist failed validation: the dual threshold must be finite and \
-             non-negative"));
+             non-negative",
+        ));
     }
     let ranking = CandidateFunnelRanking {
         schema_version: "candidate-funnel/v1".to_owned(),
         dual_threshold,
-        tier_a: candidates.iter().filter(|c| c.tier == CandidateTier::TierA).count(),
-        tier_b: candidates.iter().filter(|c| c.tier == CandidateTier::TierB).count(),
-        tier_c: candidates.iter().filter(|c| c.tier == CandidateTier::TierC).count(),
-        unclassified: candidates.iter()
-            .filter(|c| c.tier == CandidateTier::Unclassified).count(),
+        tier_a: candidates
+            .iter()
+            .filter(|c| c.tier == CandidateTier::TierA)
+            .count(),
+        tier_b: candidates
+            .iter()
+            .filter(|c| c.tier == CandidateTier::TierB)
+            .count(),
+        tier_c: candidates
+            .iter()
+            .filter(|c| c.tier == CandidateTier::TierC)
+            .count(),
+        unclassified: candidates
+            .iter()
+            .filter(|c| c.tier == CandidateTier::Unclassified)
+            .count(),
         candidates,
     };
     let (validated, error) = if request.validate {
@@ -189,23 +221,34 @@ pub fn verify_candidate_shortlist(request: &ShortlistRequest) -> Result<Shortlis
     };
     let limit = usize::try_from(request.limit.unwrap_or(32)).unwrap_or(usize::MAX);
     let shortlisted = ranking.shortlist(limit);
-    let shortlist = shortlisted.iter()
-        .map(|candidate| candidate.constraint_id.0.clone()).collect::<Vec<_>>();
-    let tiers = shortlisted.iter().map(|candidate| candidate.tier.as_str().to_owned())
+    let shortlist = shortlisted
+        .iter()
+        .map(|candidate| candidate.constraint_id.0.clone())
         .collect::<Vec<_>>();
-    let priorities = shortlisted.iter().map(|candidate| candidate.priority as u64)
+    let tiers = shortlisted
+        .iter()
+        .map(|candidate| candidate.tier.as_str().to_owned())
+        .collect::<Vec<_>>();
+    let priorities = shortlisted
+        .iter()
+        .map(|candidate| candidate.priority as u64)
         .collect::<Vec<_>>();
     let findings = canonical_findings();
-    Ok(ShortlistReport { validated, error, shortlist, tiers, priorities,
+    Ok(ShortlistReport {
+        validated,
+        error,
+        shortlist,
+        tiers,
+        priorities,
         only_a_and_b_are_default: findings.only_a_and_b_are_default,
         lower_tiers_fill_the_remaining_slots: findings.lower_tiers_fill_the_remaining_slots,
         a_zero_limit_returns_nothing: findings.a_zero_limit_returns_nothing,
-        a_large_limit_returns_everything_but_regroups:
-            findings.a_large_limit_returns_everything_but_regroups,
+        a_large_limit_returns_everything_but_regroups: findings
+            .a_large_limit_returns_everything_but_regroups,
         the_shortlist_never_sorts: findings.the_shortlist_never_sorts,
-        priorities_must_be_dense_and_positional:
-            findings.priorities_must_be_dense_and_positional,
-        tiers_require_evidence: findings.tiers_require_evidence })
+        priorities_must_be_dense_and_positional: findings.priorities_must_be_dense_and_positional,
+        tiers_require_evidence: findings.tiers_require_evidence,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -220,21 +263,46 @@ struct Findings {
 }
 
 /// 造一条探针候选。 / Build one probe candidate.
-fn probe_candidate(id: &str, tier: CandidateTier, activity: ActivityStatus, dual: Option<f64>,
-    position: usize) -> ConstraintCandidate {
-    ConstraintCandidate { constraint_id: StableConstraintId(id.to_owned()), group: None, tier,
-        activity, slack: None, dual_value: dual, local_effective: None, priority: position }
+fn probe_candidate(
+    id: &str,
+    tier: CandidateTier,
+    activity: ActivityStatus,
+    dual: Option<f64>,
+    position: usize,
+) -> ConstraintCandidate {
+    ConstraintCandidate {
+        constraint_id: StableConstraintId(id.to_owned()),
+        group: None,
+        tier,
+        activity,
+        slack: None,
+        dual_value: dual,
+        local_effective: None,
+        priority: position,
+    }
 }
 
 /// 造一份探针排序。 / Build one probe ranking.
 fn probe_ranking(candidates: Vec<ConstraintCandidate>) -> CandidateFunnelRanking {
     CandidateFunnelRanking {
-        schema_version: "candidate-funnel/v1".to_owned(), dual_threshold: 1e-9,
-        tier_a: candidates.iter().filter(|c| c.tier == CandidateTier::TierA).count(),
-        tier_b: candidates.iter().filter(|c| c.tier == CandidateTier::TierB).count(),
-        tier_c: candidates.iter().filter(|c| c.tier == CandidateTier::TierC).count(),
-        unclassified: candidates.iter()
-            .filter(|c| c.tier == CandidateTier::Unclassified).count(),
+        schema_version: "candidate-funnel/v1".to_owned(),
+        dual_threshold: 1e-9,
+        tier_a: candidates
+            .iter()
+            .filter(|c| c.tier == CandidateTier::TierA)
+            .count(),
+        tier_b: candidates
+            .iter()
+            .filter(|c| c.tier == CandidateTier::TierB)
+            .count(),
+        tier_c: candidates
+            .iter()
+            .filter(|c| c.tier == CandidateTier::TierC)
+            .count(),
+        unclassified: candidates
+            .iter()
+            .filter(|c| c.tier == CandidateTier::Unclassified)
+            .count(),
         candidates,
     }
 }
@@ -250,80 +318,200 @@ fn canonical_findings() -> Findings {
     // 2) 低层填剩余名额（不被永久丢弃）。 / Lower tiers fill the remaining slots.
     let lower_tiers_fill_the_remaining_slots = {
         let ranking = probe_ranking(vec![
-            probe_candidate("a", CandidateTier::TierA, ActivityStatus::Active, Some(1.0), 0),
+            probe_candidate(
+                "a",
+                CandidateTier::TierA,
+                ActivityStatus::Active,
+                Some(1.0),
+                0,
+            ),
             probe_candidate("c", CandidateTier::TierC, ActivityStatus::Inactive, None, 1),
-            probe_candidate("u", CandidateTier::Unclassified, ActivityStatus::Unknown, None, 2)]);
-        let shortlist = ranking.shortlist(3).into_iter()
-            .map(|candidate| candidate.constraint_id.0.clone()).collect::<Vec<_>>();
+            probe_candidate(
+                "u",
+                CandidateTier::Unclassified,
+                ActivityStatus::Unknown,
+                None,
+                2,
+            ),
+        ]);
+        let shortlist = ranking
+            .shortlist(3)
+            .into_iter()
+            .map(|candidate| candidate.constraint_id.0.clone())
+            .collect::<Vec<_>>();
         shortlist == vec!["a".to_owned(), "c".to_owned(), "u".to_owned()]
             && ranking.shortlist(1).len() == 1
     };
     // 3) `shortlist(0)` 是空。 / `shortlist(0)` is empty.
-    let a_zero_limit_returns_nothing = probe_ranking(vec![
-        probe_candidate("a", CandidateTier::TierA, ActivityStatus::Active, Some(1.0), 0)])
-        .shortlist(0).is_empty();
-    // 4) 大名额返回全部，但会**按层稳定分组**：`C` 在前、`A` 在后的输入会翻成 `A` 在前。 
+    let a_zero_limit_returns_nothing = probe_ranking(vec![probe_candidate(
+        "a",
+        CandidateTier::TierA,
+        ActivityStatus::Active,
+        Some(1.0),
+        0,
+    )])
+    .shortlist(0)
+    .is_empty();
+    // 4) 大名额返回全部，但会**按层稳定分组**：`C` 在前、`A` 在后的输入会翻成 `A` 在前。
     // 4) A large limit returns everything while **stably partitioning by tier**: an input with `C` first and `A` later flips.
     let a_large_limit_returns_everything_but_regroups = {
         let ranking = probe_ranking(vec![
             probe_candidate("c", CandidateTier::TierC, ActivityStatus::Inactive, None, 0),
-            probe_candidate("a", CandidateTier::TierA, ActivityStatus::Active, Some(1.0), 1)]);
-        let shortlist = ranking.shortlist(99).into_iter()
-            .map(|candidate| candidate.constraint_id.0.clone()).collect::<Vec<_>>();
+            probe_candidate(
+                "a",
+                CandidateTier::TierA,
+                ActivityStatus::Active,
+                Some(1.0),
+                1,
+            ),
+        ]);
+        let shortlist = ranking
+            .shortlist(99)
+            .into_iter()
+            .map(|candidate| candidate.constraint_id.0.clone())
+            .collect::<Vec<_>>();
         shortlist == vec!["a".to_owned(), "c".to_owned()] && ranking.shortlist(99).len() == 2
     };
-    // 5) `shortlist()` 从不排序：priority 与位置不一致的输入照样按输入顺序返回。 
+    // 5) `shortlist()` 从不排序：priority 与位置不一致的输入照样按输入顺序返回。
     // 5) `shortlist()` never sorts: priorities disagreeing with positions still come back in input order.
     let the_shortlist_never_sorts = {
         let ranking = probe_ranking(vec![
-            probe_candidate("first", CandidateTier::TierA, ActivityStatus::Active, Some(1.0), 5),
-            probe_candidate("second", CandidateTier::TierA, ActivityStatus::Active, Some(2.0), 0)]);
-        let shortlist = ranking.shortlist(2).into_iter()
-            .map(|candidate| candidate.constraint_id.0.clone()).collect::<Vec<_>>();
-        let priorities = ranking.shortlist(2).into_iter()
-            .map(|candidate| candidate.priority).collect::<Vec<_>>();
+            probe_candidate(
+                "first",
+                CandidateTier::TierA,
+                ActivityStatus::Active,
+                Some(1.0),
+                5,
+            ),
+            probe_candidate(
+                "second",
+                CandidateTier::TierA,
+                ActivityStatus::Active,
+                Some(2.0),
+                0,
+            ),
+        ]);
+        let shortlist = ranking
+            .shortlist(2)
+            .into_iter()
+            .map(|candidate| candidate.constraint_id.0.clone())
+            .collect::<Vec<_>>();
+        let priorities = ranking
+            .shortlist(2)
+            .into_iter()
+            .map(|candidate| candidate.priority)
+            .collect::<Vec<_>>();
         shortlist == vec!["first".to_owned(), "second".to_owned()]
             && priorities == vec![5usize, 0]
             // 而同一份输入过不了 `validate()`。 / The same input fails `validate()`.
             && ranking.validate().is_err()
     };
-    // 6) `validate()` 要求 priority 稠密且等于位置，且 ID 不重复。 
+    // 6) `validate()` 要求 priority 稠密且等于位置，且 ID 不重复。
     // 6) `validate()` demands dense positional priorities and unique IDs.
     let priorities_must_be_dense_and_positional = {
         let dense = probe_ranking(vec![
-            probe_candidate("a", CandidateTier::Unclassified, ActivityStatus::Unknown, None, 0),
-            probe_candidate("b", CandidateTier::Unclassified, ActivityStatus::Unknown, None, 1)]);
+            probe_candidate(
+                "a",
+                CandidateTier::Unclassified,
+                ActivityStatus::Unknown,
+                None,
+                0,
+            ),
+            probe_candidate(
+                "b",
+                CandidateTier::Unclassified,
+                ActivityStatus::Unknown,
+                None,
+                1,
+            ),
+        ]);
         let skipped = probe_ranking(vec![
-            probe_candidate("a", CandidateTier::Unclassified, ActivityStatus::Unknown, None, 0),
-            probe_candidate("b", CandidateTier::Unclassified, ActivityStatus::Unknown, None, 2)]);
+            probe_candidate(
+                "a",
+                CandidateTier::Unclassified,
+                ActivityStatus::Unknown,
+                None,
+                0,
+            ),
+            probe_candidate(
+                "b",
+                CandidateTier::Unclassified,
+                ActivityStatus::Unknown,
+                None,
+                2,
+            ),
+        ]);
         let duplicated = probe_ranking(vec![
-            probe_candidate("a", CandidateTier::Unclassified, ActivityStatus::Unknown, None, 0),
-            probe_candidate("a", CandidateTier::Unclassified, ActivityStatus::Unknown, None, 1)]);
+            probe_candidate(
+                "a",
+                CandidateTier::Unclassified,
+                ActivityStatus::Unknown,
+                None,
+                0,
+            ),
+            probe_candidate(
+                "a",
+                CandidateTier::Unclassified,
+                ActivityStatus::Unknown,
+                None,
+                1,
+            ),
+        ]);
         dense.validate().is_ok() && skipped.validate().is_err() && duplicated.validate().is_err()
     };
-    // 7) 分层需要证据；`is_active()` 只认 `Active`，所以 `NearlyActive` 可以是 `TierC`。 
+    // 7) 分层需要证据；`is_active()` 只认 `Active`，所以 `NearlyActive` 可以是 `TierC`。
     // 7) A tier requires evidence, and `is_active()` accepts only `Active`, so `NearlyActive` may be `TierC`.
     let tiers_require_evidence = {
-        let at_threshold = probe_ranking(vec![probe_candidate("a", CandidateTier::TierA,
-            ActivityStatus::Active, Some(1e-9), 0)]);
-        let above = probe_ranking(vec![probe_candidate("a", CandidateTier::TierA,
-            ActivityStatus::Active, Some(1.0), 0)]);
-        let b_above = probe_ranking(vec![probe_candidate("b", CandidateTier::TierB,
-            ActivityStatus::Active, Some(1.0), 0)]);
-        let c_active = probe_ranking(vec![probe_candidate("c", CandidateTier::TierC,
-            ActivityStatus::Active, None, 0)]);
-        let c_nearly = probe_ranking(vec![probe_candidate("c", CandidateTier::TierC,
-            ActivityStatus::NearlyActive, None, 0)]);
+        let at_threshold = probe_ranking(vec![probe_candidate(
+            "a",
+            CandidateTier::TierA,
+            ActivityStatus::Active,
+            Some(1e-9),
+            0,
+        )]);
+        let above = probe_ranking(vec![probe_candidate(
+            "a",
+            CandidateTier::TierA,
+            ActivityStatus::Active,
+            Some(1.0),
+            0,
+        )]);
+        let b_above = probe_ranking(vec![probe_candidate(
+            "b",
+            CandidateTier::TierB,
+            ActivityStatus::Active,
+            Some(1.0),
+            0,
+        )]);
+        let c_active = probe_ranking(vec![probe_candidate(
+            "c",
+            CandidateTier::TierC,
+            ActivityStatus::Active,
+            None,
+            0,
+        )]);
+        let c_nearly = probe_ranking(vec![probe_candidate(
+            "c",
+            CandidateTier::TierC,
+            ActivityStatus::NearlyActive,
+            None,
+            0,
+        )]);
         at_threshold.validate().is_err() && above.validate().is_ok()
             && b_above.validate().is_err() && c_active.validate().is_err()
             && c_nearly.validate().is_ok()
             // `is_active()` 只认 `Active`。 / `is_active()` accepts only `Active`.
             && ActivityStatus::Active.is_active() && !ActivityStatus::NearlyActive.is_active()
     };
-    Findings { only_a_and_b_are_default, lower_tiers_fill_the_remaining_slots,
-        a_zero_limit_returns_nothing, a_large_limit_returns_everything_but_regroups,
-        the_shortlist_never_sorts, priorities_must_be_dense_and_positional,
-        tiers_require_evidence }
+    Findings {
+        only_a_and_b_are_default,
+        lower_tiers_fill_the_remaining_slots,
+        a_zero_limit_returns_nothing,
+        a_large_limit_returns_everything_but_regroups,
+        the_shortlist_never_sorts,
+        priorities_must_be_dense_and_positional,
+        tiers_require_evidence,
+    }
 }
 
 #[cfg(test)]
@@ -331,17 +519,28 @@ mod tests {
     use super::*;
 
     fn candidate(id: &str, tier: &str, activity: &str, dual: Option<f64>) -> CandidateEntrySpec {
-        CandidateEntrySpec { id: id.to_owned(), tier: Some(tier.to_owned()),
-            activity: Some(activity.to_owned()), dual_value: dual, slack: None, group: None }
+        CandidateEntrySpec {
+            id: id.to_owned(),
+            tier: Some(tier.to_owned()),
+            activity: Some(activity.to_owned()),
+            dual_value: dual,
+            slack: None,
+            group: None,
+        }
     }
 
     fn request() -> ShortlistRequest {
         ShortlistRequest {
-            candidates: vec![candidate("strong", "A", "ACTIVE", Some(1.0)),
+            candidates: vec![
+                candidate("strong", "A", "ACTIVE", Some(1.0)),
                 candidate("weak", "B", "ACTIVE", Some(0.0)),
                 candidate("inactive", "C", "INACTIVE", None),
-                candidate("unknown", "UNCLASSIFIED", "UNKNOWN", None)],
-            limit: Some(2), validate: true, dual_threshold: None }
+                candidate("unknown", "UNCLASSIFIED", "UNKNOWN", None),
+            ],
+            limit: Some(2),
+            validate: true,
+            dual_threshold: None,
+        }
     }
 
     #[test]
@@ -349,7 +548,10 @@ mod tests {
         let report = verify_candidate_shortlist(&request()).unwrap();
         assert_eq!(report.validated, Some(true));
         assert_eq!(report.error, None);
-        assert_eq!(report.shortlist, vec!["strong".to_owned(), "weak".to_owned()]);
+        assert_eq!(
+            report.shortlist,
+            vec!["strong".to_owned(), "weak".to_owned()]
+        );
         assert_eq!(report.tiers, vec!["A".to_owned(), "B".to_owned()]);
         assert_eq!(report.priorities, vec![0, 1]);
         assert!(report.only_a_and_b_are_default);
@@ -363,25 +565,43 @@ mod tests {
 
     #[test]
     fn lower_tiers_fill_the_remaining_slots() {
-        let report = verify_candidate_shortlist(&ShortlistRequest { limit: Some(4),
-            ..request() }).unwrap();
-        assert_eq!(report.shortlist, vec!["strong".to_owned(), "weak".to_owned(),
-            "inactive".to_owned(), "unknown".to_owned()]);
-        let report = verify_candidate_shortlist(&ShortlistRequest { limit: Some(0),
-            ..request() }).unwrap();
+        let report = verify_candidate_shortlist(&ShortlistRequest {
+            limit: Some(4),
+            ..request()
+        })
+        .unwrap();
+        assert_eq!(
+            report.shortlist,
+            vec![
+                "strong".to_owned(),
+                "weak".to_owned(),
+                "inactive".to_owned(),
+                "unknown".to_owned()
+            ]
+        );
+        let report = verify_candidate_shortlist(&ShortlistRequest {
+            limit: Some(0),
+            ..request()
+        })
+        .unwrap();
         assert!(report.shortlist.is_empty());
     }
 
     #[test]
     fn the_shortlist_follows_positions_not_priorities() {
-        // 位置是短的，priority 相反——`shortlist()` 不排序。 
+        // 位置是短的，priority 相反——`shortlist()` 不排序。
         // Positions are edited independently of priorities — `shortlist()` does not sort.
         let mut disordered = request();
-        disordered.candidates = vec![candidate("first", "A", "ACTIVE", Some(1.0)),
-            candidate("second", "A", "ACTIVE", Some(2.0))];
+        disordered.candidates = vec![
+            candidate("first", "A", "ACTIVE", Some(1.0)),
+            candidate("second", "A", "ACTIVE", Some(2.0)),
+        ];
         disordered.limit = Some(2);
         let report = verify_candidate_shortlist(&disordered).unwrap();
-        assert_eq!(report.shortlist, vec!["first".to_owned(), "second".to_owned()]);
+        assert_eq!(
+            report.shortlist,
+            vec!["first".to_owned(), "second".to_owned()]
+        );
         assert_eq!(report.priorities, vec![0, 1]);
         assert_eq!(report.validated, Some(true));
     }
@@ -389,64 +609,149 @@ mod tests {
     #[test]
     fn a_tier_needs_evidence() {
         // A 略高于阈值 → 通过。 / A above the threshold passes.
-        let above = ShortlistRequest { candidates: vec![candidate("a", "A", "ACTIVE", Some(1.0))],
-            limit: Some(1), validate: true, dual_threshold: None };
-        assert_eq!(verify_candidate_shortlist(&above).unwrap().validated, Some(true));
+        let above = ShortlistRequest {
+            candidates: vec![candidate("a", "A", "ACTIVE", Some(1.0))],
+            limit: Some(1),
+            validate: true,
+            dual_threshold: None,
+        };
+        assert_eq!(
+            verify_candidate_shortlist(&above).unwrap().validated,
+            Some(true)
+        );
         // A 恰好等于阈值 → 被拒。 / A exactly at the threshold is refused.
-        let at = ShortlistRequest { candidates: vec![candidate("a", "A", "ACTIVE", Some(1e-9))],
-            limit: Some(1), validate: true, dual_threshold: None };
+        let at = ShortlistRequest {
+            candidates: vec![candidate("a", "A", "ACTIVE", Some(1e-9))],
+            limit: Some(1),
+            validate: true,
+            dual_threshold: None,
+        };
         let report = verify_candidate_shortlist(&at).unwrap();
         assert_eq!(report.validated, Some(false));
-        assert!(report.error.as_deref().unwrap_or_default()
-            .contains("dual above the threshold"));
+        assert!(
+            report
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("dual above the threshold")
+        );
         // B 高于阈值 → 被拒。 / B above the threshold is refused.
-        let bad_b = ShortlistRequest { candidates: vec![candidate("b", "B", "ACTIVE", Some(1.0))],
-            limit: Some(1), validate: true, dual_threshold: None };
-        assert_eq!(verify_candidate_shortlist(&bad_b).unwrap().validated, Some(false));
-        // C 是 active → 被拒；C 是 nearly-active → 通过。 
+        let bad_b = ShortlistRequest {
+            candidates: vec![candidate("b", "B", "ACTIVE", Some(1.0))],
+            limit: Some(1),
+            validate: true,
+            dual_threshold: None,
+        };
+        assert_eq!(
+            verify_candidate_shortlist(&bad_b).unwrap().validated,
+            Some(false)
+        );
+        // C 是 active → 被拒；C 是 nearly-active → 通过。
         // An active C is refused while a nearly-active C passes.
-        let c_active = ShortlistRequest { candidates: vec![candidate("c", "C", "ACTIVE", None)],
-            limit: Some(1), validate: true, dual_threshold: None };
-        assert_eq!(verify_candidate_shortlist(&c_active).unwrap().validated, Some(false));
-        let c_nearly = ShortlistRequest { candidates: vec![candidate("c", "C", "NEARLY_ACTIVE",
-            None)], limit: Some(1), validate: true, dual_threshold: None };
-        assert_eq!(verify_candidate_shortlist(&c_nearly).unwrap().validated, Some(true));
+        let c_active = ShortlistRequest {
+            candidates: vec![candidate("c", "C", "ACTIVE", None)],
+            limit: Some(1),
+            validate: true,
+            dual_threshold: None,
+        };
+        assert_eq!(
+            verify_candidate_shortlist(&c_active).unwrap().validated,
+            Some(false)
+        );
+        let c_nearly = ShortlistRequest {
+            candidates: vec![candidate("c", "C", "NEARLY_ACTIVE", None)],
+            limit: Some(1),
+            validate: true,
+            dual_threshold: None,
+        };
+        assert_eq!(
+            verify_candidate_shortlist(&c_nearly).unwrap().validated,
+            Some(true)
+        );
     }
 
     #[test]
     fn duplicate_ids_and_missing_duals_are_refused() {
-        let duplicated = ShortlistRequest { candidates: vec![
-            candidate("a", "UNCLASSIFIED", "UNKNOWN", None),
-            candidate("a", "UNCLASSIFIED", "UNKNOWN", None)],
-            limit: Some(2), validate: true, dual_threshold: None };
+        let duplicated = ShortlistRequest {
+            candidates: vec![
+                candidate("a", "UNCLASSIFIED", "UNKNOWN", None),
+                candidate("a", "UNCLASSIFIED", "UNKNOWN", None),
+            ],
+            limit: Some(2),
+            validate: true,
+            dual_threshold: None,
+        };
         let report = verify_candidate_shortlist(&duplicated).unwrap();
         assert_eq!(report.validated, Some(false));
-        assert!(report.error.as_deref().unwrap_or_default()
-            .contains("duplicate constraints"));
-        let missing = ShortlistRequest { candidates: vec![candidate("a", "A", "ACTIVE", None)],
-            limit: Some(1), validate: true, dual_threshold: None };
-        assert_eq!(verify_candidate_shortlist(&missing).unwrap().validated, Some(false));
+        assert!(
+            report
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("duplicate constraints")
+        );
+        let missing = ShortlistRequest {
+            candidates: vec![candidate("a", "A", "ACTIVE", None)],
+            limit: Some(1),
+            validate: true,
+            dual_threshold: None,
+        };
+        assert_eq!(
+            verify_candidate_shortlist(&missing).unwrap().validated,
+            Some(false)
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        let tier = ShortlistRequest { candidates: vec![candidate("a", "D", "ACTIVE", None)],
-            limit: Some(1), validate: false, dual_threshold: None };
-        assert!(verify_candidate_shortlist(&tier).unwrap_err().message
-            .contains("unknown tier"));
-        let activity = ShortlistRequest { candidates: vec![candidate("a", "A", "hot", None)],
-            limit: Some(1), validate: false, dual_threshold: None };
-        assert!(verify_candidate_shortlist(&activity).unwrap_err().message
-            .contains("unknown activity"));
-        let negative = ShortlistRequest { dual_threshold: Some(-1.0), ..request() };
-        assert!(verify_candidate_shortlist(&negative).unwrap_err().message
-            .contains("dual threshold"));
+        let tier = ShortlistRequest {
+            candidates: vec![candidate("a", "D", "ACTIVE", None)],
+            limit: Some(1),
+            validate: false,
+            dual_threshold: None,
+        };
+        assert!(
+            verify_candidate_shortlist(&tier)
+                .unwrap_err()
+                .message
+                .contains("unknown tier")
+        );
+        let activity = ShortlistRequest {
+            candidates: vec![candidate("a", "A", "hot", None)],
+            limit: Some(1),
+            validate: false,
+            dual_threshold: None,
+        };
+        assert!(
+            verify_candidate_shortlist(&activity)
+                .unwrap_err()
+                .message
+                .contains("unknown activity")
+        );
+        let negative = ShortlistRequest {
+            dual_threshold: Some(-1.0),
+            ..request()
+        };
+        assert!(
+            verify_candidate_shortlist(&negative)
+                .unwrap_err()
+                .message
+                .contains("dual threshold")
+        );
         let too_many = ShortlistRequest {
-            candidates: (0..129).map(|index| candidate(&format!("c{index}"), "UNCLASSIFIED",
-                "UNKNOWN", None)).collect(), limit: Some(1), validate: false,
-            dual_threshold: None };
-        assert!(verify_candidate_shortlist(&too_many).unwrap_err().message
-            .contains("at most 128 candidates"));
+            candidates: (0..129)
+                .map(|index| candidate(&format!("c{index}"), "UNCLASSIFIED", "UNKNOWN", None))
+                .collect(),
+            limit: Some(1),
+            validate: false,
+            dual_threshold: None,
+        };
+        assert!(
+            verify_candidate_shortlist(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 128 candidates")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

@@ -6,12 +6,12 @@
 //! baseline used the global `shuffled()` source, whereas this implementation runs Fisher–Yates on the injected entropy
 //! so it shares the same reproducible stream as every other operator.
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel};
 use crate::heuristic::operator::update::{read_values, write_values};
 use crate::heuristic::operator::{should_fire, unit};
+use ospf_rust_core::model::callback::Solution;
 
 use super::Mutation;
 
@@ -193,8 +193,8 @@ mod tests {
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{model_with_bounds, solution};
     use super::super::Mutation;
+    use super::super::test_support::{model_with_bounds, solution};
     use super::{InsertionMutation, InversionMutation, ScrambleMutation, SwapMutation};
 
     fn sorted_values(solution: &ospf_rust_core::model::callback::Solution<f64>) -> Vec<f64> {

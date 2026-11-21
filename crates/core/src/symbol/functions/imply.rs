@@ -105,10 +105,7 @@ const MIN_BIG_M: f64 = 1.0;
 /// infer from token bounds first (floored by [`MIN_BIG_M`]), fall back to the value configured at
 /// construction, and return `None` when the configured value is unusable (not convertible,
 /// non-finite or not positive) so eager expansion surfaces the configuration error.
-fn resolve_indicator_big_m<V>(
-    indicator: &InequalityFunction<V>,
-    tokens: &[Token<V>],
-) -> Option<f64>
+fn resolve_indicator_big_m<V>(indicator: &InequalityFunction<V>, tokens: &[Token<V>]) -> Option<f64>
 where
     V: Clone + Debug + Send + Sync + 'static + ToPrimitive,
 {
@@ -607,9 +604,12 @@ where
         let premise_indicator = self
             .premise_indicator
             .with_big_m_value(convert_f64_to_v::<V>(premise_big_m, "imply premise big-M")?);
-        let consequence_indicator = self.consequence_indicator.with_big_m_value(
-            convert_f64_to_v::<V>(consequence_big_m, "imply consequence big-M")?,
-        );
+        let consequence_indicator =
+            self.consequence_indicator
+                .with_big_m_value(convert_f64_to_v::<V>(
+                    consequence_big_m,
+                    "imply consequence big-M",
+                )?);
         let mut constraints =
             <InequalityFunction<V> as IntermediateSymbol<V>>::mechanism_constraints(
                 &premise_indicator,
@@ -1251,7 +1251,10 @@ where
     }
 
     /// 使用明确的线性条件部分创建安全蕴含函数 / Create a safe implication from explicit linear condition parts.
-    #[expect(clippy::too_many_arguments, reason = "保留既有公开蕴含构造接口 / Preserve the existing public implication constructor")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "保留既有公开蕴含构造接口 / Preserve the existing public implication constructor"
+    )]
     pub fn from_parts(
         id: u64,
         name: &str,
@@ -1964,7 +1967,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -2548,10 +2554,7 @@ mod tests {
                 PREMISE_COLUMN,
             ),
             (
-                f.consequence_indicator
-                    .result_variable()
-                    .id()
-                    .unique_id() as usize,
+                f.consequence_indicator.result_variable().id().unique_id() as usize,
                 CONSEQUENCE_COLUMN,
             ),
             (f.result_variable().id().unique_id() as usize, RESULT_COLUMN),
@@ -2587,9 +2590,7 @@ mod tests {
                         match row.inequality.relation {
                             ConstraintRelation::LessEqual => lhs <= row.inequality.rhs + 1e-12,
                             ConstraintRelation::GreaterEqual => lhs + 1e-12 >= row.inequality.rhs,
-                            ConstraintRelation::Equal => {
-                                (lhs - row.inequality.rhs).abs() <= 1e-12
-                            }
+                            ConstraintRelation::Equal => (lhs - row.inequality.rhs).abs() <= 1e-12,
                         }
                     });
 

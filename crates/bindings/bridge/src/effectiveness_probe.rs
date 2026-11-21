@@ -140,8 +140,12 @@ fn status_named(name: &str) -> Option<AnalysisStatus> {
 fn entry_of(spec: &EffectivenessProbeSpec) -> Result<EffectivenessEntry> {
     let status = match spec.status.as_deref() {
         None => AnalysisStatus::Unknown,
-        Some(name) => status_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "effectiveness probe failed validation: unknown analysis status"))?,
+        Some(name) => status_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "effectiveness probe failed validation: unknown analysis status",
+            )
+        })?,
     };
     Ok(EffectivenessEntry {
         constraint_id: StableConstraintId(spec.id.clone()),
@@ -160,60 +164,89 @@ fn entry_of(spec: &EffectivenessProbeSpec) -> Result<EffectivenessEntry> {
 }
 
 /// 造一份排序。 / Build one ranking.
-fn ranking_of(schema: &str, baseline: f64, entries: Vec<EffectivenessEntry>)
-    -> EffectivenessRanking
-{
-    EffectivenessRanking { schema_version: schema.to_owned(), baseline_objective: baseline,
-        entries }
+fn ranking_of(
+    schema: &str,
+    baseline: f64,
+    entries: Vec<EffectivenessEntry>,
+) -> EffectivenessRanking {
+    EffectivenessRanking {
+        schema_version: schema.to_owned(),
+        baseline_objective: baseline,
+        entries,
+    }
 }
 
 /// 走一遍有效性排序探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
-pub fn verify_effectiveness_probe(request: &EffectivenessProbeRequest) -> Result<EffectivenessProbeReport> {
+pub fn verify_effectiveness_probe(
+    request: &EffectivenessProbeRequest,
+) -> Result<EffectivenessProbeReport> {
     if request.entries.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "effectiveness probe failed validation: \
-            at most eight entries are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "effectiveness probe failed validation: \
+            at most eight entries are accepted",
+        ));
     }
     let baseline = request.baseline_objective.unwrap_or(0.0);
     if !baseline.is_finite() {
-        return Err(BridgeError::new("InvalidInput", "effectiveness probe failed validation: \
-            the baseline objective must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "effectiveness probe failed validation: \
+            the baseline objective must be finite",
+        ));
     }
-    let schema = request.schema_version.clone().unwrap_or_else(|| "probe".to_owned());
+    let schema = request
+        .schema_version
+        .clone()
+        .unwrap_or_else(|| "probe".to_owned());
     let findings = canonical_findings();
-    let entries = request.entries.iter().map(entry_of).collect::<Result<Vec<_>>>()?;
+    let entries = request
+        .entries
+        .iter()
+        .map(entry_of)
+        .collect::<Result<Vec<_>>>()?;
     let ranking = ranking_of(&schema, baseline, entries.clone());
     let ranking_valid = ranking.validate().is_ok();
     let mut reversed = entries.clone();
     reversed.reverse();
     let reversed_still_valid = ranking_of(&schema, baseline, reversed).validate().is_ok();
-    let globally: Vec<String> = ranking.globally_effective().iter()
-        .map(|entry| entry.constraint_id.0.clone()).collect();
-    let locally: Vec<String> = ranking.locally_effective().iter()
-        .map(|entry| entry.constraint_id.0.clone()).collect();
-    let rows = entries.iter().map(|entry| EffectivenessProbeRow {
-        id: entry.constraint_id.0.clone(),
-        globally_effective: entry.is_globally_effective(),
-        in_global_list: globally.contains(&entry.constraint_id.0),
-        in_local_list: locally.contains(&entry.constraint_id.0),
-    }).collect();
+    let globally: Vec<String> = ranking
+        .globally_effective()
+        .iter()
+        .map(|entry| entry.constraint_id.0.clone())
+        .collect();
+    let locally: Vec<String> = ranking
+        .locally_effective()
+        .iter()
+        .map(|entry| entry.constraint_id.0.clone())
+        .collect();
+    let rows = entries
+        .iter()
+        .map(|entry| EffectivenessProbeRow {
+            id: entry.constraint_id.0.clone(),
+            globally_effective: entry.is_globally_effective(),
+            in_global_list: globally.contains(&entry.constraint_id.0),
+            in_local_list: locally.contains(&entry.constraint_id.0),
+        })
+        .collect();
     Ok(EffectivenessProbeReport {
         rows,
         globally_effective: globally,
         locally_effective: locally,
         ranking_valid,
         reversed_still_valid,
-        global_effectiveness_needs_a_positive_improvement:
-            findings.global_effectiveness_needs_a_positive_improvement,
-        local_effectiveness_needs_exactly_some_true:
-            findings.local_effectiveness_needs_exactly_some_true,
+        global_effectiveness_needs_a_positive_improvement: findings
+            .global_effectiveness_needs_a_positive_improvement,
+        local_effectiveness_needs_exactly_some_true: findings
+            .local_effectiveness_needs_exactly_some_true,
         the_order_of_entries_is_never_validated: findings.the_order_of_entries_is_never_validated,
         the_first_delta_must_be_positive: findings.the_first_delta_must_be_positive,
         a_local_verdict_requires_a_dual: findings.a_local_verdict_requires_a_dual,
-        a_removal_verdict_requires_a_supported_status:
-            findings.a_removal_verdict_requires_a_supported_status,
+        a_removal_verdict_requires_a_supported_status: findings
+            .a_removal_verdict_requires_a_supported_status,
         the_reason_is_never_tied_to_the_status: findings.the_reason_is_never_tied_to_the_status,
-        blank_and_duplicate_identities_are_refused:
-            findings.blank_and_duplicate_identities_are_refused,
+        blank_and_duplicate_identities_are_refused: findings
+            .blank_and_duplicate_identities_are_refused,
     })
 }
 
@@ -281,13 +314,16 @@ fn canonical_findings() -> &'static Findings {
                 let mut entry = bare("c");
                 entry.dual_value = Some(1.0);
                 entry.local_effective = verdict;
-                ranking_of("probe", 0.0, vec![entry]).locally_effective().len() == 1
+                ranking_of("probe", 0.0, vec![entry])
+                    .locally_effective()
+                    .len()
+                    == 1
             };
             listed(Some(true)) && !listed(Some(false)) && !listed(None)
         };
         // 3) 顺序从不被校验。 / The order is never validated.
         let the_order_of_entries_is_never_validated = {
-            // 文档说"按最大改善降序"，但升序排列照样通过。 
+            // 文档说"按最大改善降序"，但升序排列照样通过。
             // The doc claims a descending order by maximum improvement, yet an ascending one validates too.
             let mut first = bare("low");
             first.max_improvement = Some(1.0);
@@ -327,12 +363,15 @@ fn canonical_findings() -> &'static Findings {
         };
         // 7) `unavailable_reason` 与 `status` 之间没有约束。 / The reason is tied to nothing.
         let the_reason_is_never_tied_to_the_status = {
-            // `Reachable` 带原因、`Unsupported` 不带原因，两者都通过。 
+            // `Reachable` 带原因、`Unsupported` 不带原因，两者都通过。
             // A `Reachable` entry with a reason and an `Unsupported` one without both validate.
-            valid("c", |entry| { entry.status = AnalysisStatus::Reachable;
-                entry.unavailable_reason = Some("why not".to_owned()); })
-                && valid("c", |entry| { entry.status = AnalysisStatus::Unsupported;
-                    entry.unavailable_reason = None; })
+            valid("c", |entry| {
+                entry.status = AnalysisStatus::Reachable;
+                entry.unavailable_reason = Some("why not".to_owned());
+            }) && valid("c", |entry| {
+                entry.status = AnalysisStatus::Unsupported;
+                entry.unavailable_reason = None;
+            })
         };
         // 8) 身份为空或重复会被拒。 / Blank and duplicate identities are refused.
         let blank_and_duplicate_identities_are_refused = {
@@ -362,15 +401,25 @@ mod tests {
     use super::*;
 
     fn spec(id: &str, improvement: Option<f64>) -> EffectivenessProbeSpec {
-        EffectivenessProbeSpec { id: id.to_owned(), dual: None, local_effective: None,
-            removal_effective: None, first_effective_delta: None, max_improvement: improvement,
-            marginal_effect: None, status: None, unavailable_reason: None }
+        EffectivenessProbeSpec {
+            id: id.to_owned(),
+            dual: None,
+            local_effective: None,
+            removal_effective: None,
+            first_effective_delta: None,
+            max_improvement: improvement,
+            marginal_effect: None,
+            status: None,
+            unavailable_reason: None,
+        }
     }
 
     fn request() -> EffectivenessProbeRequest {
-        EffectivenessProbeRequest { baseline_objective: Some(10.0),
+        EffectivenessProbeRequest {
+            baseline_objective: Some(10.0),
             schema_version: Some("probe".to_owned()),
-            entries: vec![spec("a", Some(3.0)), spec("b", Some(0.0)), spec("c", None)] }
+            entries: vec![spec("a", Some(3.0)), spec("b", Some(0.0)), spec("c", None)],
+        }
     }
 
     #[test]
@@ -384,7 +433,7 @@ mod tests {
         assert!(report.a_removal_verdict_requires_a_supported_status);
         assert!(report.the_reason_is_never_tied_to_the_status);
         assert!(report.blank_and_duplicate_identities_are_refused);
-        // 只有 `Some(3.0)` 进全局列表；0 与 `None` 都不进。 
+        // 只有 `Some(3.0)` 进全局列表；0 与 `None` 都不进。
         // Only `Some(3.0)` reaches the global list; zero and `None` do not.
         assert_eq!(report.globally_effective, vec!["a".to_owned()]);
         assert!(report.ranking_valid);
@@ -398,7 +447,10 @@ mod tests {
     #[test]
     fn a_negative_improvement_is_neither_effective_nor_refused() {
         let report = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![spec("a", Some(-5.0))], ..request() }).unwrap();
+            entries: vec![spec("a", Some(-5.0))],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.rows[0].globally_effective, false);
         assert!(report.ranking_valid);
         assert!(report.globally_effective.is_empty());
@@ -407,12 +459,23 @@ mod tests {
     #[test]
     fn local_effectiveness_needs_a_dual() {
         let without = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![EffectivenessProbeSpec { local_effective: Some(true),
-                ..spec("a", None) }], ..request() }).unwrap();
+            entries: vec![EffectivenessProbeSpec {
+                local_effective: Some(true),
+                ..spec("a", None)
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(!without.ranking_valid);
         let with = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![EffectivenessProbeSpec { local_effective: Some(true), dual: Some(0.5),
-                ..spec("a", None) }], ..request() }).unwrap();
+            entries: vec![EffectivenessProbeSpec {
+                local_effective: Some(true),
+                dual: Some(0.5),
+                ..spec("a", None)
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(with.ranking_valid);
         assert_eq!(with.locally_effective, vec!["a".to_owned()]);
         assert!(with.globally_effective.is_empty());
@@ -421,55 +484,108 @@ mod tests {
     #[test]
     fn a_developer_delta_must_be_positive() {
         let zero = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![EffectivenessProbeSpec { first_effective_delta: Some(0.0),
-                ..spec("a", None) }], ..request() }).unwrap();
+            entries: vec![EffectivenessProbeSpec {
+                first_effective_delta: Some(0.0),
+                ..spec("a", None)
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(!zero.ranking_valid);
         let negative = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![EffectivenessProbeSpec { first_effective_delta: Some(-1.0),
-                ..spec("a", None) }], ..request() }).unwrap();
+            entries: vec![EffectivenessProbeSpec {
+                first_effective_delta: Some(-1.0),
+                ..spec("a", None)
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(!negative.ranking_valid);
         let positive = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![EffectivenessProbeSpec { first_effective_delta: Some(0.5),
-                ..spec("a", None) }], ..request() }).unwrap();
+            entries: vec![EffectivenessProbeSpec {
+                first_effective_delta: Some(0.5),
+                ..spec("a", None)
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(positive.ranking_valid);
     }
 
     #[test]
     fn a_removal_verdict_under_unsupported_is_refused() {
         let refused = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![EffectivenessProbeSpec { removal_effective: Some(false),
-                status: Some("Unsupported".to_owned()), ..spec("a", None) }], ..request() })
-            .unwrap();
+            entries: vec![EffectivenessProbeSpec {
+                removal_effective: Some(false),
+                status: Some("Unsupported".to_owned()),
+                ..spec("a", None)
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(!refused.ranking_valid);
         let allowed = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![EffectivenessProbeSpec { removal_effective: Some(false),
-                status: Some("Reachable".to_owned()), ..spec("a", None) }], ..request() })
-            .unwrap();
+            entries: vec![EffectivenessProbeSpec {
+                removal_effective: Some(false),
+                status: Some("Reachable".to_owned()),
+                ..spec("a", None)
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(allowed.ranking_valid);
     }
 
     #[test]
     fn duplicate_and_blank_identities_are_refused() {
         let duplicate = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![spec("same", None), spec("same", None)], ..request() }).unwrap();
+            entries: vec![spec("same", None), spec("same", None)],
+            ..request()
+        })
+        .unwrap();
         assert!(!duplicate.ranking_valid);
         let blank = verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![spec("   ", None)], ..request() }).unwrap();
+            entries: vec![spec("   ", None)],
+            ..request()
+        })
+        .unwrap();
         assert!(!blank.ranking_valid);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: (0..9).map(|index| spec(&format!("c{index}"), None)).collect(),
-            ..request() }).unwrap_err().message.contains("at most eight entries"));
-        assert!(verify_effectiveness_probe(&EffectivenessProbeRequest {
-            baseline_objective: Some(f64::NAN), ..request() }).unwrap_err()
-            .message.contains("baseline objective must be finite"));
-        assert!(verify_effectiveness_probe(&EffectivenessProbeRequest {
-            entries: vec![EffectivenessProbeSpec { status: Some("Nearly".to_owned()),
-                ..spec("a", None) }], ..request() }).unwrap_err()
-            .message.contains("unknown analysis status"));
+        assert!(
+            verify_effectiveness_probe(&EffectivenessProbeRequest {
+                entries: (0..9)
+                    .map(|index| spec(&format!("c{index}"), None))
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight entries")
+        );
+        assert!(
+            verify_effectiveness_probe(&EffectivenessProbeRequest {
+                baseline_objective: Some(f64::NAN),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("baseline objective must be finite")
+        );
+        assert!(
+            verify_effectiveness_probe(&EffectivenessProbeRequest {
+                entries: vec![EffectivenessProbeSpec {
+                    status: Some("Nearly".to_owned()),
+                    ..spec("a", None)
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown analysis status")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -479,7 +595,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"globallyEffective\""), "{json}");
         assert!(json.contains("\"reversedStillValid\""), "{json}");
-        assert!(json.contains("\"theOrderOfEntriesIsNeverValidated\""), "{json}");
+        assert!(
+            json.contains("\"theOrderOfEntriesIsNeverValidated\""),
+            "{json}"
+        );
         assert!(!json.contains("ranking_valid"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

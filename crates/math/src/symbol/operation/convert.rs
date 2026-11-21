@@ -473,10 +473,7 @@ mod tests {
             "x² 不得转成线性"
         );
 
-        let mixed = Quadratic::new(
-            vec![QuadraticMonomial::quadratic(1.0_f64, x, y)],
-            0.0,
-        );
+        let mixed = Quadratic::new(vec![QuadraticMonomial::quadratic(1.0_f64, x, y)], 0.0);
         assert_eq!(
             mixed.try_to_linear().unwrap_err(),
             TryToLinearError::HasHigherOrderTerms,
@@ -489,10 +486,7 @@ mod tests {
         // &Quadratic 与 Quadratic 的转换结果必须一致（两者各自实现了 trait）。
         // The &Quadratic and Quadratic conversions must agree; each has its own impl.
         let x = sym(1, "x");
-        let quadratic = Quadratic::new(
-            vec![QuadraticMonomial::linear(4.0_f64, x.clone())],
-            1.5,
-        );
+        let quadratic = Quadratic::new(vec![QuadraticMonomial::linear(4.0_f64, x.clone())], 1.5);
 
         let owned: Linear<f64> = quadratic.clone().try_to_linear().expect("owned 转换成功");
         let borrowed: Linear<f64> = (&quadratic).try_to_linear().expect("borrowed 转换成功");

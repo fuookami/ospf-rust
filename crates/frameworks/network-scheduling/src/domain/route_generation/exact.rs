@@ -8,15 +8,6 @@
 //! Euclidean and `TimeWindow` policies. Solver duals are supplied as BigDecimal and
 //! the complete ESPPRC label extension stays outside f64.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, hash_map::DefaultHasher};
-use std::hash::{Hash, Hasher};
-use std::sync::Arc;
-use std::time::Instant;
-use bigdecimal::{BigDecimal, ToPrimitive, Zero};
-use time::{Duration, OffsetDateTime};
-use ospf_rust_quantities::Quantity;
-use ospf_rust_framework_gantt_scheduling::infrastructure::DurationUnit;
 use crate::domain::path::{PathProblem, PathSearchBudget, PathSearchCompletion, PathSearchContext};
 use crate::domain::route_generation::path_search::{self, PricingLabel, PricingPathPolicy};
 use crate::domain::route_generation::{
@@ -25,11 +16,21 @@ use crate::domain::route_generation::{
 use crate::domain::vrp::{
     ArcFeasibilityPolicy, BranchMask, CustomerId, DefaultArcFeasibilityPolicy,
     DistanceArcCostCalculator, DistanceAsTravelTimeCalculator, EuclideanDistanceCalculator,
-    FixedPlusArcCostPolicy, PricingPhase, Route, RouteCostPolicy, RouteStop, RouteValidationPolicy, RouteValidator,
-    RoutePricingArc, RoutePricingRows, VehicleTypeId, VrptwInstance,
+    FixedPlusArcCostPolicy, PricingPhase, Route, RouteCostPolicy, RoutePricingArc,
+    RoutePricingRows, RouteStop, RouteValidationPolicy, RouteValidator, VehicleTypeId,
+    VrptwInstance,
 };
 use crate::error::{NetworkSchedulingError, Result};
 use crate::infrastructure::{NetworkArcId, NetworkNodeId};
+use bigdecimal::{BigDecimal, ToPrimitive, Zero};
+use ospf_rust_framework_gantt_scheduling::infrastructure::DurationUnit;
+use ospf_rust_quantities::Quantity;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, hash_map::DefaultHasher};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+use std::time::Instant;
+use time::{Duration, OffsetDateTime};
 
 /// BigDecimal 精确定价图节点 / BigDecimal exact pricing-graph node.
 #[derive(Debug, Clone)]
@@ -166,7 +167,10 @@ impl ExactBigDecimalPricingDuals {
     }
 
     /// 附加精确扩展行价格 / Attach exact extension-row prices.
-    pub fn with_extension_duals(mut self, prices: impl IntoIterator<Item = (String, BigDecimal)>) -> Self {
+    pub fn with_extension_duals(
+        mut self,
+        prices: impl IntoIterator<Item = (String, BigDecimal)>,
+    ) -> Self {
         self.extension = prices.into_iter().collect();
         self
     }
@@ -277,8 +281,15 @@ impl ExactBigDecimalRouteGraphBuilder {
 
 impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalRouteGraphBuilder<C> {
     /// 指定完整费用策略；未经认证时禁用标签费用支配 / Set whole-route costs; disable label-cost dominance unless certified.
-    pub fn with_cost_policy(instance: Arc<VrptwInstance<BigDecimal>>, route_cost_policy: C) -> Self {
-        Self { instance, route_cost_policy, pricing_rows: Arc::new(RoutePricingRows::default()) }
+    pub fn with_cost_policy(
+        instance: Arc<VrptwInstance<BigDecimal>>,
+        route_cost_policy: C,
+    ) -> Self {
+        Self {
+            instance,
+            route_cost_policy,
+            pricing_rows: Arc::new(RoutePricingRows::default()),
+        }
     }
 
     /// 设置共享声明行目录 / Set the shared declared-row catalog.
@@ -418,10 +429,16 @@ impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalRouteGraphBuilder<C> {
             };
             let index = arcs.len();
             let row_coefficients = self.pricing_rows.arc_coefficients(&RoutePricingArc {
-                instance: &self.instance, vehicle_type: vehicle_type_id, arc: &base_arc.id,
-                from: &base_arc.from, to: &base_arc.to,
+                instance: &self.instance,
+                vehicle_type: vehicle_type_id,
+                arc: &base_arc.id,
+                from: &base_arc.from,
+                to: &base_arc.to,
             })?;
-            let row_price: BigDecimal = row_coefficients.iter().map(|(id, value)| value * &duals.extension[id]).sum();
+            let row_price: BigDecimal = row_coefficients
+                .iter()
+                .map(|(id, value)| value * &duals.extension[id])
+                .sum();
             arcs.push(ExactBigDecimalPricingArc {
                 arc_id: base_arc.id.clone(),
                 from,
@@ -529,14 +546,24 @@ impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalEspprcPricer<C> {
             ));
         }
         validate_reduced_cost_snapshot(graph, request)?;
-        self.graph_builder.pricing_rows.validate_dual_keys(&request.duals.extension)?;
+        self.graph_builder
+            .pricing_rows
+            .validate_dual_keys(&request.duals.extension)?;
         for arc in &graph.arcs {
-            let coefficients = self.graph_builder.pricing_rows.arc_coefficients(&RoutePricingArc {
-                instance: &request.instance, vehicle_type: &request.vehicle_type_id, arc: &arc.arc_id,
-                from: &graph.nodes[arc.from].node_id, to: &graph.nodes[arc.to].node_id,
-            })?;
+            let coefficients =
+                self.graph_builder
+                    .pricing_rows
+                    .arc_coefficients(&RoutePricingArc {
+                        instance: &request.instance,
+                        vehicle_type: &request.vehicle_type_id,
+                        arc: &arc.arc_id,
+                        from: &graph.nodes[arc.from].node_id,
+                        to: &graph.nodes[arc.to].node_id,
+                    })?;
             if coefficients != arc.row_coefficients {
-                return Err(NetworkSchedulingError::pricing("扩展行提供器与图快照不一致 / extension-row provider disagrees with graph snapshot"));
+                return Err(NetworkSchedulingError::pricing(
+                    "扩展行提供器与图快照不一致 / extension-row provider disagrees with graph snapshot",
+                ));
             }
         }
         let start_index = graph.start_index().ok_or_else(|| {
@@ -561,17 +588,29 @@ impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalEspprcPricer<C> {
         let unreachable = Cell::new(0);
         let minimum: RefCell<Option<BigDecimal>> = RefCell::new(None);
         let root = ExactLabel {
-            reduced_cost: BigDecimal::zero(), time: graph.nodes[start_index].ready_time.clone(),
-            load: BigDecimal::zero(), current_node: start_index,
+            reduced_cost: BigDecimal::zero(),
+            time: graph.nodes[start_index].ready_time.clone(),
+            load: BigDecimal::zero(),
+            current_node: start_index,
             visited: crate::domain::route_generation::VisitedCustomers::empty(customer_count),
-            forbidden: ForbiddenCustomers::empty(customer_count), predecessor: None, predecessor_arc: None,
+            forbidden: ForbiddenCustomers::empty(customer_count),
+            predecessor: None,
+            predecessor_arc: None,
         };
-        let extend = |index: usize, label: &ExactLabel, arc_index: usize, _: usize| -> Result<Option<ExactLabel>> {
+        let extend = |index: usize,
+                      label: &ExactLabel,
+                      arc_index: usize,
+                      _: usize|
+         -> Result<Option<ExactLabel>> {
             let arc = &graph.arcs[arc_index];
             let node = &graph.nodes[arc.to];
-            if arc.to == end_index && label.visited.count() == 0 { return Ok(None); }
+            if arc.to == end_index && label.visited.count() == 0 {
+                return Ok(None);
+            }
             if let Some(customer) = node.customer_index {
-                if label.visited.contains(customer) || label.forbidden.contains(customer) { return Ok(None); }
+                if label.visited.contains(customer) || label.forbidden.contains(customer) {
+                    return Ok(None);
+                }
                 if label.visited.count() >= max_depth {
                     depth_limited.set(true);
                     return Ok(None);
@@ -580,14 +619,24 @@ impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalEspprcPricer<C> {
             let arrival = &label.time + duration_value(&request.instance, arc.travel_time)?;
             let service_start = arrival.max(node.ready_time.clone());
             let load = &label.load + &node.demand;
-            if service_start > node.due_time || load > graph.vehicle_capacity { return Ok(None); }
-            let visited = node.customer_index.map_or_else(|| label.visited.clone(), |index| label.visited.add(index));
-            let (forbidden, markings) = update_forbidden_customers(&label.forbidden, graph, arc.to, &visited, &load)?;
+            if service_start > node.due_time || load > graph.vehicle_capacity {
+                return Ok(None);
+            }
+            let visited = node
+                .customer_index
+                .map_or_else(|| label.visited.clone(), |index| label.visited.add(index));
+            let (forbidden, markings) =
+                update_forbidden_customers(&label.forbidden, graph, arc.to, &visited, &load)?;
             unreachable.set(unreachable.get() + markings);
             Ok(Some(ExactLabel {
                 reduced_cost: &label.reduced_cost + &arc.reduced_cost,
-                time: service_start + &node.service_time, load, current_node: arc.to, visited, forbidden,
-                predecessor: Some(index), predecessor_arc: Some(arc_index),
+                time: service_start + &node.service_time,
+                load,
+                current_node: arc.to,
+                visited,
+                forbidden,
+                predecessor: Some(index),
+                predecessor_arc: Some(arc_index),
             }))
         };
         let finish = |labels: &[ExactLabel]| -> Result<Option<(ExactLabel, Route<BigDecimal>)>> {
@@ -597,12 +646,27 @@ impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalEspprcPricer<C> {
                 PricingPhase::PhaseOne => BigDecimal::zero(),
                 PricingPhase::PhaseTwo => route.cost.value.clone(),
             };
-            let coefficients = self.graph_builder.pricing_rows.route_coefficients(&route, &request.instance)?;
-            let row_price: BigDecimal = coefficients.iter().map(|(id, value)| value * &request.duals.extension[id]).sum();
-            let reduced_cost = cost - request.duals.fleet_dual(&request.vehicle_type_id)
-                - route.customer_ids().iter().map(|id| request.duals.customer_dual(id)).sum::<BigDecimal>() - row_price;
+            let coefficients = self
+                .graph_builder
+                .pricing_rows
+                .route_coefficients(&route, &request.instance)?;
+            let row_price: BigDecimal = coefficients
+                .iter()
+                .map(|(id, value)| value * &request.duals.extension[id])
+                .sum();
+            let reduced_cost = cost
+                - request.duals.fleet_dual(&request.vehicle_type_id)
+                - route
+                    .customer_ids()
+                    .iter()
+                    .map(|id| request.duals.customer_dual(id))
+                    .sum::<BigDecimal>()
+                - row_price;
             let mut current_minimum = minimum.borrow_mut();
-            if current_minimum.as_ref().is_none_or(|current| reduced_cost < *current) {
+            if current_minimum
+                .as_ref()
+                .is_none_or(|current| reduced_cost < *current)
+            {
                 *current_minimum = Some(reduced_cost.clone());
             }
             Ok((reduced_cost < -&request.pricing_tolerance).then(|| {
@@ -611,37 +675,82 @@ impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalEspprcPricer<C> {
                 (label, route)
             }))
         };
-        let compare = |left: &ExactLabel, a: &Route<BigDecimal>, right: &ExactLabel, b: &Route<BigDecimal>|
-            left.reduced_cost.cmp(&right.reduced_cost).then_with(|| a.signature().cmp(&b.signature()));
-        let graph_view = path_search::graph(graph.nodes.len(), graph.arcs.iter().map(|arc| (arc.arc_id.clone(), arc.from, arc.to)))?;
-        let policy = PricingPathPolicy { root, extend: &extend, finish: &finish,
-            dominates: (self.graph_builder.route_cost_policy.additive_label_cost_is_exact()
-                && self.graph_builder.pricing_rows.additive_decomposition_is_exact()).then_some(&dominates), compare: &compare };
+        let compare = |left: &ExactLabel,
+                       a: &Route<BigDecimal>,
+                       right: &ExactLabel,
+                       b: &Route<BigDecimal>| {
+            left.reduced_cost
+                .cmp(&right.reduced_cost)
+                .then_with(|| a.signature().cmp(&b.signature()))
+        };
+        let graph_view = path_search::graph(
+            graph.nodes.len(),
+            graph
+                .arcs
+                .iter()
+                .map(|arc| (arc.arc_id.clone(), arc.from, arc.to)),
+        )?;
+        let policy = PricingPathPolicy {
+            root,
+            extend: &extend,
+            finish: &finish,
+            dominates: (self
+                .graph_builder
+                .route_cost_policy
+                .additive_label_cost_is_exact()
+                && self
+                    .graph_builder
+                    .pricing_rows
+                    .additive_decomposition_is_exact())
+            .then_some(&dominates),
+            compare: &compare,
+        };
         let mut problem = PathProblem::new(&graph_view, policy);
         problem.starts = vec![path_search::node_id(start_index)];
         problem.terminals = [path_search::node_id(end_index)].into();
         problem.options.maximum_steps = Some(customer_count + 1);
         let interrupt = || request.interrupted();
-        let search = PathSearchContext.search(&problem, &PathSearchBudget {
-            maximum_labels: request.max_labels, interrupted: Some(&interrupt), ..Default::default()
-        })?;
+        let search = PathSearchContext.search(
+            &problem,
+            &PathSearchBudget {
+                maximum_labels: request.max_labels,
+                interrupted: Some(&interrupt),
+                ..Default::default()
+            },
+        )?;
         let interrupted = search.completion == PathSearchCompletion::Interrupted;
         let exact_pricing_complete = search.complete() && !depth_limited.get();
         let statistics = LabelStatistics {
-            labels_created: search.diagnostics.generated_labels, extensions: search.diagnostics.extensions,
-            dominance_checks: search.diagnostics.dominance_checks, dominated_labels: search.diagnostics.dominated_labels,
+            labels_created: search.diagnostics.generated_labels,
+            extensions: search.diagnostics.extensions,
+            dominance_checks: search.diagnostics.dominance_checks,
+            dominated_labels: search.diagnostics.dominated_labels,
             unreachable_markings: unreachable.get(),
         };
-        let mut routes: Vec<_> = search.paths.into_iter().filter_map(|candidate| candidate.state.route).collect();
+        let mut routes: Vec<_> = search
+            .paths
+            .into_iter()
+            .filter_map(|candidate| candidate.state.route)
+            .collect();
         let selected_count = routes.len().min(request.max_columns_per_pricing);
-        let truncation_reason = if search.completion == PathSearchCompletion::BudgetLimit { Some(TruncationReason::MaxLabels) }
-            else if depth_limited.get() { Some(TruncationReason::MaxDepth) }
-            else if selected_count < routes.len() { Some(TruncationReason::MaxColumns) }
-            else { None };
+        let truncation_reason = if search.completion == PathSearchCompletion::BudgetLimit {
+            Some(TruncationReason::MaxLabels)
+        } else if depth_limited.get() {
+            Some(TruncationReason::MaxDepth)
+        } else if selected_count < routes.len() {
+            Some(TruncationReason::MaxColumns)
+        } else {
+            None
+        };
         routes.truncate(selected_count);
         Ok(ExactBigDecimalPricingResult {
-            routes, min_reduced_cost: minimum.into_inner().unwrap_or_else(BigDecimal::zero),
-            exact_pricing_complete, interrupted, truncated: truncation_reason.is_some(), truncation_reason, statistics,
+            routes,
+            min_reduced_cost: minimum.into_inner().unwrap_or_else(BigDecimal::zero),
+            exact_pricing_complete,
+            interrupted,
+            truncated: truncation_reason.is_some(),
+            truncation_reason,
+            statistics,
         })
     }
 
@@ -714,7 +823,10 @@ impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalEspprcPricer<C> {
                     )
                 })?;
                 total_distance += &arc.distance;
-                arc_costs.push(Quantity::new(arc.arc_cost.clone(), request.instance.units.cost_unit.clone()));
+                arc_costs.push(Quantity::new(
+                    arc.arc_cost.clone(),
+                    request.instance.units.cost_unit.clone(),
+                ));
             }
             let arrival_instant = instant_value_to_time(&request.instance, &arrival)?;
             let service_instant = instant_value_to_time(&request.instance, &service_start)?;
@@ -734,12 +846,27 @@ impl<C: RouteCostPolicy<BigDecimal>> ExactBigDecimalEspprcPricer<C> {
                 ),
             });
         }
-        let vehicle = request.instance.vehicle_type(&request.vehicle_type_id).ok_or_else(||
-            NetworkSchedulingError::validation("路线车辆类型不存在 / route vehicle type does not exist"))?;
-        let cost = self.graph_builder.route_cost_policy.cost(vehicle, &arc_costs, &request.instance)?;
-        crate::infrastructure::validate_linear_units([&cost.unit, &request.instance.units.cost_unit])?;
-        let cost = cost.to_unit(&request.instance.units.cost_unit).map_err(|error|
-            NetworkSchedulingError::Conversion { message: error.to_string() })?;
+        let vehicle = request
+            .instance
+            .vehicle_type(&request.vehicle_type_id)
+            .ok_or_else(|| {
+                NetworkSchedulingError::validation(
+                    "路线车辆类型不存在 / route vehicle type does not exist",
+                )
+            })?;
+        let cost =
+            self.graph_builder
+                .route_cost_policy
+                .cost(vehicle, &arc_costs, &request.instance)?;
+        crate::infrastructure::validate_linear_units([
+            &cost.unit,
+            &request.instance.units.cost_unit,
+        ])?;
+        let cost = cost
+            .to_unit(&request.instance.units.cost_unit)
+            .map_err(|error| NetworkSchedulingError::Conversion {
+                message: error.to_string(),
+            })?;
         Route::with_arc_ids(
             request.vehicle_type_id.clone(),
             stops,
@@ -808,12 +935,17 @@ fn validate_reduced_cost_snapshot(
             PricingPhase::PhaseTwo => arc.route_cost.clone(),
         };
         if arc.row_coefficients.len() != request.duals.extension.len() {
-            return Err(NetworkSchedulingError::pricing("图扩展行与对偶域不一致 / graph extension rows disagree with dual domain"));
+            return Err(NetworkSchedulingError::pricing(
+                "图扩展行与对偶域不一致 / graph extension rows disagree with dual domain",
+            ));
         }
         let mut row_price = BigDecimal::zero();
         for (id, value) in &arc.row_coefficients {
-            let price = request.duals.extension.get(id).ok_or_else(|| NetworkSchedulingError::pricing(
-                "图扩展行缺少对偶 / graph extension row lacks a dual"))?;
+            let price = request.duals.extension.get(id).ok_or_else(|| {
+                NetworkSchedulingError::pricing(
+                    "图扩展行缺少对偶 / graph extension row lacks a dual",
+                )
+            })?;
             row_price += value * price;
         }
         let expected = phase_cost - customer_dual - fleet_dual - row_price;
@@ -1211,16 +1343,23 @@ mod tests {
 
     fn parallel_instance() -> std::sync::Arc<VrptwInstance<bigdecimal::BigDecimal>> {
         let mut instance = (*precise_instance()).clone();
-        instance.arcs.push(VrptwArc::new(
-            "a-expensive", "start", "customer-node",
-            Quantity::new(decimal("2"), Meter::INSTANT.clone()),
-            TravelTime::new(Duration::seconds(2)).unwrap(),
-            Quantity::new(decimal("10"), instance.units.cost_unit.clone()),
-        ).unwrap());
+        instance.arcs.push(
+            VrptwArc::new(
+                "a-expensive",
+                "start",
+                "customer-node",
+                Quantity::new(decimal("2"), Meter::INSTANT.clone()),
+                TravelTime::new(Duration::seconds(2)).unwrap(),
+                Quantity::new(decimal("10"), instance.units.cost_unit.clone()),
+            )
+            .unwrap(),
+        );
         std::sync::Arc::new(instance)
     }
 
-    struct WholeCosts { discount: bool }
+    struct WholeCosts {
+        discount: bool,
+    }
 
     impl crate::domain::vrp::RouteCostPolicy<bigdecimal::BigDecimal> for WholeCosts {
         fn cost(
@@ -1228,12 +1367,25 @@ mod tests {
             vehicle: &VehicleType<bigdecimal::BigDecimal>,
             arcs: &[Quantity<bigdecimal::BigDecimal, ospf_rust_quantities::unit::Unit>],
             instance: &VrptwInstance<bigdecimal::BigDecimal>,
-        ) -> crate::Result<Quantity<bigdecimal::BigDecimal, ospf_rust_quantities::unit::Unit>> {
+        ) -> crate::Result<Quantity<bigdecimal::BigDecimal, ospf_rust_quantities::unit::Unit>>
+        {
             if !self.discount {
-                return crate::domain::vrp::RouteCostPolicy::cost(&crate::domain::vrp::FixedPlusArcCostPolicy, vehicle, arcs, instance);
+                return crate::domain::vrp::RouteCostPolicy::cost(
+                    &crate::domain::vrp::FixedPlusArcCostPolicy,
+                    vehicle,
+                    arcs,
+                    instance,
+                );
             }
             let total: bigdecimal::BigDecimal = arcs.iter().map(|arc| arc.value.clone()).sum();
-            Ok(Quantity::new(if total > decimal("1") { decimal("0.1") } else { decimal("100") }, instance.units.cost_unit.clone()))
+            Ok(Quantity::new(
+                if total > decimal("1") {
+                    decimal("0.1")
+                } else {
+                    decimal("100")
+                },
+                instance.units.cost_unit.clone(),
+            ))
         }
     }
 
@@ -1241,32 +1393,64 @@ mod tests {
     fn exact_whole_route_cost_controls_filtering_order_and_both_phases() {
         let instance = parallel_instance();
         for discount in [false, true] {
-            let pricer = ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::with_cost_policy(
-                instance.clone(), WholeCosts { discount },
-            ));
+            let pricer = ExactBigDecimalEspprcPricer::new(
+                ExactBigDecimalRouteGraphBuilder::with_cost_policy(
+                    instance.clone(),
+                    WholeCosts { discount },
+                ),
+            );
             for phase in [PricingPhase::PhaseOne, PricingPhase::PhaseTwo] {
-                let dual = if discount { decimal("1") } else { decimal("20") };
-                let mut request = ExactBigDecimalPricingRequest::new(instance.clone(), ExactBigDecimalPricingDuals::new(
-                    phase, [("c1".into(), dual)], [("v1".into(), decimal("0"))],
-                ), "v1".into());
+                let dual = if discount {
+                    decimal("1")
+                } else {
+                    decimal("20")
+                };
+                let mut request = ExactBigDecimalPricingRequest::new(
+                    instance.clone(),
+                    ExactBigDecimalPricingDuals::new(
+                        phase,
+                        [("c1".into(), dual)],
+                        [("v1".into(), decimal("0"))],
+                    ),
+                    "v1".into(),
+                );
                 let result = pricer.price_request(&request).unwrap();
                 assert!(result.exact_pricing_complete);
                 assert_eq!(result.statistics.dominance_checks, 0);
                 if phase == PricingPhase::PhaseTwo {
-                    assert_eq!(result.routes[0].arc_ids[0].as_str(), if discount { "a-expensive" } else { "s-c" });
+                    assert_eq!(
+                        result.routes[0].arc_ids[0].as_str(),
+                        if discount { "a-expensive" } else { "s-c" }
+                    );
                     assert_eq!(result.routes.len(), if discount { 1 } else { 2 });
-                    assert_eq!(result.min_reduced_cost, if discount { decimal("-0.9") }
-                        else { decimal("-19.2222222222222222222222222223") });
+                    assert_eq!(
+                        result.min_reduced_cost,
+                        if discount {
+                            decimal("-0.9")
+                        } else {
+                            decimal("-19.2222222222222222222222222223")
+                        }
+                    );
                 } else {
                     assert_eq!(result.routes.len(), 2);
-                    assert_eq!(result.min_reduced_cost, if discount { decimal("-1") } else { decimal("-20") });
+                    assert_eq!(
+                        result.min_reduced_cost,
+                        if discount {
+                            decimal("-1")
+                        } else {
+                            decimal("-20")
+                        }
+                    );
                 }
                 request.max_columns_per_pricing = 0;
                 let limited = pricer.price_request(&request).unwrap();
                 assert!(limited.routes.is_empty());
                 assert!(limited.exact_pricing_complete);
                 assert_eq!(limited.min_reduced_cost, result.min_reduced_cost);
-                assert_eq!(limited.truncation_reason, Some(crate::domain::route_generation::TruncationReason::MaxColumns));
+                assert_eq!(
+                    limited.truncation_reason,
+                    Some(crate::domain::route_generation::TruncationReason::MaxColumns)
+                );
             }
         }
     }
@@ -1274,12 +1458,22 @@ mod tests {
     #[test]
     fn exact_sub_f64_improvement_and_zero_budget_remain_distinct() {
         let instance = precise_instance();
-        let pricer = ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::new(instance.clone()));
+        let pricer = ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::new(
+            instance.clone(),
+        ));
         let epsilon = decimal("0.0000000000000000000000000000000000000001");
-        let mut request = ExactBigDecimalPricingRequest::new(instance, ExactBigDecimalPricingDuals::new(
-            PricingPhase::PhaseTwo, [("c1".into(), decimal("0.7777777777777777777777777777") + &epsilon)],
-            [("v1".into(), decimal("0"))],
-        ), "v1".into());
+        let mut request = ExactBigDecimalPricingRequest::new(
+            instance,
+            ExactBigDecimalPricingDuals::new(
+                PricingPhase::PhaseTwo,
+                [(
+                    "c1".into(),
+                    decimal("0.7777777777777777777777777777") + &epsilon,
+                )],
+                [("v1".into(), decimal("0"))],
+            ),
+            "v1".into(),
+        );
         let result = pricer.price_request(&request).unwrap();
         assert_eq!(result.min_reduced_cost, -&epsilon);
         assert_eq!(result.routes.len(), 1);
@@ -1289,30 +1483,47 @@ mod tests {
         assert!(result.routes.is_empty());
         assert_eq!(result.statistics.labels_created, 0);
         assert!(!result.exact_pricing_complete);
-        assert_eq!(result.truncation_reason, Some(crate::domain::route_generation::TruncationReason::MaxLabels));
+        assert_eq!(
+            result.truncation_reason,
+            Some(crate::domain::route_generation::TruncationReason::MaxLabels)
+        );
     }
 
     #[test]
     fn exact_budget_preserves_an_admitted_route_without_claiming_exhaustion() {
         let instance = parallel_instance();
-        let pricer = ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::with_cost_policy(
-            instance.clone(), WholeCosts { discount: false },
-        ));
-        let mut request = ExactBigDecimalPricingRequest::new(instance, ExactBigDecimalPricingDuals::new(
-            PricingPhase::PhaseTwo, [("c1".into(), decimal("20"))], [("v1".into(), decimal("0"))],
-        ), "v1".into());
+        let pricer =
+            ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::with_cost_policy(
+                instance.clone(),
+                WholeCosts { discount: false },
+            ));
+        let mut request = ExactBigDecimalPricingRequest::new(
+            instance,
+            ExactBigDecimalPricingDuals::new(
+                PricingPhase::PhaseTwo,
+                [("c1".into(), decimal("20"))],
+                [("v1".into(), decimal("0"))],
+            ),
+            "v1".into(),
+        );
         request.max_labels = Some(4);
         let result = pricer.price_request(&request).unwrap();
         assert_eq!(result.routes.len(), 1);
         assert_eq!(result.routes[0].arc_ids[0].as_str(), "s-c");
         assert_eq!(result.statistics.labels_created, 4);
         assert!(!result.exact_pricing_complete);
-        assert_eq!(result.truncation_reason, Some(crate::domain::route_generation::TruncationReason::MaxLabels));
+        assert_eq!(
+            result.truncation_reason,
+            Some(crate::domain::route_generation::TruncationReason::MaxLabels)
+        );
         request.max_labels = None;
         request.max_depth = Some(0);
         let result = pricer.price_request(&request).unwrap();
         assert!(!result.exact_pricing_complete);
-        assert_eq!(result.truncation_reason, Some(crate::domain::route_generation::TruncationReason::MaxDepth));
+        assert_eq!(
+            result.truncation_reason,
+            Some(crate::domain::route_generation::TruncationReason::MaxDepth)
+        );
         let token = crate::domain::route_generation::CancellationToken::new();
         token.cancel();
         request.cancellation = Some(token);
@@ -1327,33 +1538,86 @@ mod tests {
         let template = precise_instance();
         let start = template.scheduling_window.window.start;
         let mut customers = template.customers.clone();
-        customers.push(Customer::new("c2",
-            coordinate_node("c2-node", decimal("2"), decimal("0"), Meter::INSTANT.clone()).unwrap(),
-            Quantity::new(decimal("1"), Kilogram::INSTANT.clone()),
-            ServiceTimeWindow::new(start, start + Duration::seconds(3)).unwrap(), Duration::ZERO,
-        ).unwrap());
-        let edges = [("start", "customer-node", 1), ("start", "customer-node", 2),
-            ("start", "c2-node", 4), ("customer-node", "c2-node", 1),
-            ("c2-node", "customer-node", 1), ("customer-node", "end", 1), ("c2-node", "end", 1)];
-        let arcs: Vec<_> = edges.into_iter().enumerate().map(|(index, (from, to, seconds))| VrptwArc::new(
-            format!("e{index}"), from, to, Quantity::new(decimal("1"), Meter::INSTANT.clone()),
-            TravelTime::new(Duration::seconds(seconds)).unwrap(),
-            Quantity::new(decimal("0.10000000000000000000000000001") * bigdecimal::BigDecimal::from(u64::try_from(index + 1).unwrap()), template.units.cost_unit.clone()),
-        ).unwrap()).collect();
+        customers.push(
+            Customer::new(
+                "c2",
+                coordinate_node(
+                    "c2-node",
+                    decimal("2"),
+                    decimal("0"),
+                    Meter::INSTANT.clone(),
+                )
+                .unwrap(),
+                Quantity::new(decimal("1"), Kilogram::INSTANT.clone()),
+                ServiceTimeWindow::new(start, start + Duration::seconds(3)).unwrap(),
+                Duration::ZERO,
+            )
+            .unwrap(),
+        );
+        let edges = [
+            ("start", "customer-node", 1),
+            ("start", "customer-node", 2),
+            ("start", "c2-node", 4),
+            ("customer-node", "c2-node", 1),
+            ("c2-node", "customer-node", 1),
+            ("customer-node", "end", 1),
+            ("c2-node", "end", 1),
+        ];
+        let arcs: Vec<_> = edges
+            .into_iter()
+            .enumerate()
+            .map(|(index, (from, to, seconds))| {
+                VrptwArc::new(
+                    format!("e{index}"),
+                    from,
+                    to,
+                    Quantity::new(decimal("1"), Meter::INSTANT.clone()),
+                    TravelTime::new(Duration::seconds(seconds)).unwrap(),
+                    Quantity::new(
+                        decimal("0.10000000000000000000000000001")
+                            * bigdecimal::BigDecimal::from(u64::try_from(index + 1).unwrap()),
+                        template.units.cost_unit.clone(),
+                    ),
+                )
+                .unwrap()
+            })
+            .collect();
         // 两客户的全部有序访问及平行弧选择，独立于标签扩展和支配。
         // All ordered two-customer visits and parallel-arc choices, independent of label extension and dominance.
-        let paths: [&[usize]; 6] = [&[0, 5], &[1, 5], &[2, 6], &[0, 3, 6], &[1, 3, 6], &[2, 4, 5]];
+        let paths: [&[usize]; 6] = [
+            &[0, 5],
+            &[1, 5],
+            &[2, 6],
+            &[0, 3, 6],
+            &[1, 3, 6],
+            &[2, 4, 5],
+        ];
         for mask in 1_u32..128 {
-            let instance = std::sync::Arc::new(VrptwInstance::new_with_arcs(
-                "small-exact-oracle", template.start_depot.clone(), template.end_depot.clone(), customers.clone(),
-                template.vehicle_types.clone(), template.scheduling_window.clone(), template.units.clone(), template.tolerances,
-                arcs.iter().enumerate().filter(|(index, _)| mask & (1 << index) != 0).map(|(_, arc)| arc.clone()).collect(),
-            ).unwrap());
+            let instance = std::sync::Arc::new(
+                VrptwInstance::new_with_arcs(
+                    "small-exact-oracle",
+                    template.start_depot.clone(),
+                    template.end_depot.clone(),
+                    customers.clone(),
+                    template.vehicle_types.clone(),
+                    template.scheduling_window.clone(),
+                    template.units.clone(),
+                    template.tolerances,
+                    arcs.iter()
+                        .enumerate()
+                        .filter(|(index, _)| mask & (1 << index) != 0)
+                        .map(|(_, arc)| arc.clone())
+                        .collect(),
+                )
+                .unwrap(),
+            );
             for phase in [PricingPhase::PhaseOne, PricingPhase::PhaseTwo] {
                 let mut expected = BTreeMap::new();
                 let mut minimum = None;
                 for path in paths {
-                    if path.iter().any(|index| mask & (1 << index) == 0) { continue; }
+                    if path.iter().any(|index| mask & (1 << index) == 0) {
+                        continue;
+                    }
                     let mut time = start;
                     let mut cost = instance.vehicle_types[0].fixed_cost.value.clone();
                     let mut dual = decimal("0.1");
@@ -1362,38 +1626,90 @@ mod tests {
                         let arc = &arcs[index];
                         time += arc.travel_time.duration;
                         cost += &arc.cost.value;
-                        if let Some(customer) = customers.iter().find(|customer| customer.node.id == arc.to) {
+                        if let Some(customer) =
+                            customers.iter().find(|customer| customer.node.id == arc.to)
+                        {
                             time = time.max(customer.time_window.ready_time);
-                            if time > customer.time_window.due_time { feasible = false; }
+                            if time > customer.time_window.due_time {
+                                feasible = false;
+                            }
                             time += customer.service_time;
-                            dual += if customer.id.as_str() == "c1" { decimal("0.6") } else { decimal("0.8") };
+                            dual += if customer.id.as_str() == "c1" {
+                                decimal("0.6")
+                            } else {
+                                decimal("0.8")
+                            };
                         }
                     }
-                    if !feasible { continue; }
-                    let reduced_cost = if phase == PricingPhase::PhaseOne { -dual } else { &cost - dual };
-                    if minimum.as_ref().is_none_or(|current| reduced_cost < *current) { minimum = Some(reduced_cost.clone()); }
+                    if !feasible {
+                        continue;
+                    }
+                    let reduced_cost = if phase == PricingPhase::PhaseOne {
+                        -dual
+                    } else {
+                        &cost - dual
+                    };
+                    if minimum
+                        .as_ref()
+                        .is_none_or(|current| reduced_cost < *current)
+                    {
+                        minimum = Some(reduced_cost.clone());
+                    }
                     if reduced_cost < decimal("0") {
-                        expected.insert(path.iter().map(|&index| arcs[index].id.clone()).collect::<Vec<_>>(), cost);
+                        expected.insert(
+                            path.iter()
+                                .map(|&index| arcs[index].id.clone())
+                                .collect::<Vec<_>>(),
+                            cost,
+                        );
                     }
                 }
-                let pricer = ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::with_cost_policy(
-                    instance.clone(), WholeCosts { discount: false },
-                ));
-                let request = ExactBigDecimalPricingRequest::new(instance.clone(), ExactBigDecimalPricingDuals::new(
-                    phase, [("c1".into(), decimal("0.6")), ("c2".into(), decimal("0.8"))],
-                    [("v1".into(), decimal("0.1"))],
-                ), "v1".into());
+                let pricer = ExactBigDecimalEspprcPricer::new(
+                    ExactBigDecimalRouteGraphBuilder::with_cost_policy(
+                        instance.clone(),
+                        WholeCosts { discount: false },
+                    ),
+                );
+                let request = ExactBigDecimalPricingRequest::new(
+                    instance.clone(),
+                    ExactBigDecimalPricingDuals::new(
+                        phase,
+                        [("c1".into(), decimal("0.6")), ("c2".into(), decimal("0.8"))],
+                        [("v1".into(), decimal("0.1"))],
+                    ),
+                    "v1".into(),
+                );
                 let result = pricer.price_request(&request).unwrap();
-                assert!(result.exact_pricing_complete, "mask {mask}, phase {phase:?}");
-                assert_eq!(result.min_reduced_cost, minimum.unwrap_or_else(|| decimal("0")), "mask {mask}, phase {phase:?}");
-                let actual: BTreeMap<_, _> = result.routes.iter().map(|route| (route.effective_arc_ids(), route.cost.value.clone())).collect();
+                assert!(
+                    result.exact_pricing_complete,
+                    "mask {mask}, phase {phase:?}"
+                );
+                assert_eq!(
+                    result.min_reduced_cost,
+                    minimum.unwrap_or_else(|| decimal("0")),
+                    "mask {mask}, phase {phase:?}"
+                );
+                let actual: BTreeMap<_, _> = result
+                    .routes
+                    .iter()
+                    .map(|route| (route.effective_arc_ids(), route.cost.value.clone()))
+                    .collect();
                 assert_eq!(actual, expected, "mask {mask}, phase {phase:?}");
-                let certified = ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::new(request.instance.clone()))
-                    .price_request(&request).unwrap();
+                let certified = ExactBigDecimalEspprcPricer::new(
+                    ExactBigDecimalRouteGraphBuilder::new(request.instance.clone()),
+                )
+                .price_request(&request)
+                .unwrap();
                 assert!(certified.exact_pricing_complete);
-                assert_eq!(certified.min_reduced_cost, result.min_reduced_cost, "certified mask {mask}, phase {phase:?}");
+                assert_eq!(
+                    certified.min_reduced_cost, result.min_reduced_cost,
+                    "certified mask {mask}, phase {phase:?}"
+                );
                 for route in &certified.routes {
-                    assert_eq!(expected.get(&route.effective_arc_ids()), Some(&route.cost.value));
+                    assert_eq!(
+                        expected.get(&route.effective_arc_ids()),
+                        Some(&route.cost.value)
+                    );
                 }
             }
         }

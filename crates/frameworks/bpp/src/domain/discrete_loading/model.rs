@@ -1,10 +1,10 @@
 //! 维度无关的装载输入与注册聚合。 / Dimension-independent loading inputs and registration aggregation.
 
-use std::collections::{BTreeMap, BTreeSet};
 use ospf_rust_core::model::flatten::Linear;
 use ospf_rust_core::variable::VariableId;
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::UnitTrait;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 离散货物，身份不会因尺寸或重量相同而合并。 / Discrete cargo, never merged by equal dimensions or weights.
 #[derive(Debug, Clone)]
@@ -57,7 +57,14 @@ impl PositionConflict {
     pub fn new(first: impl Into<String>, second: impl Into<String>) -> Self {
         let first = first.into();
         let second = second.into();
-        if first <= second { Self { first, second } } else { Self { first: second, second: first } }
+        if first <= second {
+            Self { first, second }
+        } else {
+            Self {
+                first: second,
+                second: first,
+            }
+        }
     }
 }
 
@@ -128,8 +135,14 @@ pub struct LoadingAggregation<V> {
 
 impl<V> Default for LoadingAggregation<V> {
     fn default() -> Self {
-        Self { assignments: BTreeMap::new(), occupied: BTreeMap::new(), layouts: BTreeMap::new(),
-            counts: BTreeMap::new(), weights: BTreeMap::new(), loaded: BTreeMap::new() }
+        Self {
+            assignments: BTreeMap::new(),
+            occupied: BTreeMap::new(),
+            layouts: BTreeMap::new(),
+            counts: BTreeMap::new(),
+            weights: BTreeMap::new(),
+            loaded: BTreeMap::new(),
+        }
     }
 }
 
@@ -143,26 +156,42 @@ pub struct ConflictIndex {
 impl ConflictIndex {
     /// 确定性构建团覆盖，每个扩张候选必须邻接团中所有端点。 / Build a deterministic cover, extending only by vertices adjacent to every clique member.
     pub fn build(edges: &BTreeSet<PositionConflict>) -> Self {
-        let edges = edges.iter().map(|edge| PositionConflict::new(&edge.first, &edge.second)).collect::<BTreeSet<_>>();
-        let vertices = edges.iter().flat_map(|edge| [&edge.first, &edge.second]).cloned().collect::<BTreeSet<_>>();
+        let edges = edges
+            .iter()
+            .map(|edge| PositionConflict::new(&edge.first, &edge.second))
+            .collect::<BTreeSet<_>>();
+        let vertices = edges
+            .iter()
+            .flat_map(|edge| [&edge.first, &edge.second])
+            .cloned()
+            .collect::<BTreeSet<_>>();
         let mut uncovered = edges.clone();
         let mut cliques = Vec::new();
         while let Some(edge) = uncovered.first().cloned() {
             let mut clique = BTreeSet::from([edge.first, edge.second]);
             for vertex in &vertices {
-                if !clique.contains(vertex) && clique.iter().all(|member| edges.contains(&PositionConflict::new(member, vertex))) {
+                if !clique.contains(vertex)
+                    && clique
+                        .iter()
+                        .all(|member| edges.contains(&PositionConflict::new(member, vertex)))
+                {
                     clique.insert(vertex.clone());
                 }
             }
-            uncovered.retain(|edge| !clique.contains(&edge.first) || !clique.contains(&edge.second));
+            uncovered
+                .retain(|edge| !clique.contains(&edge.first) || !clique.contains(&edge.second));
             cliques.push(clique);
         }
         Self { edges, cliques }
     }
 
     /// 全部规范化原始边。 / Every canonical original edge.
-    pub fn edges(&self) -> &BTreeSet<PositionConflict> { &self.edges }
+    pub fn edges(&self) -> &BTreeSet<PositionConflict> {
+        &self.edges
+    }
 
     /// 完整覆盖全部边的团。 / Cliques covering every edge.
-    pub fn cliques(&self) -> &[BTreeSet<String>] { &self.cliques }
+    pub fn cliques(&self) -> &[BTreeSet<String>] {
+        &self.cliques
+    }
 }

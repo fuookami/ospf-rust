@@ -35,10 +35,8 @@ use ospf_rust_core::model::intermediate::{
     BasicLinearTriadModel, BasicQuadraticTetradModel, LinearTriadModel, LinearTriadModelView,
     QuadraticTetradModel, QuadraticTetradModelView, SparseMatrix, SparseVector,
 };
-use ospf_rust_core::model::{
-    ObjectiveCategory, Quadratic, QuadraticInequality, QuadraticMonomial,
-};
 use ospf_rust_core::model::mechanism::ConstraintRelation;
+use ospf_rust_core::model::{ObjectiveCategory, Quadratic, QuadraticInequality, QuadraticMonomial};
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableType};
 use serde::{Deserialize, Serialize};
@@ -129,14 +127,18 @@ fn token_of(index: usize) -> Token<f64> {
 }
 
 /// 造一个线性模型。 / Build one linear model.
-fn linear_model(name: &str, variables: usize, rows: usize, objective: usize,
-    direction: ObjectiveCategory) -> LinearTriadModel
-{
-    let mut model = LinearTriadModel::from_basic(
-        BasicLinearTriadModel::new(name));
+fn linear_model(
+    name: &str,
+    variables: usize,
+    rows: usize,
+    objective: usize,
+    direction: ObjectiveCategory,
+) -> LinearTriadModel {
+    let mut model = LinearTriadModel::from_basic(BasicLinearTriadModel::new(name));
     for index in 0..variables {
-        model.basic.add_variable_with_bounds(token_of(index), 0.0, 10.0,
-            VariableType::Continuous);
+        model
+            .basic
+            .add_variable_with_bounds(token_of(index), 0.0, 10.0, VariableType::Continuous);
     }
     for _ in 0..rows {
         model.basic.add_constraint(SparseVector::new(), 1.0);
@@ -147,12 +149,18 @@ fn linear_model(name: &str, variables: usize, rows: usize, objective: usize,
 }
 
 /// 造一个二次模型。 / Build one quadratic model.
-fn quadratic_model(name: &str, variables: usize, rows: usize, quadratic_rows: usize,
-    objective: usize, q_rows: usize, direction: ObjectiveCategory) -> QuadraticTetradModel
-{
+fn quadratic_model(
+    name: &str,
+    variables: usize,
+    rows: usize,
+    quadratic_rows: usize,
+    objective: usize,
+    q_rows: usize,
+    direction: ObjectiveCategory,
+) -> QuadraticTetradModel {
     let linear = linear_model(name, variables, rows, objective, direction);
-    let mut model = QuadraticTetradModel::from_basic(
-        BasicQuadraticTetradModel::from_linear(linear.basic));
+    let mut model =
+        QuadraticTetradModel::from_basic(BasicQuadraticTetradModel::from_linear(linear.basic));
     model.c = linear.c;
     model.objective_category = linear.objective_category;
     model.Q = SparseMatrix::new();
@@ -163,8 +171,16 @@ fn quadratic_model(name: &str, variables: usize, rows: usize, quadratic_rows: us
         model.add_quadratic_constraint_with_metadata(
             QuadraticInequality::new(
                 Quadratic::new(vec![QuadraticMonomial::new_quadratic(1.0, 0, 0)], 0.0),
-                ConstraintRelation::LessEqual, 1.0),
-            format!("q{index}"), None, false, 0, None, None);
+                ConstraintRelation::LessEqual,
+                1.0,
+            ),
+            format!("q{index}"),
+            None,
+            false,
+            0,
+            None,
+            None,
+        );
     }
     model
 }
@@ -174,8 +190,12 @@ fn direction_of(name: &str) -> Result<ObjectiveCategory> {
     Ok(match name {
         "Minimum" => ObjectiveCategory::Minimum,
         "Maximum" => ObjectiveCategory::Maximum,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "model view failed validation: unknown direction `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("model view failed validation: unknown direction `{other}`"),
+            ));
+        }
     })
 }
 
@@ -185,29 +205,46 @@ pub fn verify_model_views(request: &ModelViewRequest) -> Result<ModelViewReport>
     let rows = usize::try_from(request.rows.unwrap_or(2)).unwrap_or(2);
     let quadratic_rows = usize::try_from(request.quadratic_rows.unwrap_or(1)).unwrap_or(1);
     if variables > 8 || rows > 8 || quadratic_rows > 8 {
-        return Err(BridgeError::new("InvalidInput",
-            "model view failed validation: at most 8 variables and rows are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "model view failed validation: at most 8 variables and rows are accepted",
+        ));
     }
-    let objective = usize::try_from(request.objective_length.unwrap_or(variables as u64))
-        .unwrap_or(variables);
+    let objective =
+        usize::try_from(request.objective_length.unwrap_or(variables as u64)).unwrap_or(variables);
     let q_rows = usize::try_from(request.quadratic_objective_rows.unwrap_or(variables as u64))
         .unwrap_or(variables);
     if objective > 16 || q_rows > 16 {
-        return Err(BridgeError::new("InvalidInput",
-            "model view failed validation: at most 16 objective entries and Q rows are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "model view failed validation: at most 16 objective entries and Q rows are accepted",
+        ));
     }
-    let name = request.name.clone().unwrap_or_else(|| "view_probe".to_owned());
+    let name = request
+        .name
+        .clone()
+        .unwrap_or_else(|| "view_probe".to_owned());
     if name.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "model view failed validation: the model name must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "model view failed validation: the model name must not be blank",
+        ));
     }
     let direction = direction_of(request.direction.as_deref().unwrap_or("Minimum"))?;
     let linear = linear_model(&name, variables, rows, objective, direction);
-    let quadratic = quadratic_model(&name, variables, rows, quadratic_rows, objective, q_rows,
-        direction);
+    let quadratic = quadratic_model(
+        &name,
+        variables,
+        rows,
+        quadratic_rows,
+        objective,
+        q_rows,
+        direction,
+    );
     let findings = canonical_findings();
     Ok(ModelViewReport {
-        linear_name: linear.name().to_owned(), quadratic_name: quadratic.name().to_owned(),
+        linear_name: linear.name().to_owned(),
+        quadratic_name: quadratic.name().to_owned(),
         linear_variables: linear.num_variables() as u64,
         linear_constraints: linear.num_constraints() as u64,
         quadratic_variables: quadratic.num_variables() as u64,
@@ -218,14 +255,14 @@ pub fn verify_model_views(request: &ModelViewRequest) -> Result<ModelViewReport>
         quadratic_objective_rows: quadratic.quadratic_objective().rows() as u64,
         objective_category: category_name(quadratic.objective_category),
         both_views_read_the_linear_name: findings.both_views_read_the_linear_name,
-        the_quadratic_view_counts_linear_rows_only:
-            findings.the_quadratic_view_counts_linear_rows_only,
+        the_quadratic_view_counts_linear_rows_only: findings
+            .the_quadratic_view_counts_linear_rows_only,
         the_objective_is_never_reconciled: findings.the_objective_is_never_reconciled,
         objective_is_the_linear_objective: findings.objective_is_the_linear_objective,
-        the_quadratic_objective_is_unreconciled:
-            findings.the_quadratic_objective_is_unreconciled,
+        the_quadratic_objective_is_unreconciled: findings.the_quadratic_objective_is_unreconciled,
         the_views_do_not_expose_the_direction: findings.the_views_do_not_expose_the_direction,
-        the_views_are_read_only: findings.the_views_are_read_only })
+        the_views_are_read_only: findings.the_views_are_read_only,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -245,33 +282,35 @@ fn canonical_findings() -> Findings {
     // 1) 两个视图都取线性部分的名字。 / Both views read the linear part's name.
     let both_views_read_the_linear_name = {
         let linear = linear_model("probe-name", 1, 0, 1, ObjectiveCategory::Minimum);
-        let quadratic = quadratic_model("probe-name", 1, 0, 0, 1, 0,
-            ObjectiveCategory::Minimum);
-        linear.name() == "probe-name" && quadratic.name() == "probe-name"
+        let quadratic = quadratic_model("probe-name", 1, 0, 0, 1, 0, ObjectiveCategory::Minimum);
+        linear.name() == "probe-name"
+            && quadratic.name() == "probe-name"
             && quadratic.name() == &quadratic.basic.linear.name
     };
     // 2) 二次视图只数线性行。 / The quadratic view counts linear rows only.
     let the_quadratic_view_counts_linear_rows_only = {
         let before = quadratic_model("rows", 2, 1, 0, 2, 2, ObjectiveCategory::Minimum);
         let after = quadratic_model("rows", 2, 1, 3, 2, 2, ObjectiveCategory::Minimum);
-        before.num_constraints() == 1 && after.num_constraints() == 1
+        before.num_constraints() == 1
+            && after.num_constraints() == 1
             && before.num_quadratic_constraints() == 0
             && after.num_quadratic_constraints() == 3
             && after.num_constraints() != after.num_quadratic_constraints()
     };
-    // 3) 目标向量不与变量数对账：截短与加长都原样返回。 
+    // 3) 目标向量不与变量数对账：截短与加长都原样返回。
     // 3) The objective is unreconciled: truncation and extension both come straight back.
     let the_objective_is_never_reconciled = {
         let short = linear_model("short", 3, 0, 1, ObjectiveCategory::Minimum);
         let long = linear_model("long", 1, 0, 5, ObjectiveCategory::Minimum);
-        short.num_variables() == 3 && short.objective().len() == 1
-            && long.num_variables() == 1 && long.objective().len() == 5
+        short.num_variables() == 3
+            && short.objective().len() == 1
+            && long.num_variables() == 1
+            && long.objective().len() == 5
     };
-    // 4) `objective()` 与 `linear_objective()` 是同一字段。 
+    // 4) `objective()` 与 `linear_objective()` 是同一字段。
     // 4) `objective()` and `linear_objective()` are the same field.
     let objective_is_the_linear_objective = {
-        let quadratic = quadratic_model("same-field", 2, 0, 0, 2, 0,
-            ObjectiveCategory::Minimum);
+        let quadratic = quadratic_model("same-field", 2, 0, 0, 2, 0, ObjectiveCategory::Minimum);
         quadratic.linear_objective() == quadratic.c.as_slice()
             && quadratic.linear_objective().len() == quadratic.num_variables()
     };
@@ -279,13 +318,15 @@ fn canonical_findings() -> Findings {
     let the_quadratic_objective_is_unreconciled = {
         let empty_q = quadratic_model("empty-q", 3, 0, 0, 3, 0, ObjectiveCategory::Minimum);
         let wide_q = quadratic_model("wide-q", 1, 0, 0, 1, 4, ObjectiveCategory::Minimum);
-        empty_q.num_variables() == 3 && empty_q.quadratic_objective().rows() == 0
-            && wide_q.num_variables() == 1 && wide_q.quadratic_objective().rows() == 4
+        empty_q.num_variables() == 3
+            && empty_q.quadratic_objective().rows() == 0
+            && wide_q.num_variables() == 1
+            && wide_q.quadratic_objective().rows() == 4
     };
-    // 6) 视图不给目标方向：trait 上没有方向访问器。 
+    // 6) 视图不给目标方向：trait 上没有方向访问器。
     // 6) The views omit the direction: the trait has no direction accessor.
     let the_views_do_not_expose_the_direction = {
-        // 只能靠"方向在字段上、且视图签名里没有它"来证明：换个方向，视图读数除方向外全不变。 
+        // 只能靠"方向在字段上、且视图签名里没有它"来证明：换个方向，视图读数除方向外全不变。
         // Proven by flipping the direction: every view reading stays the same except the field.
         let minimum = quadratic_model("direction", 2, 1, 1, 2, 2, ObjectiveCategory::Minimum);
         let maximum = quadratic_model("direction", 2, 1, 1, 2, 2, ObjectiveCategory::Maximum);
@@ -297,20 +338,29 @@ fn canonical_findings() -> Findings {
             && minimum.quadratic_objective().rows() == maximum.quadratic_objective().rows()
             && minimum.objective_category != maximum.objective_category
     };
-    // 7) 视图只读：所有方法都是 `&self`，所以同一个模型可以被两个视图同时借。 
+    // 7) 视图只读：所有方法都是 `&self`，所以同一个模型可以被两个视图同时借。
     // 7) The views are read-only: every method takes `&self`, so two views borrow the same model at once.
     let the_views_are_read_only = {
         let model = quadratic_model("read-only", 1, 1, 1, 1, 1, ObjectiveCategory::Minimum);
         let first = model.num_variables();
         let second = model.num_constraints();
         let third = model.num_quadratic_constraints();
-        first == 1 && second == 1 && third == 1 && model.name() == "read-only"
-            && model.c.len() == 1 && model.Q.rows() == 1
+        first == 1
+            && second == 1
+            && third == 1
+            && model.name() == "read-only"
+            && model.c.len() == 1
+            && model.Q.rows() == 1
     };
-    Findings { both_views_read_the_linear_name, the_quadratic_view_counts_linear_rows_only,
-        the_objective_is_never_reconciled, objective_is_the_linear_objective,
-        the_quadratic_objective_is_unreconciled, the_views_do_not_expose_the_direction,
-        the_views_are_read_only }
+    Findings {
+        both_views_read_the_linear_name,
+        the_quadratic_view_counts_linear_rows_only,
+        the_objective_is_never_reconciled,
+        objective_is_the_linear_objective,
+        the_quadratic_objective_is_unreconciled,
+        the_views_do_not_expose_the_direction,
+        the_views_are_read_only,
+    }
 }
 
 #[cfg(test)]
@@ -318,9 +368,15 @@ mod tests {
     use super::*;
 
     fn request() -> ModelViewRequest {
-        ModelViewRequest { name: Some("probe".to_owned()), variables: Some(3), rows: Some(2),
-            quadratic_rows: Some(1), objective_length: None, quadratic_objective_rows: None,
-            direction: Some("Maximum".to_owned()) }
+        ModelViewRequest {
+            name: Some("probe".to_owned()),
+            variables: Some(3),
+            rows: Some(2),
+            quadratic_rows: Some(1),
+            objective_length: None,
+            quadratic_objective_rows: None,
+            direction: Some("Maximum".to_owned()),
+        }
     }
 
     #[test]
@@ -349,15 +405,23 @@ mod tests {
 
     #[test]
     fn an_unreconciled_objective_and_q_are_returned_verbatim() {
-        let report = verify_model_views(&ModelViewRequest { variables: Some(3),
-            objective_length: Some(1), quadratic_objective_rows: Some(0), ..request() })
-            .unwrap();
+        let report = verify_model_views(&ModelViewRequest {
+            variables: Some(3),
+            objective_length: Some(1),
+            quadratic_objective_rows: Some(0),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.linear_variables, 3);
         assert_eq!(report.objective_length, 1);
         assert_eq!(report.quadratic_objective_rows, 0);
-        let report = verify_model_views(&ModelViewRequest { variables: Some(1),
-            objective_length: Some(5), quadratic_objective_rows: Some(4), ..request() })
-            .unwrap();
+        let report = verify_model_views(&ModelViewRequest {
+            variables: Some(1),
+            objective_length: Some(5),
+            quadratic_objective_rows: Some(4),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.linear_variables, 1);
         assert_eq!(report.objective_length, 5);
         assert_eq!(report.quadratic_objective_rows, 4);
@@ -365,24 +429,62 @@ mod tests {
 
     #[test]
     fn no_quadratic_constraints_is_allowed() {
-        let report = verify_model_views(&ModelViewRequest { quadratic_rows: Some(0),
-            ..request() }).unwrap();
+        let report = verify_model_views(&ModelViewRequest {
+            quadratic_rows: Some(0),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.quadratic_quadratic_constraints, 0);
         assert_eq!(report.quadratic_constraints, 2);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_model_views(&ModelViewRequest { variables: Some(9), ..request() })
-            .unwrap_err().message.contains("at most 8 variables"));
-        assert!(verify_model_views(&ModelViewRequest { objective_length: Some(17),
-            ..request() }).unwrap_err().message.contains("at most 16 objective entries"));
-        assert!(verify_model_views(&ModelViewRequest { quadratic_objective_rows: Some(17),
-            ..request() }).unwrap_err().message.contains("at most 16 objective entries"));
-        assert!(verify_model_views(&ModelViewRequest { name: Some("   ".to_owned()),
-            ..request() }).unwrap_err().message.contains("name must not be blank"));
-        assert!(verify_model_views(&ModelViewRequest { direction: Some("Minimise".to_owned()),
-            ..request() }).unwrap_err().message.contains("unknown direction"));
+        assert!(
+            verify_model_views(&ModelViewRequest {
+                variables: Some(9),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 8 variables")
+        );
+        assert!(
+            verify_model_views(&ModelViewRequest {
+                objective_length: Some(17),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 objective entries")
+        );
+        assert!(
+            verify_model_views(&ModelViewRequest {
+                quadratic_objective_rows: Some(17),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 objective entries")
+        );
+        assert!(
+            verify_model_views(&ModelViewRequest {
+                name: Some("   ".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("name must not be blank")
+        );
+        assert!(
+            verify_model_views(&ModelViewRequest {
+                direction: Some("Minimise".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown direction")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

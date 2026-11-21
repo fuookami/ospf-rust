@@ -66,15 +66,21 @@ fn in_step_range_indicator_registers_point_band_and_complement_rows() {
         .mechanism_constraints(&symbol_to_index)
         .expect("indicator rows should be constructible");
     assert_eq!(constraints.len(), 16);
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "step_indicator_rows_pt0_band_ub"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "step_indicator_rows_pt2_out_ub"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "step_indicator_rows_or_ub"));
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "step_indicator_rows_pt0_band_ub")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "step_indicator_rows_pt2_out_ub")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "step_indicator_rows_or_ub")
+    );
     let band = constraints
         .iter()
         .find(|row| row.name == "step_indicator_rows_pt0_band_ub")
@@ -111,12 +117,13 @@ fn in_step_range_indicator_uses_explicit_big_m_in_registered_rows() {
         .find(|row| row.name == "step_indicator_explicit_m_pt0_band_ub")
         .expect("explicit-M band row should exist");
     assert!((band.inequality.rhs - (17.0 + 4.0e-10)).abs() < 1e-12);
-    assert!(band
-        .inequality
-        .polynomial
-        .monomials()
-        .iter()
-        .any(|monomial| (*monomial.coefficient() - 17.0).abs() < 1e-12));
+    assert!(
+        band.inequality
+            .polynomial
+            .monomials()
+            .iter()
+            .any(|monomial| (*monomial.coefficient() - 17.0).abs() < 1e-12)
+    );
 }
 
 #[test]

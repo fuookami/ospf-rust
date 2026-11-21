@@ -701,7 +701,8 @@ where
             })
             .collect();
         monomials.sort();
-        let input_constant = fingerprint_float(to_f64(self.input.constant_term()).unwrap_or(f64::NAN));
+        let input_constant =
+            fingerprint_float(to_f64(self.input.constant_term()).unwrap_or(f64::NAN));
         let domain = match self.input_domain {
             Some(proof) => format!(
                 "{}..{}",
@@ -846,10 +847,18 @@ where
             }
             let mut result_lower = 0.0_f64;
             let mut result_upper = abs_bound;
-            if let Some(existing) = token.variable.lower_bound().and_then(|value| value.to_f64()) {
+            if let Some(existing) = token
+                .variable
+                .lower_bound()
+                .and_then(|value| value.to_f64())
+            {
                 result_lower = result_lower.max(existing);
             }
-            if let Some(existing) = token.variable.upper_bound().and_then(|value| value.to_f64()) {
+            if let Some(existing) = token
+                .variable
+                .upper_bound()
+                .and_then(|value| value.to_f64())
+            {
                 result_upper = result_upper.min(existing);
             }
             if result_lower > result_upper {
@@ -899,8 +908,10 @@ where
         let big_m = self
             .infer_big_m_from_tokens(tokens)
             .unwrap_or_else(AbsBranchBigM::fallback);
-        let input_domain = infer_linear_bounds_from_tokens(&self.input, tokens)
-            .and_then(|(lower, upper)| InputDomainProof::from_optional_bounds(Some(lower), Some(upper)));
+        let input_domain =
+            infer_linear_bounds_from_tokens(&self.input, tokens).and_then(|(lower, upper)| {
+                InputDomainProof::from_optional_bounds(Some(lower), Some(upper))
+            });
         Some(Arc::new(
             AbsStructure::new(
                 self.id.name.clone(),
@@ -1333,7 +1344,9 @@ mod tests {
         // 有限输入域被记录为证明，且分支 M 与域一一对应：M_pos = 2*3 = 6，M_neg = 2*4 = 8。
         // The finite input domain is recorded as a proof and each branch M follows from it:
         // M_pos = 2*3 = 6 and M_neg = 2*4 = 8.
-        let proof = structure.input_domain().expect("domain proof should be recorded");
+        let proof = structure
+            .input_domain()
+            .expect("domain proof should be recorded");
         assert_eq!((proof.lower(), proof.upper()), (-3.0, 4.0));
         assert_eq!(structure.big_m().positive_branch, 6.0);
         assert_eq!(structure.big_m().negative_branch, 8.0);
@@ -1535,15 +1548,9 @@ mod tests {
 
         // 任一语义字段变化都必须改变指纹。
         // Any semantic field change must change the fingerprint.
-        let different_name = structure(
-            "abs_fp_other",
-            result,
-            side,
-            big_m,
-            Some(domain),
-        )
-        .fingerprint()
-        .unwrap();
+        let different_name = structure("abs_fp_other", result, side, big_m, Some(domain))
+            .fingerprint()
+            .unwrap();
         assert_ne!(baseline, different_name);
 
         let different_columns = structure(
@@ -1591,7 +1598,13 @@ mod tests {
 
         // 恢复校验：指纹一致才通过；任一侧缺失都视为不可校验。
         // Recovery validation: only matching fingerprints pass, and a missing side never does.
-        let current = structure("abs_fp", VariableId::standalone(7_200), VariableId::standalone(7_201), big_m, Some(domain));
+        let current = structure(
+            "abs_fp",
+            VariableId::standalone(7_200),
+            VariableId::standalone(7_201),
+            big_m,
+            Some(domain),
+        );
         assert!(verify_native_write(Some(&baseline), &current));
         assert!(!verify_native_write(Some(&tightened), &current));
         assert!(!verify_native_write(None, &current));

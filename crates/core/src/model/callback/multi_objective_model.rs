@@ -382,19 +382,12 @@ impl<V> MultiObjectiveCallBackModel<V> {
     }
 
     /// 获取启发式变量上下界 / Get heuristic variable bounds
-    pub fn variable_bounds_for_heuristic(
-        &self,
-        id: VariableId,
-    ) -> Option<(Option<V>, Option<V>)> {
+    pub fn variable_bounds_for_heuristic(&self, id: VariableId) -> Option<(Option<V>, Option<V>)> {
         self.base.variable_bounds_for_heuristic(id)
     }
 
     /// 比较两个目标值（更优返回 `Ordering::Less`）/ Compare objectives (`Ordering::Less` means better)
-    pub fn compare_objective_for_heuristic(
-        &self,
-        lhs: &V,
-        rhs: &V,
-    ) -> Option<std::cmp::Ordering>
+    pub fn compare_objective_for_heuristic(&self, lhs: &V, rhs: &V) -> Option<std::cmp::Ordering>
     where
         V: PartialOrd,
     {

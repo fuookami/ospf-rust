@@ -40,13 +40,15 @@ where
 {
     /// 将领域值转换为 solver 值 / Convert a domain value to a solver value.
     pub fn to_solver(&self, value: &V) -> Result<f64> {
-        let converted = value
-            .to_f64_with_policy(self.policy)
-            .map_err(|error| NetworkSchedulingError::Conversion {
+        let converted = value.to_f64_with_policy(self.policy).map_err(|error| {
+            NetworkSchedulingError::Conversion {
                 message: error.to_string(),
-            })?;
+            }
+        })?;
         if !converted.is_finite() {
-            return Err(NetworkSchedulingError::validation("solver 值必须有限 / solver value must be finite"));
+            return Err(NetworkSchedulingError::validation(
+                "solver 值必须有限 / solver value must be finite",
+            ));
         }
         Ok(converted)
     }
@@ -54,7 +56,9 @@ where
     /// 将 solver 值转换回领域值 / Convert a solver value back to a domain value.
     pub fn from_solver(&self, value: f64) -> Result<V> {
         if !value.is_finite() {
-            return Err(NetworkSchedulingError::validation("solver 值必须有限 / solver value must be finite"));
+            return Err(NetworkSchedulingError::validation(
+                "solver 值必须有限 / solver value must be finite",
+            ));
         }
         let converted = V::from_f64_with_policy(value, self.policy).map_err(|error| {
             NetworkSchedulingError::Conversion {
@@ -86,7 +90,9 @@ where
 /// 在任何单位乘除之前拒绝仿射单位。 / Reject affine units before any unit multiplication or division.
 pub fn validate_linear_units<'a>(units: impl IntoIterator<Item = &'a Unit>) -> Result<()> {
     if units.into_iter().any(|unit| !unit.is_linear()) {
-        return Err(NetworkSchedulingError::validation("线性模型不支持仿射单位 / linear models do not support affine units"));
+        return Err(NetworkSchedulingError::validation(
+            "线性模型不支持仿射单位 / linear models do not support affine units",
+        ));
     }
     Ok(())
 }
@@ -100,13 +106,21 @@ mod tests {
     struct NonFiniteValue;
 
     impl SolveValue for NonFiniteValue {
-        fn type_name() -> &'static str { "NonFiniteValue" }
+        fn type_name() -> &'static str {
+            "NonFiniteValue"
+        }
 
-        fn from_f64_with_policy(_value: f64, _policy: SolveValueConversionPolicy) -> ospf_rust_core::error::Result<Self> {
+        fn from_f64_with_policy(
+            _value: f64,
+            _policy: SolveValueConversionPolicy,
+        ) -> ospf_rust_core::error::Result<Self> {
             Ok(Self)
         }
 
-        fn to_f64_with_policy(&self, _policy: SolveValueConversionPolicy) -> ospf_rust_core::error::Result<f64> {
+        fn to_f64_with_policy(
+            &self,
+            _policy: SolveValueConversionPolicy,
+        ) -> ospf_rust_core::error::Result<f64> {
             Ok(f64::NAN)
         }
     }

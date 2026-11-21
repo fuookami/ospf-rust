@@ -107,12 +107,16 @@ const MAX_ENTRIES: usize = 4_096;
 
 /// 解析策略名并报告三型与别名的真实关系。非法输入是**错误**。
 /// Resolve the policy names and report how the three variants and their aliases really relate.
-pub fn verify_unsupported_predicate(request: &UnsupportedPredicateRequest)
-    -> Result<UnsupportedPredicateReport>
-{
+pub fn verify_unsupported_predicate(
+    request: &UnsupportedPredicateRequest,
+) -> Result<UnsupportedPredicateReport> {
     if request.policies.len() > MAX_ENTRIES || request.annotations.len() > MAX_ENTRIES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "unsupported predicate failed validation: at most {MAX_ENTRIES} entries are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "unsupported predicate failed validation: at most {MAX_ENTRIES} entries are accepted"
+            ),
+        ));
     }
     let default = UnsupportedPredicatePolicy::default();
     let mut policies = Vec::with_capacity(request.policies.len());
@@ -130,36 +134,57 @@ pub fn verify_unsupported_predicate(request: &UnsupportedPredicateRequest)
     let mut annotation_keys = Vec::with_capacity(request.annotations.len());
     for annotation in &request.annotations {
         if annotation.key.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "unsupported predicate failed validation: annotation keys must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "unsupported predicate failed validation: annotation keys must not be blank",
+            ));
         }
         // 走领域的类型：构造出来只为让这一层不自己发明一个键值对。
         // Go through the domain type so this layer does not invent its own key/value pair.
-        let annotation = PredicateAnnotation { key: annotation.key.clone(),
-            value: annotation.value.clone() };
+        let annotation = PredicateAnnotation {
+            key: annotation.key.clone(),
+            value: annotation.value.clone(),
+        };
         annotation_keys.push(annotation.key);
     }
     let mut counts = std::collections::BTreeMap::<&str, u32>::new();
-    for key in &annotation_keys { *counts.entry(key.as_str()).or_default() += 1; }
-    let duplicate_keys = counts.into_iter().filter(|(_, count)| *count > 1)
-        .map(|(key, _)| key.to_owned()).collect::<Vec<_>>();
+    for key in &annotation_keys {
+        *counts.entry(key.as_str()).or_default() += 1;
+    }
+    let duplicate_keys = counts
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .map(|(key, _)| key.to_owned())
+        .collect::<Vec<_>>();
     Ok(UnsupportedPredicateReport {
         default_policy: variant_name(default).to_owned(),
-        variant_vocabulary: vec!["alwaysFalse".to_owned(), "failFast".to_owned(),
-            "clientFilter".to_owned()],
+        variant_vocabulary: vec![
+            "alwaysFalse".to_owned(),
+            "failFast".to_owned(),
+            "clientFilter".to_owned(),
+        ],
         aliases: vec![
-            PolicyAlias { name: "ignore".to_owned(),
-                resolves_to: variant_name(UnsupportedPredicatePolicy::IGNORE).to_owned() },
-            PolicyAlias { name: "error".to_owned(),
-                resolves_to: variant_name(UnsupportedPredicatePolicy::ERROR).to_owned() },
+            PolicyAlias {
+                name: "ignore".to_owned(),
+                resolves_to: variant_name(UnsupportedPredicatePolicy::IGNORE).to_owned(),
+            },
+            PolicyAlias {
+                name: "error".to_owned(),
+                resolves_to: variant_name(UnsupportedPredicatePolicy::ERROR).to_owned(),
+            },
         ],
         policies,
-        neutral_policies: vec!["alwaysFalse".to_owned(), "failFast".to_owned(),
-            "clientFilter".to_owned()]
-            .into_iter()
-            .filter(|name| matches!(resolve(name), Ok(policy)
-                if !policy.should_fail_fast() && !policy.should_use_always_false()))
-            .collect(),
+        neutral_policies: vec![
+            "alwaysFalse".to_owned(),
+            "failFast".to_owned(),
+            "clientFilter".to_owned(),
+        ]
+        .into_iter()
+        .filter(|name| {
+            matches!(resolve(name), Ok(policy)
+                if !policy.should_fail_fast() && !policy.should_use_always_false())
+        })
+        .collect(),
         annotation_count: u32::try_from(annotation_keys.len()).unwrap_or(u32::MAX),
         annotation_keys,
         duplicate_keys,
@@ -176,8 +201,12 @@ fn resolve(name: &str) -> Result<UnsupportedPredicatePolicy> {
         "ignore" => UnsupportedPredicatePolicy::IGNORE,
         "error" => UnsupportedPredicatePolicy::ERROR,
         "default" => UnsupportedPredicatePolicy::default(),
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "unsupported predicate failed validation: unknown policy `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("unsupported predicate failed validation: unknown policy `{other}`"),
+            ));
+        }
     })
 }
 
@@ -195,12 +224,17 @@ mod tests {
     use super::*;
 
     fn request(policies: &[&str]) -> UnsupportedPredicateRequest {
-        UnsupportedPredicateRequest { policies: policies.iter().map(|name| (*name).to_owned())
-            .collect(), annotations: Vec::new() }
+        UnsupportedPredicateRequest {
+            policies: policies.iter().map(|name| (*name).to_owned()).collect(),
+            annotations: Vec::new(),
+        }
     }
 
     fn annotation(key: &str, value: &str) -> AnnotationSpec {
-        AnnotationSpec { key: key.to_owned(), value: value.to_owned() }
+        AnnotationSpec {
+            key: key.to_owned(),
+            value: value.to_owned(),
+        }
     }
 
     #[test]
@@ -220,8 +254,9 @@ mod tests {
     #[test]
     fn aliases_are_constants_not_variants() {
         // `IGNORE` / `ERROR` 归一到已有变体，**不增加变体数量**。 / The aliases normalise onto existing variants.
-        let report = verify_unsupported_predicate(&request(&["ignore", "error", "alwaysFalse",
-            "failFast"])).unwrap();
+        let report =
+            verify_unsupported_predicate(&request(&["ignore", "error", "alwaysFalse", "failFast"]))
+                .unwrap();
         assert_eq!(report.aliases.len(), 2);
         assert_eq!(report.aliases[0].name, "ignore");
         assert_eq!(report.aliases[0].resolves_to, "alwaysFalse");
@@ -231,19 +266,33 @@ mod tests {
         assert_eq!(report.policies[0].resolved, report.policies[2].resolved);
         assert_eq!(report.policies[1].resolved, report.policies[3].resolved);
         assert_eq!(report.policies[0].fail_fast, report.policies[2].fail_fast);
-        assert_eq!(report.policies[1].always_false, report.policies[3].always_false);
+        assert_eq!(
+            report.policies[1].always_false,
+            report.policies[3].always_false
+        );
         // 变体词表还是三项。 / The variant vocabulary still has three entries.
-        assert_eq!(report.variant_vocabulary,
-            vec!["alwaysFalse".to_owned(), "failFast".to_owned(), "clientFilter".to_owned()]);
+        assert_eq!(
+            report.variant_vocabulary,
+            vec![
+                "alwaysFalse".to_owned(),
+                "failFast".to_owned(),
+                "clientFilter".to_owned()
+            ]
+        );
     }
 
     #[test]
     fn client_filter_neither_fails_nor_rewrites() {
         // `ClientFilter` 两个判定都为假——这是唯一的"两边都不做"的策略。
         // `ClientFilter` answers false to both — the only policy that does neither.
-        let report = verify_unsupported_predicate(&request(&["alwaysFalse", "failFast",
-            "clientFilter"])).unwrap();
-        let client = report.policies.iter().find(|row| row.name == "clientFilter").unwrap();
+        let report =
+            verify_unsupported_predicate(&request(&["alwaysFalse", "failFast", "clientFilter"]))
+                .unwrap();
+        let client = report
+            .policies
+            .iter()
+            .find(|row| row.name == "clientFilter")
+            .unwrap();
         assert!(!client.fail_fast);
         assert!(!client.always_false);
         assert!(!client.is_default);
@@ -261,12 +310,19 @@ mod tests {
     fn annotations_keep_order_and_are_not_deduplicated() {
         let report = verify_unsupported_predicate(&UnsupportedPredicateRequest {
             policies: Vec::new(),
-            annotations: vec![annotation("hint", "index-scan"), annotation("ttl", "60"),
-                annotation("hint", "sequential")] }).unwrap();
+            annotations: vec![
+                annotation("hint", "index-scan"),
+                annotation("ttl", "60"),
+                annotation("hint", "sequential"),
+            ],
+        })
+        .unwrap();
         // 原序保留，重复键留两条。 / Original order kept; a repeated key stays twice.
         assert_eq!(report.annotation_count, 3);
-        assert_eq!(report.annotation_keys, vec!["hint".to_owned(), "ttl".to_owned(),
-            "hint".to_owned()]);
+        assert_eq!(
+            report.annotation_keys,
+            vec!["hint".to_owned(), "ttl".to_owned(), "hint".to_owned()]
+        );
         assert_eq!(report.duplicate_keys, vec!["hint".to_owned()]);
         // 空注解列表合法。 / An empty annotation list is legal.
         let report = verify_unsupported_predicate(&request(&[])).unwrap();
@@ -278,14 +334,32 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_unsupported_predicate(&request(&["alwaysTrue"])).unwrap_err().message
-            .contains("unknown policy"));
-        assert!(verify_unsupported_predicate(&UnsupportedPredicateRequest {
-            policies: Vec::new(), annotations: vec![annotation("  ", "x")] }).unwrap_err().message
-            .contains("must not be blank"));
-        let many = UnsupportedPredicateRequest { policies: Vec::new(),
-            annotations: (0..=MAX_ENTRIES).map(|index| annotation(&format!("k{index}"), "v"))
-                .collect() };
-        assert!(verify_unsupported_predicate(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_unsupported_predicate(&request(&["alwaysTrue"]))
+                .unwrap_err()
+                .message
+                .contains("unknown policy")
+        );
+        assert!(
+            verify_unsupported_predicate(&UnsupportedPredicateRequest {
+                policies: Vec::new(),
+                annotations: vec![annotation("  ", "x")]
+            })
+            .unwrap_err()
+            .message
+            .contains("must not be blank")
+        );
+        let many = UnsupportedPredicateRequest {
+            policies: Vec::new(),
+            annotations: (0..=MAX_ENTRIES)
+                .map(|index| annotation(&format!("k{index}"), "v"))
+                .collect(),
+        };
+        assert!(
+            verify_unsupported_predicate(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 }

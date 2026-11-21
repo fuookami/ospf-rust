@@ -8,9 +8,7 @@ use ospf_rust_base::error::Ret;
 use ospf_rust_framework_geometry2d::Sheet2Shape;
 
 use crate::application::state::ColumnGenerationResult;
-use crate::domain::packing::{
-    PackingAggregation, PackingRendererAdapter, PackingResult, Packer,
-};
+use crate::domain::packing::{Packer, PackingAggregation, PackingRendererAdapter, PackingResult};
 
 /// 装箱分析器 / Packing analyzer
 #[derive(Debug, Clone, Default)]
@@ -34,15 +32,14 @@ impl ColumnGenerationPackingAnalyzer {
             + ospf_rust_quantities::unit::physical_unit::CTUnit
             + Clone,
     {
-        Packer::new().invoke(
-            &result.sheets,
-            &PackingAggregation::new("bpp2d"),
-            kerf,
-        )
+        Packer::new().invoke(&result.sheets, &PackingAggregation::new("bpp2d"), kerf)
     }
 
     /// 由装箱结果生成渲染 DTO / Build the render DTO from the packing result
-    pub fn render<V, U>(&self, packing: &PackingResult<V, U>) -> crate::infrastructure::dto::RenderLoadingPlanDto
+    pub fn render<V, U>(
+        &self,
+        packing: &PackingResult<V, U>,
+    ) -> crate::infrastructure::dto::RenderLoadingPlanDto
     where
         V: ospf_rust_math::algebra::concept::Field + Clone + PartialOrd + num_traits::Float,
         U: ospf_rust_quantities::unit::concept::UnitTrait
@@ -53,7 +50,9 @@ impl ColumnGenerationPackingAnalyzer {
     }
 
     /// 板材几何 / Sheet geometry of a result
-    pub fn sheet_geometry_of<V, U>(result: &ColumnGenerationResult<V, U>) -> Option<Sheet2Shape<V, U>>
+    pub fn sheet_geometry_of<V, U>(
+        result: &ColumnGenerationResult<V, U>,
+    ) -> Option<Sheet2Shape<V, U>>
     where
         V: ospf_rust_math::algebra::concept::Field + Clone + PartialOrd + num_traits::Float,
         U: ospf_rust_quantities::unit::concept::UnitTrait

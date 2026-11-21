@@ -56,15 +56,27 @@ pub struct CandidateFunnelReport {
 /// 校验一份候选漏斗排序，并按需给出短名单。校验失败即**错误**并原样带出领域原因。
 /// Verify one candidate funnel ranking and, on request, produce the shortlist. A validation failure is an **error**
 /// carrying the domain reason verbatim.
-pub fn verify_candidate_funnel(json: &str, shortlist_limit: Option<u32>) -> Result<CandidateFunnelReport> {
+pub fn verify_candidate_funnel(
+    json: &str,
+    shortlist_limit: Option<u32>,
+) -> Result<CandidateFunnelReport> {
     if json.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the candidate funnel exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the candidate funnel exceeds 8 MiB",
+        ));
     }
     let ranking: CandidateFunnelRanking = serde_json::from_str(json).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("candidate funnel is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("candidate funnel is not decodable: {error}"),
+        )
     })?;
     ranking.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("candidate funnel failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("candidate funnel failed validation: {error}"),
+        )
     })?;
     // 短名单走领域自己的 `shortlist`：先强/退化候选，名额不足时才按列表顺序补 Tier C 与未分层。
     // The shortlist comes from the domain's own `shortlist`: strong and degenerate candidates first, and only when there
@@ -95,17 +107,26 @@ pub fn verify_candidate_funnel(json: &str, shortlist_limit: Option<u32>) -> Resu
 }
 
 /// 分层名，直接复用领域的 `as_str`。 / The tier name, reusing the domain's own `as_str`.
-fn tier_name(tier: CandidateTier) -> &'static str { tier.as_str() }
+fn tier_name(tier: CandidateTier) -> &'static str {
+    tier.as_str()
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ospf_rust_core::analysis::activity::ActivityStatus;
-    use ospf_rust_core::analysis::pipeline::{ConstraintCandidate, CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION};
+    use ospf_rust_core::analysis::pipeline::{
+        CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION, ConstraintCandidate,
+    };
     use ospf_rust_core::solver::StableConstraintId as ConstraintId;
 
-    fn candidate(priority: usize, id: &str, tier: CandidateTier, activity: ActivityStatus,
-        dual: Option<f64>) -> ConstraintCandidate {
+    fn candidate(
+        priority: usize,
+        id: &str,
+        tier: CandidateTier,
+        activity: ActivityStatus,
+        dual: Option<f64>,
+    ) -> ConstraintCandidate {
         ConstraintCandidate {
             constraint_id: ConstraintId(id.to_owned()),
             group: Some("g".to_owned()),
@@ -125,11 +146,32 @@ mod tests {
             schema_version: CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION.to_owned(),
             dual_threshold: 0.5,
             candidates: vec![
-                candidate(0, "hot", CandidateTier::TierA, ActivityStatus::Active, Some(1.0)),
-                candidate(1, "warm", CandidateTier::TierB, ActivityStatus::Active, Some(0.0)),
-                candidate(2, "cold", CandidateTier::TierC, ActivityStatus::Inactive, None),
+                candidate(
+                    0,
+                    "hot",
+                    CandidateTier::TierA,
+                    ActivityStatus::Active,
+                    Some(1.0),
+                ),
+                candidate(
+                    1,
+                    "warm",
+                    CandidateTier::TierB,
+                    ActivityStatus::Active,
+                    Some(0.0),
+                ),
+                candidate(
+                    2,
+                    "cold",
+                    CandidateTier::TierC,
+                    ActivityStatus::Inactive,
+                    None,
+                ),
             ],
-            tier_a: 1, tier_b: 1, tier_c: 1, unclassified: 0,
+            tier_a: 1,
+            tier_b: 1,
+            tier_c: 1,
+            unclassified: 0,
         }
     }
 
@@ -141,7 +183,15 @@ mod tests {
     fn valid_funnel_is_summarized_and_shortlisted() {
         let report = verify_candidate_funnel(&encode(&ranking()), None).unwrap();
         assert_eq!(report.candidate_count, 3);
-        assert_eq!((report.tier_a, report.tier_b, report.tier_c, report.unclassified), (1, 1, 1, 0));
+        assert_eq!(
+            (
+                report.tier_a,
+                report.tier_b,
+                report.tier_c,
+                report.unclassified
+            ),
+            (1, 1, 1, 0)
+        );
         assert_eq!(report.dual_threshold, 0.5);
         assert_eq!(report.shortlist_limit, None);
         assert!(report.shortlist.is_empty(), "no limit means no shortlist");
@@ -150,8 +200,14 @@ mod tests {
         // Limit 2: A and B are both in the default shortlist, C stays out.
         let report = verify_candidate_funnel(&encode(&ranking()), Some(2)).unwrap();
         assert_eq!(report.shortlist_limit, Some(2));
-        assert_eq!(report.shortlist.iter().map(|entry| entry.constraint_id.as_str()).collect::<Vec<_>>(),
-            vec!["hot", "warm"]);
+        assert_eq!(
+            report
+                .shortlist
+                .iter()
+                .map(|entry| entry.constraint_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["hot", "warm"]
+        );
         assert_eq!(report.shortlist[0].tier, "A");
         assert_eq!(report.shortlist[0].priority, 0);
 
@@ -163,53 +219,106 @@ mod tests {
         // 名额 5（超过总数）：Tier C 才被补进来，顺序在 A/B 之后。
         // Limit 5 (more than the total): tier C only then gets appended, after A/B.
         let report = verify_candidate_funnel(&encode(&ranking()), Some(5)).unwrap();
-        assert_eq!(report.shortlist.iter().map(|entry| entry.constraint_id.as_str()).collect::<Vec<_>>(),
-            vec!["hot", "warm", "cold"]);
+        assert_eq!(
+            report
+                .shortlist
+                .iter()
+                .map(|entry| entry.constraint_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["hot", "warm", "cold"]
+        );
         assert_eq!(report.shortlist[2].tier, "C");
 
         // 名额 0：空短名单。 / Limit 0: an empty shortlist.
-        assert!(verify_candidate_funnel(&encode(&ranking()), Some(0)).unwrap().shortlist.is_empty());
+        assert!(
+            verify_candidate_funnel(&encode(&ranking()), Some(0))
+                .unwrap()
+                .shortlist
+                .is_empty()
+        );
     }
 
     #[test]
     fn broken_funnels_are_refused_with_the_domain_reason() {
         let cases: Vec<(&str, Box<dyn Fn(&mut CandidateFunnelRanking)>, &str)> = vec![
-            ("sparse priorities", Box::new(|ranking: &mut CandidateFunnelRanking| {
-                ranking.candidates[1].priority = 5;
-            }), "dense"),
-            ("duplicate constraints", Box::new(|ranking: &mut CandidateFunnelRanking| {
-                ranking.candidates[1].constraint_id = ConstraintId("hot".to_owned());
-            }), "duplicate"),
-            ("tier counts drift", Box::new(|ranking: &mut CandidateFunnelRanking| {
-                ranking.tier_a = 2;
-            }), "counts"),
-            ("tier A without a dual", Box::new(|ranking: &mut CandidateFunnelRanking| {
-                ranking.candidates[0].dual_value = None;
-            }), "dual value"),
-            ("tier A dual at the threshold", Box::new(|ranking: &mut CandidateFunnelRanking| {
-                ranking.candidates[0].dual_value = Some(0.5);
-            }), "above the threshold"),
-            ("tier B dual above the threshold", Box::new(|ranking: &mut CandidateFunnelRanking| {
-                ranking.candidates[1].dual_value = Some(2.0);
-            }), "at or below"),
-            ("tier C that is active", Box::new(|ranking: &mut CandidateFunnelRanking| {
-                ranking.candidates[2].activity = ActivityStatus::Active;
-            }), "must not be active"),
-            ("blank schema", Box::new(|ranking: &mut CandidateFunnelRanking| {
-                ranking.schema_version = "  ".to_owned();
-            }), "invalid"),
+            (
+                "sparse priorities",
+                Box::new(|ranking: &mut CandidateFunnelRanking| {
+                    ranking.candidates[1].priority = 5;
+                }),
+                "dense",
+            ),
+            (
+                "duplicate constraints",
+                Box::new(|ranking: &mut CandidateFunnelRanking| {
+                    ranking.candidates[1].constraint_id = ConstraintId("hot".to_owned());
+                }),
+                "duplicate",
+            ),
+            (
+                "tier counts drift",
+                Box::new(|ranking: &mut CandidateFunnelRanking| {
+                    ranking.tier_a = 2;
+                }),
+                "counts",
+            ),
+            (
+                "tier A without a dual",
+                Box::new(|ranking: &mut CandidateFunnelRanking| {
+                    ranking.candidates[0].dual_value = None;
+                }),
+                "dual value",
+            ),
+            (
+                "tier A dual at the threshold",
+                Box::new(|ranking: &mut CandidateFunnelRanking| {
+                    ranking.candidates[0].dual_value = Some(0.5);
+                }),
+                "above the threshold",
+            ),
+            (
+                "tier B dual above the threshold",
+                Box::new(|ranking: &mut CandidateFunnelRanking| {
+                    ranking.candidates[1].dual_value = Some(2.0);
+                }),
+                "at or below",
+            ),
+            (
+                "tier C that is active",
+                Box::new(|ranking: &mut CandidateFunnelRanking| {
+                    ranking.candidates[2].activity = ActivityStatus::Active;
+                }),
+                "must not be active",
+            ),
+            (
+                "blank schema",
+                Box::new(|ranking: &mut CandidateFunnelRanking| {
+                    ranking.schema_version = "  ".to_owned();
+                }),
+                "invalid",
+            ),
         ];
         for (label, mutate, expected) in cases {
             let mut broken = ranking();
             mutate(&mut broken);
-            let error = verify_candidate_funnel(&encode(&broken), None)
-                .unwrap_err_or_panic(label);
+            let error = verify_candidate_funnel(&encode(&broken), None).unwrap_err_or_panic(label);
             assert_eq!(error.code, "InvalidInput", "{label}");
-            assert!(error.message.contains(expected), "{label}: {}", error.message);
+            assert!(
+                error.message.contains(expected),
+                "{label}: {}",
+                error.message
+            );
         }
-        assert_eq!(verify_candidate_funnel("not json", None).unwrap_err().code, "InvalidInput");
-        assert_eq!(verify_candidate_funnel(&"x".repeat(9 * 1024 * 1024), None).unwrap_err().code,
-            "InvalidInput");
+        assert_eq!(
+            verify_candidate_funnel("not json", None).unwrap_err().code,
+            "InvalidInput"
+        );
+        assert_eq!(
+            verify_candidate_funnel(&"x".repeat(9 * 1024 * 1024), None)
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 
     /// 让上面的循环在"本该失败却成功"时 panic，而不是静默跳过。

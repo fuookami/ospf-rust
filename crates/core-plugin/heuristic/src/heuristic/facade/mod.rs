@@ -27,10 +27,10 @@ pub use hca::hill_climbing;
 pub use island_ga::{IslandSpec, island_genetic};
 pub use ns::neighborhood_search;
 pub use position_update::{
-    arithmetic_optimization, bat_algorithm, cuckoo_search, energy_valley, firefly,
-    germinal_center, gravitational_search, grasshopper, grey_wolf, harmony_search,
-    harris_hawk, moth_flame, multi_verse, salp_swarm, seagull, sine_cosine,
-    teaching_learning, war_strategy, water_cycle, whale,
+    arithmetic_optimization, bat_algorithm, cuckoo_search, energy_valley, firefly, germinal_center,
+    grasshopper, gravitational_search, grey_wolf, harmony_search, harris_hawk, moth_flame,
+    multi_verse, salp_swarm, seagull, sine_cosine, teaching_learning, war_strategy, water_cycle,
+    whale,
 };
 pub use pso::particle_swarm;
 pub use qlearning::q_learning;

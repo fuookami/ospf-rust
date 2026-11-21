@@ -1,6 +1,8 @@
 //! 学生 t 分布 / Student's t distribution
 
-use super::{Distribution, DistributionError, DistributionResult, Entropy, Gamma, standard_gaussian};
+use super::{
+    Distribution, DistributionError, DistributionResult, Entropy, Gamma, standard_gaussian,
+};
 
 /// 学生 t 分布 / Student's t distribution
 ///
@@ -15,9 +17,7 @@ pub struct StudentT {
 impl StudentT {
     /// 创建学生 t 分布 / Create a Student's t distribution
     pub fn new(degrees_of_freedom: f64) -> Self {
-        Self {
-            degrees_of_freedom,
-        }
+        Self { degrees_of_freedom }
     }
 }
 

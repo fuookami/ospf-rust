@@ -14,12 +14,11 @@ pub mod native;
 pub mod protocol;
 pub mod runner_session;
 
-pub use archive::{ObjectiveComponents, SessionArchive};
-pub use constraints::{ConstraintHandlingConfig, ConstraintMode, ConstraintProblem};
 pub use adapters::{
     MultiObjectiveProblemModel, NsgaSessionHooks, PopulationHooks, ProblemModel, replace_worst,
     select_constrained_front, select_front,
 };
+pub use archive::{ObjectiveComponents, SessionArchive};
 pub use budget::{SearchBudget, SearchRandom, SearchSlice};
 pub use codecs::{
     ClpsoStateCodec, CmaEsStateCodec, IndividualCodec, IndividualListCodec, IslandStateCodec,
@@ -27,14 +26,15 @@ pub use codecs::{
     NumberVectorCodec, ObjectiveVectorCodec, ParticleStateCodec, PopulationStateCodec,
     ShadeStateCodec, TextNumberCodec, TrajectoryStateCodec, format_number, parse_number,
 };
+pub use constraints::{ConstraintHandlingConfig, ConstraintMode, ConstraintProblem};
 pub use json::{JsonValue, ListCodec, NullableCodec, SearchCodec};
 pub use protocol::{
-    Result, SearchEncoding, SearchEvaluationResult, SearchProblem, SearchSession, SearchSessionSnapshot,
-    SearchStepResult, SearchTermination,
+    Result, SearchEncoding, SearchEvaluationResult, SearchProblem, SearchSession,
+    SearchSessionSnapshot, SearchStepResult, SearchTermination,
 };
 pub use runner_session::{
-    ArchiveCodec, HookedSkeleton, RunnerSession, SessionCodecs, SessionHooks, SessionImporter, broadcast_observers,
-    compare_objective, solution_of, values_of,
+    ArchiveCodec, HookedSkeleton, RunnerSession, SessionCodecs, SessionHooks, SessionImporter,
+    broadcast_observers, compare_objective, solution_of, values_of,
 };
 
 #[cfg(test)]

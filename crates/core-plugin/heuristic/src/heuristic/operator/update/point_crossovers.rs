@@ -4,11 +4,11 @@
 //! Point, uniform, arithmetic and blend crossovers exchange genes by position on the canonical order, which keeps them
 //! independent of the `HashMap` solution representation.
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::{clamped_value, pick_two, unit};
+use ospf_rust_core::model::callback::Solution;
 
 use super::{SolutionUpdate, read_values, write_values};
 
@@ -320,8 +320,16 @@ where
             let low = a.min(b) - spread;
             let high = a.max(b) + spread;
             let (lower, upper) = model.bounds_at(index);
-            first_child.push(clamped_value(low + unit(entropy) * (high - low), lower, upper));
-            second_child.push(clamped_value(low + unit(entropy) * (high - low), lower, upper));
+            first_child.push(clamped_value(
+                low + unit(entropy) * (high - low),
+                lower,
+                upper,
+            ));
+            second_child.push(clamped_value(
+                low + unit(entropy) * (high - low),
+                lower,
+                upper,
+            ));
         }
         vec![
             write_values(model, first_child),
@@ -335,8 +343,8 @@ mod tests {
     use crate::heuristic::entropy::{FnEntropy, SeededEntropy};
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::{
         ArithmeticCrossover, BlendCrossover, MultiPointCrossover, SinglePointCrossover,
         TwoPointCrossover, UniformCrossover,
@@ -357,62 +365,38 @@ mod tests {
         let iteration = Iteration::new();
 
         let mut entropy = SeededEntropy::new(21);
-        let children = SinglePointCrossover::new().update(
-            &test.model,
-            &iteration,
-            &parents,
-            &mut entropy,
-        );
+        let children =
+            SinglePointCrossover::new().update(&test.model, &iteration, &parents, &mut entropy);
         assert_eq!(children.len(), 2);
         assert_dimension_and_bounds(&children, 0.0, 10.0);
 
         let mut entropy = SeededEntropy::new(22);
-        let children = TwoPointCrossover::new().update(
-            &test.model,
-            &iteration,
-            &parents,
-            &mut entropy,
-        );
+        let children =
+            TwoPointCrossover::new().update(&test.model, &iteration, &parents, &mut entropy);
         assert_eq!(children.len(), 2);
         assert_dimension_and_bounds(&children, 0.0, 10.0);
 
         let mut entropy = SeededEntropy::new(23);
-        let children = MultiPointCrossover::new(2).update(
-            &test.model,
-            &iteration,
-            &parents,
-            &mut entropy,
-        );
+        let children =
+            MultiPointCrossover::new(2).update(&test.model, &iteration, &parents, &mut entropy);
         assert_eq!(children.len(), 2);
         assert_dimension_and_bounds(&children, 0.0, 10.0);
 
         let mut entropy = SeededEntropy::new(24);
-        let children = UniformCrossover::new(0.5).update(
-            &test.model,
-            &iteration,
-            &parents,
-            &mut entropy,
-        );
+        let children =
+            UniformCrossover::new(0.5).update(&test.model, &iteration, &parents, &mut entropy);
         assert_eq!(children.len(), 2);
         assert_dimension_and_bounds(&children, 0.0, 10.0);
 
         let mut entropy = SeededEntropy::new(25);
-        let children = ArithmeticCrossover::new().update(
-            &test.model,
-            &iteration,
-            &parents,
-            &mut entropy,
-        );
+        let children =
+            ArithmeticCrossover::new().update(&test.model, &iteration, &parents, &mut entropy);
         assert_eq!(children.len(), 2);
         assert_dimension_and_bounds(&children, 0.0, 10.0);
 
         let mut entropy = SeededEntropy::new(26);
-        let children = BlendCrossover::new(0.5).update(
-            &test.model,
-            &iteration,
-            &parents,
-            &mut entropy,
-        );
+        let children =
+            BlendCrossover::new(0.5).update(&test.model, &iteration, &parents, &mut entropy);
         assert_eq!(children.len(), 2);
         assert_dimension_and_bounds(&children, 0.0, 10.0);
     }

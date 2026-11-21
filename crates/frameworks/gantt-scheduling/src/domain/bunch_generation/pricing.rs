@@ -72,7 +72,13 @@ where
                 let executor = self.executor_id.to_string();
                 // 身份保留完整节点时刻，不包含本轮对偶或模型列索引。 / Identity retains complete node times, excluding current duals and model-column indices.
                 bunches.push(BunchEntry {
-                    id: format!("gantt-path:{}:{}:{trace:?}:{:x}", executor.len(), executor, cost.to_bits()).into(),
+                    id: format!(
+                        "gantt-path:{}:{}:{trace:?}:{:x}",
+                        executor.len(),
+                        executor,
+                        cost.to_bits()
+                    )
+                    .into(),
                     index: bunch_index_offset + i,
                     executor_id: self.executor_id.clone(),
                     task_indices,

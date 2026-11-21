@@ -96,8 +96,11 @@ fn member_of(kind: &str, id: &str) -> Result<InfeasibilityEvidenceMember> {
         "Domain" => Ok(InfeasibilityEvidenceMember::Domain(id)),
         "Interval" => Ok(InfeasibilityEvidenceMember::Interval(id)),
         "Assumption" => Ok(InfeasibilityEvidenceMember::Assumption(id)),
-        _ => Err(BridgeError::new("InvalidInput", "evidence probe failed validation: \
-            unknown member kind")),
+        _ => Err(BridgeError::new(
+            "InvalidInput",
+            "evidence probe failed validation: \
+            unknown member kind",
+        )),
     }
 }
 
@@ -160,29 +163,49 @@ pub struct EvidenceProbeReport {
 
 /// 造一份证据。 / Build one piece of evidence.
 fn evidence_of(spec: &InfeasibilityEvidenceSpec) -> Result<InfeasibilityEvidence> {
-    let source = source_named(&spec.source).ok_or_else(|| BridgeError::new("InvalidInput",
-        "evidence probe failed validation: unknown evidence source"))?;
+    let source = source_named(&spec.source).ok_or_else(|| {
+        BridgeError::new(
+            "InvalidInput",
+            "evidence probe failed validation: unknown evidence source",
+        )
+    })?;
     let reliability = match spec.reliability.as_deref() {
         None => ProofReliability::Unknown,
-        Some(name) => reliability_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "evidence probe failed validation: unknown reliability"))?,
+        Some(name) => reliability_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "evidence probe failed validation: unknown reliability",
+            )
+        })?,
     };
     let completeness = match spec.completeness.as_deref() {
         None => ProofCompleteness::Unavailable,
-        Some(name) => completeness_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "evidence probe failed validation: unknown completeness"))?,
+        Some(name) => completeness_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "evidence probe failed validation: unknown completeness",
+            )
+        })?,
     };
     let minimality = match spec.minimality.as_deref() {
-        // 缺省时走类型的默认值，这一条正是规则 5 的读数来源。 
+        // 缺省时走类型的默认值，这一条正是规则 5 的读数来源。
         // Absent means the type's default, which is where rule five is read from.
         None => InfeasibilityMinimality::default(),
-        Some(name) => minimality_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "evidence probe failed validation: unknown minimality"))?,
+        Some(name) => minimality_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "evidence probe failed validation: unknown minimality",
+            )
+        })?,
     };
     let mut members = BTreeSet::new();
     for entry in &spec.members {
-        let (kind, id) = entry.split_once(':').ok_or_else(|| BridgeError::new("InvalidInput",
-            "evidence probe failed validation: members read \"Kind:id\""))?;
+        let (kind, id) = entry.split_once(':').ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "evidence probe failed validation: members read \"Kind:id\"",
+            )
+        })?;
         members.insert(member_of(kind, id)?);
     }
     Ok(InfeasibilityEvidence {
@@ -203,14 +226,18 @@ fn minimality_name(minimality: InfeasibilityMinimality) -> String {
         InfeasibilityMinimality::Irreducible => "Irreducible",
         InfeasibilityMinimality::Partial => "Partial",
         InfeasibilityMinimality::NotChecked => "NotChecked",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 走一遍证据探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
 pub fn verify_evidence_probe(request: &EvidenceProbeRequest) -> Result<EvidenceProbeReport> {
     if request.evidence.constraint_ids.len() > 16 || request.evidence.members.len() > 16 {
-        return Err(BridgeError::new("InvalidInput", "evidence probe failed validation: \
-            at most sixteen identities per set"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "evidence probe failed validation: \
+            at most sixteen identities per set",
+        ));
     }
     let findings = canonical_findings();
     let evidence = evidence_of(&request.evidence)?;
@@ -219,17 +246,17 @@ pub fn verify_evidence_probe(request: &EvidenceProbeRequest) -> Result<EvidenceP
         constraint_id_count: u32::try_from(evidence.constraint_ids.len()).unwrap_or(u32::MAX),
         member_count: u32::try_from(evidence.members.len()).unwrap_or(u32::MAX),
         minimality: minimality_name(evidence.minimality),
-        native_and_farkas_are_authoritative_whatever_their_quality:
-            findings.native_and_farkas_are_authoritative_whatever_their_quality,
+        native_and_farkas_are_authoritative_whatever_their_quality: findings
+            .native_and_farkas_are_authoritative_whatever_their_quality,
         rebuild_needs_both_exact_and_complete: findings.rebuild_needs_both_exact_and_complete,
         the_filters_are_never_authoritative: findings.the_filters_are_never_authoritative,
-        the_unavailable_source_is_never_authoritative:
-            findings.the_unavailable_source_is_never_authoritative,
+        the_unavailable_source_is_never_authoritative: findings
+            .the_unavailable_source_is_never_authoritative,
         minimality_defaults_to_not_checked: findings.minimality_defaults_to_not_checked,
-        the_two_member_sets_never_derive_from_each_other:
-            findings.the_two_member_sets_never_derive_from_each_other,
-        the_unavailable_reason_is_tied_to_no_state:
-            findings.the_unavailable_reason_is_tied_to_no_state,
+        the_two_member_sets_never_derive_from_each_other: findings
+            .the_two_member_sets_never_derive_from_each_other,
+        the_unavailable_reason_is_tied_to_no_state: findings
+            .the_unavailable_reason_is_tied_to_no_state,
         the_wire_names_are_screaming_snake_case: findings.the_wire_names_are_screaming_snake_case,
     })
 }
@@ -250,9 +277,11 @@ struct Findings {
 }
 
 /// 造一份最小证据。 / Build a minimal piece of evidence.
-fn bare(source: InfeasibilityEvidenceSource, reliability: ProofReliability,
-    completeness: ProofCompleteness) -> InfeasibilityEvidence
-{
+fn bare(
+    source: InfeasibilityEvidenceSource,
+    reliability: ProofReliability,
+    completeness: ProofCompleteness,
+) -> InfeasibilityEvidence {
     InfeasibilityEvidence {
         source,
         reliability,
@@ -272,15 +301,30 @@ fn canonical_findings() -> &'static Findings {
         // 1) 原生 IIS 与 Farkas 无条件权威。 / Native IIS and Farkas are unconditionally authoritative.
         let native_and_farkas_are_authoritative_whatever_their_quality = {
             // 连最差的组合都算权威。 / Even the worst combination counts.
-            [InfeasibilityEvidenceSource::NativeIis, InfeasibilityEvidenceSource::Farkas]
-                .iter().all(|source| bare(*source, ProofReliability::Heuristic,
-                    ProofCompleteness::Unavailable).is_authoritative())
+            [
+                InfeasibilityEvidenceSource::NativeIis,
+                InfeasibilityEvidenceSource::Farkas,
+            ]
+            .iter()
+            .all(|source| {
+                bare(
+                    *source,
+                    ProofReliability::Heuristic,
+                    ProofCompleteness::Unavailable,
+                )
+                .is_authoritative()
+            })
         };
         // 2) CP 重建必须同时 EXACT 与 COMPLETE。 / A CP rebuild needs both exact and complete.
         let rebuild_needs_both_exact_and_complete = {
-            let rebuild = |reliability, completeness| bare(
-                InfeasibilityEvidenceSource::RebuildVerification, reliability, completeness)
-                .is_authoritative();
+            let rebuild = |reliability, completeness| {
+                bare(
+                    InfeasibilityEvidenceSource::RebuildVerification,
+                    reliability,
+                    completeness,
+                )
+                .is_authoritative()
+            };
             rebuild(ProofReliability::Exact, ProofCompleteness::Complete)
                 && !rebuild(ProofReliability::Reliable, ProofCompleteness::Complete)
                 && !rebuild(ProofReliability::Exact, ProofCompleteness::Partial)
@@ -288,31 +332,57 @@ fn canonical_findings() -> &'static Findings {
         };
         // 3) 两种过滤永不权威。 / The two filters are never authoritative.
         let the_filters_are_never_authoritative = {
-            [InfeasibilityEvidenceSource::DeletionFilter, InfeasibilityEvidenceSource::ElasticFilter]
-                .iter().all(|source| !bare(*source, ProofReliability::Exact,
-                    ProofCompleteness::Complete).is_authoritative())
+            [
+                InfeasibilityEvidenceSource::DeletionFilter,
+                InfeasibilityEvidenceSource::ElasticFilter,
+            ]
+            .iter()
+            .all(|source| {
+                !bare(
+                    *source,
+                    ProofReliability::Exact,
+                    ProofCompleteness::Complete,
+                )
+                .is_authoritative()
+            })
         };
         // 4) 不可用来源永不权威。 / The unavailable source is never authoritative.
         let the_unavailable_source_is_never_authoritative = {
-            !bare(InfeasibilityEvidenceSource::Unavailable, ProofReliability::Exact,
-                ProofCompleteness::Complete).is_authoritative()
+            !bare(
+                InfeasibilityEvidenceSource::Unavailable,
+                ProofReliability::Exact,
+                ProofCompleteness::Complete,
+            )
+            .is_authoritative()
         };
         // 5) minimality 默认 NOT_CHECKED。 / Minimality defaults to not checked.
         let minimality_defaults_to_not_checked = {
             InfeasibilityMinimality::default() == InfeasibilityMinimality::NotChecked
-                && bare(InfeasibilityEvidenceSource::NativeIis, ProofReliability::Exact,
-                    ProofCompleteness::Complete).minimality
+                && bare(
+                    InfeasibilityEvidenceSource::NativeIis,
+                    ProofReliability::Exact,
+                    ProofCompleteness::Complete,
+                )
+                .minimality
                     == InfeasibilityMinimality::NotChecked
         };
         // 6) 两套集合互不推导。 / The two member sets never derive from each other.
         let the_two_member_sets_never_derive_from_each_other = {
-            let mut only_ids = bare(InfeasibilityEvidenceSource::NativeIis,
-                ProofReliability::Exact, ProofCompleteness::Complete);
+            let mut only_ids = bare(
+                InfeasibilityEvidenceSource::NativeIis,
+                ProofReliability::Exact,
+                ProofCompleteness::Complete,
+            );
             only_ids.constraint_ids.insert("c1".to_owned());
-            let mut only_members = bare(InfeasibilityEvidenceSource::NativeIis,
-                ProofReliability::Exact, ProofCompleteness::Complete);
-            only_members.members.insert(InfeasibilityEvidenceMember::Constraint("c1".to_owned()));
-            // 只填 ID 的证据成员集为空，只填成员的证据 ID 集为空。 
+            let mut only_members = bare(
+                InfeasibilityEvidenceSource::NativeIis,
+                ProofReliability::Exact,
+                ProofCompleteness::Complete,
+            );
+            only_members
+                .members
+                .insert(InfeasibilityEvidenceMember::Constraint("c1".to_owned()));
+            // 只填 ID 的证据成员集为空，只填成员的证据 ID 集为空。
             // An evidence carrying only IDs has no members, and the other way round.
             only_ids.members.is_empty() && only_members.constraint_ids.is_empty()
                 // 同名同值的两种写法是不同的键。 / The same identity in two shapes is two distinct keys.
@@ -320,29 +390,37 @@ fn canonical_findings() -> &'static Findings {
         };
         // 7) 不可用原因与状态不联动。 / The unavailable reason is tied to no state.
         let the_unavailable_reason_is_tied_to_no_state = {
-            let mut authoritative = bare(InfeasibilityEvidenceSource::Farkas,
-                ProofReliability::Exact, ProofCompleteness::Complete);
+            let mut authoritative = bare(
+                InfeasibilityEvidenceSource::Farkas,
+                ProofReliability::Exact,
+                ProofCompleteness::Complete,
+            );
             authoritative.unavailable_reason = Some("nothing is missing".to_owned());
-            // 权威证据可以带原因；不可用来源也可以不带原因。 
+            // 权威证据可以带原因；不可用来源也可以不带原因。
             // An authoritative evidence may carry a reason, and an unavailable one may carry none.
             authoritative.is_authoritative()
-                && bare(InfeasibilityEvidenceSource::Unavailable, ProofReliability::Unknown,
-                    ProofCompleteness::Unavailable).unavailable_reason.is_none()
+                && bare(
+                    InfeasibilityEvidenceSource::Unavailable,
+                    ProofReliability::Unknown,
+                    ProofCompleteness::Unavailable,
+                )
+                .unavailable_reason
+                .is_none()
         };
         // 8) 线上的枚举名是 SCREAMING_SNAKE_CASE。 / The wire enum names are screaming snake case.
         let the_wire_names_are_screaming_snake_case = {
-            let encoded = serde_json::to_value(bare(InfeasibilityEvidenceSource::RebuildVerification,
-                ProofReliability::Exact, ProofCompleteness::Complete))
-                .expect("evidence serialises");
-            // 证据本体是 camelCase，枚举值是 SCREAMING_SNAKE_CASE。 
+            let encoded = serde_json::to_value(bare(
+                InfeasibilityEvidenceSource::RebuildVerification,
+                ProofReliability::Exact,
+                ProofCompleteness::Complete,
+            ))
+            .expect("evidence serialises");
+            // 证据本体是 camelCase，枚举值是 SCREAMING_SNAKE_CASE。
             // The evidence body is camelCase while the enum values are screaming snake case.
-            encoded.get("source").and_then(|value| value.as_str())
-                == Some("REBUILD_VERIFICATION")
+            encoded.get("source").and_then(|value| value.as_str()) == Some("REBUILD_VERIFICATION")
                 && encoded.get("reliability").and_then(|value| value.as_str()) == Some("EXACT")
-                && encoded.get("completeness").and_then(|value| value.as_str())
-                    == Some("COMPLETE")
-                && encoded.get("minimality").and_then(|value| value.as_str())
-                    == Some("NOT_CHECKED")
+                && encoded.get("completeness").and_then(|value| value.as_str()) == Some("COMPLETE")
+                && encoded.get("minimality").and_then(|value| value.as_str()) == Some("NOT_CHECKED")
                 && encoded.get("constraintIds").is_some()
                 && encoded.get("constraint_ids").is_none()
         };
@@ -363,13 +441,20 @@ fn canonical_findings() -> &'static Findings {
 mod tests {
     use super::*;
 
-    fn spec(source: &str, reliability: Option<&str>, completeness: Option<&str>)
-        -> InfeasibilityEvidenceSpec
-    {
-        InfeasibilityEvidenceSpec { source: source.to_owned(),
+    fn spec(
+        source: &str,
+        reliability: Option<&str>,
+        completeness: Option<&str>,
+    ) -> InfeasibilityEvidenceSpec {
+        InfeasibilityEvidenceSpec {
+            source: source.to_owned(),
             reliability: reliability.map(str::to_owned),
-            completeness: completeness.map(str::to_owned), minimality: None,
-            constraint_ids: Vec::new(), members: Vec::new(), unavailable_reason: None }
+            completeness: completeness.map(str::to_owned),
+            minimality: None,
+            constraint_ids: Vec::new(),
+            members: Vec::new(),
+            unavailable_reason: None,
+        }
     }
 
     fn run(spec: InfeasibilityEvidenceSpec) -> EvidenceProbeReport {
@@ -381,7 +466,8 @@ mod tests {
         let report = run(InfeasibilityEvidenceSpec {
             constraint_ids: vec!["c1".to_owned()],
             members: vec!["Constraint:c1".to_owned(), "LowerBound:x".to_owned()],
-            ..spec("Farkas", Some("Exact"), Some("Complete")) });
+            ..spec("Farkas", Some("Exact"), Some("Complete"))
+        });
         assert!(report.native_and_farkas_are_authoritative_whatever_their_quality);
         assert!(report.rebuild_needs_both_exact_and_complete);
         assert!(report.the_filters_are_never_authoritative);
@@ -390,7 +476,7 @@ mod tests {
         assert!(report.the_two_member_sets_never_derive_from_each_other);
         assert!(report.the_unavailable_reason_is_tied_to_no_state);
         assert!(report.the_wire_names_are_screaming_snake_case);
-        // Farkas 无条件权威，默认最小性是 NotChecked。 
+        // Farkas 无条件权威，默认最小性是 NotChecked。
         // Farkas is unconditionally authoritative and the default minimality is not checked.
         assert!(report.authoritative);
         assert_eq!(report.minimality, "NotChecked");
@@ -401,8 +487,10 @@ mod tests {
     #[test]
     fn native_and_farkas_ignore_the_quality_labels() {
         for source in ["NativeIis", "Farkas"] {
-            assert!(run(spec(source, Some("Heuristic"), Some("Unavailable"))).authoritative,
-                "{source}");
+            assert!(
+                run(spec(source, Some("Heuristic"), Some("Unavailable"))).authoritative,
+                "{source}"
+            );
             assert!(run(spec(source, None, None)).authoritative, "{source}");
         }
     }
@@ -410,8 +498,14 @@ mod tests {
     #[test]
     fn a_rebuild_needs_exact_and_complete() {
         assert!(run(spec("RebuildVerification", Some("Exact"), Some("Complete"))).authoritative);
-        assert!(!run(spec("RebuildVerification", Some("Reliable"), Some("Complete")))
-            .authoritative);
+        assert!(
+            !run(spec(
+                "RebuildVerification",
+                Some("Reliable"),
+                Some("Complete")
+            ))
+            .authoritative
+        );
         assert!(!run(spec("RebuildVerification", Some("Exact"), Some("Partial"))).authoritative);
         assert!(!run(spec("RebuildVerification", None, None)).authoritative);
     }
@@ -419,47 +513,89 @@ mod tests {
     #[test]
     fn the_filters_and_the_unavailable_source_are_never_authoritative() {
         for source in ["DeletionFilter", "ElasticFilter", "Unavailable"] {
-            assert!(!run(spec(source, Some("Exact"), Some("Complete"))).authoritative, "{source}");
+            assert!(
+                !run(spec(source, Some("Exact"), Some("Complete"))).authoritative,
+                "{source}"
+            );
         }
     }
 
     #[test]
     fn the_two_identity_sets_stay_separate() {
-        let report = run(InfeasibilityEvidenceSpec { constraint_ids: vec!["c1".to_owned()],
-            members: Vec::new(), ..spec("NativeIis", Some("Exact"), Some("Complete")) });
+        let report = run(InfeasibilityEvidenceSpec {
+            constraint_ids: vec!["c1".to_owned()],
+            members: Vec::new(),
+            ..spec("NativeIis", Some("Exact"), Some("Complete"))
+        });
         assert_eq!(report.constraint_id_count, 1);
         assert_eq!(report.member_count, 0);
-        let mirrored = run(InfeasibilityEvidenceSpec { constraint_ids: Vec::new(),
+        let mirrored = run(InfeasibilityEvidenceSpec {
+            constraint_ids: Vec::new(),
             members: vec!["Constraint:c1".to_owned()],
-            ..spec("NativeIis", Some("Exact"), Some("Complete")) });
+            ..spec("NativeIis", Some("Exact"), Some("Complete"))
+        });
         assert_eq!(mirrored.constraint_id_count, 0);
         assert_eq!(mirrored.member_count, 1);
     }
 
     #[test]
     fn an_explicit_minimality_is_echoed() {
-        assert_eq!(run(InfeasibilityEvidenceSpec { minimality: Some("Irreducible".to_owned()),
-            ..spec("NativeIis", Some("Exact"), Some("Complete")) }).minimality, "Irreducible");
-        assert_eq!(run(InfeasibilityEvidenceSpec { minimality: Some("Partial".to_owned()),
-            ..spec("NativeIis", Some("Exact"), Some("Complete")) }).minimality, "Partial");
+        assert_eq!(
+            run(InfeasibilityEvidenceSpec {
+                minimality: Some("Irreducible".to_owned()),
+                ..spec("NativeIis", Some("Exact"), Some("Complete"))
+            })
+            .minimality,
+            "Irreducible"
+        );
+        assert_eq!(
+            run(InfeasibilityEvidenceSpec {
+                minimality: Some("Partial".to_owned()),
+                ..spec("NativeIis", Some("Exact"), Some("Complete"))
+            })
+            .minimality,
+            "Partial"
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        let bad = |spec: InfeasibilityEvidenceSpec| verify_evidence_probe(
-            &EvidenceProbeRequest { evidence: spec }).unwrap_err().message;
+        let bad = |spec: InfeasibilityEvidenceSpec| {
+            verify_evidence_probe(&EvidenceProbeRequest { evidence: spec })
+                .unwrap_err()
+                .message
+        };
         assert!(bad(spec("Nearly", None, None)).contains("unknown evidence source"));
         assert!(bad(spec("Farkas", Some("Nearly"), None)).contains("unknown reliability"));
         assert!(bad(spec("Farkas", None, Some("Nearly"))).contains("unknown completeness"));
-        assert!(bad(InfeasibilityEvidenceSpec { minimality: Some("Nearly".to_owned()),
-            ..spec("Farkas", None, None) }).contains("unknown minimality"));
-        assert!(bad(InfeasibilityEvidenceSpec { members: vec!["Constraint".to_owned()],
-            ..spec("Farkas", None, None) }).contains("Kind:id"));
-        assert!(bad(InfeasibilityEvidenceSpec { members: vec!["Nearly:c1".to_owned()],
-            ..spec("Farkas", None, None) }).contains("unknown member kind"));
-        assert!(bad(InfeasibilityEvidenceSpec {
-            constraint_ids: (0..17).map(|index| format!("c{index}")).collect(),
-            ..spec("Farkas", None, None) }).contains("at most sixteen"));
+        assert!(
+            bad(InfeasibilityEvidenceSpec {
+                minimality: Some("Nearly".to_owned()),
+                ..spec("Farkas", None, None)
+            })
+            .contains("unknown minimality")
+        );
+        assert!(
+            bad(InfeasibilityEvidenceSpec {
+                members: vec!["Constraint".to_owned()],
+                ..spec("Farkas", None, None)
+            })
+            .contains("Kind:id")
+        );
+        assert!(
+            bad(InfeasibilityEvidenceSpec {
+                members: vec!["Nearly:c1".to_owned()],
+                ..spec("Farkas", None, None)
+            })
+            .contains("unknown member kind")
+        );
+        assert!(
+            bad(InfeasibilityEvidenceSpec {
+                constraint_ids: (0..17).map(|index| format!("c{index}")).collect(),
+                ..spec("Farkas", None, None)
+            })
+            .contains("at most sixteen")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -468,7 +604,10 @@ mod tests {
         let report = run(spec("Farkas", Some("Exact"), Some("Complete")));
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"constraintIdCount\""), "{json}");
-        assert!(json.contains("\"rebuildNeedsBothExactAndComplete\""), "{json}");
+        assert!(
+            json.contains("\"rebuildNeedsBothExactAndComplete\""),
+            "{json}"
+        );
         assert!(!json.contains("constraint_id_count"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

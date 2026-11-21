@@ -3,12 +3,12 @@
 
 use super::{LinearConstraint, QuadraticConstraint};
 use crate::error::{ModelError, Result};
+use crate::model::FunctionExpansionPolicy;
 use crate::model::flatten::LinearMonomial;
 use crate::model::intermediate::{
     DeferredFunctionStructure, FunctionUsageSummary, NativeLoweringReport, NativeWriteOutcome,
     NativeWriteRecord,
 };
-use crate::model::FunctionExpansionPolicy;
 use crate::token::{AnyVariable, Token, TokenVariableData};
 use crate::variable::VariableId;
 use std::collections::{HashMap, HashSet};
@@ -36,8 +36,14 @@ where
     V: Clone + Debug + Send + Sync + 'static + num_traits::ToPrimitive,
 {
     let (Some(lower), Some(upper)) = (
-        token.variable.lower_bound().and_then(|bound| bound.to_f64()),
-        token.variable.upper_bound().and_then(|bound| bound.to_f64()),
+        token
+            .variable
+            .lower_bound()
+            .and_then(|bound| bound.to_f64()),
+        token
+            .variable
+            .upper_bound()
+            .and_then(|bound| bound.to_f64()),
     ) else {
         return false;
     };
@@ -86,7 +92,10 @@ where
 {
     let (default_lower, default_upper) = token.var_type().default_bounds();
     let lower_matches = match (
-        token.variable.lower_bound().and_then(|bound| bound.to_f64()),
+        token
+            .variable
+            .lower_bound()
+            .and_then(|bound| bound.to_f64()),
         default_lower,
     ) {
         (None, None) => true,
@@ -94,7 +103,10 @@ where
         _ => false,
     };
     let upper_matches = match (
-        token.variable.upper_bound().and_then(|bound| bound.to_f64()),
+        token
+            .variable
+            .upper_bound()
+            .and_then(|bound| bound.to_f64()),
         default_upper,
     ) {
         (None, None) => true,
@@ -288,11 +300,7 @@ where
     /// writes no row and removes nothing. Indices refer to the current
     /// [`Self::deferred_functions`] positions, duplicates are merged, and out-of-range or
     /// contradictory indices fail.
-    fn resolve_deferred_functions(
-        &mut self,
-        materialize: &[usize],
-        drop: &[usize],
-    ) -> Result<()> {
+    fn resolve_deferred_functions(&mut self, materialize: &[usize], drop: &[usize]) -> Result<()> {
         let pending_len = self.deferred_functions.len();
         let to_materialize = normalize_deferred_indices(materialize, pending_len, "materialize")?;
         let to_drop = normalize_deferred_indices(drop, pending_len, "drop")?;
@@ -323,7 +331,11 @@ where
         }
         self.constraints.extend(pending);
 
-        let removed: HashSet<usize> = to_materialize.iter().chain(to_drop.iter()).copied().collect();
+        let removed: HashSet<usize> = to_materialize
+            .iter()
+            .chain(to_drop.iter())
+            .copied()
+            .collect();
         let mut position = 0usize;
         self.deferred_functions.retain(|_| {
             let keep = !removed.contains(&position);
@@ -400,7 +412,9 @@ where
         // 结果列被固定（声明范围退化为单点）时原生写入必须回退。
         // A result column fixed to a single point forces a fallback for native writes.
         let mut summary = FunctionUsageSummary {
-            result_is_fixed: self.find_token(result_id).is_some_and(|token| range_is_singleton(token)),
+            result_is_fixed: self
+                .find_token(result_id)
+                .is_some_and(|token| range_is_singleton(token)),
             ..Default::default()
         };
         for constraint in &self.constraints {

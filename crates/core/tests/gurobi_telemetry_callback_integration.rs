@@ -5,12 +5,10 @@ use std::sync::{Arc, Mutex};
 use ospf_rust_core::error::{CoreError, SolverError};
 use ospf_rust_core::intermediate::{BasicLinearTriadModel, LinearTriadModel, SparseVector};
 use ospf_rust_core::model::ObjectiveCategory;
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
-use ospf_rust_core_plugin_gurobi::{
-    GurobiConfig, GurobiTelemetryCallback, GurobiTelemetryStatus,
-};
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{BinaryVariableItem, VariableId, VariableType};
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
+use ospf_rust_core_plugin_gurobi::{GurobiConfig, GurobiTelemetryCallback, GurobiTelemetryStatus};
 
 #[test]
 fn gurobi_mip_telemetry_callback_reports_progress_snapshots() {

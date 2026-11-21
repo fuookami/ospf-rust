@@ -66,13 +66,22 @@ pub struct EffectivenessReport {
 /// reason verbatim.
 pub fn verify_effectiveness_ranking(json: &str) -> Result<EffectivenessReport> {
     if json.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the effectiveness ranking exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the effectiveness ranking exceeds 8 MiB",
+        ));
     }
     let ranking: EffectivenessRanking = serde_json::from_str(json).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("effectiveness ranking is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("effectiveness ranking is not decodable: {error}"),
+        )
     })?;
     ranking.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("effectiveness ranking failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("effectiveness ranking failed validation: {error}"),
+        )
     })?;
     // 两个投影都走领域自己的方法：不在桥接里重写 "max_improvement > 0" 这类判据。
     // Both projections come from the domain's own methods; predicates such as "max_improvement > 0" are not re-written
@@ -125,9 +134,11 @@ fn status_name(status: ospf_rust_core::analysis::AnalysisStatus) -> &'static str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ospf_rust_core::analysis::activity::ActivityStatus;
-    use ospf_rust_core::analysis::pipeline::{CandidateTier, CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION};
     use ospf_rust_core::AnalysisStatus;
+    use ospf_rust_core::analysis::activity::ActivityStatus;
+    use ospf_rust_core::analysis::pipeline::{
+        CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION, CandidateTier,
+    };
     use ospf_rust_core::solver::StableConstraintId as ConstraintId;
 
     fn entry(constraint_id: &str, tier: CandidateTier) -> EffectivenessEntry {
@@ -201,43 +212,77 @@ mod tests {
         assert!(!report.rows[1].globally_effective);
         assert_eq!(report.rows[2].tier, "C");
         assert_eq!(report.rows[2].status, "unsupported");
-        assert_eq!(report.rows[2].unavailable_reason.as_deref(),
-            Some("no dual under the fixed pattern"));
+        assert_eq!(
+            report.rows[2].unavailable_reason.as_deref(),
+            Some("no dual under the fixed pattern")
+        );
     }
 
     #[test]
     fn broken_rankings_are_refused_with_the_domain_reason() {
         let cases: Vec<(&str, Box<dyn Fn(&mut EffectivenessRanking)>, &str)> = vec![
-            ("blank identity", Box::new(|ranking: &mut EffectivenessRanking| {
-                ranking.entries[0].constraint_id = ConstraintId("  ".to_owned());
-            }), "stable constraint identity"),
-            ("duplicate constraints", Box::new(|ranking: &mut EffectivenessRanking| {
-                ranking.entries[1].constraint_id = ConstraintId("hot".to_owned());
-            }), "duplicate"),
+            (
+                "blank identity",
+                Box::new(|ranking: &mut EffectivenessRanking| {
+                    ranking.entries[0].constraint_id = ConstraintId("  ".to_owned());
+                }),
+                "stable constraint identity",
+            ),
+            (
+                "duplicate constraints",
+                Box::new(|ranking: &mut EffectivenessRanking| {
+                    ranking.entries[1].constraint_id = ConstraintId("hot".to_owned());
+                }),
+                "duplicate",
+            ),
             // 实测：`serde_json` 把 `f64::INFINITY`/`NaN` 序列化成 `null`，所以"非有限值"这条守卫**无法**通过线格式
             // 触发——它只在 Rust 内构造时可达。这里改用可达的负 delta，别假装能测到不可达的分支。
             // Measured: `serde_json` serializes `f64::INFINITY`/`NaN` as `null`, so the non-finite guard cannot be
             // triggered through the wire at all — it is only reachable from in-process Rust. A reachable negative delta is
             // used instead of pretending to test an unreachable branch.
-            ("negative first delta", Box::new(|ranking: &mut EffectivenessRanking| {
-                ranking.entries[0].first_effective_delta = Some(-0.5);
-            }), "non-positive"),
-            ("zero first delta", Box::new(|ranking: &mut EffectivenessRanking| {
-                ranking.entries[0].first_effective_delta = Some(0.0);
-            }), "non-positive"),
-            ("local verdict without a dual", Box::new(|ranking: &mut EffectivenessRanking| {
-                ranking.entries[2].local_effective = Some(true);
-            }), "available dual"),
-            ("removal verdict without a supported test", Box::new(|ranking: &mut EffectivenessRanking| {
-                ranking.entries[2].status = AnalysisStatus::Unsupported;
-                ranking.entries[2].removal_effective = Some(true);
-            }), "supported removal test"),
-            ("non-finite baseline", Box::new(|ranking: &mut EffectivenessRanking| {
-                ranking.baseline_objective = f64::NAN;
-            }), "invalid"),
-            ("blank schema", Box::new(|ranking: &mut EffectivenessRanking| {
-                ranking.schema_version = "   ".to_owned();
-            }), "invalid"),
+            (
+                "negative first delta",
+                Box::new(|ranking: &mut EffectivenessRanking| {
+                    ranking.entries[0].first_effective_delta = Some(-0.5);
+                }),
+                "non-positive",
+            ),
+            (
+                "zero first delta",
+                Box::new(|ranking: &mut EffectivenessRanking| {
+                    ranking.entries[0].first_effective_delta = Some(0.0);
+                }),
+                "non-positive",
+            ),
+            (
+                "local verdict without a dual",
+                Box::new(|ranking: &mut EffectivenessRanking| {
+                    ranking.entries[2].local_effective = Some(true);
+                }),
+                "available dual",
+            ),
+            (
+                "removal verdict without a supported test",
+                Box::new(|ranking: &mut EffectivenessRanking| {
+                    ranking.entries[2].status = AnalysisStatus::Unsupported;
+                    ranking.entries[2].removal_effective = Some(true);
+                }),
+                "supported removal test",
+            ),
+            (
+                "non-finite baseline",
+                Box::new(|ranking: &mut EffectivenessRanking| {
+                    ranking.baseline_objective = f64::NAN;
+                }),
+                "invalid",
+            ),
+            (
+                "blank schema",
+                Box::new(|ranking: &mut EffectivenessRanking| {
+                    ranking.schema_version = "   ".to_owned();
+                }),
+                "invalid",
+            ),
         ];
         for (label, mutate, expected) in cases {
             let mut broken = ranking();
@@ -248,10 +293,21 @@ mod tests {
                 Err(error) => error,
             };
             assert_eq!(error.code, "InvalidInput", "{label}");
-            assert!(error.message.contains(expected), "{label}: {}", error.message);
+            assert!(
+                error.message.contains(expected),
+                "{label}: {}",
+                error.message
+            );
         }
-        assert_eq!(verify_effectiveness_ranking("not json").unwrap_err().code, "InvalidInput");
-        assert_eq!(verify_effectiveness_ranking(&"x".repeat(9 * 1024 * 1024)).unwrap_err().code,
-            "InvalidInput");
+        assert_eq!(
+            verify_effectiveness_ranking("not json").unwrap_err().code,
+            "InvalidInput"
+        );
+        assert_eq!(
+            verify_effectiveness_ranking(&"x".repeat(9 * 1024 * 1024))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 }

@@ -46,7 +46,10 @@ pub enum SearchTermination {
 impl SearchTermination {
     /// 是否为正常结束（而非失败）/ Whether the run ended normally rather than failing
     pub fn is_completed(self) -> bool {
-        !matches!(self, SearchTermination::Failed | SearchTermination::NoCandidate)
+        !matches!(
+            self,
+            SearchTermination::Failed | SearchTermination::NoCandidate
+        )
     }
 }
 
@@ -144,58 +147,107 @@ where
     }
 
     /// 装配约束策略时的显式搜索域；默认绝不放宽业务禁区 / Explicit domain under constraint handling; never relaxes business exclusions by default
-    fn constraint_admissible(&self, solution: &Solution<V>) -> bool { self.admissible(solution) }
+    fn constraint_admissible(&self, solution: &Solution<V>) -> bool {
+        self.admissible(solution)
+    }
 
     /// 约束视图的计费入口；原搜索域保留自定义 evaluate，显式扩域可覆盖本方法保留专用缓存 / Metered constraint-view entry; preserve custom evaluate in the original domain, override for custom caches in explicitly relaxed domains
-    fn evaluate_constraint_admissible(&self, solution: Solution<V>, slice: &SearchSlice) -> Result<SearchEvaluationResult<O, V>> {
-        if self.admissible(&solution) { return self.evaluate(solution, slice); }
-        if !slice.acquire_shared() { return Ok(SearchEvaluationResult { admitted: false, candidate: None }); }
+    fn evaluate_constraint_admissible(
+        &self,
+        solution: Solution<V>,
+        slice: &SearchSlice,
+    ) -> Result<SearchEvaluationResult<O, V>> {
+        if self.admissible(&solution) {
+            return self.evaluate(solution, slice);
+        }
+        if !slice.acquire_shared() {
+            return Ok(SearchEvaluationResult {
+                admitted: false,
+                candidate: None,
+            });
+        }
         let candidate = if self.valid_solution(&solution) && self.constraint_admissible(&solution) {
             slice.global().objective_called();
-            self.objective(&solution).filter(|objective| self.valid_objective(objective))
+            self.objective(&solution)
+                .filter(|objective| self.valid_objective(objective))
                 .map(|objective| Individual::new(solution, objective))
-        } else { None };
-        Ok(SearchEvaluationResult { admitted: true, candidate })
+        } else {
+            None
+        };
+        Ok(SearchEvaluationResult {
+            admitted: true,
+            candidate,
+        })
     }
 
     /// 是否已装配原生约束策略 / Whether native constraint handling is attached
-    fn has_constraints(&self) -> bool { false }
+    fn has_constraints(&self) -> bool {
+        false
+    }
 
     /// 是否需要随机批量排序，成对比较仍确定 / Whether batch ordering is stochastic; pair comparisons remain deterministic
-    fn stochastic_constraints(&self) -> bool { false }
+    fn stochastic_constraints(&self) -> bool {
+        false
+    }
 
     /// 读取并校验约束，必须先于目标调用 / Read and validate constraints before objective calls
-    fn observe_constraints(&self, _solution: &Solution<V>) -> Result<()> { Ok(()) }
+    fn observe_constraints(&self, _solution: &Solution<V>) -> Result<()> {
+        Ok(())
+    }
 
     /// 当前事务锁定的错误 / Latched error of the current transaction
-    fn constraint_failure(&self) -> Option<String> { None }
+    fn constraint_failure(&self) -> Option<String> {
+        None
+    }
 
     /// 原生约束层级，空值表示无策略 / Native constraint tier, absent without a strategy
-    fn constraint_tier(&self, _solution: &Solution<V>) -> Option<(u8, f64)> { None }
+    fn constraint_tier(&self, _solution: &Solution<V>) -> Option<(u8, f64)> {
+        None
+    }
 
     /// 开始约束事务 / Begin a constraint transaction
     fn begin_constraints(&self) {}
 
     /// 完整步提交后校准并推进约束状态 / Calibrate and advance constraints after a complete step
-    fn commit_constraints(&self) -> Result<()> { Ok(()) }
+    fn commit_constraints(&self) -> Result<()> {
+        Ok(())
+    }
 
     /// 保存独立约束状态 / Save independent constraint state
-    fn save_constraints(&self) -> Result<JsonValue> { Ok(JsonValue::Null) }
+    fn save_constraints(&self) -> Result<JsonValue> {
+        Ok(JsonValue::Null)
+    }
 
     /// 恢复约束状态；无策略时拒绝非空状态 / Restore constraint state, rejecting non-null state without handling
     fn load_constraints(&self, state: &JsonValue) -> Result<()> {
-        if state.is_null() { Ok(()) } else {
-            Err(HeuristicError::InvalidArgument("约束状态能力不匹配 / Constraint state capability mismatch".into()))
+        if state.is_null() {
+            Ok(())
+        } else {
+            Err(HeuristicError::InvalidArgument(
+                "约束状态能力不匹配 / Constraint state capability mismatch".into(),
+            ))
         }
     }
 
     /// 完整个体的确定性比较，不覆盖业务目标 / Deterministic complete-individual comparison without replacing objectives
-    fn compare_individuals(&self, lhs: &Individual<O, V>, rhs: &Individual<O, V>) -> std::cmp::Ordering {
-        if let (Some(a), Some(b)) = (self.constraint_tier(&lhs.solution), self.constraint_tier(&rhs.solution)) {
+    fn compare_individuals(
+        &self,
+        lhs: &Individual<O, V>,
+        rhs: &Individual<O, V>,
+    ) -> std::cmp::Ordering {
+        if let (Some(a), Some(b)) = (
+            self.constraint_tier(&lhs.solution),
+            self.constraint_tier(&rhs.solution),
+        ) {
             let compared = a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1));
-            if compared != std::cmp::Ordering::Equal { return compared; }
+            if compared != std::cmp::Ordering::Equal {
+                return compared;
+            }
         }
-        match (self.dominates(&lhs.fitness, &rhs.fitness), self.dominates(&rhs.fitness, &lhs.fitness)) {
+        match (
+            self.dominates(&lhs.fitness, &rhs.fitness),
+            self.dominates(&rhs.fitness, &lhs.fitness),
+        ) {
             (true, false) => std::cmp::Ordering::Less,
             (false, true) => std::cmp::Ordering::Greater,
             _ => std::cmp::Ordering::Equal,
@@ -206,14 +258,17 @@ where
     fn rank_indices(&self, entries: &[Individual<O, V>]) -> Vec<usize> {
         if self.stochastic_constraints() {
             let solutions: Vec<_> = entries.iter().map(|entry| entry.solution.clone()).collect();
-            let objective = |a: usize, b: usize| {
-                match (self.dominates(&entries[a].fitness, &entries[b].fitness), self.dominates(&entries[b].fitness, &entries[a].fitness)) {
-                    (true, false) => std::cmp::Ordering::Less,
-                    (false, true) => std::cmp::Ordering::Greater,
-                    _ => std::cmp::Ordering::Equal,
-                }
+            let objective = |a: usize, b: usize| match (
+                self.dominates(&entries[a].fitness, &entries[b].fitness),
+                self.dominates(&entries[b].fitness, &entries[a].fitness),
+            ) {
+                (true, false) => std::cmp::Ordering::Less,
+                (false, true) => std::cmp::Ordering::Greater,
+                _ => std::cmp::Ordering::Equal,
             };
-            if let Some(indices) = self.rank_constraints(&solutions, &objective) { return indices; }
+            if let Some(indices) = self.rank_constraints(&solutions, &objective) {
+                return indices;
+            }
         }
         let mut indices: Vec<usize> = (0..entries.len()).collect();
         indices.sort_by(|&a, &b| self.compare_individuals(&entries[a], &entries[b]));
@@ -225,45 +280,65 @@ where
         &self,
         _solutions: &[Solution<V>],
         _objective: &dyn Fn(usize, usize) -> std::cmp::Ordering,
-    ) -> Option<Vec<usize>> { None }
+    ) -> Option<Vec<usize>> {
+        None
+    }
 
     /// 是否提供业务归一化最小化坐标，不从原目标隐式推导 / Whether normalized minimization coordinates are provided, never inferred from raw objectives
-    fn has_objective_coordinates(&self) -> bool { false }
+    fn has_objective_coordinates(&self) -> bool {
+        false
+    }
 
     /// 信用计算坐标；最大化须显式取反，不能替换原目标或调用目标评估 / Credit coordinates; explicitly negate maximization, without replacing or evaluating objectives
     fn objective_coordinates(&self, _objective: &O) -> Result<Vec<f64>> {
-        Err(HeuristicError::InvalidArgument("缺少显式目标坐标 / Missing explicit objective coordinates".into()))
+        Err(HeuristicError::InvalidArgument(
+            "缺少显式目标坐标 / Missing explicit objective coordinates".into(),
+        ))
     }
 
     /// 校验坐标数值；跨候选的维度一致性由使用者校验 / Validate coordinate values; consumers validate dimensions across candidates
     fn checked_objective_coordinates(&self, objective: &O) -> Result<Vec<f64>> {
         if !self.has_objective_coordinates() || !self.valid_objective(objective) {
-            return Err(HeuristicError::InvalidArgument("目标坐标不可用 / Objective coordinates unavailable".into()));
+            return Err(HeuristicError::InvalidArgument(
+                "目标坐标不可用 / Objective coordinates unavailable".into(),
+            ));
         }
         let coordinates = self.objective_coordinates(objective)?;
-        if coordinates.is_empty() || coordinates.iter().any(|value| !value.is_finite())
-            || !self.multi_objective() && coordinates.len() != 1 {
-            return Err(HeuristicError::InvalidArgument("目标坐标维度或数值无效 / Invalid objective coordinate dimensions or values".into()));
+        if coordinates.is_empty()
+            || coordinates.iter().any(|value| !value.is_finite())
+            || !self.multi_objective() && coordinates.len() != 1
+        {
+            return Err(HeuristicError::InvalidArgument(
+                "目标坐标维度或数值无效 / Invalid objective coordinate dimensions or values".into(),
+            ));
         }
         Ok(coordinates)
     }
 
     /// 是否提供有限非负的归一化违约度 / Whether finite nonnegative normalized constraint violation is provided
-    fn has_constraint_violation(&self) -> bool { false }
+    fn has_constraint_violation(&self) -> bool {
+        false
+    }
 
     /// 业务违约度，不调用完整目标，也不作为真实可行性证明 / Domain violation, neither evaluating the full objective nor proving feasibility
     fn constraint_violation(&self, _solution: &Solution<V>) -> Result<f64> {
-        Err(HeuristicError::InvalidArgument("缺少违约度回调 / Missing constraint violation callback".into()))
+        Err(HeuristicError::InvalidArgument(
+            "缺少违约度回调 / Missing constraint violation callback".into(),
+        ))
     }
 
     /// 校验违约度，保留业务回调错误 / Validate violation while preserving domain callback errors
     fn checked_constraint_violation(&self, solution: &Solution<V>) -> Result<f64> {
         if !self.has_constraint_violation() || !self.valid_solution(solution) {
-            return Err(HeuristicError::InvalidArgument("违约度回调不可用或解无效 / Violation unavailable or invalid solution".into()));
+            return Err(HeuristicError::InvalidArgument(
+                "违约度回调不可用或解无效 / Violation unavailable or invalid solution".into(),
+            ));
         }
         let violation = self.constraint_violation(solution)?;
         if !violation.is_finite() || violation < 0.0 {
-            return Err(HeuristicError::InvalidArgument("违约度必须有限且非负 / Violation must be finite and nonnegative".into()));
+            return Err(HeuristicError::InvalidArgument(
+                "违约度必须有限且非负 / Violation must be finite and nonnegative".into(),
+            ));
         }
         Ok(violation)
     }
@@ -294,30 +369,51 @@ where
 
     /// 保存回调状态，不包含可丢弃缓存 / Save callback state excluding disposable caches
     fn save_state(&self) -> Result<JsonValue> {
-        if self.stateless() { Ok(JsonValue::Null) } else {
-            Err(HeuristicError::InvalidArgument("problem state is not recoverable / 问题状态不可恢复".into()))
+        if self.stateless() {
+            Ok(JsonValue::Null)
+        } else {
+            Err(HeuristicError::InvalidArgument(
+                "problem state is not recoverable / 问题状态不可恢复".into(),
+            ))
         }
     }
 
     /// 恢复回调状态 / Restore callback state
     fn load_state(&mut self, state: &JsonValue) -> Result<()> {
-        if self.stateless() && state.is_null() { Ok(()) } else {
-            Err(HeuristicError::InvalidArgument("problem state is not recoverable / 问题状态不可恢复".into()))
+        if self.stateless() && state.is_null() {
+            Ok(())
+        } else {
+            Err(HeuristicError::InvalidArgument(
+                "problem state is not recoverable / 问题状态不可恢复".into(),
+            ))
         }
     }
 
     /// 统一计费评估，预算拒绝与无效候选分开表达 / Meter evaluations, separating denial from invalid candidates
-    fn evaluate(&self, solution: Solution<V>, slice: &SearchSlice) -> Result<SearchEvaluationResult<O, V>> {
+    fn evaluate(
+        &self,
+        solution: Solution<V>,
+        slice: &SearchSlice,
+    ) -> Result<SearchEvaluationResult<O, V>> {
         if !slice.acquire_shared() {
-            return Ok(SearchEvaluationResult { admitted: false, candidate: None });
+            return Ok(SearchEvaluationResult {
+                admitted: false,
+                candidate: None,
+            });
         }
         let candidate = if self.valid_solution(&solution) && self.admissible(&solution) {
             self.observe_constraints(&solution)?;
             slice.global().objective_called();
-            self.objective(&solution).filter(|objective| self.valid_objective(objective))
+            self.objective(&solution)
+                .filter(|objective| self.valid_objective(objective))
                 .map(|objective| Individual::new(solution, objective))
-        } else { None };
-        Ok(SearchEvaluationResult { admitted: true, candidate })
+        } else {
+            None
+        };
+        Ok(SearchEvaluationResult {
+            admitted: true,
+            candidate,
+        })
     }
 }
 
@@ -380,7 +476,10 @@ where
 #[serde(rename_all = "camelCase")]
 pub struct SearchSessionSnapshot {
     /// 协议版本 / Protocol version
-    #[serde(default = "default_version", skip_serializing_if = "is_default_version")]
+    #[serde(
+        default = "default_version",
+        skip_serializing_if = "is_default_version"
+    )]
     pub version: u32,
     /// 是否已初始化 / Whether initialized
     pub initialized: bool,
@@ -462,13 +561,13 @@ where
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::heuristic::model::VariableModel;
+    use crate::heuristic::session::SearchBudget;
+    use crate::heuristic::session::adapters::ProblemModel;
+    use ospf_rust_core::variable::new_standalone_id;
     use std::cell::Cell;
     use std::sync::Arc;
-    use crate::heuristic::model::VariableModel;
-    use crate::heuristic::session::adapters::ProblemModel;
-    use crate::heuristic::session::SearchBudget;
-    use ospf_rust_core::variable::new_standalone_id;
-    use super::*;
 
     struct Domain {
         x: VariableId,
@@ -482,31 +581,61 @@ mod tests {
 
     impl Default for Domain {
         fn default() -> Self {
-            Self { x: new_standalone_id(), feasible: false, admission: None, coordinates: None,
-                violation: None, violation_failed: false, calls: Cell::new(0) }
+            Self {
+                x: new_standalone_id(),
+                feasible: false,
+                admission: None,
+                coordinates: None,
+                violation: None,
+                violation_failed: false,
+                calls: Cell::new(0),
+            }
         }
     }
 
     impl SearchProblem<f64, f64> for Domain {
-        fn id(&self) -> &str { "domain" }
-        fn fingerprint(&self) -> &str { "domain:1" }
-        fn variable_order(&self) -> Vec<VariableId> { vec![self.x] }
-        fn initial_solutions(&self, _: usize) -> Vec<Solution<f64>> { Vec::new() }
+        fn id(&self) -> &str {
+            "domain"
+        }
+        fn fingerprint(&self) -> &str {
+            "domain:1"
+        }
+        fn variable_order(&self) -> Vec<VariableId> {
+            vec![self.x]
+        }
+        fn initial_solutions(&self, _: usize) -> Vec<Solution<f64>> {
+            Vec::new()
+        }
         fn objective(&self, solution: &Solution<f64>) -> Option<f64> {
             self.calls.set(self.calls.get() + 1);
             solution.get(&self.x).copied()
         }
-        fn dominates(&self, lhs: &f64, rhs: &f64) -> bool { lhs > rhs }
-        fn feasible(&self, _: &Solution<f64>) -> bool { self.feasible }
-        fn admissible(&self, solution: &Solution<f64>) -> bool { self.admission.unwrap_or_else(|| self.feasible(solution)) }
-        fn has_objective_coordinates(&self) -> bool { self.coordinates.is_some() }
-        fn objective_coordinates(&self, _: &f64) -> Result<Vec<f64>> {
-            self.coordinates.clone().ok_or_else(|| HeuristicError::InvalidArgument("no projection".into()))
+        fn dominates(&self, lhs: &f64, rhs: &f64) -> bool {
+            lhs > rhs
         }
-        fn has_constraint_violation(&self) -> bool { self.violation.is_some() || self.violation_failed }
+        fn feasible(&self, _: &Solution<f64>) -> bool {
+            self.feasible
+        }
+        fn admissible(&self, solution: &Solution<f64>) -> bool {
+            self.admission.unwrap_or_else(|| self.feasible(solution))
+        }
+        fn has_objective_coordinates(&self) -> bool {
+            self.coordinates.is_some()
+        }
+        fn objective_coordinates(&self, _: &f64) -> Result<Vec<f64>> {
+            self.coordinates
+                .clone()
+                .ok_or_else(|| HeuristicError::InvalidArgument("no projection".into()))
+        }
+        fn has_constraint_violation(&self) -> bool {
+            self.violation.is_some() || self.violation_failed
+        }
         fn constraint_violation(&self, _: &Solution<f64>) -> Result<f64> {
-            if self.violation_failed { return Err(HeuristicError::Model("domain violation failure".into())); }
-            self.violation.ok_or_else(|| HeuristicError::InvalidArgument("no violation".into()))
+            if self.violation_failed {
+                return Err(HeuristicError::Model("domain violation failure".into()));
+            }
+            self.violation
+                .ok_or_else(|| HeuristicError::InvalidArgument("no violation".into()))
         }
     }
 
@@ -516,10 +645,30 @@ mod tests {
         let budget = Arc::new(SearchBudget::new(3));
         let slice = SearchSlice::new(budget.clone(), 3, 1);
         let solution = Solution::from([(domain.x, 4.0)]);
-        assert!(domain.evaluate(solution.clone(), &slice).unwrap().candidate.is_none());
+        assert!(
+            domain
+                .evaluate(solution.clone(), &slice)
+                .unwrap()
+                .candidate
+                .is_none()
+        );
         domain.feasible = true;
-        assert!(domain.evaluate(Solution::new(), &slice).unwrap().candidate.is_none());
-        assert_eq!(domain.evaluate(solution.clone(), &slice).unwrap().candidate.unwrap().fitness, 4.0);
+        assert!(
+            domain
+                .evaluate(Solution::new(), &slice)
+                .unwrap()
+                .candidate
+                .is_none()
+        );
+        assert_eq!(
+            domain
+                .evaluate(solution.clone(), &slice)
+                .unwrap()
+                .candidate
+                .unwrap()
+                .fitness,
+            4.0
+        );
         assert!(!domain.evaluate(solution, &slice).unwrap().admitted);
         assert_eq!(budget.used(), 3);
         assert_eq!(budget.objective_calls(), 1);
@@ -528,25 +677,52 @@ mod tests {
 
     #[test]
     fn explicit_search_domain_preserves_objective_and_does_not_prove_feasibility() {
-        let domain = Domain { admission: Some(true), violation: Some(0.0), ..Domain::default() };
+        let domain = Domain {
+            admission: Some(true),
+            violation: Some(0.0),
+            ..Domain::default()
+        };
         let solution = Solution::from([(domain.x, 7.0)]);
         let slice = SearchSlice::new(Arc::new(SearchBudget::new(1)), 1, 1);
-        let candidate = domain.evaluate(solution.clone(), &slice).unwrap().candidate.unwrap();
+        let candidate = domain
+            .evaluate(solution.clone(), &slice)
+            .unwrap()
+            .candidate
+            .unwrap();
         assert_eq!(candidate.fitness, 7.0);
         assert_eq!(domain.checked_constraint_violation(&solution).unwrap(), 0.0);
         assert!(!domain.feasible(&solution));
-        assert_eq!(ProblemModel::new(&domain).constraint_satisfied(&solution), Some(true));
-        assert_eq!(ProblemModel::new(&domain).constraint_satisfied(&Solution::new()), Some(false));
+        assert_eq!(
+            ProblemModel::new(&domain).constraint_satisfied(&solution),
+            Some(true)
+        );
+        assert_eq!(
+            ProblemModel::new(&domain).constraint_satisfied(&Solution::new()),
+            Some(false)
+        );
     }
 
     #[test]
     fn forbidden_domain_wins_even_when_strictly_feasible() {
-        let domain = Domain { feasible: true, admission: Some(false), ..Domain::default() };
+        let domain = Domain {
+            feasible: true,
+            admission: Some(false),
+            ..Domain::default()
+        };
         let solution = Solution::from([(domain.x, 1.0)]);
         let budget = Arc::new(SearchBudget::new(1));
         let slice = SearchSlice::new(budget.clone(), 1, 1);
-        assert!(domain.evaluate(solution.clone(), &slice).unwrap().candidate.is_none());
-        assert_eq!(ProblemModel::new(&domain).constraint_satisfied(&solution), Some(false));
+        assert!(
+            domain
+                .evaluate(solution.clone(), &slice)
+                .unwrap()
+                .candidate
+                .is_none()
+        );
+        assert_eq!(
+            ProblemModel::new(&domain).constraint_satisfied(&solution),
+            Some(false)
+        );
         assert_eq!(budget.used(), 1);
         assert_eq!(budget.objective_calls(), 0);
     }
@@ -561,7 +737,10 @@ mod tests {
             assert!(domain.checked_objective_coordinates(&10.0).is_err());
         }
         domain.coordinates = Some(vec![-0.1]);
-        assert_eq!(domain.checked_objective_coordinates(&10.0).unwrap(), vec![-0.1]);
+        assert_eq!(
+            domain.checked_objective_coordinates(&10.0).unwrap(),
+            vec![-0.1]
+        );
         assert_eq!(domain.calls.get(), 0);
     }
 
@@ -576,9 +755,19 @@ mod tests {
         }
         domain.violation = Some(0.5);
         assert_eq!(domain.checked_constraint_violation(&solution).unwrap(), 0.5);
-        assert!(domain.checked_constraint_violation(&Solution::new()).is_err());
+        assert!(
+            domain
+                .checked_constraint_violation(&Solution::new())
+                .is_err()
+        );
         domain.violation_failed = true;
-        assert!(domain.checked_constraint_violation(&solution).unwrap_err().to_string().contains("domain violation failure"));
+        assert!(
+            domain
+                .checked_constraint_violation(&solution)
+                .unwrap_err()
+                .to_string()
+                .contains("domain violation failure")
+        );
         assert_eq!(domain.calls.get(), 0);
     }
 

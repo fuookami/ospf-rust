@@ -1,18 +1,26 @@
 //! 路线标签与共享路径内核的适配，不另建搜索循环。 / Route-label adapter to the shared path kernel, without another traversal loop.
 
-use std::cmp::Ordering;
 use crate::domain::path::{PathLabel, PathPolicy, PathTrace};
 use crate::error::Result;
 use crate::infrastructure::{NetworkArc, NetworkArcId, NetworkGraph, NetworkNode, NetworkNodeId};
+use std::cmp::Ordering;
 
-pub(super) fn node_id(index: usize) -> NetworkNodeId { format!("pricing-node:{index}").into() }
+pub(super) fn node_id(index: usize) -> NetworkNodeId {
+    format!("pricing-node:{index}").into()
+}
 
 pub(super) fn graph(
     node_count: usize,
     arcs: impl Iterator<Item = (NetworkArcId, usize, usize)>,
 ) -> Result<NetworkGraph<usize, usize>> {
-    NetworkGraph::new((0..node_count).map(|index| NetworkNode::new(node_id(index), index)).collect(),
-        arcs.enumerate().map(|(index, (id, from, to))| NetworkArc::new(id, node_id(from), node_id(to), index)).collect())
+    NetworkGraph::new(
+        (0..node_count)
+            .map(|index| NetworkNode::new(node_id(index), index))
+            .collect(),
+        arcs.enumerate()
+            .map(|(index, (id, from, to))| NetworkArc::new(id, node_id(from), node_id(to), index))
+            .collect(),
+    )
 }
 
 pub(super) trait PricingLabel: Clone {
@@ -33,7 +41,8 @@ pub(super) struct PricingPathPolicy<L, E, F, D, C> {
     pub compare: C,
 }
 
-impl<L, R, E, F, D, C> PathPolicy<usize, usize, PricingPathState<L, R>> for PricingPathPolicy<L, E, F, D, C>
+impl<L, R, E, F, D, C> PathPolicy<usize, usize, PricingPathState<L, R>>
+    for PricingPathPolicy<L, E, F, D, C>
 where
     L: PricingLabel,
     E: Fn(usize, &L, usize, usize) -> Result<Option<L>>,
@@ -42,7 +51,10 @@ where
     C: Fn(&L, &R, &L, &R) -> Ordering,
 {
     fn start(&self, _: &NetworkNode<usize>) -> Result<Option<PricingPathState<L, R>>> {
-        Ok(Some(PricingPathState { label: self.root.clone(), route: None }))
+        Ok(Some(PricingPathState {
+            label: self.root.clone(),
+            route: None,
+        }))
     }
 
     fn extend(
@@ -64,21 +76,43 @@ where
         self.transition(index, &label.state, arc, destination)
     }
 
-    fn finish(&self, trace: &PathTrace<'_, usize, usize, PricingPathState<L, R>>) -> Result<Option<PricingPathState<L, R>>> {
+    fn finish(
+        &self,
+        trace: &PathTrace<'_, usize, usize, PricingPathState<L, R>>,
+    ) -> Result<Option<PricingPathState<L, R>>> {
         // 独立回溯使用局部连续链，公开支配回调仍看到搜索池的真实前驱索引。
         // Independent backtracking uses a local contiguous chain; public dominance sees actual pool predecessors.
-        let labels: Vec<_> = trace.states.iter().enumerate().map(|(index, state)| {
-            let mut label = state.label.clone();
-            label.set_predecessor(index.checked_sub(1), index.checked_sub(1).map(|arc| trace.arcs[arc].payload));
-            label
-        }).collect();
-        Ok((self.finish)(&labels)?.map(|(label, route)| PricingPathState { label, route: Some(route) }))
+        let labels: Vec<_> = trace
+            .states
+            .iter()
+            .enumerate()
+            .map(|(index, state)| {
+                let mut label = state.label.clone();
+                label.set_predecessor(
+                    index.checked_sub(1),
+                    index.checked_sub(1).map(|arc| trace.arcs[arc].payload),
+                );
+                label
+            })
+            .collect();
+        Ok(
+            (self.finish)(&labels)?.map(|(label, route)| PricingPathState {
+                label,
+                route: Some(route),
+            }),
+        )
     }
 
-    fn has_dominance(&self) -> bool { self.dominates.is_some() }
-    fn dominance_is_exact(&self) -> bool { self.dominates.is_some() }
+    fn has_dominance(&self) -> bool {
+        self.dominates.is_some()
+    }
+    fn dominance_is_exact(&self) -> bool {
+        self.dominates.is_some()
+    }
     fn dominates(&self, left: &PricingPathState<L, R>, right: &PricingPathState<L, R>) -> bool {
-        self.dominates.as_ref().is_some_and(|dominates| dominates(&left.label, &right.label))
+        self.dominates
+            .as_ref()
+            .is_some_and(|dominates| dominates(&left.label, &right.label))
     }
 
     fn compare(&self, left: &PricingPathState<L, R>, right: &PricingPathState<L, R>) -> Ordering {
@@ -100,7 +134,9 @@ where
         arc: &NetworkArc<usize>,
         destination: &NetworkNode<usize>,
     ) -> Result<Option<PricingPathState<L, R>>> {
-        Ok((self.extend)(index, &state.label, arc.payload, destination.payload)?
-            .map(|label| PricingPathState { label, route: None }))
+        Ok(
+            (self.extend)(index, &state.label, arc.payload, destination.payload)?
+                .map(|label| PricingPathState { label, route: None }),
+        )
     }
 }

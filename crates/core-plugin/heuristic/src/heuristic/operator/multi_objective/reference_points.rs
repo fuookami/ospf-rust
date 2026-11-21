@@ -38,12 +38,24 @@ impl ReferencePoints {
             }
             for share in 0..=remaining {
                 current.push(share as f64 / divisions as f64);
-                generate(remaining - share, objectives_left - 1, divisions, current, points);
+                generate(
+                    remaining - share,
+                    objectives_left - 1,
+                    divisions,
+                    current,
+                    points,
+                );
                 current.pop();
             }
         }
 
-        generate(divisions, objective_amount, divisions, &mut current, &mut points);
+        generate(
+            divisions,
+            objective_amount,
+            divisions,
+            &mut current,
+            &mut points,
+        );
         points
     }
 

@@ -23,7 +23,11 @@ where
     /// 用新个体更新档案 / Update the archive with new individuals
     ///
     /// @return 档案最优是否被改善 / Whether the archive best improved
-    fn update(&mut self, model: &dyn ObjectiveModel<O, V>, candidates: Vec<Individual<O, V>>) -> bool;
+    fn update(
+        &mut self,
+        model: &dyn ObjectiveModel<O, V>,
+        candidates: Vec<Individual<O, V>>,
+    ) -> bool;
 
     /// 清空档案 / Clear the archive
     fn clear(&mut self);
@@ -76,7 +80,8 @@ where
     ) -> bool {
         let previous_best = self.entries.first().cloned();
         self.entries.extend(candidates);
-        self.entries.sort_by(|lhs, rhs| compare_individuals(model, lhs, rhs));
+        self.entries
+            .sort_by(|lhs, rhs| compare_individuals(model, lhs, rhs));
         self.entries.truncate(self.amount);
 
         match (previous_best, self.entries.first()) {
@@ -146,8 +151,7 @@ where
             let better = match &self.entry {
                 None => true,
                 Some(current) => {
-                    compare_individuals(model, &candidate, current)
-                        == std::cmp::Ordering::Less
+                    compare_individuals(model, &candidate, current) == std::cmp::Ordering::Less
                 }
             };
             if better {

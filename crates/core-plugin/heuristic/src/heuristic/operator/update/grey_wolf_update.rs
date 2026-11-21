@@ -4,12 +4,12 @@
 //! The best few individuals act as α / β / δ and every wolf is pulled by all leaders; parents are already ordered by
 //! ascending quality, so a prefix is enough.
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::evolution::{LinearSource, ParameterSource};
 use crate::heuristic::operator::unit;
+use ospf_rust_core::model::callback::Solution;
 
 use super::{ParameterSlot, SolutionUpdate, clamp_at, read_values, write_values};
 
@@ -99,8 +99,8 @@ mod tests {
     use crate::heuristic::iteration::Iteration;
     use crate::heuristic::operator::evolution::ConstantSource;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::GreyWolfUpdate;
 
     #[test]

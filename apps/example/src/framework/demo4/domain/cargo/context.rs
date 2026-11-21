@@ -8,7 +8,9 @@ pub struct CargoContext {
 }
 
 impl Default for CargoContext {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl CargoContext {

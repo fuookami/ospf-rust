@@ -196,8 +196,12 @@ fn relation_of(name: &str) -> Result<IntegerRelation> {
         "lessOrEqual" => IntegerRelation::LessOrEqual,
         "greaterOrEqual" => IntegerRelation::GreaterOrEqual,
         "equal" => IntegerRelation::Equal,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "CP model build failed validation: unknown relation `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("CP model build failed validation: unknown relation `{other}`"),
+            ));
+        }
     })
 }
 
@@ -206,8 +210,13 @@ fn domain_text(domain: &IntegerDomain) -> String {
     match domain {
         IntegerDomain::Range { lower, upper } => format!("range[{lower},{upper}]"),
         IntegerDomain::Values(values) => format!(
-            "values[{}]", values.iter().map(|value| value.to_string())
-                .collect::<Vec<_>>().join(",")),
+            "values[{}]",
+            values
+                .iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
     }
 }
 
@@ -228,30 +237,61 @@ fn describe(snapshot: &ConstraintProgrammingSnapshot) -> CpModelBuildReport {
         schema_version: Some(snapshot.identity_schema_version.clone()),
         fingerprint: Some(snapshot.fingerprint.value.clone()),
         variable_count: u32::try_from(snapshot.variables.len()).unwrap_or(u32::MAX),
-        variable_ids: snapshot.variables.iter()
-            .map(|entry| entry.variable.stable_id.0.clone()).collect(),
-        variable_local_ids: snapshot.variables.iter()
-            .map(|entry| local_id_text(&entry.variable)).collect(),
-        variable_domains: snapshot.variables.iter()
-            .map(|entry| domain_text(&entry.domain)).collect(),
+        variable_ids: snapshot
+            .variables
+            .iter()
+            .map(|entry| entry.variable.stable_id.0.clone())
+            .collect(),
+        variable_local_ids: snapshot
+            .variables
+            .iter()
+            .map(|entry| local_id_text(&entry.variable))
+            .collect(),
+        variable_domains: snapshot
+            .variables
+            .iter()
+            .map(|entry| domain_text(&entry.domain))
+            .collect(),
         constraint_count: u32::try_from(snapshot.constraints.len()).unwrap_or(u32::MAX),
-        constraint_ids: snapshot.constraints.iter().map(|entry| entry.id.0.clone()).collect(),
-        constraint_names: snapshot.constraints.iter().map(|entry| entry.name.clone()).collect(),
-        objective_id: snapshot.objective.as_ref().map(|entry| entry.id.clone())
+        constraint_ids: snapshot
+            .constraints
+            .iter()
+            .map(|entry| entry.id.0.clone())
+            .collect(),
+        constraint_names: snapshot
+            .constraints
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect(),
+        objective_id: snapshot
+            .objective
+            .as_ref()
+            .map(|entry| entry.id.clone())
             .unwrap_or_default(),
-        objective_category: snapshot.objective.as_ref().map(|entry|
-            if entry.category.is_minimum() { "minimum".to_owned() } else { "maximum".to_owned() })
+        objective_category: snapshot
+            .objective
+            .as_ref()
+            .map(|entry| {
+                if entry.category.is_minimum() {
+                    "minimum".to_owned()
+                } else {
+                    "maximum".to_owned()
+                }
+            })
             .unwrap_or_default(),
-        groups: snapshot.constraint_groups.iter()
-            .map(|(id, name)| format!("{id}:{name}")).collect(),
+        groups: snapshot
+            .constraint_groups
+            .iter()
+            .map(|(id, name)| format!("{id}:{name}"))
+            .collect(),
         a_new_model_already_has_an_identity: findings.a_new_model_already_has_an_identity,
-        register_variable_refuses_two_kinds_of_duplicate:
-            findings.register_variable_refuses_two_kinds_of_duplicate,
-        a_new_constraint_names_itself_after_its_id:
-            findings.a_new_constraint_names_itself_after_its_id,
+        register_variable_refuses_two_kinds_of_duplicate: findings
+            .register_variable_refuses_two_kinds_of_duplicate,
+        a_new_constraint_names_itself_after_its_id: findings
+            .a_new_constraint_names_itself_after_its_id,
         set_objective_silently_overwrites: findings.set_objective_silently_overwrites,
-        freeze_rebinds_local_ids_to_canonical_indices:
-            findings.freeze_rebinds_local_ids_to_canonical_indices,
+        freeze_rebinds_local_ids_to_canonical_indices: findings
+            .freeze_rebinds_local_ids_to_canonical_indices,
         the_model_name_is_not_in_the_fingerprint: findings.the_model_name_is_not_in_the_fingerprint,
         a_group_id_may_not_be_rebound: findings.a_group_id_may_not_be_rebound,
         freeze_is_the_reference_integrity_gate: findings.freeze_is_the_reference_integrity_gate,
@@ -265,19 +305,28 @@ fn refused(stage: &str, refusal: String) -> CpModelBuildReport {
         accepted: false,
         refusal: Some(refusal),
         refusal_stage: Some(stage.to_owned()),
-        name: None, namespace: None, schema_version: None, fingerprint: None,
-        variable_count: 0, variable_ids: Vec::new(), variable_local_ids: Vec::new(),
-        variable_domains: Vec::new(), constraint_count: 0, constraint_ids: Vec::new(),
-        constraint_names: Vec::new(), objective_id: String::new(), objective_category: String::new(),
+        name: None,
+        namespace: None,
+        schema_version: None,
+        fingerprint: None,
+        variable_count: 0,
+        variable_ids: Vec::new(),
+        variable_local_ids: Vec::new(),
+        variable_domains: Vec::new(),
+        constraint_count: 0,
+        constraint_ids: Vec::new(),
+        constraint_names: Vec::new(),
+        objective_id: String::new(),
+        objective_category: String::new(),
         groups: Vec::new(),
         a_new_model_already_has_an_identity: findings.a_new_model_already_has_an_identity,
-        register_variable_refuses_two_kinds_of_duplicate:
-            findings.register_variable_refuses_two_kinds_of_duplicate,
-        a_new_constraint_names_itself_after_its_id:
-            findings.a_new_constraint_names_itself_after_its_id,
+        register_variable_refuses_two_kinds_of_duplicate: findings
+            .register_variable_refuses_two_kinds_of_duplicate,
+        a_new_constraint_names_itself_after_its_id: findings
+            .a_new_constraint_names_itself_after_its_id,
         set_objective_silently_overwrites: findings.set_objective_silently_overwrites,
-        freeze_rebinds_local_ids_to_canonical_indices:
-            findings.freeze_rebinds_local_ids_to_canonical_indices,
+        freeze_rebinds_local_ids_to_canonical_indices: findings
+            .freeze_rebinds_local_ids_to_canonical_indices,
         the_model_name_is_not_in_the_fingerprint: findings.the_model_name_is_not_in_the_fingerprint,
         a_group_id_may_not_be_rebound: findings.a_group_id_may_not_be_rebound,
         freeze_is_the_reference_integrity_gate: findings.freeze_is_the_reference_integrity_gate,
@@ -288,22 +337,45 @@ fn refused(stage: &str, refusal: String) -> CpModelBuildReport {
 /// Walk the CP model builder probe: bad input is an error, a refused model is a verdict.
 pub fn verify_cp_model_build(request: &CpModelBuildRequest) -> Result<CpModelBuildReport> {
     if request.variables.len() > 16 || request.constraints.len() > 16 || request.groups.len() > 16 {
-        return Err(BridgeError::new("InvalidInput",
-            "CP model build failed validation: at most 16 entries are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "CP model build failed validation: at most 16 entries are accepted",
+        ));
     }
-    if request.variables.iter().any(|spec| spec.id.trim().is_empty()) {
-        return Err(BridgeError::new("InvalidInput",
-            "CP model build failed validation: stable variable IDs must not be blank"));
+    if request
+        .variables
+        .iter()
+        .any(|spec| spec.id.trim().is_empty())
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "CP model build failed validation: stable variable IDs must not be blank",
+        ));
     }
-    if request.constraints.iter().any(|spec| spec.id.trim().is_empty()) {
-        return Err(BridgeError::new("InvalidInput",
-            "CP model build failed validation: stable constraint IDs must not be blank"));
+    if request
+        .constraints
+        .iter()
+        .any(|spec| spec.id.trim().is_empty())
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "CP model build failed validation: stable constraint IDs must not be blank",
+        ));
     }
     let mut model = ConstraintProgrammingModel::new(
-        request.name.clone().unwrap_or_else(|| "cp-model-build".to_owned()));
+        request
+            .name
+            .clone()
+            .unwrap_or_else(|| "cp-model-build".to_owned()),
+    );
     if let Some(namespace) = &request.namespace {
-        model = model.with_identity_metadata(namespace.clone(),
-            request.schema_version.clone().unwrap_or_else(|| "1.0".to_owned()));
+        model = model.with_identity_metadata(
+            namespace.clone(),
+            request
+                .schema_version
+                .clone()
+                .unwrap_or_else(|| "1.0".to_owned()),
+        );
     } else if let Some(schema_version) = &request.schema_version {
         model = model.with_identity_metadata("model-local".to_owned(), schema_version.clone());
     }
@@ -313,8 +385,14 @@ pub fn verify_cp_model_build(request: &CpModelBuildRequest) -> Result<CpModelBui
     for spec in &request.variables {
         let variable = match spec.share_local_id_with.as_deref() {
             Some(shared) => {
-                let base = variables.get(shared).ok_or_else(|| BridgeError::new("InvalidInput",
-                    &format!("CP model build failed validation: no variable `{shared}` to share")))?;
+                let base = variables.get(shared).ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        &format!(
+                            "CP model build failed validation: no variable `{shared}` to share"
+                        ),
+                    )
+                })?;
                 IntegerVariable::with_ids(base.id.clone(), spec.id.clone())
             }
             None => IntegerVariable::new(spec.id.clone()),
@@ -337,7 +415,9 @@ pub fn verify_cp_model_build(request: &CpModelBuildRequest) -> Result<CpModelBui
     // 约束：只引用已注册变量；引用不存在的变量留到 `freeze` 去拒（量"插入不查引用"）。
     for spec in &request.constraints {
         let variable = match spec.variable.as_deref() {
-            Some(id) => variables.get(id).cloned()
+            Some(id) => variables
+                .get(id)
+                .cloned()
                 .unwrap_or_else(|| IntegerVariable::new(id.to_owned())),
             None => IntegerVariable::new(spec.id.clone()),
         };
@@ -345,9 +425,14 @@ pub fn verify_cp_model_build(request: &CpModelBuildRequest) -> Result<CpModelBui
             Ok(relation) => relation,
             Err(error) => return Err(error),
         };
-        let mut definition = ConstraintDefinition::new(spec.id.clone(),
-            ConstraintProgrammingConstraint::integer(IntegerExpression::variable(variable),
-                relation, spec.rhs.unwrap_or(0)));
+        let mut definition = ConstraintDefinition::new(
+            spec.id.clone(),
+            ConstraintProgrammingConstraint::integer(
+                IntegerExpression::variable(variable),
+                relation,
+                spec.rhs.unwrap_or(0),
+            ),
+        );
         if let Some(group) = &spec.group {
             definition = definition.with_group(group.clone());
         }
@@ -373,19 +458,40 @@ pub fn verify_cp_model_build(request: &CpModelBuildRequest) -> Result<CpModelBui
         // 目标必须引用**已注册**的那个变量实例（同一稳定 ID 换个本地 ID 会被 `freeze` 拒）。
         // The objective must reference the **registered** instance; the same stable ID under a fresh local ID is
         // refused by `freeze`.
-        let id = request.objective_variable.clone().or_else(|| request.variables.first()
-            .map(|spec| spec.id.clone())).unwrap_or_else(|| "x".to_owned());
-        let variable = variables.get(&id).cloned()
+        let id = request
+            .objective_variable
+            .clone()
+            .or_else(|| request.variables.first().map(|spec| spec.id.clone()))
+            .unwrap_or_else(|| "x".to_owned());
+        let variable = variables
+            .get(&id)
+            .cloned()
             .unwrap_or_else(|| IntegerVariable::new(id.clone()));
         let expression = IntegerExpression::variable(variable);
         let id = request.objective_id.clone().unwrap_or_default();
         let objective = match direction.as_str() {
-            "maximize" => if id.is_empty() { IntegerObjective::maximize(expression) }
-                else { IntegerObjective::maximize_with_id(id, expression) },
-            "minimize" => if id.is_empty() { IntegerObjective::minimize(expression) }
-                else { IntegerObjective::minimize_with_id(id, expression) },
-            other => return Err(BridgeError::new("InvalidInput", &format!(
-                "CP model build failed validation: unknown objective direction `{other}`"))),
+            "maximize" => {
+                if id.is_empty() {
+                    IntegerObjective::maximize(expression)
+                } else {
+                    IntegerObjective::maximize_with_id(id, expression)
+                }
+            }
+            "minimize" => {
+                if id.is_empty() {
+                    IntegerObjective::minimize(expression)
+                } else {
+                    IntegerObjective::minimize_with_id(id, expression)
+                }
+            }
+            other => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    &format!(
+                        "CP model build failed validation: unknown objective direction `{other}`"
+                    ),
+                ));
+            }
         };
         model.set_objective(objective);
         if request.clear_objective {
@@ -415,11 +521,19 @@ struct Findings {
 fn minimal_model() -> (ConstraintProgrammingModel, IntegerVariable) {
     let x = IntegerVariable::new("x");
     let mut model = ConstraintProgrammingModel::new("probe");
-    model.register_variable(x.clone(), IntegerDomain::range(0, 4).expect("domain"))
+    model
+        .register_variable(x.clone(), IntegerDomain::range(0, 4).expect("domain"))
         .expect("variable");
-    model.add_constraint(ConstraintDefinition::new("capacity",
-        ConstraintProgrammingConstraint::integer(IntegerExpression::variable(x.clone()),
-            IntegerRelation::LessOrEqual, 4))).expect("constraint");
+    model
+        .add_constraint(ConstraintDefinition::new(
+            "capacity",
+            ConstraintProgrammingConstraint::integer(
+                IntegerExpression::variable(x.clone()),
+                IntegerRelation::LessOrEqual,
+                4,
+            ),
+        ))
+        .expect("constraint");
     (model, x)
 }
 
@@ -431,42 +545,63 @@ fn canonical_findings() -> Findings {
         let empty = ConstraintProgrammingModel::new("empty");
         let frozen = empty.freeze().is_ok();
         let blank = ConstraintProgrammingModel::new("blank")
-            .with_identity_metadata("  ", "1.0").freeze().is_err();
+            .with_identity_metadata("  ", "1.0")
+            .freeze()
+            .is_err();
         let blank_schema = ConstraintProgrammingModel::new("blank-schema")
-            .with_identity_metadata("model-local", "  ").freeze().is_err();
+            .with_identity_metadata("model-local", "  ")
+            .freeze()
+            .is_err();
         frozen && blank && blank_schema
     };
     // 2) 两道去重。 / Two kinds of duplicate.
     let register_variable_refuses_two_kinds_of_duplicate = {
         let mut model = ConstraintProgrammingModel::new("dedupe");
         let first = IntegerVariable::new("x");
-        model.register_variable(first.clone(), IntegerDomain::range(0, 4).expect("domain"))
+        model
+            .register_variable(first.clone(), IntegerDomain::range(0, 4).expect("domain"))
             .expect("first");
-        let duplicate_stable = model.register_variable(IntegerVariable::new("x"),
-            IntegerDomain::range(0, 4).expect("domain"));
+        let duplicate_stable = model.register_variable(
+            IntegerVariable::new("x"),
+            IntegerDomain::range(0, 4).expect("domain"),
+        );
         // 同一本地 ID、不同稳定 ID。 / Same local ID, different stable ID.
         let duplicate_local = model.register_variable(
             IntegerVariable::with_ids(first.id.clone(), "y"),
-            IntegerDomain::range(0, 4).expect("domain"));
-        duplicate_stable.is_err_and(|error| error.to_string().contains("duplicate stable variable ID"))
-            && duplicate_local.is_err_and(|error| error.to_string().contains("duplicate local variable ID"))
+            IntegerDomain::range(0, 4).expect("domain"),
+        );
+        duplicate_stable
+            .is_err_and(|error| error.to_string().contains("duplicate stable variable ID"))
+            && duplicate_local
+                .is_err_and(|error| error.to_string().contains("duplicate local variable ID"))
     };
     // 3) `ConstraintDefinition::new` 用 id 预填 name。 / `new` prefills the name with the ID.
     let a_new_constraint_names_itself_after_its_id = {
-        let definition = ConstraintDefinition::new("capacity",
+        let definition = ConstraintDefinition::new(
+            "capacity",
             ConstraintProgrammingConstraint::integer(
                 IntegerExpression::variable(IntegerVariable::new("x")),
-                IntegerRelation::LessOrEqual, 4));
+                IntegerRelation::LessOrEqual,
+                4,
+            ),
+        );
         definition.name == "capacity" && definition.name == definition.id.0
     };
     // 4) `set_objective` 静默覆盖。 / `set_objective` silently overwrites.
     let set_objective_silently_overwrites = {
         let (mut model, x) = minimal_model();
-        model.set_objective(IntegerObjective::maximize_with_id("first",
-            IntegerExpression::variable(x.clone())));
-        model.set_objective(IntegerObjective::minimize_with_id("second",
-            IntegerExpression::variable(x)));
-        let last_wins = model.freeze().expect("snapshot").objective
+        model.set_objective(IntegerObjective::maximize_with_id(
+            "first",
+            IntegerExpression::variable(x.clone()),
+        ));
+        model.set_objective(IntegerObjective::minimize_with_id(
+            "second",
+            IntegerExpression::variable(x),
+        ));
+        let last_wins = model
+            .freeze()
+            .expect("snapshot")
+            .objective
             .is_some_and(|objective| objective.id == "second" && objective.category.is_minimum());
         let mut cleared = model;
         cleared.clear_objective();
@@ -479,19 +614,35 @@ fn canonical_findings() -> Findings {
         // Register in reverse order and see whether the local IDs become `0:0`, `1:0` in stable-ID order.
         let mut model = ConstraintProgrammingModel::new("rebind");
         for id in ["b", "a"] {
-            model.register_variable(IntegerVariable::new(id),
-                IntegerDomain::range(0, 4).expect("domain")).expect("variable");
+            model
+                .register_variable(
+                    IntegerVariable::new(id),
+                    IntegerDomain::range(0, 4).expect("domain"),
+                )
+                .expect("variable");
         }
         let snapshot = model.freeze().expect("snapshot");
-        snapshot.variables.iter().map(|entry| entry.variable.stable_id.0.clone())
-            .collect::<Vec<_>>() == vec!["a".to_owned(), "b".to_owned()]
-            && snapshot.variables.iter().map(|entry| local_id_text(&entry.variable))
-                .collect::<Vec<_>>() == vec!["0:0".to_owned(), "1:0".to_owned()]
+        snapshot
+            .variables
+            .iter()
+            .map(|entry| entry.variable.stable_id.0.clone())
+            .collect::<Vec<_>>()
+            == vec!["a".to_owned(), "b".to_owned()]
+            && snapshot
+                .variables
+                .iter()
+                .map(|entry| local_id_text(&entry.variable))
+                .collect::<Vec<_>>()
+                == vec!["0:0".to_owned(), "1:0".to_owned()]
     };
     // 6) 模型名不进指纹。 / The model name is not in the fingerprint.
     let the_model_name_is_not_in_the_fingerprint = {
-        let left = ConstraintProgrammingModel::new("alpha").freeze().expect("snapshot");
-        let right = ConstraintProgrammingModel::new("beta").freeze().expect("snapshot");
+        let left = ConstraintProgrammingModel::new("alpha")
+            .freeze()
+            .expect("snapshot");
+        let right = ConstraintProgrammingModel::new("beta")
+            .freeze()
+            .expect("snapshot");
         // 名字确实不同，但指纹相同。 / The names differ; the fingerprints do not.
         left.name != right.name && left.fingerprint == right.fingerprint
     };
@@ -511,19 +662,27 @@ fn canonical_findings() -> Findings {
         // Insertion does not check references: `add_constraint` accepts a constraint on an unregistered variable.
         let ghost = IntegerVariable::new("ghost");
         let mut dangling = ConstraintProgrammingModel::new("dangling");
-        dangling.add_constraint(ConstraintDefinition::new("dangling",
-            ConstraintProgrammingConstraint::integer(
-                IntegerExpression::variable(ghost.clone()),
-                IntegerRelation::LessOrEqual, 1))).expect("insertion accepts it");
+        dangling
+            .add_constraint(ConstraintDefinition::new(
+                "dangling",
+                ConstraintProgrammingConstraint::integer(
+                    IntegerExpression::variable(ghost.clone()),
+                    IntegerRelation::LessOrEqual,
+                    1,
+                ),
+            ))
+            .expect("insertion accepts it");
         let constraint_refused = dangling.freeze().is_err();
         let (mut objective, _) = minimal_model();
-        objective.set_objective(IntegerObjective::maximize(
-            IntegerExpression::variable(IntegerVariable::new("ghost"))));
+        objective.set_objective(IntegerObjective::maximize(IntegerExpression::variable(
+            IntegerVariable::new("ghost"),
+        )));
         let objective_refused = objective.freeze().is_err();
         // 同一份模型，把变量补上就能冻结——说明拒绝确实来自引用检查。
         // Adding the missing variable makes the same model freezable, so the refusal really is the reference check.
         let mut fixed = dangling;
-        fixed.register_variable(ghost, IntegerDomain::range(0, 4).expect("domain"))
+        fixed
+            .register_variable(ghost, IntegerDomain::range(0, 4).expect("domain"))
             .expect("variable");
         let fixed_ok = fixed.freeze().is_ok();
         constraint_refused && objective_refused && fixed_ok
@@ -546,14 +705,31 @@ mod tests {
 
     fn request() -> CpModelBuildRequest {
         CpModelBuildRequest {
-            name: Some("probe".to_owned()), namespace: None, schema_version: None,
-            variables: vec![CpVariableSpec { id: "x".to_owned(), lower: Some(0), upper: Some(4),
-                values: Vec::new(), share_local_id_with: None }],
-            constraints: vec![CpConstraintSpec { id: "capacity".to_owned(),
-                variable: Some("x".to_owned()), relation: Some("lessOrEqual".to_owned()),
-                rhs: Some(4), group: None, origin: None, name: None }],
-            objective: None, objective_id: None, objective_variable: None,
-            clear_objective: false, groups: Vec::new() }
+            name: Some("probe".to_owned()),
+            namespace: None,
+            schema_version: None,
+            variables: vec![CpVariableSpec {
+                id: "x".to_owned(),
+                lower: Some(0),
+                upper: Some(4),
+                values: Vec::new(),
+                share_local_id_with: None,
+            }],
+            constraints: vec![CpConstraintSpec {
+                id: "capacity".to_owned(),
+                variable: Some("x".to_owned()),
+                relation: Some("lessOrEqual".to_owned()),
+                rhs: Some(4),
+                group: None,
+                origin: None,
+                name: None,
+            }],
+            objective: None,
+            objective_id: None,
+            objective_variable: None,
+            clear_objective: false,
+            groups: Vec::new(),
+        }
     }
 
     #[test]
@@ -587,60 +763,143 @@ mod tests {
     #[test]
     fn a_blank_identity_is_refused_at_freeze() {
         let report = verify_cp_model_build(&CpModelBuildRequest {
-            namespace: Some("  ".to_owned()), ..request() }).unwrap();
+            namespace: Some("  ".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert!(!report.accepted);
         assert_eq!(report.refusal_stage.as_deref(), Some("freeze"));
-        assert!(report.refusal.as_deref().unwrap().contains("namespace must not be blank"));
+        assert!(
+            report
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("namespace must not be blank")
+        );
         let schema = verify_cp_model_build(&CpModelBuildRequest {
-            schema_version: Some("  ".to_owned()), ..request() }).unwrap();
+            schema_version: Some("  ".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert!(!schema.accepted);
-        assert!(schema.refusal.as_deref().unwrap().contains("schema version must not be blank"));
+        assert!(
+            schema
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("schema version must not be blank")
+        );
     }
 
     #[test]
     fn a_duplicate_local_id_is_refused_at_registration() {
         let report = verify_cp_model_build(&CpModelBuildRequest {
             variables: vec![
-                CpVariableSpec { id: "x".to_owned(), lower: Some(0), upper: Some(4),
-                    values: Vec::new(), share_local_id_with: None },
-                CpVariableSpec { id: "y".to_owned(), lower: Some(0), upper: Some(4),
-                    values: Vec::new(), share_local_id_with: Some("x".to_owned()) }],
-            constraints: Vec::new(), ..request() }).unwrap();
+                CpVariableSpec {
+                    id: "x".to_owned(),
+                    lower: Some(0),
+                    upper: Some(4),
+                    values: Vec::new(),
+                    share_local_id_with: None,
+                },
+                CpVariableSpec {
+                    id: "y".to_owned(),
+                    lower: Some(0),
+                    upper: Some(4),
+                    values: Vec::new(),
+                    share_local_id_with: Some("x".to_owned()),
+                },
+            ],
+            constraints: Vec::new(),
+            ..request()
+        })
+        .unwrap();
         assert!(!report.accepted);
         assert_eq!(report.refusal_stage.as_deref(), Some("registerVariable"));
-        assert!(report.refusal.as_deref().unwrap().contains("duplicate local variable ID"));
+        assert!(
+            report
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("duplicate local variable ID")
+        );
         // 同一稳定 ID 两次也是注册阶段拒。 / The same stable ID twice is refused at registration too.
         let stable = verify_cp_model_build(&CpModelBuildRequest {
             variables: vec![
-                CpVariableSpec { id: "x".to_owned(), lower: Some(0), upper: Some(4),
-                    values: Vec::new(), share_local_id_with: None },
-                CpVariableSpec { id: "x".to_owned(), lower: Some(0), upper: Some(4),
-                    values: Vec::new(), share_local_id_with: None }],
-            constraints: Vec::new(), ..request() }).unwrap();
+                CpVariableSpec {
+                    id: "x".to_owned(),
+                    lower: Some(0),
+                    upper: Some(4),
+                    values: Vec::new(),
+                    share_local_id_with: None,
+                },
+                CpVariableSpec {
+                    id: "x".to_owned(),
+                    lower: Some(0),
+                    upper: Some(4),
+                    values: Vec::new(),
+                    share_local_id_with: None,
+                },
+            ],
+            constraints: Vec::new(),
+            ..request()
+        })
+        .unwrap();
         assert!(!stable.accepted);
-        assert!(stable.refusal.as_deref().unwrap().contains("duplicate stable variable ID"));
+        assert!(
+            stable
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("duplicate stable variable ID")
+        );
     }
 
     #[test]
     fn freeze_rebinds_local_ids_in_stable_order() {
         let report = verify_cp_model_build(&CpModelBuildRequest {
             variables: vec![
-                CpVariableSpec { id: "b".to_owned(), lower: Some(0), upper: Some(4),
-                    values: Vec::new(), share_local_id_with: None },
-                CpVariableSpec { id: "a".to_owned(), lower: Some(0), upper: Some(4),
-                    values: Vec::new(), share_local_id_with: None }],
-            constraints: Vec::new(), ..request() }).unwrap();
+                CpVariableSpec {
+                    id: "b".to_owned(),
+                    lower: Some(0),
+                    upper: Some(4),
+                    values: Vec::new(),
+                    share_local_id_with: None,
+                },
+                CpVariableSpec {
+                    id: "a".to_owned(),
+                    lower: Some(0),
+                    upper: Some(4),
+                    values: Vec::new(),
+                    share_local_id_with: None,
+                },
+            ],
+            constraints: Vec::new(),
+            ..request()
+        })
+        .unwrap();
         assert!(report.accepted);
         assert_eq!(report.variable_ids, vec!["a".to_owned(), "b".to_owned()]);
-        assert_eq!(report.variable_local_ids, vec!["0:0".to_owned(), "1:0".to_owned()]);
+        assert_eq!(
+            report.variable_local_ids,
+            vec!["0:0".to_owned(), "1:0".to_owned()]
+        );
     }
 
     #[test]
     fn a_sparse_domain_is_read_as_values() {
         let report = verify_cp_model_build(&CpModelBuildRequest {
-            variables: vec![CpVariableSpec { id: "x".to_owned(), lower: None, upper: None,
-                values: vec![1, 3, 7], share_local_id_with: None }],
-            constraints: Vec::new(), ..request() }).unwrap();
+            variables: vec![CpVariableSpec {
+                id: "x".to_owned(),
+                lower: None,
+                upper: None,
+                values: vec![1, 3, 7],
+                share_local_id_with: None,
+            }],
+            constraints: Vec::new(),
+            ..request()
+        })
+        .unwrap();
         assert!(report.accepted);
         assert_eq!(report.variable_domains, vec!["values[1,3,7]".to_owned()]);
     }
@@ -648,18 +907,29 @@ mod tests {
     #[test]
     fn the_last_objective_wins_and_can_be_cleared() {
         let report = verify_cp_model_build(&CpModelBuildRequest {
-            objective: Some("maximize".to_owned()), objective_id: Some("profit".to_owned()),
-            objective_variable: Some("x".to_owned()), ..request() }).unwrap();
+            objective: Some("maximize".to_owned()),
+            objective_id: Some("profit".to_owned()),
+            objective_variable: Some("x".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert!(report.accepted);
         assert_eq!(report.objective_id, "profit");
         assert_eq!(report.objective_category, "maximum");
         let cleared = verify_cp_model_build(&CpModelBuildRequest {
-            objective: Some("maximize".to_owned()), clear_objective: true, ..request() }).unwrap();
+            objective: Some("maximize".to_owned()),
+            clear_objective: true,
+            ..request()
+        })
+        .unwrap();
         assert!(cleared.accepted);
         assert_eq!(cleared.objective_id, "");
         // 默认 ID 来自领域常量。 / The default ID comes from the domain constant.
         let default_id = verify_cp_model_build(&CpModelBuildRequest {
-            objective: Some("minimize".to_owned()), ..request() }).unwrap();
+            objective: Some("minimize".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert!(default_id.accepted, "{:?}", default_id.refusal);
         assert!(!default_id.objective_id.is_empty(), "{:?}", default_id);
         assert_eq!(default_id.objective_category, "minimum");
@@ -668,92 +938,240 @@ mod tests {
     #[test]
     fn a_group_id_may_not_be_rebound() {
         let report = verify_cp_model_build(&CpModelBuildRequest {
-            groups: vec![CpGroupSpec { id: 1, name: "capacity".to_owned() },
-                CpGroupSpec { id: 1, name: "renamed".to_owned() }],
-            ..request() }).unwrap();
+            groups: vec![
+                CpGroupSpec {
+                    id: 1,
+                    name: "capacity".to_owned(),
+                },
+                CpGroupSpec {
+                    id: 1,
+                    name: "renamed".to_owned(),
+                },
+            ],
+            ..request()
+        })
+        .unwrap();
         assert!(!report.accepted);
         assert_eq!(report.refusal_stage.as_deref(), Some("group"));
-        assert!(report.refusal.as_deref().unwrap().contains("already bound to a different name"));
+        assert!(
+            report
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("already bound to a different name")
+        );
         let blank = verify_cp_model_build(&CpModelBuildRequest {
-            groups: vec![CpGroupSpec { id: 1, name: "  ".to_owned() }], ..request() }).unwrap();
+            groups: vec![CpGroupSpec {
+                id: 1,
+                name: "  ".to_owned(),
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(!blank.accepted);
-        assert!(blank.refusal.as_deref().unwrap().contains("must not be blank"));
+        assert!(
+            blank
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("must not be blank")
+        );
         let ok = verify_cp_model_build(&CpModelBuildRequest {
-            groups: vec![CpGroupSpec { id: 2, name: "capacity".to_owned() },
-                CpGroupSpec { id: 1, name: "capacity".to_owned() }], ..request() }).unwrap();
+            groups: vec![
+                CpGroupSpec {
+                    id: 2,
+                    name: "capacity".to_owned(),
+                },
+                CpGroupSpec {
+                    id: 1,
+                    name: "capacity".to_owned(),
+                },
+            ],
+            ..request()
+        })
+        .unwrap();
         assert!(ok.accepted);
-        assert_eq!(ok.groups, vec!["1:capacity".to_owned(), "2:capacity".to_owned()]);
+        assert_eq!(
+            ok.groups,
+            vec!["1:capacity".to_owned(), "2:capacity".to_owned()]
+        );
     }
 
     #[test]
     fn freeze_is_the_reference_integrity_gate() {
         // 约束引用未注册变量：插入不查，冻结才拒。 / A dangling constraint passes insertion and dies at freeze.
         let report = verify_cp_model_build(&CpModelBuildRequest {
-            constraints: vec![CpConstraintSpec { id: "dangling".to_owned(),
-                variable: Some("ghost".to_owned()), relation: Some("lessOrEqual".to_owned()),
-                rhs: Some(1), group: None, origin: None, name: None }],
-            variables: Vec::new(), ..request() }).unwrap();
+            constraints: vec![CpConstraintSpec {
+                id: "dangling".to_owned(),
+                variable: Some("ghost".to_owned()),
+                relation: Some("lessOrEqual".to_owned()),
+                rhs: Some(1),
+                group: None,
+                origin: None,
+                name: None,
+            }],
+            variables: Vec::new(),
+            ..request()
+        })
+        .unwrap();
         assert!(!report.accepted);
         assert_eq!(report.refusal_stage.as_deref(), Some("freeze"));
         // 目标引用未注册变量。 / An objective naming an unregistered variable.
         let objective = verify_cp_model_build(&CpModelBuildRequest {
             objective: Some("maximize".to_owned()),
-            objective_variable: Some("ghost".to_owned()), ..request() }).unwrap();
+            objective_variable: Some("ghost".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert!(!objective.accepted);
         assert_eq!(objective.refusal_stage.as_deref(), Some("freeze"));
         // 把变量补上就能冻结。 / Adding the variable makes it freezable.
         let fixed = verify_cp_model_build(&CpModelBuildRequest {
-            variables: vec![CpVariableSpec { id: "ghost".to_owned(), lower: Some(0),
-                upper: Some(4), values: Vec::new(), share_local_id_with: None }],
-            constraints: vec![CpConstraintSpec { id: "dangling".to_owned(),
-                variable: Some("ghost".to_owned()), relation: Some("lessOrEqual".to_owned()),
-                rhs: Some(1), group: None, origin: None, name: None }],
-            ..request() }).unwrap();
+            variables: vec![CpVariableSpec {
+                id: "ghost".to_owned(),
+                lower: Some(0),
+                upper: Some(4),
+                values: Vec::new(),
+                share_local_id_with: None,
+            }],
+            constraints: vec![CpConstraintSpec {
+                id: "dangling".to_owned(),
+                variable: Some("ghost".to_owned()),
+                relation: Some("lessOrEqual".to_owned()),
+                rhs: Some(1),
+                group: None,
+                origin: None,
+                name: None,
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(fixed.accepted, "{:?}", fixed.refusal);
     }
 
     #[test]
     fn a_constraint_can_carry_a_group_origin_and_name() {
         let report = verify_cp_model_build(&CpModelBuildRequest {
-            constraints: vec![CpConstraintSpec { id: "capacity".to_owned(),
-                variable: Some("x".to_owned()), relation: Some("equal".to_owned()), rhs: Some(2),
-                group: Some("capacity".to_owned()), origin: Some("shift".to_owned()),
-                name: Some("Shift capacity".to_owned()) }],
-            ..request() }).unwrap();
+            constraints: vec![CpConstraintSpec {
+                id: "capacity".to_owned(),
+                variable: Some("x".to_owned()),
+                relation: Some("equal".to_owned()),
+                rhs: Some(2),
+                group: Some("capacity".to_owned()),
+                origin: Some("shift".to_owned()),
+                name: Some("Shift capacity".to_owned()),
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(report.accepted);
         assert_eq!(report.constraint_names, vec!["Shift capacity".to_owned()]);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_cp_model_build(&CpModelBuildRequest {
-            variables: vec![CpVariableSpec { id: "  ".to_owned(), lower: None, upper: None,
-                values: Vec::new(), share_local_id_with: None }], ..request() }).unwrap_err()
-            .message.contains("stable variable IDs must not be blank"));
-        assert!(verify_cp_model_build(&CpModelBuildRequest {
-            constraints: vec![CpConstraintSpec { id: "  ".to_owned(), variable: None,
-                relation: None, rhs: None, group: None, origin: None, name: None }],
-            ..request() }).unwrap_err().message.contains("stable constraint IDs must not be blank"));
-        assert!(verify_cp_model_build(&CpModelBuildRequest {
-            constraints: vec![CpConstraintSpec { id: "c".to_owned(), variable: None,
-                relation: Some("nope".to_owned()), rhs: None, group: None, origin: None,
-                name: None }], ..request() }).unwrap_err().message.contains("unknown relation"));
-        assert!(verify_cp_model_build(&CpModelBuildRequest {
-            objective: Some("nope".to_owned()), ..request() }).unwrap_err().message
-            .contains("unknown objective direction"));
-        assert!(verify_cp_model_build(&CpModelBuildRequest {
-            variables: vec![CpVariableSpec { id: "x".to_owned(), lower: None, upper: None,
-                values: Vec::new(), share_local_id_with: Some("missing".to_owned()) }],
-            ..request() }).unwrap_err().message.contains("no variable `missing` to share"));
-        assert!(verify_cp_model_build(&CpModelBuildRequest {
-            variables: (0..17).map(|index| CpVariableSpec { id: format!("x{index}"),
-                lower: Some(0), upper: Some(1), values: Vec::new(),
-                share_local_id_with: None }).collect(), ..request() }).unwrap_err().message
-            .contains("at most 16 entries"));
+        assert!(
+            verify_cp_model_build(&CpModelBuildRequest {
+                variables: vec![CpVariableSpec {
+                    id: "  ".to_owned(),
+                    lower: None,
+                    upper: None,
+                    values: Vec::new(),
+                    share_local_id_with: None
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("stable variable IDs must not be blank")
+        );
+        assert!(
+            verify_cp_model_build(&CpModelBuildRequest {
+                constraints: vec![CpConstraintSpec {
+                    id: "  ".to_owned(),
+                    variable: None,
+                    relation: None,
+                    rhs: None,
+                    group: None,
+                    origin: None,
+                    name: None
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("stable constraint IDs must not be blank")
+        );
+        assert!(
+            verify_cp_model_build(&CpModelBuildRequest {
+                constraints: vec![CpConstraintSpec {
+                    id: "c".to_owned(),
+                    variable: None,
+                    relation: Some("nope".to_owned()),
+                    rhs: None,
+                    group: None,
+                    origin: None,
+                    name: None
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown relation")
+        );
+        assert!(
+            verify_cp_model_build(&CpModelBuildRequest {
+                objective: Some("nope".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown objective direction")
+        );
+        assert!(
+            verify_cp_model_build(&CpModelBuildRequest {
+                variables: vec![CpVariableSpec {
+                    id: "x".to_owned(),
+                    lower: None,
+                    upper: None,
+                    values: Vec::new(),
+                    share_local_id_with: Some("missing".to_owned())
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("no variable `missing` to share")
+        );
+        assert!(
+            verify_cp_model_build(&CpModelBuildRequest {
+                variables: (0..17)
+                    .map(|index| CpVariableSpec {
+                        id: format!("x{index}"),
+                        lower: Some(0),
+                        upper: Some(1),
+                        values: Vec::new(),
+                        share_local_id_with: None
+                    })
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 entries")
+        );
         // 反向值域在注册阶段拒（领域校验）。 / A reversed domain is refused at registration.
         let reversed = verify_cp_model_build(&CpModelBuildRequest {
-            variables: vec![CpVariableSpec { id: "x".to_owned(), lower: Some(4), upper: Some(0),
-                values: Vec::new(), share_local_id_with: None }], ..request() }).unwrap();
+            variables: vec![CpVariableSpec {
+                id: "x".to_owned(),
+                lower: Some(4),
+                upper: Some(0),
+                values: Vec::new(),
+                share_local_id_with: None,
+            }],
+            ..request()
+        })
+        .unwrap();
         assert!(!reversed.accepted);
         assert_eq!(reversed.refusal_stage.as_deref(), Some("registerVariable"));
     }
@@ -765,7 +1183,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"variableCount\""), "{json}");
         assert!(json.contains("\"variableLocalIds\""), "{json}");
-        assert!(json.contains("\"theModelNameIsNotInTheFingerprint\""), "{json}");
+        assert!(
+            json.contains("\"theModelNameIsNotInTheFingerprint\""),
+            "{json}"
+        );
         assert!(json.contains("\"refusalStage\""), "{json}");
         assert!(!json.contains("variable_count"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();

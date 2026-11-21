@@ -33,9 +33,9 @@
 //! warnings and issues are accepted.**
 
 use ospf_rust_core::solver::report::{
-    ConstraintEvaluation, ProblemStatus, ProofCompleteness, ProofKind, ProofReliability, ProofStatus,
-    SolveDiagnostics, SolveFingerprints, SolveIssue, SolveProof, SolveReport, SolveSolution,
-    SolveStatistics, SolveTrace, SolveWarning, SolutionPresence, SolverProvenance,
+    ConstraintEvaluation, ProblemStatus, ProofCompleteness, ProofKind, ProofReliability,
+    ProofStatus, SolutionPresence, SolveDiagnostics, SolveFingerprints, SolveIssue, SolveProof,
+    SolveReport, SolveSolution, SolveStatistics, SolveTrace, SolveWarning, SolverProvenance,
     StableVariableId, TerminationReason, VariableBoundEvaluation,
 };
 use serde::{Deserialize, Serialize};
@@ -139,8 +139,12 @@ fn evaluation_of(index: usize, spec: &EvaluationSpec) -> ConstraintEvaluation<f6
 fn report_of(request: &DiagnosticsProbeRequest) -> Result<SolveReport<f64, u32>> {
     let presence = match request.presence.as_deref() {
         None => SolutionPresence::Optimal,
-        Some(name) => presence_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "diagnostics probe failed validation: unknown solution presence"))?,
+        Some(name) => presence_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "diagnostics probe failed validation: unknown solution presence",
+            )
+        })?,
     };
     let has_solution = request.has_solution.unwrap_or(true);
     let typed_value = request.typed_value.unwrap_or(true);
@@ -173,21 +177,35 @@ fn report_of(request: &DiagnosticsProbeRequest) -> Result<SolveReport<f64, u32>>
         }),
         statistics: SolveStatistics::default(),
         diagnostics: SolveDiagnostics {
-            constraint_evaluations: request.evaluations.iter().enumerate()
-                .map(|(index, spec)| evaluation_of(index, spec)).collect(),
-            variable_bound_evaluations: request.evaluations.iter().enumerate().map(
-                |(index, spec)| VariableBoundEvaluation {
+            constraint_evaluations: request
+                .evaluations
+                .iter()
+                .enumerate()
+                .map(|(index, spec)| evaluation_of(index, spec))
+                .collect(),
+            variable_bound_evaluations: request
+                .evaluations
+                .iter()
+                .enumerate()
+                .map(|(index, spec)| VariableBoundEvaluation {
                     variable_id: StableVariableId(format!("v{index}")),
                     value: 0.0,
                     lower: Some(1.0),
                     upper: Some(2.0),
                     satisfied: spec.satisfied,
-                }).collect(),
+                })
+                .collect(),
             infeasibility_evidence: None,
-            warnings: request.warnings.iter().map(|spec| SolveWarning::new(
-                spec.code.clone(), spec.message.clone())).collect(),
-            issues: request.issues.iter().map(|spec| SolveIssue::new(
-                spec.code.clone(), spec.message.clone())).collect(),
+            warnings: request
+                .warnings
+                .iter()
+                .map(|spec| SolveWarning::new(spec.code.clone(), spec.message.clone()))
+                .collect(),
+            issues: request
+                .issues
+                .iter()
+                .map(|spec| SolveIssue::new(spec.code.clone(), spec.message.clone()))
+                .collect(),
             extensions: Default::default(),
         },
         provenance: SolverProvenance::default(),
@@ -199,30 +217,37 @@ fn report_of(request: &DiagnosticsProbeRequest) -> Result<SolveReport<f64, u32>>
 }
 
 /// 走一遍诊断探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
-pub fn verify_diagnostics_probe(request: &DiagnosticsProbeRequest) -> Result<DiagnosticsProbeReport> {
+pub fn verify_diagnostics_probe(
+    request: &DiagnosticsProbeRequest,
+) -> Result<DiagnosticsProbeReport> {
     if request.evaluations.len() > 4 || request.warnings.len() > 4 || request.issues.len() > 4 {
-        return Err(BridgeError::new("InvalidInput", "diagnostics probe failed validation: \
-            at most four entries per list"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "diagnostics probe failed validation: \
+            at most four entries per list",
+        ));
     }
     let findings = canonical_findings();
     let report = report_of(request)?;
     let validation = report.validate();
     Ok(DiagnosticsProbeReport {
         report_valid: validation.is_ok(),
-        report_error: validation.err().map(|error| error.to_string()).unwrap_or_default(),
+        report_error: validation
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
         has_incumbent: report.has_incumbent(),
         is_optimal: report.is_optimal(),
         incumbent_present: report.incumbent().is_some(),
         has_incumbent_reads_only_the_presence: findings.has_incumbent_reads_only_the_presence,
         is_optimal_reads_only_the_presence: findings.is_optimal_reads_only_the_presence,
-        the_predicates_never_validate_the_report:
-            findings.the_predicates_never_validate_the_report,
+        the_predicates_never_validate_the_report: findings.the_predicates_never_validate_the_report,
         the_incumbent_reads_the_typed_value: findings.the_incumbent_reads_the_typed_value,
         the_diagnostics_are_never_validated: findings.the_diagnostics_are_never_validated,
-        satisfied_and_violation_are_never_cross_checked:
-            findings.satisfied_and_violation_are_never_cross_checked,
-        the_bound_evaluation_flags_are_never_cross_checked:
-            findings.the_bound_evaluation_flags_are_never_cross_checked,
+        satisfied_and_violation_are_never_cross_checked: findings
+            .satisfied_and_violation_are_never_cross_checked,
+        the_bound_evaluation_flags_are_never_cross_checked: findings
+            .the_bound_evaluation_flags_are_never_cross_checked,
         blank_warnings_and_issues_are_accepted: findings.blank_warnings_and_issues_are_accepted,
     })
 }
@@ -244,18 +269,30 @@ struct Findings {
 
 /// 一份全默认的请求。 / A fully defaulted request.
 fn plain() -> DiagnosticsProbeRequest {
-    DiagnosticsProbeRequest { presence: None, has_solution: None, typed_value: None,
-        evaluations: Vec::new(), warnings: Vec::new(), issues: Vec::new() }
+    DiagnosticsProbeRequest {
+        presence: None,
+        has_solution: None,
+        typed_value: None,
+        evaluations: Vec::new(),
+        warnings: Vec::new(),
+        issues: Vec::new(),
+    }
 }
 
 /// 一条求值。 / One evaluation.
 fn evaluation(satisfied: bool, violation: f64) -> EvaluationSpec {
-    EvaluationSpec { satisfied, violation }
+    EvaluationSpec {
+        satisfied,
+        violation,
+    }
 }
 
 /// 一条消息。 / One message.
 fn message(code: &str, body: &str) -> MessageSpec {
-    MessageSpec { code: code.to_owned(), message: body.to_owned() }
+    MessageSpec {
+        code: code.to_owned(),
+        message: body.to_owned(),
+    }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -264,7 +301,9 @@ fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         let build = |request: DiagnosticsProbeRequest| report_of(&request).expect("report builds");
         let presence = |name: &str| DiagnosticsProbeRequest {
-            presence: Some(name.to_owned()), ..plain() };
+            presence: Some(name.to_owned()),
+            ..plain()
+        };
         // 1) has_incumbent 只看 presence。 / has_incumbent reads only the presence.
         let has_incumbent_reads_only_the_presence = {
             build(presence("Incumbent")).has_incumbent()
@@ -279,25 +318,36 @@ fn canonical_findings() -> &'static Findings {
         };
         // 3) 谓词不校验报告。 / The predicates never validate.
         let the_predicates_never_validate_the_report = {
-            // `presence: Incumbent` 配 `solution: None` 报告非法，但谓词照样为真。 
+            // `presence: Incumbent` 配 `solution: None` 报告非法，但谓词照样为真。
             // An `Incumbent` presence with no solution is illegal, yet the predicate still says true.
-            let broken = build(DiagnosticsProbeRequest { has_solution: Some(false),
-                ..presence("Incumbent") });
+            let broken = build(DiagnosticsProbeRequest {
+                has_solution: Some(false),
+                ..presence("Incumbent")
+            });
             // 两个方向都能矛盾：没有 solution 时谓词为真、`incumbent()` 为空；
             // `presence: None` 配 incumbent 时谓词为假、`incumbent()` 却有值。
             // Both directions contradict: without a solution the predicate is true while `incumbent()` is empty, and
             // with a `None` presence the predicate is false while `incumbent()` still yields a value.
-            broken.validate().is_err() && broken.has_incumbent()
+            broken.validate().is_err()
+                && broken.has_incumbent()
                 && broken.incumbent().is_none()
-                && { let orphan = build(DiagnosticsProbeRequest {
-                        presence: Some("None".to_owned()), ..plain() });
-                    orphan.validate().is_err() && !orphan.has_incumbent()
-                        && orphan.incumbent().is_some() }
+                && {
+                    let orphan = build(DiagnosticsProbeRequest {
+                        presence: Some("None".to_owned()),
+                        ..plain()
+                    });
+                    orphan.validate().is_err()
+                        && !orphan.has_incumbent()
+                        && orphan.incumbent().is_some()
+                }
         };
         // 4) incumbent 读 solution.value。 / The incumbent reads the typed value.
         let the_incumbent_reads_the_typed_value = {
-            let untyped = build(DiagnosticsProbeRequest { typed_value: Some(false), ..plain() });
-            // 报告仍然合法（`objective_value` 在），但 `incumbent()` 是 None。 
+            let untyped = build(DiagnosticsProbeRequest {
+                typed_value: Some(false),
+                ..plain()
+            });
+            // 报告仍然合法（`objective_value` 在），但 `incumbent()` 是 None。
             // The report stays legal since `objective_value` is present, yet `incumbent()` is none.
             untyped.validate().is_ok() && untyped.has_incumbent() && untyped.incumbent().is_none()
         };
@@ -307,32 +357,41 @@ fn canonical_findings() -> &'static Findings {
                 evaluations: vec![evaluation(true, 1e9)],
                 warnings: vec![message("", "")],
                 issues: vec![message("  ", "   ")],
-                ..plain() });
+                ..plain()
+            });
             absurd.validate().is_ok()
                 && absurd.diagnostics.constraint_evaluations.len() == 1
                 && absurd.diagnostics.issues.len() == 1
         };
         // 6) satisfied 与 violation 从不互相校验。 / satisfied is never cross-checked with violation.
         let satisfied_and_violation_are_never_cross_checked = {
-            // 标记满足却违反一个亿；标记不满足却零违反。两者都合法。 
+            // 标记满足却违反一个亿；标记不满足却零违反。两者都合法。
             // Satisfied with a huge violation, and unsatisfied with none: both are legal.
             let contradictory = build(DiagnosticsProbeRequest {
-                evaluations: vec![evaluation(true, 1e8), evaluation(false, 0.0)], ..plain() });
+                evaluations: vec![evaluation(true, 1e8), evaluation(false, 0.0)],
+                ..plain()
+            });
             contradictory.validate().is_ok()
         };
         // 7) 边界求值的标记也不与上下界校验。 / The bound flags are not cross-checked either.
         let the_bound_evaluation_flags_are_never_cross_checked = {
             // 值 0 落在 [1, 2] 之外，却标成满足。 / A value of zero sits outside [1, 2] yet is flagged satisfied.
-            let outside = build(DiagnosticsProbeRequest { evaluations: vec![evaluation(true, 0.0)],
-                ..plain() });
+            let outside = build(DiagnosticsProbeRequest {
+                evaluations: vec![evaluation(true, 0.0)],
+                ..plain()
+            });
             let bound = &outside.diagnostics.variable_bound_evaluations[0];
-            outside.validate().is_ok() && bound.satisfied
+            outside.validate().is_ok()
+                && bound.satisfied
                 && (bound.value < bound.lower.unwrap() || bound.value > bound.upper.unwrap())
         };
         // 8) 空白 warning / issue 被接受。 / Blank warnings and issues are accepted.
         let blank_warnings_and_issues_are_accepted = {
-            let blank = build(DiagnosticsProbeRequest { warnings: vec![message("", "")],
-                issues: vec![message("", "")], ..plain() });
+            let blank = build(DiagnosticsProbeRequest {
+                warnings: vec![message("", "")],
+                issues: vec![message("", "")],
+                ..plain()
+            });
             blank.validate().is_ok()
                 && blank.diagnostics.warnings[0].code.is_empty()
                 && blank.diagnostics.issues[0].message.is_empty()
@@ -377,12 +436,16 @@ mod tests {
 
     #[test]
     fn the_predicates_read_only_the_presence() {
-        let incumbent = ask(DiagnosticsProbeRequest { presence: Some("Incumbent".to_owned()),
-            ..plain() });
+        let incumbent = ask(DiagnosticsProbeRequest {
+            presence: Some("Incumbent".to_owned()),
+            ..plain()
+        });
         assert!(incumbent.has_incumbent);
         assert!(!incumbent.is_optimal);
-        let none = ask(DiagnosticsProbeRequest { presence: Some("None".to_owned()),
-            ..plain() });
+        let none = ask(DiagnosticsProbeRequest {
+            presence: Some("None".to_owned()),
+            ..plain()
+        });
         assert!(!none.has_incumbent);
         assert!(!none.is_optimal);
         // `None` 的 presence 配 incumbent 报告非法。 / A `None` presence with an incumbent is illegal.
@@ -391,8 +454,11 @@ mod tests {
 
     #[test]
     fn the_predicates_never_validate() {
-        let broken = ask(DiagnosticsProbeRequest { presence: Some("Incumbent".to_owned()),
-            has_solution: Some(false), ..plain() });
+        let broken = ask(DiagnosticsProbeRequest {
+            presence: Some("Incumbent".to_owned()),
+            has_solution: Some(false),
+            ..plain()
+        });
         assert!(!broken.report_valid);
         assert!(broken.has_incumbent);
         assert!(!broken.incumbent_present);
@@ -400,7 +466,10 @@ mod tests {
 
     #[test]
     fn the_incumbent_reads_the_typed_value() {
-        let untyped = ask(DiagnosticsProbeRequest { typed_value: Some(false), ..plain() });
+        let untyped = ask(DiagnosticsProbeRequest {
+            typed_value: Some(false),
+            ..plain()
+        });
         assert!(untyped.report_valid);
         assert!(untyped.has_incumbent);
         assert!(!untyped.incumbent_present);
@@ -411,24 +480,45 @@ mod tests {
         let absurd = ask(DiagnosticsProbeRequest {
             evaluations: vec![evaluation(true, 1e9)],
             warnings: vec![message("", "")],
-            issues: vec![message("  ", "   ")], ..plain() });
+            issues: vec![message("  ", "   ")],
+            ..plain()
+        });
         assert!(absurd.report_valid, "{}", absurd.report_error);
         let contradictory = ask(DiagnosticsProbeRequest {
-            evaluations: vec![evaluation(true, 1e8), evaluation(false, 0.0)], ..plain() });
+            evaluations: vec![evaluation(true, 1e8), evaluation(false, 0.0)],
+            ..plain()
+        });
         assert!(contradictory.report_valid);
-        let blank = ask(DiagnosticsProbeRequest { warnings: vec![message("", "")],
-            issues: vec![message("", "")], ..plain() });
+        let blank = ask(DiagnosticsProbeRequest {
+            warnings: vec![message("", "")],
+            issues: vec![message("", "")],
+            ..plain()
+        });
         assert!(blank.report_valid);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_diagnostics_probe(&DiagnosticsProbeRequest {
-            evaluations: (0..5).map(|index| evaluation(index % 2 == 0, 0.0)).collect(),
-            ..plain() }).unwrap_err().message.contains("at most four entries"));
-        assert!(verify_diagnostics_probe(&DiagnosticsProbeRequest {
-            presence: Some("Nearly".to_owned()), ..plain() }).unwrap_err()
-            .message.contains("unknown solution presence"));
+        assert!(
+            verify_diagnostics_probe(&DiagnosticsProbeRequest {
+                evaluations: (0..5)
+                    .map(|index| evaluation(index % 2 == 0, 0.0))
+                    .collect(),
+                ..plain()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most four entries")
+        );
+        assert!(
+            verify_diagnostics_probe(&DiagnosticsProbeRequest {
+                presence: Some("Nearly".to_owned()),
+                ..plain()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown solution presence")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -438,7 +528,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"hasIncumbent\""), "{json}");
         assert!(json.contains("\"incumbentPresent\""), "{json}");
-        assert!(json.contains("\"thePredicatesNeverValidateTheReport\""), "{json}");
+        assert!(
+            json.contains("\"thePredicatesNeverValidateTheReport\""),
+            "{json}"
+        );
         assert!(!json.contains("has_incumbent"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

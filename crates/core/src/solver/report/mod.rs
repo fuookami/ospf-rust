@@ -317,6 +317,17 @@ impl<V> SolveSolution<V> {
     pub fn has_values(&self) -> bool {
         self.value.is_some() || !self.values.is_empty() || !self.stable_values.is_empty()
     }
+
+    /// 判断是否携带可识别的 incumbent 载荷 / Check whether a recognizable incumbent payload is present.
+    ///
+    /// 零变量模型可以合法返回空 `values`；此时已报告的目标值仍证明 solver 返回了一个
+    /// incumbent，而不是没有载荷的空壳。非零模型的向量长度和可行性必须由模型审计继续检查。
+    /// A zero-variable model may legitimately return empty `values`; a reported objective still
+    /// identifies an incumbent rather than a placeholder. Model-aware audits must continue to
+    /// check vector length and feasibility for non-empty models.
+    pub fn has_incumbent_payload(&self) -> bool {
+        self.has_values() || self.objective.is_some() || self.objective_value.is_some()
+    }
 }
 
 /// 统一求解证明 / Unified solve proof.
@@ -680,7 +691,10 @@ pub struct SolveFingerprints {
 /// Counter C defaults to native usize; portable report readers use u64.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
-#[cfg_attr(feature = "serde", serde(bound(deserialize = "C: serde::Deserialize<'de> + Default")))]
+#[cfg_attr(
+    feature = "serde",
+    serde(bound(deserialize = "C: serde::Deserialize<'de> + Default"))
+)]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolveTrace<C = usize> {
     /// 已探索节点数 / Explored node count.
@@ -717,7 +731,10 @@ pub struct SolveTrace<C = usize> {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 #[cfg_attr(feature = "serde", serde(default))]
-#[cfg_attr(feature = "serde", serde(bound(deserialize = "C: serde::Deserialize<'de> + Default")))]
+#[cfg_attr(
+    feature = "serde",
+    serde(bound(deserialize = "C: serde::Deserialize<'de> + Default"))
+)]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolveIterationSnapshot<C = usize> {
     /// 轮次，从 1 开始 / One-based iteration number.
@@ -913,7 +930,12 @@ fn attempt_outcome(termination_reason: TerminationReason) -> SolveAttemptOutcome
 /// Counter C defaults to native usize; portable report readers use u64.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
-#[cfg_attr(feature = "serde", serde(bound(deserialize = "V: serde::Deserialize<'de>, C: serde::Deserialize<'de> + Default")))]
+#[cfg_attr(
+    feature = "serde",
+    serde(bound(
+        deserialize = "V: serde::Deserialize<'de>, C: serde::Deserialize<'de> + Default"
+    ))
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CombinatorialSolveReport<V, C = usize> {
     /// 聚合后的最终报告 / Aggregated final report.
@@ -1092,7 +1114,12 @@ where
 /// Counter C defaults to native usize; portable report readers use u64.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
-#[cfg_attr(feature = "serde", serde(bound(deserialize = "V: serde::Deserialize<'de>, C: serde::Deserialize<'de> + Default")))]
+#[cfg_attr(
+    feature = "serde",
+    serde(bound(
+        deserialize = "V: serde::Deserialize<'de>, C: serde::Deserialize<'de> + Default"
+    ))
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SolveReport<V, C = usize> {
     /// 报告 schema 版本 / Report schema version.
@@ -1159,6 +1186,16 @@ where
             mapping.validate()?;
         }
         let has_solution = self.solution.is_some();
+        if has_solution
+            && self
+                .solution
+                .as_ref()
+                .is_some_and(|solution| !solution.has_incumbent_payload())
+        {
+            return Err(invalid_report(
+                "a supplied incumbent must contain values, stable values, a value, or an objective",
+            ));
+        }
         if has_solution == matches!(self.solution_presence, SolutionPresence::None) {
             return Err(invalid_report(
                 "solution presence does not match the supplied incumbent",
@@ -1444,7 +1481,9 @@ pub fn require_optimal_lp_certificate<V, C: Copy + Ord + TryFrom<usize>>(
 }
 
 /// 要求已验证的不可行性证书 / Require a verified infeasibility certificate.
-pub fn require_infeasibility_certificate<V, C: Copy + Ord + TryFrom<usize>>(report: &SolveReport<V, C>) -> Result<&SolveProof<V>> {
+pub fn require_infeasibility_certificate<V, C: Copy + Ord + TryFrom<usize>>(
+    report: &SolveReport<V, C>,
+) -> Result<&SolveProof<V>> {
     require_infeasibility_certificate_inner(report, None)
 }
 
@@ -1547,7 +1586,10 @@ pub fn require_optimal_lp_certificate_for_linear_model<'a, C: Copy + Ord + TryFr
         .or(solution.objective)
         .ok_or_else(|| invalid_report("optimal LP report has no objective value"))?;
     crate::solver::linear_certificate::validate_linear_optimal_dual(
-        model, &solution.values, certificate.dual, Some(reported_objective),
+        model,
+        &solution.values,
+        certificate.dual,
+        Some(reported_objective),
     )?;
     Ok(certificate)
 }
@@ -1557,7 +1599,8 @@ pub fn linear_dual_certificate_is_valid(
     values: &[f64],
     dual: &[f64],
 ) -> bool {
-    crate::solver::linear_certificate::validate_linear_optimal_dual(model, values, dual, None).is_ok()
+    crate::solver::linear_certificate::validate_linear_optimal_dual(model, values, dual, None)
+        .is_ok()
 }
 
 fn require_optimal_lp_certificate_inner<'a, V, C: Copy + Ord + TryFrom<usize>>(
@@ -2453,6 +2496,36 @@ mod tests {
     }
 
     #[test]
+    fn builder_rejects_incumbent_without_any_solution_values() {
+        let result =
+            SolveReport::<f64>::builder(ProblemStatus::Feasible, TerminationReason::Completed)
+                .solution(SolveSolution::vector(Vec::new()))
+                .build();
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn builder_accepts_zero_variable_incumbent_with_an_objective() {
+        let mut solution = SolveSolution::vector(Vec::new());
+        solution.objective_value = Some(0.0);
+        let report =
+            SolveReport::<f64>::builder(ProblemStatus::Feasible, TerminationReason::Completed)
+                .solution(solution)
+                .build()
+                .expect(
+                    "zero-variable incumbents carry their objective instead of vector elements",
+                );
+        assert!(report.has_incumbent());
+        assert_eq!(
+            report
+                .solution
+                .as_ref()
+                .and_then(|solution| solution.objective_value),
+            Some(0.0)
+        );
+    }
+
+    #[test]
     fn legacy_limit_does_not_invent_a_solution() {
         let report = SolverOutput::new(SolverStatus::TimeLimit)
             .try_into_solve_report()
@@ -3192,22 +3265,34 @@ mod tests {
     #[cfg(feature = "serde")]
     #[test]
     fn portable_report_counters_preserve_u64_and_validate_trace_invariants() {
-        let report = SolveReport::<f64>::builder(ProblemStatus::Unknown, TerminationReason::Completed).build().unwrap();
-        let mut json = serde_json::to_value(CombinatorialSolveReport::single(report, "wide-counts")).unwrap();
+        let report =
+            SolveReport::<f64>::builder(ProblemStatus::Unknown, TerminationReason::Completed)
+                .build()
+                .unwrap();
+        let mut json =
+            serde_json::to_value(CombinatorialSolveReport::single(report, "wide-counts")).unwrap();
         json["report"]["statistics"]["nodes"] = u64::MAX.into();
         json["report"]["provenance"]["threadCount"] = u64::MAX.into();
         json["attempts"][0]["provenance"]["threadCount"] = u64::MAX.into();
         json["report"]["trace"]["generatedColumns"] = u64::MAX.into();
-        json["report"]["trace"]["iterationSnapshots"] = serde_json::to_value(vec![SolveIterationSnapshot::<u64> {
-            iteration: 1, stage: "pricing".into(), items_added: u64::MAX, items_total: u64::MAX,
-            ..Default::default()
-        }]).unwrap();
+        json["report"]["trace"]["iterationSnapshots"] =
+            serde_json::to_value(vec![SolveIterationSnapshot::<u64> {
+                iteration: 1,
+                stage: "pricing".into(),
+                items_added: u64::MAX,
+                items_total: u64::MAX,
+                ..Default::default()
+            }])
+            .unwrap();
         let text = serde_json::to_string(&json).unwrap();
         let portable: CombinatorialSolveReport<f64, u64> = serde_json::from_str(&text).unwrap();
         portable.validate().unwrap();
         assert_eq!(portable.report.statistics.nodes, Some(u64::MAX));
         assert_eq!(portable.attempts[0].provenance.thread_count, Some(u64::MAX));
-        assert_eq!(portable.report.trace.iteration_snapshots[0].items_total, u64::MAX);
+        assert_eq!(
+            portable.report.trace.iteration_snapshots[0].items_total,
+            u64::MAX
+        );
         assert_eq!(serde_json::to_value(&portable).unwrap(), json);
         let mut invalid = portable.clone();
         invalid.report.trace.iteration_snapshots[0].items_total -= 1;
@@ -3216,5 +3301,4 @@ mod tests {
         invalid.report.trace.iteration_snapshots[0].iteration = u64::MAX;
         assert!(invalid.validate().is_err());
     }
-
 }

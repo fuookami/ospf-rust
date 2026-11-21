@@ -50,9 +50,7 @@ where
 }
 
 /// 包围盒的外接矩形面积 / The enclosing rectangle area of a box
-pub fn bounding_area<V, U>(
-    b: &Box2Geometry<V, U>,
-) -> Quantity<V, ospf_rust_quantities::unit::Unit>
+pub fn bounding_area<V, U>(b: &Box2Geometry<V, U>) -> Quantity<V, ospf_rust_quantities::unit::Unit>
 where
     V: Field + Clone + PartialOrd + num_traits::Float,
     U: UnitTrait + CTUnit + Clone,

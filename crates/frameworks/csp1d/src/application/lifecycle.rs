@@ -8,6 +8,8 @@
 
 use std::collections::HashSet;
 
+use super::bare_shadow_price::BareCsp1dShadowPriceLifecycle;
+
 /// 列记录 / Column record
 #[derive(Debug, Clone, PartialEq)]
 pub struct Csp1dColumnLifecycleRecord {
@@ -22,7 +24,7 @@ pub struct Csp1dColumnLifecycleRecord {
 /// 列生成生命周期状态 / Column-generation lifecycle state
 #[derive(Debug, Clone, PartialEq)]
 pub struct Csp1dColumnGenerationLifecycle {
-    shadow_prices: Vec<(String, f64)>,
+    shadow_prices: BareCsp1dShadowPriceLifecycle,
     columns: Vec<Csp1dColumnLifecycleRecord>,
     iteration: i64,
     max_iterations: i64,
@@ -32,8 +34,13 @@ pub struct Csp1dColumnGenerationLifecycle {
 impl Csp1dColumnGenerationLifecycle {
     /// 创建生命周期状态 / Create lifecycle state
     pub fn new(max_iterations: i64) -> Self {
+        Self::with_shadow_tolerance(max_iterations, 1e-6)
+    }
+
+    /// 指定影子价格容差创建生命周期状态 / Create lifecycle state with a shadow-price tolerance
+    pub fn with_shadow_tolerance(max_iterations: i64, shadow_price_tolerance: f64) -> Self {
         Self {
-            shadow_prices: Vec::new(),
+            shadow_prices: BareCsp1dShadowPriceLifecycle::new(shadow_price_tolerance),
             columns: Vec::new(),
             iteration: 0,
             max_iterations,
@@ -90,33 +97,62 @@ impl Csp1dColumnGenerationLifecycle {
     }
 
     /// 影子价格快照 / Shadow-price snapshot
-    pub fn shadow_prices(&self) -> &[(String, f64)] {
-        &self.shadow_prices
+    pub fn shadow_prices(&self) -> Vec<(String, f64)> {
+        self.shadow_prices
+            .prices()
+            .iter()
+            .map(|entry| (entry.product.clone(), entry.price))
+            .collect()
+    }
+
+    /// 获取单个影子价格 / Get one shadow price
+    pub fn shadow_price(&self, product: &str) -> f64 {
+        self.shadow_prices.get(product)
+    }
+
+    /// 是否包含影子价格产品 / Whether a shadow-price product is present
+    pub fn contains_shadow_price(&self, product: &str) -> bool {
+        self.shadow_prices.contains(product)
+    }
+
+    /// 影子价格数量 / Shadow-price count
+    pub fn shadow_price_len(&self) -> usize {
+        self.shadow_prices.price_count()
     }
 
     /// 设置单个影子价格 / Set one shadow price
     pub fn set_shadow_price(&mut self, product: String, price: f64) {
-        if let Some((_, current)) = self
-            .shadow_prices
-            .iter_mut()
-            .find(|(key, _)| key == &product)
-        {
-            *current = price;
-        } else {
-            self.shadow_prices.push((product, price));
-        }
+        self.shadow_prices.set(product, price);
     }
 
     /// 批量更新影子价格 / Update shadow prices in bulk
     pub fn update_shadow_prices(&mut self, prices: Vec<(String, f64)>) {
-        for (product, price) in prices {
-            self.set_shadow_price(product, price);
-        }
+        self.shadow_prices.update_prices(prices);
     }
 
     /// 清空影子价格 / Clear shadow prices
     pub fn clear_shadow_prices(&mut self) {
-        self.shadow_prices.clear();
+        self.shadow_prices.clear_prices();
+    }
+
+    /// 初始化影子价格生命周期 / Initialize the shadow-price lifecycle
+    pub fn initialize_shadow_prices(&mut self, products: Vec<String>) {
+        self.shadow_prices.initialize(products);
+    }
+
+    /// 记录一次影子价格迭代 / Record one shadow-price iteration
+    pub fn record_shadow_price_update(&mut self, prices: Vec<(String, f64)>) {
+        self.shadow_prices.record_update(prices);
+    }
+
+    /// 影子价格历史迭代数 / Shadow-price historical iteration count
+    pub fn shadow_price_iteration(&self) -> usize {
+        self.shadow_prices.iteration()
+    }
+
+    /// 影子价格是否收敛 / Whether the shadow prices have converged
+    pub fn shadow_price_converged(&self) -> bool {
+        self.shadow_prices.converged()
     }
 
     /// 当前迭代 / Current iteration
@@ -132,6 +168,11 @@ impl Csp1dColumnGenerationLifecycle {
     /// 活跃列快照 / Active-column snapshot
     pub fn active_columns(&self) -> &[Csp1dColumnLifecycleRecord] {
         &self.columns
+    }
+
+    /// 冻结当前活跃列快照 / Freeze the current active-column snapshot
+    pub fn snapshot_solution(&self) -> crate::Csp1dResult<Vec<Csp1dColumnLifecycleRecord>> {
+        Ok(self.columns.clone())
     }
 }
 
@@ -296,6 +337,18 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_returns_an_independent_order_preserving_copy() {
+        let mut lifecycle = Csp1dColumnGenerationLifecycle::new(2);
+        lifecycle.register(vec![column("b"), column("a")]).unwrap();
+
+        let extracted = lifecycle.snapshot_solution().unwrap();
+        lifecycle.remove_columns(&["b".into()]);
+
+        assert_eq!(extracted, vec![column("b"), column("a")]);
+        assert_eq!(lifecycle.active_columns(), &[column("a")]);
+    }
+
+    #[test]
     fn shadow_prices_keep_first_insertion_order() {
         let mut lifecycle = Csp1dColumnGenerationLifecycle::new(2);
         lifecycle.set_shadow_price("b".into(), 1.0);
@@ -303,7 +356,27 @@ mod tests {
         lifecycle.set_shadow_price("b".into(), 3.0);
         assert_eq!(
             lifecycle.shadow_prices(),
-            &[("b".into(), 3.0), ("a".into(), 2.0)]
+            vec![("b".into(), 3.0), ("a".into(), 2.0)]
+        );
+    }
+
+    #[test]
+    fn shadow_price_history_shares_the_column_lifecycle_price_state() {
+        let mut lifecycle = Csp1dColumnGenerationLifecycle::with_shadow_tolerance(2, 0.1);
+        lifecycle.initialize_shadow_prices(vec!["a".into()]);
+        lifecycle.record_shadow_price_update(vec![("a".into(), 1.0)]);
+        lifecycle.record_shadow_price_update(vec![("a".into(), 1.001)]);
+
+        assert_eq!(lifecycle.shadow_price("a"), 1.001);
+        assert_eq!(lifecycle.shadow_prices(), vec![("a".into(), 1.001)]);
+        assert_eq!(lifecycle.shadow_price_iteration(), 2);
+        assert!(lifecycle.shadow_price_converged());
+
+        lifecycle.set_shadow_price("b".into(), 2.0);
+        assert_eq!(lifecycle.shadow_price_iteration(), 2);
+        assert_eq!(
+            lifecycle.shadow_prices(),
+            vec![("a".into(), 1.001), ("b".into(), 2.0)]
         );
     }
 

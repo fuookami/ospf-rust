@@ -77,7 +77,11 @@ mod tests {
         assert_scale_exact(Celsius::SCALE.value(), "1", "摄氏度比例尺 / celsius scale");
         assert_offset::<Celsius>("273.15", "摄氏度偏移 / celsius offset");
         assert!(!Celsius::INSTANT.is_linear());
-        assert_scale_exact(&Celsius::INSTANT.conversion().offset(), "273.15", "摄氏度转换偏移 / celsius conversion offset");
+        assert_scale_exact(
+            &Celsius::INSTANT.conversion().offset(),
+            "273.15",
+            "摄氏度转换偏移 / celsius conversion offset",
+        );
     }
 
     #[test]
@@ -105,8 +109,15 @@ mod tests {
     #[test]
     fn test_fahrenheit_scale_and_offset() {
         // 华氏度比例尺为 5/9，与兰氏度相同 / Fahrenheit has scale 5/9, identical to Rankine
-        assert_scale_relative(Fahrenheit::SCALE.value(), "0.55555555555555555556", FUZZ, "华氏度比例尺 / fahrenheit scale");
-        assert_scale_equals::<Fahrenheit, Rankine>("华氏度与兰氏度比例尺 / fahrenheit vs rankine scale");
+        assert_scale_relative(
+            Fahrenheit::SCALE.value(),
+            "0.55555555555555555556",
+            FUZZ,
+            "华氏度比例尺 / fahrenheit scale",
+        );
+        assert_scale_equals::<Fahrenheit, Rankine>(
+            "华氏度与兰氏度比例尺 / fahrenheit vs rankine scale",
+        );
         assert_offset::<Fahrenheit>("255.37222222222222222222", "华氏度偏移 / fahrenheit offset");
         assert!(!Fahrenheit::INSTANT.is_linear());
     }
@@ -114,7 +125,12 @@ mod tests {
     #[test]
     fn test_rankine_scale_is_five_ninths() {
         // 兰氏度比例尺为 5/9，无偏移 / Rankine has scale 5/9 and no offset
-        assert_scale_relative(Rankine::SCALE.value(), "0.55555555555555555556", FUZZ, "兰氏度比例尺 / rankine scale");
+        assert_scale_relative(
+            Rankine::SCALE.value(),
+            "0.55555555555555555556",
+            FUZZ,
+            "兰氏度比例尺 / rankine scale",
+        );
         assert_offset::<Rankine>("0", "兰氏度偏移 / rankine offset");
         assert!(Rankine::INSTANT.is_linear());
     }
@@ -127,7 +143,12 @@ mod tests {
             .conversion()
             .to_standard_value_checked(decimal("32"))
             .expect("华氏度转换应成功 / fahrenheit conversion should succeed");
-        assert_scale_relative(&value, "273.15", "1e-15", "华氏度冰点标准值 / fahrenheit ice point standard value");
+        assert_scale_relative(
+            &value,
+            "273.15",
+            "1e-15",
+            "华氏度冰点标准值 / fahrenheit ice point standard value",
+        );
     }
 
     #[test]
@@ -142,7 +163,9 @@ mod tests {
         assert_same_dimension::<Kelvin, Celsius>("开尔文与摄氏度 / kelvin vs celsius");
         assert_same_dimension::<Kelvin, Fahrenheit>("开尔文与华氏度 / kelvin vs fahrenheit");
         assert_same_dimension::<Kelvin, Rankine>("开尔文与兰氏度 / kelvin vs rankine");
-        assert_different_dimension::<Kelvin, crate::unit::derived::Meter>("温度与长度 / temperature vs length");
+        assert_different_dimension::<Kelvin, crate::unit::derived::Meter>(
+            "温度与长度 / temperature vs length",
+        );
     }
 
     #[test]
@@ -158,7 +181,15 @@ mod tests {
     #[test]
     fn test_temperature_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<Celsius>("°C", "celsius", "摄氏度实例 / celsius instance");
-        assert_instance_symbol_and_name::<Fahrenheit>("°F", "fahrenheit", "华氏度实例 / fahrenheit instance");
+        assert_instance_symbol_and_name::<Celsius>(
+            "°C",
+            "celsius",
+            "摄氏度实例 / celsius instance",
+        );
+        assert_instance_symbol_and_name::<Fahrenheit>(
+            "°F",
+            "fahrenheit",
+            "华氏度实例 / fahrenheit instance",
+        );
     }
 }

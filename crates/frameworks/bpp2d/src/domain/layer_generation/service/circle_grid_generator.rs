@@ -192,10 +192,7 @@ impl CircleGridGenerator {
         if !quantity_is_positive(&row_pitch) {
             return None;
         }
-        let half_pitch = Quantity::new(
-            pitch.value.clone() / two_of::<V>(),
-            pitch.unit.clone(),
-        );
+        let half_pitch = Quantity::new(pitch.value.clone() / two_of::<V>(), pitch.unit.clone());
 
         let mut placements = Vec::new();
         let mut row = 0usize;
@@ -215,9 +212,11 @@ impl CircleGridGenerator {
             } else {
                 half_pitch.clone()
             };
-            let available_width =
-                crate::domain::layer_generation::request::subtract_quantity(&sheet.width, &row_offset)
-                    .unwrap_or_else(|| quantity_zero_of(&pitch));
+            let available_width = crate::domain::layer_generation::request::subtract_quantity(
+                &sheet.width,
+                &row_offset,
+            )
+            .unwrap_or_else(|| quantity_zero_of(&pitch));
             let cols = count_fitting(&pitch, &available_width);
             for col in 0..cols {
                 let x = add_quantity(&row_offset, &scaled_quantity(&pitch, col));
@@ -287,10 +286,7 @@ where
         }
         acc
     };
-    Some(Quantity::new(
-        numerator.value / denominator,
-        numerator.unit,
-    ))
+    Some(Quantity::new(numerator.value / denominator, numerator.unit))
 }
 
 /// 构造数值 `2` / Build the value `2`

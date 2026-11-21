@@ -35,7 +35,10 @@ where
     O: Clone,
 {
     if model.stochastic_constraints() {
-        return super::rank_individuals(model, individuals).into_iter().take(amount).collect();
+        return super::rank_individuals(model, individuals)
+            .into_iter()
+            .take(amount)
+            .collect();
     }
     let mut remaining: Vec<Individual<O, V>> = individuals.to_vec();
     let mut kept = Vec::with_capacity(amount.min(remaining.len()));

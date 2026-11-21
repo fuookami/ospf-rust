@@ -215,12 +215,7 @@ impl TargetFeasibilityAnalyzer {
         capability: &CapabilityMatrix,
     ) -> Result<TargetFeasibilityReport> {
         self.analyze_with_capability_and_conflict(
-            solver,
-            snapshot,
-            target,
-            options,
-            capability,
-            false,
+            solver, snapshot, target, options, capability, false,
         )
         .map(|(report, _)| report)
     }
@@ -248,7 +243,10 @@ impl TargetFeasibilityAnalyzer {
             target,
             options,
             capability,
-            TargetEvidenceRequest { assumptions: &[], request_conflict },
+            TargetEvidenceRequest {
+                assumptions: &[],
+                request_conflict,
+            },
         )
     }
 
@@ -271,59 +269,59 @@ impl TargetFeasibilityAnalyzer {
         validate_target_objective(snapshot, target)?;
         if capability.support(AnalysisCapability::ObjectiveTarget) == CapabilitySupport::Unsupported
         {
-            return Ok((unsupported_report(
-                target,
+            return Ok((
+                unsupported_report(
+                    target,
+                    None,
+                    "solver capability matrix does not support objective targets",
+                ),
                 None,
-                "solver capability matrix does not support objective targets",
-            ), None));
+            ));
         }
 
         let support = solver.analyze_support(snapshot);
         if !support.satisfaction || !support.integer_objective {
-            return Ok((unsupported_report(
-                target,
+            return Ok((
+                unsupported_report(
+                    target,
+                    None,
+                    "solver does not provide exact CP satisfaction with an integer objective",
+                ),
                 None,
-                "solver does not provide exact CP satisfaction with an integer objective",
-            ), None));
+            ));
         }
 
         let bound = match exact_integer_bound(target) {
             Some(bound) => bound,
             None => {
-                return Ok((unsupported_report(
-                    target,
+                return Ok((
+                    unsupported_report(
+                        target,
+                        None,
+                        "objective target is outside the representable i64 integer bound",
+                    ),
                     None,
-                    "objective target is outside the representable i64 integer bound",
-                ), None));
+                ));
             }
         };
         if snapshot.objective.is_none() {
-            return Ok((unsupported_report(
-                target,
-                Some(bound),
-                "CP snapshot has no objective expression to target",
-            ), None));
+            return Ok((
+                unsupported_report(
+                    target,
+                    Some(bound),
+                    "CP snapshot has no objective expression to target",
+                ),
+                None,
+            ));
         }
         let active_sources = if assumptions.is_empty() {
             None
         } else {
             Some(active_sources_for_assumptions(snapshot, assumptions))
         };
-        let derived = derive_target_snapshot(
-            snapshot,
-            target,
-            bound,
-            None,
-            active_sources.as_deref(),
-        )?;
-        self.solve_derived_with_conflict(
-            solver,
-            &derived,
-            target,
-            bound,
-            options,
-            evidence,
-        )
+        let derived =
+            derive_target_snapshot(snapshot, target, bound, None, active_sources.as_deref())?;
+        self.solve_derived_with_conflict(solver, &derived, target, bound, options, evidence)
     }
 
     /// Analyze with default CP options / 使用默认 CP 参数分析 target。
@@ -467,7 +465,10 @@ impl TargetFeasibilityAnalyzer {
             target,
             bound,
             options,
-            TargetEvidenceRequest { assumptions: &assumptions, request_conflict: false },
+            TargetEvidenceRequest {
+                assumptions: &assumptions,
+                request_conflict: false,
+            },
         )
         .map(|(report, _)| report)
     }
@@ -481,7 +482,10 @@ impl TargetFeasibilityAnalyzer {
         options: &ConstraintProgrammingSolveOptions<'_>,
         evidence: TargetEvidenceRequest<'_>,
     ) -> Result<(TargetFeasibilityReport, Option<InfeasibilityEvidence>)> {
-        let TargetEvidenceRequest { assumptions, request_conflict } = evidence;
+        let TargetEvidenceRequest {
+            assumptions,
+            request_conflict,
+        } = evidence;
         let started = std::time::Instant::now();
         let conflict_options = ConstraintProgrammingSolveOptions {
             request_conflict: true,
@@ -506,15 +510,18 @@ impl TargetFeasibilityAnalyzer {
         } {
             Ok(report) => report,
             Err(error) => {
-                return Ok((unknown_report(
-                    target,
-                    Some(bound),
-                    Some(started.elapsed()),
+                return Ok((
+                    unknown_report(
+                        target,
+                        Some(bound),
+                        Some(started.elapsed()),
+                        None,
+                        None,
+                        "CP target solve failed",
+                        Some(error.to_string()),
+                    ),
                     None,
-                    None,
-                    "CP target solve failed",
-                    Some(error.to_string()),
-                ), None));
+                ));
             }
         };
         let evidence = backend_report.diagnostics.infeasibility_evidence.clone();
@@ -524,15 +531,18 @@ impl TargetFeasibilityAnalyzer {
             .map_or(ProofStatus::None, |proof| proof.status);
         let solve_time = Some(backend_report.statistics.solve_time);
         if let Err(error) = backend_report.validate() {
-            return Ok((unknown_report(
-                target,
-                Some(bound),
-                solve_time,
-                Some(proof_status),
-                Some(backend_report.termination_reason),
-                "CP target backend report failed validation",
-                Some(error.to_string()),
-            ), evidence));
+            return Ok((
+                unknown_report(
+                    target,
+                    Some(bound),
+                    solve_time,
+                    Some(proof_status),
+                    Some(backend_report.termination_reason),
+                    "CP target backend report failed validation",
+                    Some(error.to_string()),
+                ),
+                evidence,
+            ));
         }
 
         match backend_report.problem_status {
@@ -550,64 +560,79 @@ impl TargetFeasibilityAnalyzer {
                             .as_ref()
                             .and_then(|solution| solution.objective_value)
                             .or_else(|| finite_i64(exact_objective));
-                        return Ok((TargetFeasibilityReport {
-                            schema_version: TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION.to_owned(),
-                            target: target.clone(),
-                            effective_integer_bound: Some(bound),
-                            source: target_source(target),
-                            status: AnalysisStatus::Reachable,
-                            solution: Some(assignment),
-                            exact_objective: Some(exact_objective),
-                            objective_value,
-                            proof_status,
-                            termination_reason: Some(backend_report.termination_reason),
-                            solve_time,
-                            target_fixed: true,
-                            message: if backend_report.problem_status == ProblemStatus::Unknown {
-                                Some("target witness found without a completed proof".to_owned())
-                            } else {
-                                None
+                        return Ok((
+                            TargetFeasibilityReport {
+                                schema_version: TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION.to_owned(),
+                                target: target.clone(),
+                                effective_integer_bound: Some(bound),
+                                source: target_source(target),
+                                status: AnalysisStatus::Reachable,
+                                solution: Some(assignment),
+                                exact_objective: Some(exact_objective),
+                                objective_value,
+                                proof_status,
+                                termination_reason: Some(backend_report.termination_reason),
+                                solve_time,
+                                target_fixed: true,
+                                message: if backend_report.problem_status == ProblemStatus::Unknown
+                                {
+                                    Some(
+                                        "target witness found without a completed proof".to_owned(),
+                                    )
+                                } else {
+                                    None
+                                },
                             },
-                        }, evidence));
+                            evidence,
+                        ));
                     }
                 }
-                Ok((unknown_report(
-                    target,
-                    Some(bound),
-                    solve_time,
-                    Some(proof_status),
-                    Some(backend_report.termination_reason),
-                    "CP target solve did not provide a valid target witness",
-                    None,
-                ), evidence))
-            }
-            ProblemStatus::Infeasible => {
-                if crate::solver::require_infeasibility_certificate(&backend_report).is_ok() {
-                    Ok((TargetFeasibilityReport {
-                        schema_version: TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION.to_owned(),
-                        target: target.clone(),
-                        effective_integer_bound: Some(bound),
-                        source: target_source(target),
-                        status: AnalysisStatus::Unreachable,
-                        solution: None,
-                        exact_objective: None,
-                        objective_value: None,
-                        proof_status,
-                        termination_reason: Some(backend_report.termination_reason),
-                        solve_time,
-                        target_fixed: true,
-                        message: None,
-                    }, evidence))
-                } else {
-                    Ok((unknown_report(
+                Ok((
+                    unknown_report(
                         target,
                         Some(bound),
                         solve_time,
                         Some(proof_status),
                         Some(backend_report.termination_reason),
-                        "CP backend reported infeasible without a verified certificate",
+                        "CP target solve did not provide a valid target witness",
                         None,
-                    ), evidence))
+                    ),
+                    evidence,
+                ))
+            }
+            ProblemStatus::Infeasible => {
+                if crate::solver::require_infeasibility_certificate(&backend_report).is_ok() {
+                    Ok((
+                        TargetFeasibilityReport {
+                            schema_version: TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION.to_owned(),
+                            target: target.clone(),
+                            effective_integer_bound: Some(bound),
+                            source: target_source(target),
+                            status: AnalysisStatus::Unreachable,
+                            solution: None,
+                            exact_objective: None,
+                            objective_value: None,
+                            proof_status,
+                            termination_reason: Some(backend_report.termination_reason),
+                            solve_time,
+                            target_fixed: true,
+                            message: None,
+                        },
+                        evidence,
+                    ))
+                } else {
+                    Ok((
+                        unknown_report(
+                            target,
+                            Some(bound),
+                            solve_time,
+                            Some(proof_status),
+                            Some(backend_report.termination_reason),
+                            "CP backend reported infeasible without a verified certificate",
+                            None,
+                        ),
+                        evidence,
+                    ))
                 }
             }
             ProblemStatus::Unbounded | ProblemStatus::InfeasibleOrUnbounded => Ok((
@@ -690,7 +715,9 @@ fn derive_target_snapshot(
     };
     constraints.push(target_constraint);
     derived.constraints = constraints;
-    derived.constraints.sort_by(|left, right| left.id.cmp(&right.id));
+    derived
+        .constraints
+        .sort_by(|left, right| left.id.cmp(&right.id));
     derived.fingerprint = derived.compute_fingerprint();
     derived.validate_identity()?;
     Ok(derived)
@@ -705,7 +732,9 @@ fn activation_set_for_sources(
     for source in sources {
         source.validate()?;
         if !identities.insert(source.stable_id()) {
-            return Err(invalid_target("duplicate active diagnostic evidence source"));
+            return Err(invalid_target(
+                "duplicate active diagnostic evidence source",
+            ));
         }
         match source {
             DiagnosticSource::Constraint { id } if snapshot.constraint(id).is_none() => {
@@ -805,12 +834,8 @@ fn relax_inactive_domains(
             }
             .stable_id(),
         );
-        let domain_active = active_ids.contains(
-            &DiagnosticSource::SparseDomain {
-                variable_id,
-            }
-            .stable_id(),
-        );
+        let domain_active =
+            active_ids.contains(&DiagnosticSource::SparseDomain { variable_id }.stable_id());
         let (mut lower, mut upper) = (variable.domain.lower(), variable.domain.upper());
         if !lower_active && let Some(bound) = target_bound {
             lower = lower.min(bound);
@@ -827,7 +852,8 @@ fn relax_inactive_domains(
         let preserve_sparse_domain =
             domain_active && matches!(variable.domain, IntegerDomain::Values(_));
         if !preserve_sparse_domain && (!domain_active || !lower_active || !upper_active) {
-            variable.domain = crate::model::constraint_programming::IntegerDomain::range(lower, upper)?;
+            variable.domain =
+                crate::model::constraint_programming::IntegerDomain::range(lower, upper)?;
         }
     }
     Ok(())
@@ -1137,7 +1163,9 @@ mod tests {
                 IntegerDomain::values([0, 2]).expect("sparse domain"),
             )
             .expect("variable");
-        model.set_objective(IntegerObjective::maximize(IntegerExpression::variable(x.clone())));
+        model.set_objective(IntegerObjective::maximize(IntegerExpression::variable(
+            x.clone(),
+        )));
         let snapshot = model.freeze().expect("snapshot");
         let target = ObjectiveTarget::at_least("objective", 1.0).expect("target");
         let active_sources = [DiagnosticSource::SparseDomain {
@@ -1154,7 +1182,10 @@ mod tests {
         .expect("derived target snapshot");
 
         assert_eq!(
-            derived.variable(&x.stable_id).expect("derived variable").domain,
+            derived
+                .variable(&x.stable_id)
+                .expect("derived variable")
+                .domain,
             IntegerDomain::Values(vec![0, 2]),
             "an active sparse domain must not be widened to its continuous hull"
         );
@@ -1172,10 +1203,12 @@ mod tests {
             &options,
         );
         assert!(result.is_err());
-        assert!(result
-            .expect_err("unknown objective identity must be rejected")
-            .to_string()
-            .contains("snapshot objective"));
+        assert!(
+            result
+                .expect_err("unknown objective identity must be rejected")
+                .to_string()
+                .contains("snapshot objective")
+        );
     }
 
     #[test]

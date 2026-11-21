@@ -99,7 +99,12 @@ fn simple_block_fills_regular_grid() {
     let generator = SimpleBlockGenerator::new();
     let item = rect_item("a", 2.0, 2.0, false);
     let blocks = generator
-        .invoke(&item, &space(10.0, 6.0), &SimpleBlockConfig::default(), None)
+        .invoke(
+            &item,
+            &space(10.0, 6.0),
+            &SimpleBlockConfig::default(),
+            None,
+        )
         .expect("blocks");
 
     assert_eq!(blocks.len(), 1);
@@ -141,7 +146,12 @@ fn simple_block_skips_circle_items() {
     let generator = SimpleBlockGenerator::new();
     let item = circle_item("c", 1.0);
     let blocks = generator
-        .invoke(&item, &space(10.0, 6.0), &SimpleBlockConfig::default(), None)
+        .invoke(
+            &item,
+            &space(10.0, 6.0),
+            &SimpleBlockConfig::default(),
+            None,
+        )
         .expect("blocks");
 
     assert!(blocks.is_empty());
@@ -166,7 +176,11 @@ fn simple_block_rotates_when_allowed() {
 
     assert_eq!(blocks.len(), 2);
     assert!(blocks.iter().any(|block| block.source == "simple-block"));
-    assert!(blocks.iter().any(|block| block.source == "simple-block-rotated"));
+    assert!(
+        blocks
+            .iter()
+            .any(|block| block.source == "simple-block-rotated")
+    );
 }
 
 /// 禁止旋转时只给出直立块 / Disallowing rotation yields the upright block only
@@ -175,12 +189,7 @@ fn simple_block_respects_disallowed_rotation() {
     let generator = SimpleBlockGenerator::new();
     let item = rect_item("a", 3.0, 1.0, false);
     let blocks = generator
-        .invoke(
-            &item,
-            &space(6.0, 3.0),
-            &SimpleBlockConfig::default(),
-            None,
-        )
+        .invoke(&item, &space(6.0, 3.0), &SimpleBlockConfig::default(), None)
         .expect("blocks");
 
     assert_eq!(blocks.len(), 1);
@@ -193,7 +202,12 @@ fn simple_block_utilisation() {
     let generator = SimpleBlockGenerator::new();
     let item = rect_item("a", 2.0, 2.0, false);
     let blocks = generator
-        .invoke(&item, &space(10.0, 6.0), &SimpleBlockConfig::default(), None)
+        .invoke(
+            &item,
+            &space(10.0, 6.0),
+            &SimpleBlockConfig::default(),
+            None,
+        )
         .expect("blocks");
 
     // 15 件 × 4 = 60，区域 60，利用率 1。
@@ -211,7 +225,10 @@ fn simple_block_utilisation() {
 #[test]
 fn complex_block_stitches_rows() {
     let generator = ComplexBlockGenerator::new();
-    let items = vec![rect_item("a", 2.0, 1.0, false), rect_item("b", 5.0, 2.0, false)];
+    let items = vec![
+        rect_item("a", 2.0, 1.0, false),
+        rect_item("b", 5.0, 2.0, false),
+    ];
     let blocks = generator
         .invoke(&items, &space(10.0, 6.0), false, None)
         .expect("blocks");
@@ -291,7 +308,12 @@ fn multi_row_places_rows() {
     assert_eq!(result.source, "multi-row");
     assert_eq!(result.placements.len(), 6);
     // 每行 5 件，第二行从 y=2 开始。
-    assert!(result.placements.iter().any(|placement| placement.y().value == 2.0));
+    assert!(
+        result
+            .placements
+            .iter()
+            .any(|placement| placement.y().value == 2.0)
+    );
 }
 
 /// 圆形件在这两类搜索中被跳过 / Circle items are skipped in both searches
@@ -358,7 +380,10 @@ fn bla_skips_circle_items() {
         None,
     );
     let result = algorithm
-        .invoke(&[(circle_item("c", 1.0), 2), (rect_item("a", 2.0, 2.0, false), 1)])
+        .invoke(&[
+            (circle_item("c", 1.0), 2),
+            (rect_item("a", 2.0, 2.0, false), 1),
+        ])
         .expect("bla");
 
     assert_eq!(result.skipped_circle_items.len(), 1);
@@ -412,7 +437,10 @@ fn bla_placements_are_inside_and_disjoint() {
                 right.y(),
                 right.shape.clone(),
             );
-            assert!(!left_box.overlapped(&right_box), "BLA must not overlap pieces");
+            assert!(
+                !left_box.overlapped(&right_box),
+                "BLA must not overlap pieces"
+            );
         }
     }
 }

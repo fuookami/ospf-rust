@@ -2,9 +2,9 @@
 
 use ospf_rust_core::model::ObjectiveCategory;
 use ospf_rust_core::model::intermediate::{BasicLinearTriadModel, LinearTriadModel, SparseVector};
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
 
 fn assert_close(actual: f64, expected: f64) {
     assert!(

@@ -67,7 +67,10 @@ impl WasteContext {
     }
 
     /// 分析一组图案 / Analyse a set of patterns
-    pub fn analyze(&self, plans: &[CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>]) -> Csp2dWasteResult {
+    pub fn analyze(
+        &self,
+        plans: &[CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>],
+    ) -> Csp2dWasteResult {
         let mut metrics = Vec::new();
         let mut total = 0.0;
         for plan in plans {
@@ -106,7 +109,9 @@ impl WasteContext {
 }
 
 /// 图案的余料率 / The remnant ratio of a pattern
-pub fn pattern_waste_ratio(pattern: &Pattern2<f64, ospf_rust_quantities::unit::derived::Meter>) -> f64 {
+pub fn pattern_waste_ratio(
+    pattern: &Pattern2<f64, ospf_rust_quantities::unit::derived::Meter>,
+) -> f64 {
     let region = pattern.region.area().value;
     if region <= 0.0 {
         return 0.0;

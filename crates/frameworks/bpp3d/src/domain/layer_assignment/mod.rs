@@ -11,11 +11,10 @@ pub use model::{Bpp3dModelComponent, SolutionExtractor, VariableArray1, Variable
 pub use service::{
     Bpp3dDemandEntry, Bpp3dSolverValueAdapter, Bpp3dSolverValueAdapterKind, Capacity,
     DefaultBpp3dSolverValueAdapter, DemandShadowPriceKey, ImpreciseAssignment,
-    IterativeLayerAssignmentContext, IterativeLayerColumn, LayerAggregation,
-    LayerAssignment, LayerAssignmentAggregation, LayerAssignmentContext, Load, PreciseAssignment,
-    PreciseAssignmentSelection,
-    PreciseLoadCapacity, ScaledBpp3dSolverValueAdapter, SolutionAnalyzer,
-    build_linear_expression_symbol, next_bpp3d_symbol_id,
+    IterativeLayerAssignmentContext, IterativeLayerColumn, LayerAggregation, LayerAssignment,
+    LayerAssignmentAggregation, LayerAssignmentContext, Load, PreciseAssignment,
+    PreciseAssignmentSelection, PreciseLoadCapacity, ScaledBpp3dSolverValueAdapter,
+    SolutionAnalyzer, build_linear_expression_symbol, next_bpp3d_symbol_id,
 };
 
 pub use service::limits::{

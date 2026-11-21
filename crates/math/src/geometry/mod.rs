@@ -27,6 +27,7 @@ pub mod projection;
 pub mod quadrilateral;
 pub mod shape3;
 pub mod triangle;
+pub mod triangulation;
 pub mod vector;
 
 pub use axis::*;
@@ -44,4 +45,5 @@ pub use projection::*;
 pub use quadrilateral::*;
 pub use shape3::*;
 pub use triangle::*;
+pub use triangulation::*;
 pub use vector::*;

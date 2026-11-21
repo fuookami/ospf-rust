@@ -119,12 +119,16 @@ fn status_name(status: ActivityStatus) -> &'static str {
 /// 走一遍活动性判定。非法输入是**错误**。 / Walk the activity classification.
 pub fn verify_activity_bands(request: &ActivityBandRequest) -> Result<ActivityBandReport> {
     if request.slacks.len() > MAX_ROWS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "activity bands failed validation: at most {MAX_ROWS} slacks are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("activity bands failed validation: at most {MAX_ROWS} slacks are accepted"),
+        ));
     }
     if request.scales.len() != request.slacks.len() {
-        return Err(BridgeError::new("InvalidInput",
-            "activity bands failed validation: every slack needs exactly one scale"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "activity bands failed validation: every slack needs exactly one scale",
+        ));
     }
     // **按实测纠正**：`serde_json` 把 NaN / ±Infinity 序列化成 `null`，回读时又被拒——
     // 所以"非有限值 → Unknown"这条路**过不了 JSON 报告**。结论仍然保留在规则属性里（固定探针测得），
@@ -132,29 +136,49 @@ pub fn verify_activity_bands(request: &ActivityBandRequest) -> Result<ActivityBa
     // Measured correction: `serde_json` writes NaN / ±Infinity as `null` and refuses to read it back, so the
     // "non-finite → Unknown" path **cannot cross a JSON report**. The finding stays (measured by fixed probes), but the input
     // must be refused outright, otherwise a successful run would produce a report nobody can read back.
-    if request.slacks.iter().chain(request.scales.iter()).any(|value| !value.is_finite()) {
-        return Err(BridgeError::new("InvalidInput",
-            "activity bands failed validation: slacks and scales must be finite (JSON cannot carry NaN or infinity)"));
+    if request
+        .slacks
+        .iter()
+        .chain(request.scales.iter())
+        .any(|value| !value.is_finite())
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "activity bands failed validation: slacks and scales must be finite (JSON cannot carry NaN or infinity)",
+        ));
     }
-    let config = ActivityConfig { tolerance: request.tolerance,
+    let config = ActivityConfig {
+        tolerance: request.tolerance,
         nearly_active_tolerance: request.nearly_active_tolerance,
-        relative_tolerance: request.relative_tolerance, include_variable_bounds: true };
+        relative_tolerance: request.relative_tolerance,
+        include_variable_bounds: true,
+    };
     let accepted = config.validate().is_ok();
-    let rows: Vec<ActivityBandRow> = request.slacks.iter().zip(request.scales.iter())
-        .map(|(slack, scale)| ActivityBandRow { slack: *slack, scale: *scale,
+    let rows: Vec<ActivityBandRow> = request
+        .slacks
+        .iter()
+        .zip(request.scales.iter())
+        .map(|(slack, scale)| ActivityBandRow {
+            slack: *slack,
+            scale: *scale,
             active_tolerance: config.effective_tolerance(*scale),
-            nearly_active_tolerance: config.effective_nearly_active_tolerance(*scale)
+            nearly_active_tolerance: config
+                .effective_nearly_active_tolerance(*scale)
                 .max(config.effective_tolerance(*scale)),
-            status: status_name(config.classify(*slack, *scale)).to_owned() })
+            status: status_name(config.classify(*slack, *scale)).to_owned(),
+        })
         .collect();
     let findings = canonical_findings();
-    Ok(ActivityBandReport { rows,
+    Ok(ActivityBandReport {
+        rows,
         scaled_nearly: ActivityConfig::with_tolerance(request.tolerance).nearly_active_tolerance,
-        accepted, order_decides_the_boundaries: findings.order_decides_the_boundaries,
+        accepted,
+        order_decides_the_boundaries: findings.order_decides_the_boundaries,
         relative_tolerance_lifts_zero_scale: findings.relative_tolerance_lifts_zero_scale,
         nearly_is_lifted_to_active: findings.nearly_is_lifted_to_active,
         non_finite_is_unknown: findings.non_finite_is_unknown,
-        with_tolerance_scales_by_ten: findings.with_tolerance_scales_by_ten })
+        with_tolerance_scales_by_ten: findings.with_tolerance_scales_by_ten,
+    })
 }
 
 /// 五条规则属性的内部固定探针。 / The five rule properties measured by fixed internal probes.
@@ -170,7 +194,7 @@ struct Findings {
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
     let plain = ActivityConfig::new(1e-7, 1e-5);
-    // 1) 恰好 `slack = -active` 是 `Active`，再减一点才是 `Violated`。 
+    // 1) 恰好 `slack = -active` 是 `Active`，再减一点才是 `Violated`。
     // 1) Exactly `slack = -active` is `Active`; a bit further is `Violated`.
     let active = plain.effective_tolerance(0.0);
     let order_decides_the_boundaries = plain.classify(0.0, 0.0) == ActivityStatus::Active
@@ -178,19 +202,20 @@ fn canonical_findings() -> Findings {
         && plain.classify(-active * 1.5, 0.0) == ActivityStatus::Violated
         && plain.classify(active * 1.5, 0.0) == ActivityStatus::NearlyActive
         && plain.classify(1.0, 0.0) == ActivityStatus::Inactive;
-    // 2) 相对容差在 `scale = 0` 时仍按 `max(|0|, 1) = 1` 生效。 
+    // 2) 相对容差在 `scale = 0` 时仍按 `max(|0|, 1) = 1` 生效。
     // 2) The relative tolerance still applies at `scale = 0` via `max(|0|, 1) = 1`.
     let relative = ActivityConfig::new(1e-7, 1e-5).with_relative_tolerance(1e-3);
     let relative_tolerance_lifts_zero_scale = relative.effective_tolerance(0.0) == 1e-3
         && relative.effective_tolerance(0.5) == 1e-3
         && relative.effective_tolerance(10.0) == 1e-2;
-    // 3) 相对容差把 active 顶到 nearly 之上后，`NearlyActive` 那条带子消失。 
+    // 3) 相对容差把 active 顶到 nearly 之上后，`NearlyActive` 那条带子消失。
     // 3) Once the relative tolerance lifts active above nearly, the `NearlyActive` band disappears.
     let lifted = ActivityConfig::new(1e-7, 1e-5).with_relative_tolerance(1.0);
     let nearly_is_lifted_to_active = {
         let active = lifted.effective_tolerance(1.0);
         let nearly = lifted.effective_nearly_active_tolerance(1.0).max(active);
-        active == 1.0 && nearly == 1.0
+        active == 1.0
+            && nearly == 1.0
             && lifted.classify(1.5, 1.0) == ActivityStatus::Inactive
             && lifted.classify(0.5, 1.0) == ActivityStatus::Active
     };
@@ -202,14 +227,20 @@ fn canonical_findings() -> Findings {
     // 5) `with_tolerance(t)` 的 nearly 恒为 `10t`。 / `with_tolerance(t)` always gives nearly `10t`.
     let with_tolerance_scales_by_ten = {
         let scaled = ActivityConfig::with_tolerance(2.5e-6);
-        // **按实测纠正**：nearly 是 `10 * tolerance`，我第一次拿 `2.5e-7 * 10` 比，比错了对象。 
+        // **按实测纠正**：nearly 是 `10 * tolerance`，我第一次拿 `2.5e-7 * 10` 比，比错了对象。
         // Measured correction: nearly is `10 * tolerance`; my first probe compared against `2.5e-7 * 10`.
         scaled.tolerance == 2.5e-6
             && scaled.nearly_active_tolerance == scaled.tolerance * 10.0
-            && scaled.relative_tolerance == 0.0 && scaled.include_variable_bounds
+            && scaled.relative_tolerance == 0.0
+            && scaled.include_variable_bounds
     };
-    Findings { order_decides_the_boundaries, relative_tolerance_lifts_zero_scale,
-        nearly_is_lifted_to_active, non_finite_is_unknown, with_tolerance_scales_by_ten }
+    Findings {
+        order_decides_the_boundaries,
+        relative_tolerance_lifts_zero_scale,
+        nearly_is_lifted_to_active,
+        non_finite_is_unknown,
+        with_tolerance_scales_by_ten,
+    }
 }
 
 #[cfg(test)]
@@ -217,16 +248,20 @@ mod tests {
     use super::*;
 
     fn request() -> ActivityBandRequest {
-        ActivityBandRequest { tolerance: 1e-7, nearly_active_tolerance: 1e-5,
-            relative_tolerance: 0.0, slacks: vec![0.0, -1e-7, -1.5e-7, 1.5e-7, 1.0],
-            scales: vec![0.0, 0.0, 0.0, 0.0, 0.0] }
+        ActivityBandRequest {
+            tolerance: 1e-7,
+            nearly_active_tolerance: 1e-5,
+            relative_tolerance: 0.0,
+            slacks: vec![0.0, -1e-7, -1.5e-7, 1.5e-7, 1.0],
+            scales: vec![0.0, 0.0, 0.0, 0.0, 0.0],
+        }
     }
 
     #[test]
     fn the_order_decides_every_boundary() {
         let report = verify_activity_bands(&request()).unwrap();
         let status = |index: usize| report.rows[index].status.as_str();
-        // 恰好等于 -active → Active；再往下才 Violated。 
+        // 恰好等于 -active → Active；再往下才 Violated。
         // Exactly -active → Active; only further down is Violated.
         assert_eq!(status(0), "ACTIVE");
         assert_eq!(status(1), "ACTIVE");
@@ -247,7 +282,7 @@ mod tests {
         assert_eq!(report.rows[0].nearly_active_tolerance, 1e-3);
         assert!(report.relative_tolerance_lifts_zero_scale);
         assert!(report.nearly_is_lifted_to_active);
-        // 容差被抬高后，`0.0` 仍是 Active，`1.0` 变成 Active（1.0 恰好等于容差）。 
+        // 容差被抬高后，`0.0` 仍是 Active，`1.0` 变成 Active（1.0 恰好等于容差）。
         // With the lifted tolerance `0.0` stays Active and `1.0` becomes Active (exactly at the tolerance).
         assert_eq!(report.rows[0].status, "ACTIVE");
     }
@@ -260,8 +295,12 @@ mod tests {
         let mut document = request();
         document.slacks = vec![f64::NAN];
         document.scales = vec![0.0];
-        assert!(verify_activity_bands(&document).unwrap_err().message
-            .contains("must be finite"));
+        assert!(
+            verify_activity_bands(&document)
+                .unwrap_err()
+                .message
+                .contains("must be finite")
+        );
         let mut infinite = request();
         infinite.slacks = vec![0.0];
         infinite.scales = vec![f64::INFINITY];
@@ -285,7 +324,7 @@ mod tests {
         let mut document = request();
         document.nearly_active_tolerance = 0.0;
         let report = verify_activity_bands(&document).unwrap();
-        // `nearly < tolerance` 被 `validate()` 拒绝，但判定仍然给出行。 
+        // `nearly < tolerance` 被 `validate()` 拒绝，但判定仍然给出行。
         // `nearly < tolerance` is refused by `validate()`, yet the rows are still produced.
         assert!(!report.accepted);
         assert!(!report.rows.is_empty());
@@ -296,9 +335,14 @@ mod tests {
 
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
-        let report = verify_activity_bands(&ActivityBandRequest { tolerance: 0.5,
-            nearly_active_tolerance: 2.0, relative_tolerance: 0.0,
-            slacks: vec![-9.0], scales: vec![1.0] }).unwrap();
+        let report = verify_activity_bands(&ActivityBandRequest {
+            tolerance: 0.5,
+            nearly_active_tolerance: 2.0,
+            relative_tolerance: 0.0,
+            slacks: vec![-9.0],
+            scales: vec![1.0],
+        })
+        .unwrap();
         assert!(report.order_decides_the_boundaries);
         assert!(report.relative_tolerance_lifts_zero_scale);
         assert!(report.nearly_is_lifted_to_active);
@@ -311,13 +355,21 @@ mod tests {
     fn bad_input_is_refused() {
         let mut mismatched = request();
         mismatched.scales.pop();
-        assert!(verify_activity_bands(&mismatched).unwrap_err().message
-            .contains("every slack needs exactly one scale"));
+        assert!(
+            verify_activity_bands(&mismatched)
+                .unwrap_err()
+                .message
+                .contains("every slack needs exactly one scale")
+        );
         let mut too_many = request();
         too_many.slacks = vec![0.0; 257];
         too_many.scales = vec![0.0; 257];
-        assert!(verify_activity_bands(&too_many).unwrap_err().message
-            .contains("at most 256 slacks"));
+        assert!(
+            verify_activity_bands(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 256 slacks")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

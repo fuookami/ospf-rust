@@ -1,5 +1,5 @@
-use ospf_rust_core::symbol::function::QuadraticLogisticFunction;
 use ospf_rust_core::symbol::FunctionSymbol;
+use ospf_rust_core::symbol::function::QuadraticLogisticFunction;
 
 fn assert_function_symbol<T: FunctionSymbol<f64>>() {}
 

@@ -3,7 +3,20 @@
 
 use crate::ordinary::big_decimal_pow;
 use bigdecimal::BigDecimal;
-use num_traits::One;
+use num_bigint::BigInt;
+use num_traits::{One, Signed, ToPrimitive, Zero};
+
+/// Errors produced by Python-compatible integer power conversion.
+/// Python 兼容整数幂转换产生的错误。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntegerPowerError {
+    /// A negative exponent was applied to zero.
+    /// 对零使用了负指数。
+    ZeroToNegativePower,
+    /// Exact integer power cannot be converted to a finite binary64 value.
+    /// 精确整数幂无法转换为有限 binary64 值。
+    IntegerTooLargeToConvertToFloat,
+}
 
 /// 整数幂运算。
 /// Integer power operation.
@@ -319,6 +332,65 @@ where
     PowFWithPrecision::powf_with_precision(base, exponent, precision)
 }
 
+/// Evaluate Python `float(base ** exponent)` for exact integers inside Rust.
+/// 在 Rust 内执行 Python `float(base ** exponent)` 的精确整数语义。
+///
+/// Nonnegative exponents first produce an exact arbitrary-precision integer and
+/// then convert it to binary64. Negative exponents follow CPython integer power
+/// behavior by converting both operands to finite binary64 values before using
+/// floating-point power. Zero to a negative exponent remains a semantic error,
+/// and exact integer results beyond binary64 fail explicitly rather than
+/// returning infinity.
+///
+/// 非负指数先生成精确任意精度整数，再转换为 binary64。负指数遵循 CPython
+/// 整数幂行为，先将两个操作数转换为有限 binary64，再执行浮点幂。零的负指数
+/// 保留为语义错误，超出 binary64 的精确整数结果显式失败，而不是返回无穷。
+pub fn pow_bigint_to_f64(base: &BigInt, exponent: &BigInt) -> Result<f64, IntegerPowerError> {
+    if exponent.is_negative() {
+        let base = base
+            .to_f64()
+            .filter(|value| value.is_finite())
+            .ok_or(IntegerPowerError::IntegerTooLargeToConvertToFloat)?;
+        let exponent = exponent
+            .to_f64()
+            .filter(|value| value.is_finite())
+            .ok_or(IntegerPowerError::IntegerTooLargeToConvertToFloat)?;
+        if base == 0.0 {
+            return Err(IntegerPowerError::ZeroToNegativePower);
+        }
+        return Ok(base.powf(exponent));
+    }
+
+    if exponent.is_zero() {
+        return Ok(1.0);
+    }
+    if base.is_zero() {
+        return Ok(0.0);
+    }
+    if base.is_one() {
+        return Ok(1.0);
+    }
+    if base == &BigInt::from(-1) {
+        return Ok(if exponent.bit(0) { -1.0 } else { 1.0 });
+    }
+
+    // Every remaining integer base has magnitude at least two. A positive
+    // exponent of 1024 therefore exceeds binary64 even before exact allocation.
+    // 其余整数底数的绝对值至少为二。正指数达到 1024 时，即使尚未精确分配，
+    // 结果也必然超出 binary64。
+    if exponent >= &BigInt::from(1024) {
+        return Err(IntegerPowerError::IntegerTooLargeToConvertToFloat);
+    }
+
+    let exponent = exponent
+        .to_u32()
+        .expect("a nonnegative exponent below 1024 fits u32");
+    base.pow(exponent)
+        .to_f64()
+        .filter(|value| value.is_finite())
+        .ok_or(IntegerPowerError::IntegerTooLargeToConvertToFloat)
+}
+
 /// 计算平方根。
 /// Calculate square root.
 pub fn sqrt<T, I>(base: T) -> <T as PowF<I>>::Output
@@ -385,5 +457,45 @@ mod tests {
         let expected = BigDecimal::from_str("1.4142").unwrap();
         assert!((sqrt_two - expected).abs() < BigDecimal::from_str("0.01").unwrap());
         assert!(sqrt_with_precision::<_, &BigDecimal, _>(&two, 32) > BigDecimal::from(1));
+    }
+
+    #[test]
+    fn integer_power_preserves_python_exact_and_negative_exponent_lanes() {
+        assert_eq!(
+            pow_bigint_to_f64(&BigInt::from(2), &BigInt::from(3)),
+            Ok(8.0)
+        );
+        assert_eq!(
+            pow_bigint_to_f64(&BigInt::from(-2), &BigInt::from(-3)),
+            Ok(-0.125)
+        );
+        assert_eq!(
+            pow_bigint_to_f64(&BigInt::from(10).pow(400), &BigInt::zero()),
+            Ok(1.0)
+        );
+        assert_eq!(
+            pow_bigint_to_f64(&BigInt::from(1), &BigInt::from(10).pow(400)),
+            Ok(1.0)
+        );
+    }
+
+    #[test]
+    fn integer_power_preserves_python_error_boundaries() {
+        assert_eq!(
+            pow_bigint_to_f64(&BigInt::zero(), &BigInt::from(-1)),
+            Err(IntegerPowerError::ZeroToNegativePower)
+        );
+        assert_eq!(
+            pow_bigint_to_f64(&BigInt::from(2), &BigInt::from(1024)),
+            Err(IntegerPowerError::IntegerTooLargeToConvertToFloat)
+        );
+        assert_eq!(
+            pow_bigint_to_f64(&BigInt::from(10).pow(400), &BigInt::from(-1)),
+            Err(IntegerPowerError::IntegerTooLargeToConvertToFloat)
+        );
+        assert_eq!(
+            pow_bigint_to_f64(&BigInt::from(2), &(-BigInt::from(10).pow(400))),
+            Err(IntegerPowerError::IntegerTooLargeToConvertToFloat)
+        );
     }
 }

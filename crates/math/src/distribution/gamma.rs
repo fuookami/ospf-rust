@@ -1,8 +1,8 @@
 //! 伽马分布 / Gamma distribution
 
 use super::{
-    Distribution, DistributionError, DistributionResult, Entropy, UNIT_EPSILON,
-    standard_gaussian, uniform_unit,
+    Distribution, DistributionError, DistributionResult, Entropy, UNIT_EPSILON, standard_gaussian,
+    uniform_unit,
 };
 
 /// 伽马分布 / Gamma distribution

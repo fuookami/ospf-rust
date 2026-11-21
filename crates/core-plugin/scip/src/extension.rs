@@ -4,16 +4,19 @@
 //! 提供 framework 层对 SCIP 的列生成与 Benders 分解适配器。
 //! Provides framework-level column-generation and Benders adapters for SCIP.
 
-use ospf_rust_core::model::mechanism::MechanismModel;
 use crate::SCIPSolver as CoreScipSolver;
 use crate::{
-    SCIPConfig, SCIPNativeCallback, SCIPNativeObserver, SCIPSnapshotObserver,
-    SCIPStage, SCIPStageCallback, SCIPTelemetryCallback,
+    SCIPConfig, SCIPNativeCallback, SCIPNativeObserver, SCIPSnapshotObserver, SCIPStage,
+    SCIPStageCallback, SCIPTelemetryCallback,
 };
+use ospf_rust_core::model::mechanism::MechanismModel;
 use ospf_rust_core::variable::VariableId;
 
+use ospf_rust_core::solver::SolveReport;
 use ospf_rust_framework::solver::FrameworkSolveOptions;
-use ospf_rust_framework::solver::column_generation_solver::{ColumnGenerationSolver, FeasibleSolution, LPResult};
+use ospf_rust_framework::solver::column_generation_solver::{
+    ColumnGenerationSolver, FeasibleSolution, LPResult,
+};
 use ospf_rust_framework::solver::core_extensions::{
     BendersCutContext, CoreColumnGenerationAdapter, CoreLinearBendersAdapter,
     CoreQuadraticBendersAdapter,
@@ -24,7 +27,6 @@ use ospf_rust_framework::solver::linear_benders_decomposition_solver::{
 use ospf_rust_framework::solver::quadratic_benders_decomposition_solver::{
     QuadraticBendersDecompositionSolver, QuadraticCut, QuadraticSubResult,
 };
-use ospf_rust_core::solver::SolveReport;
 
 /// SCIP 列生成求解器 / SCIP column generation solver
 #[derive(Debug)]
@@ -1037,16 +1039,16 @@ impl QuadraticBendersDecompositionSolver for ScipQuadraticBendersDecompositionSo
 mod tests {
     use super::*;
     use crate::PresolvingMode;
+    use crate::{
+        SCIPNativeControl, SCIPNativeSnapshot, SCIPSnapshotControl, SCIPStageStatus,
+        SCIPTelemetryStatus,
+    };
     use ospf_rust_core::model::intermediate::{
         BasicQuadraticTetradModel, QuadraticTetradModel, SparseMatrix, SparseVector,
     };
     use ospf_rust_core::model::{
         BasicMechanismModel, Linear, LinearConstraint, LinearInequality, LinearMonomial,
         MechanismModel, ObjectiveCategory,
-    };
-    use crate::{
-        SCIPNativeControl, SCIPNativeSnapshot, SCIPSnapshotControl, SCIPStageStatus,
-        SCIPTelemetryStatus,
     };
     use ospf_rust_core::token::Token;
     use ospf_rust_core::variable::ContinuousVariableItem;

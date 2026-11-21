@@ -1,11 +1,11 @@
 //! 完整路径列与具有显式单位的主问题行。 / Complete path columns and master rows with explicit units.
 
-use std::collections::{BTreeMap, BTreeSet};
-use ospf_rust_quantities::Quantity;
-use ospf_rust_quantities::unit::{Unit, UnitConversionValue};
-use ospf_rust_core::solver::value::SolveValue;
 use crate::error::{NetworkSchedulingError, Result};
 use crate::infrastructure::{NetworkSchedulingSolverValueAdapter, validate_linear_units};
+use ospf_rust_core::solver::value::SolveValue;
+use ospf_rust_quantities::Quantity;
+use ospf_rust_quantities::unit::{Unit, UnitConversionValue};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 主问题行，相同上下界表示精确覆盖。 / Master row; equal bounds denote exact coverage.
 #[derive(Debug, Clone)]
@@ -43,13 +43,19 @@ pub struct CompiledPathColumn<V, C> {
 
 impl<V, C> CompiledPathColumn<V, C> {
     /// 原始完整业务列 / Original complete business column.
-    pub fn column(&self) -> &PathColumn<V, C> { &self.column }
+    pub fn column(&self) -> &PathColumn<V, C> {
+        &self.column
+    }
 
     /// 规范费用 / Normalized cost.
-    pub fn cost(&self) -> f64 { self.cost }
+    pub fn cost(&self) -> f64 {
+        self.cost
+    }
 
     /// 包含全部声明行及显式零值的规范系数 / Normalized coefficients including all declared rows and explicit zeros.
-    pub fn coefficients(&self) -> &BTreeMap<String, f64> { &self.coefficients }
+    pub fn coefficients(&self) -> &BTreeMap<String, f64> {
+        &self.coefficients
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -85,17 +91,41 @@ where
         let mut prepared_rows = Vec::new();
         for row in &rows {
             validate_linear_units([&row.unit])?;
-            if row.id.trim().is_empty() || !ids.insert(row.id.clone()) || row.lower.is_none() && row.upper.is_none() {
-                return Err(NetworkSchedulingError::validation("路径行 ID 为空、重复或没有边界 / empty or duplicate path-row ID or missing bounds"));
+            if row.id.trim().is_empty()
+                || !ids.insert(row.id.clone())
+                || row.lower.is_none() && row.upper.is_none()
+            {
+                return Err(NetworkSchedulingError::validation(
+                    "路径行 ID 为空、重复或没有边界 / empty or duplicate path-row ID or missing bounds",
+                ));
             }
-            let lower = row.lower.as_ref().map(|value| adapter.normalize(value, &row.unit)).transpose()?;
-            let upper = row.upper.as_ref().map(|value| adapter.normalize(value, &row.unit)).transpose()?;
+            let lower = row
+                .lower
+                .as_ref()
+                .map(|value| adapter.normalize(value, &row.unit))
+                .transpose()?;
+            let upper = row
+                .upper
+                .as_ref()
+                .map(|value| adapter.normalize(value, &row.unit))
+                .transpose()?;
             if lower.zip(upper).is_some_and(|(lower, upper)| lower > upper) {
-                return Err(NetworkSchedulingError::validation("路径行下界超过上界 / path-row lower bound exceeds upper bound"));
+                return Err(NetworkSchedulingError::validation(
+                    "路径行下界超过上界 / path-row lower bound exceeds upper bound",
+                ));
             }
-            prepared_rows.push(PreparedPathRow { id: row.id.clone(), lower, upper });
+            prepared_rows.push(PreparedPathRow {
+                id: row.id.clone(),
+                lower,
+                upper,
+            });
         }
-        let mut problem = Self { rows, columns: Vec::new(), cost_unit, prepared_rows };
+        let mut problem = Self {
+            rows,
+            columns: Vec::new(),
+            cost_unit,
+            prepared_rows,
+        };
         let mut normalized = BTreeMap::<String, CompiledPathColumn<V, C>>::new();
         for column in columns {
             let compiled = problem.compile(column)?;
@@ -105,31 +135,60 @@ where
                 normalized.insert(compiled.column.id.clone(), compiled);
             }
         }
-        problem.columns = normalized.into_values().map(|compiled| compiled.column).collect();
+        problem.columns = normalized
+            .into_values()
+            .map(|compiled| compiled.column)
+            .collect();
         Ok(problem)
     }
 
     /// 声明行快照 / Declared-row snapshot.
-    pub fn rows(&self) -> &[PathCompilationRow<V>] { &self.rows }
+    pub fn rows(&self) -> &[PathCompilationRow<V>] {
+        &self.rows
+    }
 
     /// 去重后的初始候选；最终候选应读取 aggregation / Deduplicated initial candidates; read the aggregation for final candidates.
-    pub fn columns(&self) -> &[PathColumn<V, C>] { &self.columns }
+    pub fn columns(&self) -> &[PathColumn<V, C>] {
+        &self.columns
+    }
 
     /// 完整列费用单位 / Complete column-cost unit.
-    pub fn cost_unit(&self) -> &Unit { &self.cost_unit }
+    pub fn cost_unit(&self) -> &Unit {
+        &self.cost_unit
+    }
 
     /// 注册和 reduced cost 使用相同归一化路径，不拆解完整业务成本。 / Registration and reduced costs use the same normalization without decomposing whole-path business costs.
     pub fn compile(&self, column: PathColumn<V, C>) -> Result<CompiledPathColumn<V, C>> {
-        if column.id.trim().is_empty() || column.coefficients.keys().any(|id| !self.rows.iter().any(|row| &row.id == id)) {
-            return Err(NetworkSchedulingError::validation("路径列 ID 为空或引用未知行 / empty path-column ID or unknown row reference"));
+        if column.id.trim().is_empty()
+            || column
+                .coefficients
+                .keys()
+                .any(|id| !self.rows.iter().any(|row| &row.id == id))
+        {
+            return Err(NetworkSchedulingError::validation(
+                "路径列 ID 为空或引用未知行 / empty path-column ID or unknown row reference",
+            ));
         }
         let adapter = NetworkSchedulingSolverValueAdapter::<V>::default();
         let cost = adapter.normalize(&column.cost, &self.cost_unit)?;
-        let coefficients = self.rows.iter().map(|row| {
-            let value = column.coefficients.get(&row.id).map(|value| adapter.normalize(value, &row.unit)).transpose()?.unwrap_or(0.0);
-            Ok((row.id.clone(), value))
-        }).collect::<Result<BTreeMap<_, _>>>()?;
-        Ok(CompiledPathColumn { column, cost, coefficients })
+        let coefficients = self
+            .rows
+            .iter()
+            .map(|row| {
+                let value = column
+                    .coefficients
+                    .get(&row.id)
+                    .map(|value| adapter.normalize(value, &row.unit))
+                    .transpose()?
+                    .unwrap_or(0.0);
+                Ok((row.id.clone(), value))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        Ok(CompiledPathColumn {
+            column,
+            cost,
+            coefficients,
+        })
     }
 }
 
@@ -137,8 +196,13 @@ pub(super) fn validate_same_column<V, C: PartialEq>(
     existing: &CompiledPathColumn<V, C>,
     candidate: &CompiledPathColumn<V, C>,
 ) -> Result<()> {
-    if existing.column.payload != candidate.column.payload || existing.cost != candidate.cost || existing.coefficients != candidate.coefficients {
-        return Err(NetworkSchedulingError::validation("相同路径 ID 的载荷、费用或系数冲突 / conflicting payload, cost or coefficients for the same path ID"));
+    if existing.column.payload != candidate.column.payload
+        || existing.cost != candidate.cost
+        || existing.coefficients != candidate.coefficients
+    {
+        return Err(NetworkSchedulingError::validation(
+            "相同路径 ID 的载荷、费用或系数冲突 / conflicting payload, cost or coefficients for the same path ID",
+        ));
     }
     Ok(())
 }

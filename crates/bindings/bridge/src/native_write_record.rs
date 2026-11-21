@@ -26,11 +26,11 @@
 //! those refusals, while the direction is expressed by `is_contained_in` — the tightening direction holds and the widening
 //! direction does not. Dropping the proof may neither claim a Big-M came from domain inference nor slip past validation.
 
-use ospf_rust_core::model::intermediate::{
-    verify_native_write, DeferredFunctionStructure, InputDomainProof, StructureUsageBinding,
-    DOMAIN_PROOF_LOST, DOMAIN_PROOF_WIDENED,
-};
 use ospf_rust_core::model::LinearConstraint;
+use ospf_rust_core::model::intermediate::{
+    DOMAIN_PROOF_LOST, DOMAIN_PROOF_WIDENED, DeferredFunctionStructure, InputDomainProof,
+    StructureUsageBinding, verify_native_write,
+};
 use ospf_rust_core::variable::VariableId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -47,7 +47,9 @@ struct BareStructure {
 }
 
 impl DeferredFunctionStructure<f64> for BareStructure {
-    fn function_name(&self) -> &str { &self.name }
+    fn function_name(&self) -> &str {
+        &self.name
+    }
 
     fn materialize(
         &self,
@@ -57,11 +59,17 @@ impl DeferredFunctionStructure<f64> for BareStructure {
         Ok(Vec::new())
     }
 
-    fn as_any(&self) -> &dyn std::any::Any { self }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 
-    fn usage_binding(&self) -> Option<StructureUsageBinding> { self.binding.clone() }
+    fn usage_binding(&self) -> Option<StructureUsageBinding> {
+        self.binding.clone()
+    }
 
-    fn fingerprint(&self) -> Option<String> { self.fingerprint.clone() }
+    fn fingerprint(&self) -> Option<String> {
+        self.fingerprint.clone()
+    }
 }
 
 /// 一次指纹校验。 / One fingerprint check.
@@ -197,16 +205,22 @@ const MAX_ENTRIES: usize = 512;
 /// 走一遍指纹成对判定、绑定构造与域证明方向。非法输入是**错误**。
 /// Walk the pairwise fingerprint check, the binding construction and the proof direction.
 pub fn verify_native_write_record(request: &NativeWriteRequest) -> Result<NativeWriteReport> {
-    if request.cases.len() > MAX_ENTRIES || request.bindings.len() > MAX_ENTRIES
+    if request.cases.len() > MAX_ENTRIES
+        || request.bindings.len() > MAX_ENTRIES
         || request.proofs.len() > MAX_ENTRIES
     {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "native write failed validation: at most {MAX_ENTRIES} entries are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("native write failed validation: at most {MAX_ENTRIES} entries are accepted"),
+        ));
     }
     let mut cases = Vec::with_capacity(request.cases.len());
     for case in &request.cases {
-        let structure = BareStructure { name: "case".to_owned(),
-            fingerprint: case.current.clone(), binding: None };
+        let structure = BareStructure {
+            name: "case".to_owned(),
+            fingerprint: case.current.clone(),
+            binding: None,
+        };
         let accepted = verify_native_write(case.recorded.as_deref(), &structure);
         // 只有"两侧都有且相等"才允许通过；另外三种组合通过就说明领域行为变了。
         // Only both-present-and-equal may pass; any other combination passing means the domain changed.
@@ -218,20 +232,32 @@ pub fn verify_native_write_record(request: &NativeWriteRequest) -> Result<Native
             (None, None) => "bothAbsent",
         };
         if accepted != (reason == "match") {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "native write failed validation: `{reason}` disagrees with the domain verdict")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "native write failed validation: `{reason}` disagrees with the domain verdict"
+                ),
+            ));
         }
-        cases.push(WriteFingerprintRow { has_recorded: case.recorded.is_some(),
-            has_current: case.current.is_some(), accepted, reason: reason.to_owned() });
+        cases.push(WriteFingerprintRow {
+            has_recorded: case.recorded.is_some(),
+            has_current: case.current.is_some(),
+            accepted,
+            reason: reason.to_owned(),
+        });
     }
     let mut bindings = Vec::with_capacity(request.bindings.len());
     for spec in &request.bindings {
         let result = VariableId::new(spec.result_group, spec.result_index);
-        let helpers = spec.helpers.iter()
+        let helpers = spec
+            .helpers
+            .iter()
             .map(|pair| match pair.as_slice() {
                 [group, index] => Ok(VariableId::new(*group, *index)),
-                _ => Err(BridgeError::new("InvalidInput",
-                    "native write failed validation: helper columns are [group, index] pairs")),
+                _ => Err(BridgeError::new(
+                    "InvalidInput",
+                    "native write failed validation: helper columns are [group, index] pairs",
+                )),
             })
             .collect::<Result<Vec<_>>>()?;
         // 构造器**不检查**结果列是否混进辅助列、也不去重——如实报告而不是替它拒。
@@ -244,29 +270,53 @@ pub fn verify_native_write_record(request: &NativeWriteRequest) -> Result<Native
         let binding = StructureUsageBinding::new(spec.source_symbol_id, result, helpers);
         // 读回绑定，确认字段原样保留。 / Read the binding back to confirm the fields survive.
         if binding.source_symbol_id != spec.source_symbol_id || binding.result != result {
-            return Err(BridgeError::new("InputFailure",
-                "native write binding did not preserve its source symbol or result column"));
+            return Err(BridgeError::new(
+                "InputFailure",
+                "native write binding did not preserve its source symbol or result column",
+            ));
         }
-        bindings.push(BindingRow { source_symbol_id: binding.source_symbol_id,
-            result_also_helper, helper_count: u32::try_from(binding.helpers.len())
-                .unwrap_or(u32::MAX), duplicate_helpers });
+        bindings.push(BindingRow {
+            source_symbol_id: binding.source_symbol_id,
+            result_also_helper,
+            helper_count: u32::try_from(binding.helpers.len()).unwrap_or(u32::MAX),
+            duplicate_helpers,
+        });
     }
     let mut proofs = Vec::with_capacity(request.proofs.len());
     for pair in &request.proofs {
-        let proposed = InputDomainProof::new(pair.proposed_lower, pair.proposed_upper)
-            .map_err(|error| BridgeError::new("InvalidInput",
-                &format!("native write failed validation: {error}")))?;
-        let recorded = InputDomainProof::new(pair.recorded_lower, pair.recorded_upper)
-            .map_err(|error| BridgeError::new("InvalidInput",
-                &format!("native write failed validation: {error}")))?;
+        let proposed =
+            InputDomainProof::new(pair.proposed_lower, pair.proposed_upper).map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("native write failed validation: {error}"),
+                )
+            })?;
+        let recorded =
+            InputDomainProof::new(pair.recorded_lower, pair.recorded_upper).map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("native write failed validation: {error}"),
+                )
+            })?;
         let allowed = proposed.is_contained_in(&recorded);
         let widened = recorded.is_contained_in(&proposed) && !allowed;
-        proofs.push(ProofRow { allowed, widened,
+        proofs.push(ProofRow {
+            allowed,
+            widened,
             unchanged: proposed.lower() == recorded.lower() && proposed.upper() == recorded.upper(),
-            refusal: if allowed { None } else { Some(DOMAIN_PROOF_WIDENED.to_owned()) } });
+            refusal: if allowed {
+                None
+            } else {
+                Some(DOMAIN_PROOF_WIDENED.to_owned())
+            },
+        });
     }
     // 三处实测：两侧都缺不过、只缺一侧不过、裸结构两样都不给。 / Three measured findings.
-    let bare = BareStructure { name: "bare".to_owned(), fingerprint: None, binding: None };
+    let bare = BareStructure {
+        name: "bare".to_owned(),
+        fingerprint: None,
+        binding: None,
+    };
     let both_absent_passes = verify_native_write(None, &bare);
     let one_absent_passes = verify_native_write(Some("abc"), &bare);
     Ok(NativeWriteReport {
@@ -276,7 +326,8 @@ pub fn verify_native_write_record(request: &NativeWriteRequest) -> Result<Native
         both_absent_passes,
         one_absent_passes,
         bare_structure_has_fingerprint: bare.fingerprint().is_some(),
-        bare_structure_has_binding: DeferredFunctionStructure::<f64>::usage_binding(&bare).is_some(),
+        bare_structure_has_binding: DeferredFunctionStructure::<f64>::usage_binding(&bare)
+            .is_some(),
         widened_prefix: DOMAIN_PROOF_WIDENED.to_owned(),
         lost_prefix: DOMAIN_PROOF_LOST.to_owned(),
     })
@@ -287,28 +338,39 @@ mod tests {
     use super::*;
 
     fn case(recorded: Option<&str>, current: Option<&str>) -> FingerprintCase {
-        FingerprintCase { recorded: recorded.map(str::to_owned),
-            current: current.map(str::to_owned) }
+        FingerprintCase {
+            recorded: recorded.map(str::to_owned),
+            current: current.map(str::to_owned),
+        }
     }
 
     fn request(cases: Vec<FingerprintCase>) -> NativeWriteRequest {
-        NativeWriteRequest { cases, bindings: Vec::new(), proofs: Vec::new() }
+        NativeWriteRequest {
+            cases,
+            bindings: Vec::new(),
+            proofs: Vec::new(),
+        }
     }
 
     fn proof(pl: f64, pu: f64, rl: f64, ru: f64) -> ProofPair {
-        ProofPair { proposed_lower: pl, proposed_upper: pu, recorded_lower: rl,
-            recorded_upper: ru }
+        ProofPair {
+            proposed_lower: pl,
+            proposed_upper: pu,
+            recorded_lower: rl,
+            recorded_upper: ru,
+        }
     }
 
     #[test]
     fn only_both_sides_present_and_equal_passes() {
         let report = verify_native_write_record(&request(vec![
-            case(Some("abc"), Some("abc")),   // 相等 → 通过 / equal → pass
-            case(Some("abc"), Some("def")),   // 不等 → 失败 / differ → fail
-            case(Some("abc"), None),          // 结构侧没有 → 失败 / structure offers none → fail
-            case(None, Some("abc")),          // 记录侧没有 → 失败 / record lost → fail
-            case(None, None),                 // 两侧都缺 → 失败 / both absent → fail
-        ])).unwrap();
+            case(Some("abc"), Some("abc")), // 相等 → 通过 / equal → pass
+            case(Some("abc"), Some("def")), // 不等 → 失败 / differ → fail
+            case(Some("abc"), None),        // 结构侧没有 → 失败 / structure offers none → fail
+            case(None, Some("abc")),        // 记录侧没有 → 失败 / record lost → fail
+            case(None, None),               // 两侧都缺 → 失败 / both absent → fail
+        ]))
+        .unwrap();
         assert!(report.cases[0].accepted);
         assert_eq!(report.cases[0].reason, "match");
         assert!(!report.cases[1].accepted);
@@ -332,7 +394,11 @@ mod tests {
         assert!(!report.bare_structure_has_binding);
         assert!(!report.both_absent_passes);
         // 两个拒绝前缀就是领域常量。 / The two refusal prefixes are the domain constants.
-        assert!(report.widened_prefix.contains("may be tightened but not widened"));
+        assert!(
+            report
+                .widened_prefix
+                .contains("may be tightened but not widened")
+        );
         assert!(report.lost_prefix.contains("must not be dropped"));
     }
 
@@ -362,11 +428,17 @@ mod tests {
         assert!(!report.proofs[2].allowed);
         assert!(report.proofs[2].widened);
         assert!(!report.proofs[2].unchanged);
-        assert_eq!(report.proofs[2].refusal.as_deref(), Some(DOMAIN_PROOF_WIDENED));
+        assert_eq!(
+            report.proofs[2].refusal.as_deref(),
+            Some(DOMAIN_PROOF_WIDENED)
+        );
         // 一侧扩大一侧收紧：既不允许也不是"纯扩大"。 / Mixed: neither allowed nor a pure widening.
         assert!(!report.proofs[3].allowed);
         assert!(!report.proofs[3].widened);
-        assert_eq!(report.proofs[3].refusal.as_deref(), Some(DOMAIN_PROOF_WIDENED));
+        assert_eq!(
+            report.proofs[3].refusal.as_deref(),
+            Some(DOMAIN_PROOF_WIDENED)
+        );
         assert!(report.proofs[4].allowed);
     }
 
@@ -375,14 +447,26 @@ mod tests {
         let mut document = request(Vec::new());
         document.bindings = vec![
             // 结果列混进辅助列：构造器**不拦**，只报告。 / A result among helpers: reported, not refused.
-            BindingSpec { source_symbol_id: 7, result_group: 1, result_index: 2,
-                helpers: vec![vec![1, 2], vec![1, 3]] },
+            BindingSpec {
+                source_symbol_id: 7,
+                result_group: 1,
+                result_index: 2,
+                helpers: vec![vec![1, 2], vec![1, 3]],
+            },
             // 重复辅助列：也不去重，只报告。 / Duplicate helpers: reported, not deduplicated.
-            BindingSpec { source_symbol_id: 9, result_group: 2, result_index: 0,
-                helpers: vec![vec![2, 1], vec![2, 1]] },
+            BindingSpec {
+                source_symbol_id: 9,
+                result_group: 2,
+                result_index: 0,
+                helpers: vec![vec![2, 1], vec![2, 1]],
+            },
             // 空的辅助列合法。 / An empty helper list is legal.
-            BindingSpec { source_symbol_id: 11, result_group: 3, result_index: 0,
-                helpers: Vec::new() },
+            BindingSpec {
+                source_symbol_id: 11,
+                result_group: 3,
+                result_index: 0,
+                helpers: Vec::new(),
+            },
         ];
         let report = verify_native_write_record(&document).unwrap();
         assert_eq!(report.bindings[0].source_symbol_id, 7);
@@ -399,13 +483,27 @@ mod tests {
     fn bad_input_is_refused() {
         // 辅助列不是 `[组号, 组内序号]` 对。 / A helper that is not a `[group, index]` pair.
         let mut document = request(Vec::new());
-        document.bindings = vec![BindingSpec { source_symbol_id: 1, result_group: 0,
-            result_index: 0, helpers: vec![vec![1, 2, 3]] }];
-        assert!(verify_native_write_record(&document).unwrap_err().message.contains("[group, index]"));
+        document.bindings = vec![BindingSpec {
+            source_symbol_id: 1,
+            result_group: 0,
+            result_index: 0,
+            helpers: vec![vec![1, 2, 3]],
+        }];
+        assert!(
+            verify_native_write_record(&document)
+                .unwrap_err()
+                .message
+                .contains("[group, index]")
+        );
         // 域证明里区间非法。 / An illegal interval in the proof pairs.
         let mut document = request(Vec::new());
         document.proofs = vec![proof(5.0, 1.0, 1.0, 5.0)];
-        assert!(verify_native_write_record(&document).unwrap_err().message.contains("lower <= upper"));
+        assert!(
+            verify_native_write_record(&document)
+                .unwrap_err()
+                .message
+                .contains("lower <= upper")
+        );
         // 空请求合法。 / A bare request is legal.
         let report = verify_native_write_record(&request(Vec::new())).unwrap();
         assert!(report.cases.is_empty());

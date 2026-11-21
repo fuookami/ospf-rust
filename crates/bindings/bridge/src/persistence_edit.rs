@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use ospf_rust_framework::persistence::expression::sort_by::{
-    NullsOrder as DomainNullsOrder, NullsOrderSupport, SortDirection as DomainSortDirection, SortItem,
+    NullsOrder as DomainNullsOrder, NullsOrderSupport, SortDirection as DomainSortDirection,
+    SortItem,
 };
 use ospf_rust_math::symbol::{ExpressionValue, PropertyPath};
 
@@ -69,7 +70,10 @@ impl AssignmentValue {
             Self::Boolean { value } => ExpressionValue::Boolean(*value),
             Self::Number { value } => {
                 if !value.is_finite() {
-                    return Err(BridgeError::new("InvalidInput", "assignment numbers must be finite"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "assignment numbers must be finite",
+                    ));
                 }
                 ExpressionValue::Number(*value)
             }
@@ -111,18 +115,30 @@ pub fn validate_assignments(assignments: &[AssignmentSpec]) -> Result<Assignment
     let mut seen: std::collections::BTreeMap<&str, u32> = std::collections::BTreeMap::new();
     for assignment in assignments {
         if assignment.path.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "assignment paths must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "assignment paths must not be blank",
+            ));
         }
         // 路径必须能被解析成属性路径，否则后端拿到的是一个永远匹配不上的字段。
         // The path must parse as a property path; otherwise the backend receives a field that can never match.
         let _: PropertyPath = PropertyPath::from(assignment.path.as_str());
         let value = match assignment.kind {
-            AssignmentKind::Value => Some(assignment.value.as_ref()
-                .ok_or_else(|| BridgeError::new("InvalidInput", "a value assignment requires a value"))?
-                .to_domain()?),
+            AssignmentKind::Value => Some(
+                assignment
+                    .value
+                    .as_ref()
+                    .ok_or_else(|| {
+                        BridgeError::new("InvalidInput", "a value assignment requires a value")
+                    })?
+                    .to_domain()?,
+            ),
             AssignmentKind::Null => {
                 if assignment.value.is_some() {
-                    return Err(BridgeError::new("InvalidInput", "a null assignment must not carry a value"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "a null assignment must not carry a value",
+                    ));
                 }
                 None
             }
@@ -132,23 +148,38 @@ pub fn validate_assignments(assignments: &[AssignmentSpec]) -> Result<Assignment
         let domain = match (&value, assignment.kind) {
             (Some(value), AssignmentKind::Value) => {
                 ospf_rust_framework::persistence::expression::update_assignment::UpdateAssignments::<
-                    ExpressionValue>::set(PropertyPath::from(assignment.path.as_str()), value.clone())
+                    ExpressionValue,
+                >::set(PropertyPath::from(assignment.path.as_str()), value.clone())
             }
-            _ => ospf_rust_framework::persistence::expression::update_assignment::UpdateAssignments::<
-                ExpressionValue>::set_null(PropertyPath::from(assignment.path.as_str())),
+            _ => {
+                ospf_rust_framework::persistence::expression::update_assignment::UpdateAssignments::<
+                    ExpressionValue,
+                >::set_null(PropertyPath::from(assignment.path.as_str()))
+            }
         };
         if domain.is_empty() {
-            return Err(BridgeError::new("InvalidReport", "domain produced an empty assignment set"));
+            return Err(BridgeError::new(
+                "InvalidReport",
+                "domain produced an empty assignment set",
+            ));
         }
         *seen.entry(assignment.path.as_str()).or_insert(0) += 1;
-        entries.push(AssignmentEntry { path: assignment.path.clone(), kind: assignment.kind,
-            value: assignment.value.clone() });
+        entries.push(AssignmentEntry {
+            path: assignment.path.clone(),
+            kind: assignment.kind,
+            value: assignment.value.clone(),
+        });
     }
-    let duplicate_paths = seen.into_iter()
+    let duplicate_paths = seen
+        .into_iter()
         .filter(|(_, count)| *count > 1)
         .map(|(path, _)| path.to_owned())
         .collect();
-    Ok(AssignmentReport { is_empty: entries.is_empty(), entries, duplicate_paths })
+    Ok(AssignmentReport {
+        is_empty: entries.is_empty(),
+        entries,
+        duplicate_paths,
+    })
 }
 
 /// 后端的空值排序支持级别。 / The backend's null-ordering support level.
@@ -212,13 +243,19 @@ pub struct SortPlanSpec {
 }
 
 /// 判定一份排序计划能否被指定后端接受。 / Decide whether a sort plan is acceptable to the given backend.
-pub fn validate_sort_plan(level: NullsSupportLevel, items: &[QueryOrderSpec]) -> Result<SortPlanReport> {
+pub fn validate_sort_plan(
+    level: NullsSupportLevel,
+    items: &[QueryOrderSpec],
+) -> Result<SortPlanReport> {
     let support = level.to_domain();
     let mut verdicts = Vec::with_capacity(items.len());
     let mut rejected = Vec::new();
     for (index, item) in items.iter().enumerate() {
         if item.column.source.trim().is_empty() || item.column.path.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "sort columns require a source and a path"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "sort columns require a source and a path",
+            ));
         }
         let nulls = item.nulls.and_then(|nulls| match nulls {
             QueryNullsOrder::Unspecified => None,
@@ -231,7 +268,9 @@ pub fn validate_sort_plan(level: NullsSupportLevel, items: &[QueryOrderSpec]) ->
             match item.direction {
                 QuerySortDirection::Ascending => DomainSortDirection::Asc,
                 QuerySortDirection::Descending => DomainSortDirection::Desc,
-            }, nulls);
+            },
+            nulls,
+        );
         let nulls_supported = support.is_supported(&domain);
         // 只有真的声明了空值排序时，"不支持"才会让后端拒绝这条查询。
         // Only when a null ordering is actually declared does "unsupported" make the backend reject the query.
@@ -244,7 +283,11 @@ pub fn validate_sort_plan(level: NullsSupportLevel, items: &[QueryOrderSpec]) ->
             nulls_supported,
         });
     }
-    Ok(SortPlanReport { accepted: rejected.is_empty(), items: verdicts, rejected_indices: rejected })
+    Ok(SortPlanReport {
+        accepted: rejected.is_empty(),
+        items: verdicts,
+        rejected_indices: rejected,
+    })
 }
 
 #[cfg(test)]
@@ -253,19 +296,40 @@ mod tests {
     use crate::relational_query::QueryColumn;
 
     fn value(path: &str, number: f64) -> AssignmentSpec {
-        AssignmentSpec { path: path.into(), kind: AssignmentKind::Value,
-            value: Some(AssignmentValue::Number { value: number }) }
+        AssignmentSpec {
+            path: path.into(),
+            kind: AssignmentKind::Value,
+            value: Some(AssignmentValue::Number { value: number }),
+        }
     }
 
-    fn order(path: &str, direction: QuerySortDirection, nulls: Option<QueryNullsOrder>) -> QueryOrderSpec {
-        QueryOrderSpec { column: QueryColumn { source: "orders".into(), path: path.into() }, direction, nulls }
+    fn order(
+        path: &str,
+        direction: QuerySortDirection,
+        nulls: Option<QueryNullsOrder>,
+    ) -> QueryOrderSpec {
+        QueryOrderSpec {
+            column: QueryColumn {
+                source: "orders".into(),
+                path: path.into(),
+            },
+            direction,
+            nulls,
+        }
     }
 
     #[test]
     fn assignments_preserve_order_and_report_duplicates_instead_of_picking_a_winner() {
-        let report = validate_assignments(&[value("orders.status", 1.0),
-            AssignmentSpec { path: "orders.note".into(), kind: AssignmentKind::Null, value: None },
-            value("orders.status", 2.0)]).unwrap();
+        let report = validate_assignments(&[
+            value("orders.status", 1.0),
+            AssignmentSpec {
+                path: "orders.note".into(),
+                kind: AssignmentKind::Null,
+                value: None,
+            },
+            value("orders.status", 2.0),
+        ])
+        .unwrap();
         assert!(!report.is_empty);
         assert_eq!(report.entries.len(), 3);
         // 顺序原样保留：领域语义是"后者覆盖"。 / Order is preserved: the domain semantics are "last one wins".
@@ -279,15 +343,44 @@ mod tests {
         assert!(empty.duplicate_paths.is_empty());
         // 非法形态必须被拒。 / Malformed shapes must be refused.
         let broken: Vec<(&str, Vec<AssignmentSpec>)> = vec![
-            ("blank path", vec![AssignmentSpec { path: " ".into(), kind: AssignmentKind::Null, value: None }]),
-            ("value without value", vec![AssignmentSpec { path: "a".into(), kind: AssignmentKind::Value, value: None }]),
-            ("null with value", vec![AssignmentSpec { path: "a".into(), kind: AssignmentKind::Null,
-                value: Some(AssignmentValue::Number { value: 1.0 }) }]),
-            ("non-finite number", vec![AssignmentSpec { path: "a".into(), kind: AssignmentKind::Value,
-                value: Some(AssignmentValue::Number { value: f64::NAN }) }]),
+            (
+                "blank path",
+                vec![AssignmentSpec {
+                    path: " ".into(),
+                    kind: AssignmentKind::Null,
+                    value: None,
+                }],
+            ),
+            (
+                "value without value",
+                vec![AssignmentSpec {
+                    path: "a".into(),
+                    kind: AssignmentKind::Value,
+                    value: None,
+                }],
+            ),
+            (
+                "null with value",
+                vec![AssignmentSpec {
+                    path: "a".into(),
+                    kind: AssignmentKind::Null,
+                    value: Some(AssignmentValue::Number { value: 1.0 }),
+                }],
+            ),
+            (
+                "non-finite number",
+                vec![AssignmentSpec {
+                    path: "a".into(),
+                    kind: AssignmentKind::Value,
+                    value: Some(AssignmentValue::Number { value: f64::NAN }),
+                }],
+            ),
         ];
         for (label, case) in broken {
-            assert!(validate_assignments(&case).is_err(), "{label} must be refused");
+            assert!(
+                validate_assignments(&case).is_err(),
+                "{label} must be refused"
+            );
         }
     }
 
@@ -295,10 +388,18 @@ mod tests {
     fn sort_plan_reports_only_declared_but_unsupported_null_orderings() {
         // 后端从不支持空值排序：只有声明了的那一项被拒。 / A backend that never supports null ordering rejects only
         // the item that declared it.
-        let report = validate_sort_plan(NullsSupportLevel::Never, &[
-            order("id", QuerySortDirection::Ascending, None),
-            order("amount", QuerySortDirection::Descending, Some(QueryNullsOrder::Last)),
-        ]).unwrap();
+        let report = validate_sort_plan(
+            NullsSupportLevel::Never,
+            &[
+                order("id", QuerySortDirection::Ascending, None),
+                order(
+                    "amount",
+                    QuerySortDirection::Descending,
+                    Some(QueryNullsOrder::Last),
+                ),
+            ],
+        )
+        .unwrap();
         assert!(!report.accepted);
         assert_eq!(report.rejected_indices, vec![1]);
         assert!(!report.items[0].declares_nulls_order);
@@ -311,26 +412,63 @@ mod tests {
         assert!(report.items[1].declares_nulls_order);
         assert!(!report.items[1].nulls_supported);
         // 仅升序支持：降序声明空值排序被拒，升序放行。 / Asc-only support rejects descending, allows ascending.
-        let report = validate_sort_plan(NullsSupportLevel::OnlyAsc, &[
-            order("id", QuerySortDirection::Ascending, Some(QueryNullsOrder::First)),
-            order("amount", QuerySortDirection::Descending, Some(QueryNullsOrder::First)),
-        ]).unwrap();
+        let report = validate_sort_plan(
+            NullsSupportLevel::OnlyAsc,
+            &[
+                order(
+                    "id",
+                    QuerySortDirection::Ascending,
+                    Some(QueryNullsOrder::First),
+                ),
+                order(
+                    "amount",
+                    QuerySortDirection::Descending,
+                    Some(QueryNullsOrder::First),
+                ),
+            ],
+        )
+        .unwrap();
         assert_eq!(report.rejected_indices, vec![1]);
         assert!(report.items[0].nulls_supported);
         // 始终支持 / 自动：都放行。 / Always and auto accept everything.
         for level in [NullsSupportLevel::Always, NullsSupportLevel::Auto] {
-            let report = validate_sort_plan(level, &[
-                order("id", QuerySortDirection::Descending, Some(QueryNullsOrder::Last))]).unwrap();
+            let report = validate_sort_plan(
+                level,
+                &[order(
+                    "id",
+                    QuerySortDirection::Descending,
+                    Some(QueryNullsOrder::Last),
+                )],
+            )
+            .unwrap();
             assert!(report.accepted, "{level:?}");
             assert!(report.rejected_indices.is_empty());
         }
         // 未指定空值排序不算声明，因此 Never 也不会拒。 / Unspecified nulls is not a declaration, so Never allows it.
-        let report = validate_sort_plan(NullsSupportLevel::Never, &[
-            order("id", QuerySortDirection::Ascending, Some(QueryNullsOrder::Unspecified))]).unwrap();
+        let report = validate_sort_plan(
+            NullsSupportLevel::Never,
+            &[order(
+                "id",
+                QuerySortDirection::Ascending,
+                Some(QueryNullsOrder::Unspecified),
+            )],
+        )
+        .unwrap();
         assert!(report.accepted);
         // 空列引用被拒。 / Blank column references are refused.
-        assert!(validate_sort_plan(NullsSupportLevel::Always, &[QueryOrderSpec {
-            column: QueryColumn { source: " ".into(), path: "id".into() },
-            direction: QuerySortDirection::Ascending, nulls: None }]).is_err());
+        assert!(
+            validate_sort_plan(
+                NullsSupportLevel::Always,
+                &[QueryOrderSpec {
+                    column: QueryColumn {
+                        source: " ".into(),
+                        path: "id".into()
+                    },
+                    direction: QuerySortDirection::Ascending,
+                    nulls: None
+                }]
+            )
+            .is_err()
+        );
     }
 }

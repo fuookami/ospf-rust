@@ -5,9 +5,8 @@
     feature = "gurobi12"
 ))]
 
-use std::sync::Arc;
-use ospf_rust_core::model::{ConstraintRelation, MetaModel};
 use ospf_rust_core::model::intermediate::LinearTriadModel;
+use ospf_rust_core::model::{ConstraintRelation, MetaModel};
 #[cfg(any(
     feature = "scip",
     feature = "gurobi10",
@@ -16,16 +15,19 @@ use ospf_rust_core::model::intermediate::LinearTriadModel;
 ))]
 use ospf_rust_core::solver::LinearSolver;
 use ospf_rust_core::solver::SolverOutput;
-#[cfg(any(feature = "gurobi10", feature = "gurobi11", feature = "gurobi12"))]
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
-#[cfg(feature = "scip")]
-use ospf_rust_core_plugin_scip::SCIPSolver;
 use ospf_rust_core::symbol::flatten::{Linear, LinearMonomial};
 use ospf_rust_core::symbol::function::{
     ConditionBounds, ConditionRelation, ConditionalIfFunction, ConditionalImplyFunction,
     ConditionalIndicatorFunction, ConditionalThenFunction, InValuesFunction,
 };
-use ospf_rust_core::variable::{ContinuousVariableItem, IntegerVariableItem, VariableId, VariableRange};
+use ospf_rust_core::variable::{
+    ContinuousVariableItem, IntegerVariableItem, VariableId, VariableRange,
+};
+#[cfg(any(feature = "gurobi10", feature = "gurobi11", feature = "gurobi12"))]
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
+#[cfg(feature = "scip")]
+use ospf_rust_core_plugin_scip::SCIPSolver;
+use std::sync::Arc;
 
 const STRICT_BOUNDARY: f64 = 0.5;
 const CASES: [(ConditionRelation, f64, f64); 8] = [
@@ -80,10 +82,7 @@ fn condition(variable_index: usize, relation: ConditionRelation) -> ConditionalI
     .unwrap()
 }
 
-fn integer_threshold_model(
-    relation: ConditionRelation,
-    value: i32,
-) -> (LinearTriadModel, usize) {
+fn integer_threshold_model(relation: ConditionRelation, value: i32) -> (LinearTriadModel, usize) {
     let mut model = MetaModel::<f64>::new("integer_conditional_threshold_regression");
     let x = IntegerVariableItem::with_range(
         VariableId::standalone(9_500),
@@ -117,10 +116,7 @@ fn integer_threshold_model(
     (mechanism.into_linear_triad_model(), result_index)
 }
 
-fn lattice_threshold_model(
-    relation: ConditionRelation,
-    value: i32,
-) -> (LinearTriadModel, usize) {
+fn lattice_threshold_model(relation: ConditionRelation, value: i32) -> (LinearTriadModel, usize) {
     assert_eq!(value % 5, 0, "lattice test values must be multiples of 5");
 
     let mut model = MetaModel::<f64>::new("step_five_conditional_threshold_regression");
@@ -458,18 +454,12 @@ where
     S: LinearSolver,
 {
     for (relation, cases) in [
-        (
-            ConditionRelation::Greater,
-            [(9, 0.0), (10, 0.0), (11, 1.0)],
-        ),
+        (ConditionRelation::Greater, [(9, 0.0), (10, 0.0), (11, 1.0)]),
         (
             ConditionRelation::GreaterEqual,
             [(9, 0.0), (10, 1.0), (11, 1.0)],
         ),
-        (
-            ConditionRelation::Less,
-            [(9, 1.0), (10, 0.0), (11, 0.0)],
-        ),
+        (ConditionRelation::Less, [(9, 1.0), (10, 0.0), (11, 0.0)]),
         (
             ConditionRelation::LessEqual,
             [(9, 1.0), (10, 1.0), (11, 0.0)],
@@ -485,8 +475,7 @@ where
     }
 
     for (value, expected) in [(45, 0.0), (50, 1.0), (55, 1.0)] {
-        let (model, result_index) =
-            lattice_threshold_model(ConditionRelation::GreaterEqual, value);
+        let (model, result_index) = lattice_threshold_model(ConditionRelation::GreaterEqual, value);
         let output = solver
             .solve_linear(&model)
             .expect("solver should solve the step-five lattice threshold model");

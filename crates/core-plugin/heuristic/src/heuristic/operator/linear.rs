@@ -129,8 +129,7 @@ mod tests {
             .expect("symmetric matrix is decomposable");
         assert!((eigen.values[0] - 3.0).abs() < 1e-9);
         assert!((eigen.values[1] - 1.0).abs() < 1e-9);
-        assert!(symmetric_eigen(&[vec![1.0, 2.0], vec![3.0, 4.0]])
-            .is_some());
+        assert!(symmetric_eigen(&[vec![1.0, 2.0], vec![3.0, 4.0]]).is_some());
         assert!(symmetric_eigen(&[vec![f64::NAN]]).is_none());
         assert!(symmetric_eigen(&[vec![1.0, 2.0]]).is_none());
     }

@@ -8,19 +8,19 @@ use ospf_rust_core::model::{
     ConstraintRelation, LinearConstraint, LinearInequality, MetaModel, ObjectiveCategory,
 };
 use ospf_rust_core::solver::{SolverOutput, SolverStatus};
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
 use ospf_rust_core::symbol::function::{
     AbsFunction, AndFunction, BalanceTernaryzationFunction, BinaryzationFunction,
-    BivariateLinearPiecewiseFunction, ConditionBounds, ConditionRelation, IfElseFunction, IfThenFunction, InequalityFunction,
-    InequalityKind, MaskingFunction, MaskingRangeFunction, MaxFunction, MaxMinFunction,
-    MinFunction, MinMaxFunction, ModFunction, NotFunction, OneOfFunction, OrFunction, Point2,
-    Point3, Triangle3, RoundingFunction, LogisticFunction, SigmoidFunction, SlackFunction, SlackRangeFunction,
-    UnivariateLinearPiecewiseFunction, XorFunction,
+    BivariateLinearPiecewiseFunction, ConditionBounds, ConditionRelation, IfElseFunction,
+    IfThenFunction, InequalityFunction, InequalityKind, LogisticFunction, MaskingFunction,
+    MaskingRangeFunction, MaxFunction, MaxMinFunction, MinFunction, MinMaxFunction, ModFunction,
+    NotFunction, OneOfFunction, OrFunction, Point2, Point3, RoundingFunction, SigmoidFunction,
+    SlackFunction, SlackRangeFunction, Triangle3, UnivariateLinearPiecewiseFunction, XorFunction,
 };
 use ospf_rust_core::variable::{
     BinaryVariableItem, ContinuousVariableItem, IntegerVariableItem, UIntegerVariableItem,
     VariableId, VariableRange,
 };
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
 
 fn assert_close(actual: f64, expected: f64) {
     assert!(
@@ -307,13 +307,7 @@ fn bin_and_bter_parity() {
         VariableRange::bounded(-2.0, 2.0),
     );
     let sx_index = bter_model.register_variable(sx).unwrap();
-    let bter = BalanceTernaryzationFunction::new(
-        1113,
-        "bter",
-        var_poly(sx_index),
-        1e-6,
-        10.0,
-    );
+    let bter = BalanceTernaryzationFunction::new(1113, "bter", var_poly(sx_index), 1e-6, 10.0);
     let bter_id = bter.result_variable().id();
     bter_model.add_symbol(Arc::new(bter)).unwrap();
 
@@ -1259,13 +1253,7 @@ fn integer_bter_smoke() {
     );
     let x_index = model.register_variable(x).unwrap();
 
-    let bter = BalanceTernaryzationFunction::new(
-        1703,
-        "bter",
-        var_poly(x_index),
-        1e-6,
-        10.0,
-    );
+    let bter = BalanceTernaryzationFunction::new(1703, "bter", var_poly(x_index), 1e-6, 10.0);
     let bter_id = bter.result_variable().id();
     model.add_symbol(Arc::new(bter)).unwrap();
 

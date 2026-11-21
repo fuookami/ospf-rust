@@ -86,10 +86,7 @@ where
 ///
 /// 供只需要包围盒的调用方直接使用，避免重复构造 `Sheet2Shape`。
 /// Lets callers that only need a bounding box avoid rebuilding `Sheet2Shape`.
-pub fn origin_box<V, U>(
-    width: Quantity<V, U>,
-    height: Quantity<V, U>,
-) -> Box2Geometry<V, U>
+pub fn origin_box<V, U>(width: Quantity<V, U>, height: Quantity<V, U>) -> Box2Geometry<V, U>
 where
     V: Field + Clone + PartialOrd + num_traits::Float,
     U: UnitTrait + CTUnit + Clone,

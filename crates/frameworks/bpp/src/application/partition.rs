@@ -1,16 +1,20 @@
-use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use super::{RegisteredDiscreteLoading, invalid};
+use crate::{DiscreteLoadingSolution, PartitionLoadingContext, PartitionLoadingOptions};
 use ospf_rust_core::error::{CoreError, Result};
-use ospf_rust_core::model::intermediate::LinearTriadModel;
 use ospf_rust_core::model::LinearObjectiveEvaluationFlt64;
+use ospf_rust_core::model::intermediate::LinearTriadModel;
 use ospf_rust_core::solver::audit::linear_model_mapping;
 use ospf_rust_core::solver::fingerprint::linear_model_fingerprint;
-use ospf_rust_core::solver::{ProblemStatus, SolveFingerprints, SolveHandle, SolveReport, SolveSolution, TerminationReason};
+use ospf_rust_core::solver::{
+    ProblemStatus, SolveFingerprints, SolveHandle, SolveReport, SolveSolution, TerminationReason,
+};
 use ospf_rust_core::variable::VariableId;
-use ospf_rust_framework::solver::column_projection::{ColumnMasterRegistration, ColumnPricingRequest};
+use ospf_rust_framework::solver::column_projection::{
+    ColumnMasterRegistration, ColumnPricingRequest,
+};
 use ospf_rust_quantities::unit::UnitTrait;
-use crate::{DiscreteLoadingSolution, PartitionLoadingContext, PartitionLoadingOptions};
-use super::{RegisteredDiscreteLoading, invalid};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 /// 根节点列生成及独立资源补全预算。 / Root CG and separate resource-completion budgets.
 #[derive(Debug, Clone, Copy)]
@@ -29,7 +33,13 @@ pub struct PartitionColumnGenerationConfig {
 
 impl Default for PartitionColumnGenerationConfig {
     fn default() -> Self {
-        Self { iteration_limit: 64, column_limit: 10_000, completion_column_limit: 64, time_limit: Duration::from_secs(60), tolerance: 1e-7 }
+        Self {
+            iteration_limit: 64,
+            column_limit: 10_000,
+            completion_column_limit: 64,
+            time_limit: Duration::from_secs(60),
+            tolerance: 1e-7,
+        }
     }
 }
 
@@ -85,19 +95,40 @@ enum PricingOutcome {
     Stopped(TerminationReason),
 }
 
-fn check_report<C: Copy + Ord + TryFrom<usize>>(report: &SolveReport<f64, C>, model: &LinearTriadModel) -> Result<()> {
+fn check_report<C: Copy + Ord + TryFrom<usize>>(
+    report: &SolveReport<f64, C>,
+    model: &LinearTriadModel,
+) -> Result<()> {
     report.validate()?;
     if report.model_mapping.as_ref() != Some(&linear_model_mapping(model)?)
         || report.fingerprints.model.as_ref() != Some(&linear_model_fingerprint(model)?)
-    { return Err(invalid("partition report does not match the actual compilation")); }
+    {
+        return Err(invalid(
+            "partition report does not match the actual compilation",
+        ));
+    }
     Ok(())
 }
 
-fn check_objective<C: Copy + Ord + TryFrom<usize>>(report: &SolveReport<f64, C>, model: &LinearTriadModel, tolerance: f64) -> Result<()> {
-    let solution = report.solution.as_ref().ok_or_else(|| invalid("restricted partition model has no incumbent; original infeasibility is not proven"))?;
-    if solution.values.len() != model.num_variables() { return Err(invalid("incomplete partition objective vector")); }
-    let objective = LinearObjectiveEvaluationFlt64::new(model.c.iter().copied().zip(solution.values.iter().copied()), 0.0)?;
-    objective.validate_reported(solution.objective_value.or(solution.objective), tolerance.max(1e-7))?;
+fn check_objective<C: Copy + Ord + TryFrom<usize>>(
+    report: &SolveReport<f64, C>,
+    model: &LinearTriadModel,
+    tolerance: f64,
+) -> Result<()> {
+    let solution = report.solution.as_ref().ok_or_else(|| {
+        invalid("restricted partition model has no incumbent; original infeasibility is not proven")
+    })?;
+    if solution.values.len() != model.num_variables() {
+        return Err(invalid("incomplete partition objective vector"));
+    }
+    let objective = LinearObjectiveEvaluationFlt64::new(
+        model.c.iter().copied().zip(solution.values.iter().copied()),
+        model.objective_constant,
+    )?;
+    objective.validate_total_reported(
+        solution.objective_value.or(solution.objective),
+        tolerance.max(1e-7),
+    )?;
     Ok(())
 }
 
@@ -117,10 +148,17 @@ struct Budget<'a> {
 }
 
 impl PartitionColumnGenerationControl for Budget<'_> {
-    fn remaining(&self) -> Result<Duration> { Ok(self.limit.saturating_sub(self.started.elapsed())) }
+    fn remaining(&self) -> Result<Duration> {
+        Ok(self.limit.saturating_sub(self.started.elapsed()))
+    }
     fn terminal(&self) -> Result<Option<TerminationReason>> {
-        Ok(if self.handle.is_cancelled() { Some(TerminationReason::Cancelled) }
-            else if self.remaining()?.is_zero() { Some(TerminationReason::TimeLimit) } else { None })
+        Ok(if self.handle.is_cancelled() {
+            Some(TerminationReason::Cancelled)
+        } else if self.remaining()?.is_zero() {
+            Some(TerminationReason::TimeLimit)
+        } else {
+            None
+        })
     }
 }
 
@@ -140,38 +178,90 @@ where
     B: PartitionColumnGenerationControl + ?Sized,
     F: FnMut(&LinearTriadModel, Duration, &SolveHandle) -> Result<SolveReport<f64, C>>,
 {
-    if let Some(reason) = budget.terminal()? { return Ok(PricingOutcome::Stopped(reason)); }
+    if let Some(reason) = budget.terminal()? {
+        return Ok(PricingOutcome::Stopped(reason));
+    }
     let model = context.pricing_model(source, master, request)?;
     let snapshot = model.linear_model_snapshot()?;
     let compilation = snapshot.compile_flt64()?;
     let report = solve(&compilation.model, budget.remaining()?, handle)?;
-    if let Some(reason) = budget.terminal()? { return Ok(PricingOutcome::Stopped(reason)); }
+    if let Some(reason) = budget.terminal()? {
+        return Ok(PricingOutcome::Stopped(reason));
+    }
     check_report(&report, &compilation.model)?;
-    if matches!(report.termination_reason, TerminationReason::Cancelled | TerminationReason::Interrupted | TerminationReason::TimeLimit) {
+    if matches!(
+        report.termination_reason,
+        TerminationReason::Cancelled
+            | TerminationReason::Interrupted
+            | TerminationReason::TimeLimit
+    ) {
         return Ok(PricingOutcome::Stopped(report.termination_reason));
     }
     if report.solution.is_none() {
         return Err(CoreError::NotImplemented("local pricing has no configuration incumbent; only a complete-source solve can resolve the source problem".into()));
     }
     check_objective(&report, &compilation.model, tolerance)?;
-    let values = &report.solution.as_ref().ok_or_else(|| invalid("missing local incumbent"))?.values;
-    if values.len() != snapshot.variables.len() { return Err(invalid("incomplete local pricing vector")); }
-    let by_variable = snapshot.variables.iter().zip(values).map(|(state, value)| (state.variable, *value)).collect::<BTreeMap<_, _>>();
+    let values = &report
+        .solution
+        .as_ref()
+        .ok_or_else(|| invalid("missing local incumbent"))?
+        .values;
+    if values.len() != snapshot.variables.len() {
+        return Err(invalid("incomplete local pricing vector"));
+    }
+    let by_variable = snapshot
+        .variables
+        .iter()
+        .zip(values)
+        .map(|(state, value)| (state.variable, *value))
+        .collect::<BTreeMap<_, _>>();
     snapshot.validate_solution(&by_variable, &tolerance)?;
-    let values = context.decisions().iter().filter(|decision| decision.block_id == request.block_id())
-        .map(|decision| by_variable.get(&decision.variable).copied().map(|value| (decision.id.clone(), value)).ok_or_else(|| invalid("missing local pricing decision")))
+    let values = context
+        .decisions()
+        .iter()
+        .filter(|decision| decision.block_id == request.block_id())
+        .map(|decision| {
+            by_variable
+                .get(&decision.variable)
+                .copied()
+                .map(|value| (decision.id.clone(), value))
+                .ok_or_else(|| invalid("missing local pricing decision"))
+        })
         .collect::<Result<BTreeMap<_, _>>>()?;
     let cost = request.reduced_cost(&values)?;
-    let full_objective = snapshot.evaluate_objective_flt64(&by_variable)?.total_value()?;
+    let full_objective = snapshot
+        .evaluate_objective_flt64(&by_variable)?
+        .total_value()?;
     if (cost - full_objective).abs() > tolerance.max(1e-7) * cost.abs().max(1.0) {
-        return Err(invalid("local reduced cost differs from complete pricing objective"));
+        return Err(invalid(
+            "local reduced cost differs from complete pricing objective",
+        ));
     }
-    Ok(PricingOutcome::Priced(Priced { values, cost, optimal: report.is_optimal() }))
+    Ok(PricingOutcome::Priced(Priced {
+        values,
+        cost,
+        optimal: report.is_optimal(),
+    }))
 }
 
-fn stopped<C: Copy + Ord + TryFrom<usize>>(reason: TerminationReason, root: usize, trace: Vec<PartitionColumnGenerationIteration>) -> Result<PartitionColumnGenerationResult<C>> {
-    Ok(PartitionColumnGenerationResult { acceleration_error: None, report: SolveReport::builder(ProblemStatus::Unknown, reason).build()?, refinement_report: None, final_report: None, solution: None,
-        values: BTreeMap::new(), objective: None, lp_converged: false, root_column_count: root, completion_column_count: 0, trace })
+fn stopped<C: Copy + Ord + TryFrom<usize>>(
+    reason: TerminationReason,
+    root: usize,
+    trace: Vec<PartitionColumnGenerationIteration>,
+) -> Result<PartitionColumnGenerationResult<C>> {
+    Ok(PartitionColumnGenerationResult {
+        acceleration_error: None,
+        report: SolveReport::builder(ProblemStatus::Unknown, reason).build()?,
+        refinement_report: None,
+        final_report: None,
+        solution: None,
+        values: BTreeMap::new(),
+        objective: None,
+        lp_converged: false,
+        root_column_count: root,
+        completion_column_count: 0,
+        trace,
+    })
 }
 
 struct Candidate {
@@ -187,16 +277,37 @@ fn read_candidate<U: UnitTrait + Clone, C: Copy + Ord + TryFrom<usize>>(
     report: &SolveReport<f64, C>,
     tolerance: f64,
 ) -> Result<Candidate> {
-    let mut candidate = Candidate { values: BTreeMap::new(), solution: None, objective: None };
+    let mut candidate = Candidate {
+        values: BTreeMap::new(),
+        solution: None,
+        objective: None,
+    };
     if let Some(incumbent) = &report.solution {
         let compilation = master.snapshot().compile_flt64()?;
         check_objective(report, &compilation.model, tolerance)?;
-        candidate.values = context.extract_solution(registration.model(), master, &incumbent.values)?;
+        candidate.values =
+            context.extract_solution(registration.model(), master, &incumbent.values)?;
         let snapshot = registration.model().linear_model_snapshot()?;
-        let ordered = snapshot.variables.iter().map(|state| candidate.values[&state.variable]).collect::<Vec<_>>();
-        candidate.solution = Some(registration.context().extract_solution(registration.model(), &ordered, &tolerance)?);
+        let ordered = snapshot
+            .variables
+            .iter()
+            .map(|state| candidate.values[&state.variable])
+            .collect::<Vec<_>>();
+        candidate.solution = Some(registration.context().extract_solution(
+            registration.model(),
+            &ordered,
+            &tolerance,
+        )?);
         let full = snapshot.evaluate_objective_flt64(&candidate.values)?;
-        let restricted = LinearObjectiveEvaluationFlt64::new(compilation.model.c.iter().copied().zip(incumbent.values.iter().copied()), compilation.objective_constant)?;
+        let restricted = LinearObjectiveEvaluationFlt64::new(
+            compilation
+                .model
+                .c
+                .iter()
+                .copied()
+                .zip(incumbent.values.iter().copied()),
+            compilation.objective_constant,
+        )?;
         full.validate_total(&restricted, tolerance.max(1e-7))?;
         candidate.objective = Some(full.total_value()?);
     }
@@ -210,12 +321,32 @@ fn source_report<U: UnitTrait>(
 ) -> Result<SolveReport<f64>> {
     let snapshot = registration.model().linear_model_snapshot()?;
     let compilation = snapshot.compile_flt64()?;
-    let mut builder = SolveReport::builder(if candidate.solution.is_some() { ProblemStatus::Feasible } else { ProblemStatus::Unknown }, reason)
-        .model_mapping(Some(linear_model_mapping(&compilation.model)?))
-        .fingerprints(SolveFingerprints { model: Some(linear_model_fingerprint(&compilation.model)?), ..Default::default() });
+    let mut builder = SolveReport::builder(
+        if candidate.solution.is_some() {
+            ProblemStatus::Feasible
+        } else {
+            ProblemStatus::Unknown
+        },
+        reason,
+    )
+    .model_mapping(Some(linear_model_mapping(&compilation.model)?))
+    .fingerprints(SolveFingerprints {
+        model: Some(linear_model_fingerprint(&compilation.model)?),
+        ..Default::default()
+    });
     if candidate.solution.is_some() {
-        let mut solution = SolveSolution::vector(snapshot.variables.iter().map(|state| candidate.values[&state.variable]).collect());
-        solution.objective_value = Some(snapshot.evaluate_objective_flt64(&candidate.values)?.variable_value()?);
+        let mut solution = SolveSolution::vector(
+            snapshot
+                .variables
+                .iter()
+                .map(|state| candidate.values[&state.variable])
+                .collect(),
+        );
+        solution.objective_value = Some(
+            snapshot
+                .evaluate_objective_flt64(&candidate.values)?
+                .variable_value()?,
+        );
         builder = builder.solution(solution);
     }
     builder.build()
@@ -239,7 +370,11 @@ impl PartitionColumnGenerationApplicationService {
         U: UnitTrait + Clone,
         F: FnMut(&LinearTriadModel, Duration, &SolveHandle) -> Result<SolveReport<f64>>,
     {
-        let control = Budget { started: Instant::now(), limit: config.time_limit, handle };
+        let control = Budget {
+            started: Instant::now(),
+            limit: config.time_limit,
+            handle,
+        };
         Self::solve_with_control(registration, options, config, handle, &control, solve)
     }
 
@@ -260,20 +395,42 @@ impl PartitionColumnGenerationApplicationService {
         F: FnMut(&LinearTriadModel, Duration, &SolveHandle) -> Result<SolveReport<f64, C>>,
     {
         let resources = !options.refinable_resources.is_empty();
-        if config.iteration_limit == 0 || config.column_limit < options.partitions.len()
+        if config.iteration_limit == 0
+            || config.column_limit < options.partitions.len()
             || (resources && config.completion_column_limit < options.partitions.len())
-            || !config.tolerance.is_finite() || !(0.0..0.5).contains(&config.tolerance) || config.tolerance == 0.0
+            || !config.tolerance.is_finite()
+            || !(0.0..0.5).contains(&config.tolerance)
+            || config.tolerance == 0.0
             || options.tolerance != config.tolerance
-        { return Err(invalid("invalid partition budgets or inconsistent tolerances")); }
+        {
+            return Err(invalid(
+                "invalid partition budgets or inconsistent tolerances",
+            ));
+        }
         let source = registration.model();
         let mut context = PartitionLoadingContext::new(registration.context(), source, options)?;
-        let blocks = context.partitions().iter().map(|partition| partition.id.clone()).collect::<Vec<_>>();
+        let blocks = context
+            .partitions()
+            .iter()
+            .map(|partition| partition.id.clone())
+            .collect::<Vec<_>>();
         let mut trace = Vec::new();
         let mut seeds = Vec::new();
         for block in &blocks {
-            if let Some(reason) = budget.terminal()? { return stopped(reason, 0, trace); }
+            if let Some(reason) = budget.terminal()? {
+                return stopped(reason, 0, trace);
+            }
             let request = context.pricing_request(source, None, block, true)?;
-            let priced = match price(&context, source, None, &request, config.tolerance, budget, handle, &mut solve)? {
+            let priced = match price(
+                &context,
+                source,
+                None,
+                &request,
+                config.tolerance,
+                budget,
+                handle,
+                &mut solve,
+            )? {
                 PricingOutcome::Priced(priced) => priced,
                 PricingOutcome::Stopped(reason) => return stopped(reason, 0, trace),
             };
@@ -283,7 +440,9 @@ impl PartitionColumnGenerationApplicationService {
         let mut phase_one = true;
         let mut converged = false;
         for _ in 0..config.iteration_limit {
-            if let Some(reason) = budget.terminal()? { return stopped(reason, context.columns().len(), trace); }
+            if let Some(reason) = budget.terminal()? {
+                return stopped(reason, context.columns().len(), trace);
+            }
             let master = context.master(source, phase_one, false, false)?;
             let mut terminal = None;
             let lp = context.solve_master_lp_report(source, &master, |model| {
@@ -296,14 +455,35 @@ impl PartitionColumnGenerationApplicationService {
                 }
                 Ok(report)
             });
-            if let Some(reason) = terminal { return stopped(reason, context.columns().len(), trace); }
+            if let Some(reason) = terminal {
+                return stopped(reason, context.columns().len(), trace);
+            }
             let lp = lp?;
-            if let Some(reason) = budget.terminal()? { return stopped(reason, context.columns().len(), trace); }
-            let solution = lp.solution.as_ref().ok_or_else(|| invalid("optimal master LP lacks incumbent"))?;
-            let values = master.snapshot().variables.iter().zip(&solution.values).map(|(state, value)| (state.variable, *value)).collect();
-            let objective = master.snapshot().evaluate_objective_flt64(&values)?.total_value()?;
+            if let Some(reason) = budget.terminal()? {
+                return stopped(reason, context.columns().len(), trace);
+            }
+            let solution = lp
+                .solution
+                .as_ref()
+                .ok_or_else(|| invalid("optimal master LP lacks incumbent"))?;
+            let values = master
+                .snapshot()
+                .variables
+                .iter()
+                .zip(&solution.values)
+                .map(|(state, value)| (state.variable, *value))
+                .collect();
+            let objective = master
+                .snapshot()
+                .evaluate_objective_flt64(&values)?
+                .total_value()?;
             if phase_one && objective <= config.tolerance {
-                trace.push(PartitionColumnGenerationIteration { phase_one, objective, added_columns: 0, pricing_proven: false });
+                trace.push(PartitionColumnGenerationIteration {
+                    phase_one,
+                    objective,
+                    added_columns: 0,
+                    pricing_proven: false,
+                });
                 phase_one = false;
                 continue;
             }
@@ -313,9 +493,20 @@ impl PartitionColumnGenerationApplicationService {
             let before = context.columns().len();
             let mut available = config.column_limit.saturating_sub(before);
             for block in &blocks {
-                if let Some(reason) = budget.terminal()? { return stopped(reason, before, trace); }
+                if let Some(reason) = budget.terminal()? {
+                    return stopped(reason, before, trace);
+                }
                 let request = context.pricing_request(source, Some(&master), block, phase_one)?;
-                let priced = match price(&context, source, Some(&master), &request, config.tolerance, budget, handle, &mut solve)? {
+                let priced = match price(
+                    &context,
+                    source,
+                    Some(&master),
+                    &request,
+                    config.tolerance,
+                    budget,
+                    handle,
+                    &mut solve,
+                )? {
                     PricingOutcome::Priced(priced) => priced,
                     PricingOutcome::Stopped(reason) => return stopped(reason, before, trace),
                 };
@@ -323,7 +514,9 @@ impl PartitionColumnGenerationApplicationService {
                 let mut columns = Vec::new();
                 if priced.cost < -config.tolerance {
                     improving = true;
-                    if available > 0 && !context.contains_configuration(source, block, &priced.values)? {
+                    if available > 0
+                        && !context.contains_configuration(source, block, &priced.values)?
+                    {
                         columns.push(priced.values);
                         available -= 1;
                     }
@@ -332,55 +525,126 @@ impl PartitionColumnGenerationApplicationService {
             }
             context.add_priced_batch(source, &master, batches)?;
             let added_columns = context.columns().len() - before;
-            trace.push(PartitionColumnGenerationIteration { phase_one, objective, added_columns, pricing_proven: proven });
-            if added_columns == 0 { converged = !phase_one && proven && !improving; break; }
-            if context.columns().len() == config.column_limit { break; }
+            trace.push(PartitionColumnGenerationIteration {
+                phase_one,
+                objective,
+                added_columns,
+                pricing_proven: proven,
+            });
+            if added_columns == 0 {
+                converged = !phase_one && proven && !improving;
+                break;
+            }
+            if context.columns().len() == config.column_limit {
+                break;
+            }
         }
         let root = context.columns().len();
-        let mut best = Candidate { values: BTreeMap::new(), solution: None, objective: None };
+        let mut best = Candidate {
+            values: BTreeMap::new(),
+            solution: None,
+            objective: None,
+        };
         let mut refinement_report = None;
         let mut final_report = None;
         let mut acceleration_error = None;
         let mut terminal = None;
         if resources {
-            if let Some(reason) = budget.terminal()? { return stopped(reason, root, trace); }
+            if let Some(reason) = budget.terminal()? {
+                return stopped(reason, root, trace);
+            }
             let refinement = context.master(source, false, true, true)?;
             let compilation = refinement.snapshot().compile_flt64()?;
             let report = solve(&compilation.model, budget.remaining()?, handle)?;
             check_report(&report, &compilation.model)?;
-            best = read_candidate(registration, &context, &refinement, &report, config.tolerance)?;
-            terminal = budget.terminal()?.or_else(|| matches!(report.termination_reason,
-                TerminationReason::TimeLimit | TerminationReason::Cancelled | TerminationReason::Interrupted).then_some(report.termination_reason));
+            best = read_candidate(
+                registration,
+                &context,
+                &refinement,
+                &report,
+                config.tolerance,
+            )?;
+            terminal = budget.terminal()?.or_else(|| {
+                matches!(
+                    report.termination_reason,
+                    TerminationReason::TimeLimit
+                        | TerminationReason::Cancelled
+                        | TerminationReason::Interrupted
+                )
+                .then_some(report.termination_reason)
+            });
             if terminal.is_none() && best.solution.is_some() {
-                context.materialize_completed_resources(source, &refinement,
-                    &report.solution.as_ref().ok_or_else(|| invalid("resource completion has no incumbent"))?.values)?;
-                if context.columns().len() - root > config.completion_column_limit { return Err(invalid("resource completion exceeded its separate column cap")); }
-            } else if terminal.is_none() { terminal = Some(report.termination_reason); }
+                context.materialize_completed_resources(
+                    source,
+                    &refinement,
+                    &report
+                        .solution
+                        .as_ref()
+                        .ok_or_else(|| invalid("resource completion has no incumbent"))?
+                        .values,
+                )?;
+                if context.columns().len() - root > config.completion_column_limit {
+                    return Err(invalid(
+                        "resource completion exceeded its separate column cap",
+                    ));
+                }
+            } else if terminal.is_none() {
+                terminal = Some(report.termination_reason);
+            }
             refinement_report = Some(report);
         }
-        if terminal.is_none() { terminal = budget.terminal()?; }
+        if terminal.is_none() {
+            terminal = budget.terminal()?;
+        }
         if terminal.is_none() {
             let master = context.master(source, false, true, false)?;
             let compilation = master.snapshot().compile_flt64()?;
             match solve(&compilation.model, budget.remaining()?, handle) {
                 Ok(report) => {
                     check_report(&report, &compilation.model)?;
-                    let candidate = read_candidate(registration, &context, &master, &report, config.tolerance)?;
-                    if candidate.objective.is_some_and(|value| best.objective.is_none_or(|previous| value < previous)) { best = candidate; }
+                    let candidate =
+                        read_candidate(registration, &context, &master, &report, config.tolerance)?;
+                    if candidate
+                        .objective
+                        .is_some_and(|value| best.objective.is_none_or(|previous| value < previous))
+                    {
+                        best = candidate;
+                    }
                     terminal = Some(budget.terminal()?.unwrap_or(report.termination_reason));
                     final_report = Some(report);
                 }
                 Err(error) if best.solution.is_some() && super::benders::recoverable(&error) => {
-                    terminal = Some(budget.terminal()?.unwrap_or(if error.solver_error_class() == ospf_rust_core::error::SolverErrorClass::Numerical {
-                        TerminationReason::NumericalFailure } else { TerminationReason::BackendFailure }));
+                    terminal = Some(budget.terminal()?.unwrap_or(
+                        if error.solver_error_class()
+                            == ospf_rust_core::error::SolverErrorClass::Numerical
+                        {
+                            TerminationReason::NumericalFailure
+                        } else {
+                            TerminationReason::BackendFailure
+                        },
+                    ));
                     acceleration_error = Some(error);
                 }
                 Err(error) => return Err(error),
             }
         }
-        let report = source_report(registration, &best, terminal.unwrap_or(TerminationReason::Unknown))?;
-        Ok(PartitionColumnGenerationResult { acceleration_error, report, refinement_report, final_report, solution: best.solution, values: best.values,
-            objective: best.objective, lp_converged: converged, root_column_count: root,
-            completion_column_count: context.columns().len() - root, trace })
+        let report = source_report(
+            registration,
+            &best,
+            terminal.unwrap_or(TerminationReason::Unknown),
+        )?;
+        Ok(PartitionColumnGenerationResult {
+            acceleration_error,
+            report,
+            refinement_report,
+            final_report,
+            solution: best.solution,
+            values: best.values,
+            objective: best.objective,
+            lp_converged: converged,
+            root_column_count: root,
+            completion_column_count: context.columns().len() - root,
+            trace,
+        })
     }
 }

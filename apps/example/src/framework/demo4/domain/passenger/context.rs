@@ -10,7 +10,9 @@ pub struct PassengerContext {
 }
 
 impl Default for PassengerContext {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PassengerContext {

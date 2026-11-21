@@ -709,7 +709,10 @@ mod tests {
         assert_eq!(context.get(&PropertyPath::parse("age")), None);
         assert!(!context.contains(&PropertyPath::parse("age")));
         assert_eq!(
-            evaluate_boolean(&comparison("age", ComparisonOperator::Eq, 20.into()), &context),
+            evaluate_boolean(
+                &comparison("age", ComparisonOperator::Eq, 20.into()),
+                &context
+            ),
             Trivalent::Unknown
         );
     }
@@ -900,7 +903,11 @@ mod tests {
 
         assert_eq!(
             evaluate_boolean(
-                &comparison("user.address.city", ComparisonOperator::Eq, "Beijing".into()),
+                &comparison(
+                    "user.address.city",
+                    ComparisonOperator::Eq,
+                    "Beijing".into()
+                ),
                 &context
             ),
             Trivalent::True
@@ -984,7 +991,9 @@ mod tests {
         let context = context();
         let expression = BooleanExpression::in_expr(
             ScalarExpression::reference("status"),
-            vec![ScalarExpression::constant(ExpressionValue::from("archived"))],
+            vec![ScalarExpression::constant(ExpressionValue::from(
+                "archived",
+            ))],
             true,
         );
 
@@ -1000,8 +1009,7 @@ mod tests {
 
     #[test]
     fn evaluate_in_with_null_value_returns_unknown() {
-        let context =
-            MapEvaluationContext::from_string_map([("status", ExpressionValue::Null)]);
+        let context = MapEvaluationContext::from_string_map([("status", ExpressionValue::Null)]);
         let expression = BooleanExpression::in_expr(
             ScalarExpression::reference("status"),
             vec![ScalarExpression::constant(ExpressionValue::Null)],
@@ -1050,8 +1058,7 @@ mod tests {
 
     #[test]
     fn evaluate_in_does_not_coerce_numbers_to_strings() {
-        let context =
-            MapEvaluationContext::from_string_map([("code", ExpressionValue::from(1))]);
+        let context = MapEvaluationContext::from_string_map([("code", ExpressionValue::from(1))]);
         let expression = BooleanExpression::in_expr(
             ScalarExpression::reference("code"),
             vec![ScalarExpression::constant(ExpressionValue::from("1"))],
@@ -1190,13 +1197,15 @@ mod tests {
         );
 
         assert_eq!(evaluate_boolean(&null_value, &context), Trivalent::Unknown);
-        assert_eq!(evaluate_boolean(&null_pattern, &context), Trivalent::Unknown);
+        assert_eq!(
+            evaluate_boolean(&null_pattern, &context),
+            Trivalent::Unknown
+        );
     }
 
     #[test]
     fn evaluate_pattern_match_converts_numbers_to_text() {
-        let context =
-            MapEvaluationContext::from_string_map([("code", ExpressionValue::from(18))]);
+        let context = MapEvaluationContext::from_string_map([("code", ExpressionValue::from(18))]);
         let expression = BooleanExpression::pattern_match(
             ScalarExpression::reference("code"),
             ScalarExpression::constant(ExpressionValue::from("18")),
@@ -1238,7 +1247,8 @@ mod tests {
 
     #[test]
     fn evaluate_null_check_on_missing_path_returns_unknown() {
-        let context = MapEvaluationContext::from_string_map([("name", ExpressionValue::from("Alice"))]);
+        let context =
+            MapEvaluationContext::from_string_map([("name", ExpressionValue::from("Alice"))]);
 
         assert_eq!(
             evaluate_boolean(&BooleanExpression::is_null("email"), &context),
@@ -1305,7 +1315,10 @@ mod tests {
 
         assert_eq!(evaluate_boolean(&unknown_first, &context), Trivalent::False);
         assert_eq!(evaluate_boolean(&unknown_last, &context), Trivalent::False);
-        assert_eq!(evaluate_boolean(&only_unknown, &context), Trivalent::Unknown);
+        assert_eq!(
+            evaluate_boolean(&only_unknown, &context),
+            Trivalent::Unknown
+        );
     }
 
     #[test]
@@ -1321,7 +1334,10 @@ mod tests {
         ]);
 
         assert_eq!(evaluate_boolean(&unknown_first, &context), Trivalent::True);
-        assert_eq!(evaluate_boolean(&only_unknown, &context), Trivalent::Unknown);
+        assert_eq!(
+            evaluate_boolean(&only_unknown, &context),
+            Trivalent::Unknown
+        );
     }
 
     #[test]
@@ -1372,7 +1388,10 @@ mod tests {
             Trivalent::False
         );
         assert_eq!(
-            evaluate_boolean(&BooleanExpression::<ExpressionValue>::unknown_constant(), &context),
+            evaluate_boolean(
+                &BooleanExpression::<ExpressionValue>::unknown_constant(),
+                &context
+            ),
             Trivalent::Unknown
         );
         assert_eq!(
@@ -1636,7 +1655,9 @@ mod tests {
             (
                 ScalarExpression::function(
                     ScalarFunctionNames::TRIM,
-                    vec![ScalarExpression::constant(ExpressionValue::from("  Alice  "))],
+                    vec![ScalarExpression::constant(ExpressionValue::from(
+                        "  Alice  ",
+                    ))],
                 ),
                 ExpressionValue::String("Alice".to_string()),
             ),
@@ -1777,10 +1798,7 @@ mod tests {
     #[test]
     fn evaluate_scalar_expression_with_math_evaluator_resolves_math_functions() {
         let context = MapEvaluationContext::from_string_map([("x", ExpressionValue::from(16))]);
-        let sqrt = ScalarExpression::function(
-            "sqrt",
-            vec![ScalarExpression::reference("x")],
-        );
+        let sqrt = ScalarExpression::function("sqrt", vec![ScalarExpression::reference("x")]);
         let pow = ScalarExpression::function("pow", vec![number(2.0), number(3.0)]);
         let floor = ScalarExpression::function("floor", vec![number(3.7)]);
 

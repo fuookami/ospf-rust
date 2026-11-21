@@ -222,12 +222,31 @@ impl Demo2Request {
         Self {
             loading: Demo2LoadingInput {
                 adjacent_positions: vec![("P1".into(), "P2".into())],
-                positions: ["P1", "P2"].into_iter().enumerate().map(|(p, id)| (id.into(), PositionLoadingInput {
-                    loading_order: p as i32, loading_order_scope: "main".into(), stowage_needed: true, adjustment_needed: false,
-                    space_id: "main".into(), front: p as f64 * 2.0, back: (p + 1) as f64 * 2.0,
-                    left: 0.0, right: 2.0, enabled: true, fixed_occupied: false, empty_forbidden: false,
-                    predicate_weight: None, recommended_weight: None,
-                })).collect(),
+                positions: ["P1", "P2"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(p, id)| {
+                        (
+                            id.into(),
+                            PositionLoadingInput {
+                                loading_order: p as i32,
+                                loading_order_scope: "main".into(),
+                                stowage_needed: true,
+                                adjustment_needed: false,
+                                space_id: "main".into(),
+                                front: p as f64 * 2.0,
+                                back: (p + 1) as f64 * 2.0,
+                                left: 0.0,
+                                right: 2.0,
+                                enabled: true,
+                                fixed_occupied: false,
+                                empty_forbidden: false,
+                                predicate_weight: None,
+                                recommended_weight: None,
+                            },
+                        )
+                    })
+                    .collect(),
                 ..Default::default()
             },
             cargos: vec![

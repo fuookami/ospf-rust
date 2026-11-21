@@ -36,8 +36,8 @@
 //! layer only supplies a `VecTokenList`-backed context and a countable test symbol.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ospf_rust_core::model::flatten::{
     FlattenContextTrait, Flattenable, FlattenableWithDependencies, FlattenedMonomial,
@@ -59,7 +59,9 @@ struct Counted {
 }
 
 impl Identified for Counted {
-    fn identifier(&self) -> u64 { self.identifier }
+    fn identifier(&self) -> u64 {
+        self.identifier
+    }
 }
 
 impl Flattenable<TestContext, f64> for Counted {
@@ -70,7 +72,9 @@ impl Flattenable<TestContext, f64> for Counted {
 }
 
 impl FlattenableWithDependencies<TestContext, f64> for Counted {
-    fn dependencies(&self) -> Vec<u64> { self.dependencies.clone() }
+    fn dependencies(&self) -> Vec<u64> {
+        self.dependencies.clone()
+    }
 }
 
 /// 平展上下文：三张缓存各自独立，行为全走 trait 默认方法。
@@ -84,23 +88,39 @@ struct TestContext {
 
 impl TestContext {
     fn new() -> Self {
-        Self { tokens: VecTokenList::new(), monomials: HashMap::new(),
-            polynomials: HashMap::new(), symbols: HashMap::new() }
+        Self {
+            tokens: VecTokenList::new(),
+            monomials: HashMap::new(),
+            polynomials: HashMap::new(),
+            symbols: HashMap::new(),
+        }
     }
 }
 
 impl FlattenContextTrait<f64> for TestContext {
     type Polynomial = f64;
     type Monomial = f64;
-    fn token_list(&self) -> &dyn ospf_rust_core::token::TokenList<f64> { &self.tokens }
-    fn monomial_cache(&self) -> &HashMap<u64, FlattenedMonomial<f64>> { &self.monomials }
-    fn monomial_cache_mut(&mut self) -> &mut HashMap<u64, FlattenedMonomial<f64>> { &mut self.monomials }
-    fn polynomial_cache(&self) -> &HashMap<u64, FlattenedPolynomial<f64>> { &self.polynomials }
+    fn token_list(&self) -> &dyn ospf_rust_core::token::TokenList<f64> {
+        &self.tokens
+    }
+    fn monomial_cache(&self) -> &HashMap<u64, FlattenedMonomial<f64>> {
+        &self.monomials
+    }
+    fn monomial_cache_mut(&mut self) -> &mut HashMap<u64, FlattenedMonomial<f64>> {
+        &mut self.monomials
+    }
+    fn polynomial_cache(&self) -> &HashMap<u64, FlattenedPolynomial<f64>> {
+        &self.polynomials
+    }
     fn polynomial_cache_mut(&mut self) -> &mut HashMap<u64, FlattenedPolynomial<f64>> {
         &mut self.polynomials
     }
-    fn symbol_cache(&self) -> &HashMap<u64, FlattenedSymbol<f64>> { &self.symbols }
-    fn symbol_cache_mut(&mut self) -> &mut HashMap<u64, FlattenedSymbol<f64>> { &mut self.symbols }
+    fn symbol_cache(&self) -> &HashMap<u64, FlattenedSymbol<f64>> {
+        &self.symbols
+    }
+    fn symbol_cache_mut(&mut self) -> &mut HashMap<u64, FlattenedSymbol<f64>> {
+        &mut self.symbols
+    }
 }
 
 /// 一个符号的定义。 / A symbol definition.
@@ -200,8 +220,12 @@ const MAX_OPERATIONS: usize = 4_096;
 /// Replay the flatten-cache operations and return assertable verdicts. Illegal input is an **error**.
 pub fn verify_flatten_cache(request: &FlattenCacheRequest) -> Result<FlattenCacheReport> {
     if request.operations.len() > MAX_OPERATIONS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "flatten cache failed validation: at most {MAX_OPERATIONS} operations are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "flatten cache failed validation: at most {MAX_OPERATIONS} operations are accepted"
+            ),
+        ));
     }
     let calls = Arc::new(AtomicUsize::new(0));
     let mut context = TestContext::new();
@@ -215,11 +239,19 @@ pub fn verify_flatten_cache(request: &FlattenCacheRequest) -> Result<FlattenCach
         final_cache_size: size(&context),
         final_is_empty: context.is_cache_empty(),
         flatten_calls: u32::try_from(calls.load(Ordering::Relaxed)).unwrap_or(u32::MAX),
-        operation_vocabulary: vec!["flattenCached".to_owned(), "flattenForce".to_owned(),
-            "areDependenciesCached".to_owned(), "clearDependencyCaches".to_owned(),
-            "clearPolynomial".to_owned(), "clearSymbol".to_owned(), "clearMonomial".to_owned(),
-            "clearItems".to_owned(), "clear".to_owned(), "cacheSize".to_owned(),
-            "isCacheEmpty".to_owned()],
+        operation_vocabulary: vec![
+            "flattenCached".to_owned(),
+            "flattenForce".to_owned(),
+            "areDependenciesCached".to_owned(),
+            "clearDependencyCaches".to_owned(),
+            "clearPolynomial".to_owned(),
+            "clearSymbol".to_owned(),
+            "clearMonomial".to_owned(),
+            "clearItems".to_owned(),
+            "clear".to_owned(),
+            "cacheSize".to_owned(),
+            "isCacheEmpty".to_owned(),
+        ],
     })
 }
 
@@ -234,15 +266,25 @@ fn polynomials(context: &TestContext) -> u32 {
 }
 
 /// 回放一条操作。 / Replay one operation.
-fn replay(operation: &FlattenCacheOperation, context: &mut TestContext,
-    calls: &Arc<AtomicUsize>) -> Result<FlattenCacheRow>
-{
+fn replay(
+    operation: &FlattenCacheOperation,
+    context: &mut TestContext,
+    calls: &Arc<AtomicUsize>,
+) -> Result<FlattenCacheRow> {
     let name = operation.operation.as_str();
     let symbol = || -> Result<Counted> {
-        let spec = operation.symbol.as_ref().ok_or_else(|| BridgeError::new("InvalidInput",
-            &format!("flatten cache failed validation: operation `{name}` needs a symbol")))?;
-        Ok(Counted { identifier: spec.identifier, value: spec.value,
-            dependencies: spec.dependencies.clone(), calls: Arc::clone(calls) })
+        let spec = operation.symbol.as_ref().ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("flatten cache failed validation: operation `{name}` needs a symbol"),
+            )
+        })?;
+        Ok(Counted {
+            identifier: spec.identifier,
+            value: spec.value,
+            dependencies: spec.dependencies.clone(),
+            calls: Arc::clone(calls),
+        })
     };
     let mut value = None;
     let mut flag = None;
@@ -264,51 +306,88 @@ fn replay(operation: &FlattenCacheOperation, context: &mut TestContext,
         "clearDependencyCaches" => {
             symbol()?.clear_dependency_caches(context);
         }
-        "clearPolynomial" => removed = Some(one(context.clear_polynomial(identifier(operation, name)?))),
+        "clearPolynomial" => {
+            removed = Some(one(context.clear_polynomial(identifier(operation, name)?)))
+        }
         "clearSymbol" => removed = Some(one(context.clear_symbol(identifier(operation, name)?))),
-        "clearMonomial" => removed = Some(one(context.clear_monomial(identifier(operation, name)?))),
+        "clearMonomial" => {
+            removed = Some(one(context.clear_monomial(identifier(operation, name)?)))
+        }
         "clearItems" => context.clear_items(&operation.identifiers),
         "clear" => context.clear(),
         "cacheSize" => cache_size = Some(size(context)),
         "isCacheEmpty" => flag = Some(context.is_cache_empty()),
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "flatten cache failed validation: unknown operation `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("flatten cache failed validation: unknown operation `{other}`"),
+            ));
+        }
     }
-    Ok(FlattenCacheRow { operation: name.to_owned(), value, flag, removed, cache_size, flattened,
-        length_after: size(context), polynomials_after: polynomials(context) })
+    Ok(FlattenCacheRow {
+        operation: name.to_owned(),
+        value,
+        flag,
+        removed,
+        cache_size,
+        flattened,
+        length_after: size(context),
+        polynomials_after: polynomials(context),
+    })
 }
 
 /// 取操作里唯一需要的标识符。 / Take the single identifier the operation needs.
 fn identifier(operation: &FlattenCacheOperation, name: &str) -> Result<u64> {
     match operation.identifiers.as_slice() {
         [only] => Ok(*only),
-        _ => Err(BridgeError::new("InvalidInput", &format!(
-            "flatten cache failed validation: operation `{name}` needs exactly one identifier"))),
+        _ => Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "flatten cache failed validation: operation `{name}` needs exactly one identifier"
+            ),
+        )),
     }
 }
 
 /// `bool` → 「是否命中」。 / A `bool` as "did it hit".
-fn one(hit: bool) -> bool { hit }
+fn one(hit: bool) -> bool {
+    hit
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn symbol(identifier: u64, value: f64) -> FlattenSymbolSpec {
-        FlattenSymbolSpec { identifier, value, dependencies: Vec::new() }
+        FlattenSymbolSpec {
+            identifier,
+            value,
+            dependencies: Vec::new(),
+        }
     }
 
     fn with_dependencies(identifier: u64, value: f64, dependencies: &[u64]) -> FlattenSymbolSpec {
-        FlattenSymbolSpec { identifier, value, dependencies: dependencies.to_vec() }
+        FlattenSymbolSpec {
+            identifier,
+            value,
+            dependencies: dependencies.to_vec(),
+        }
     }
 
     fn op(name: &str, symbol: Option<FlattenSymbolSpec>) -> FlattenCacheOperation {
-        FlattenCacheOperation { operation: name.to_owned(), symbol, identifiers: Vec::new() }
+        FlattenCacheOperation {
+            operation: name.to_owned(),
+            symbol,
+            identifiers: Vec::new(),
+        }
     }
 
     fn clearing(name: &str, identifiers: &[u64]) -> FlattenCacheOperation {
-        FlattenCacheOperation { operation: name.to_owned(), symbol: None,
-            identifiers: identifiers.to_vec() }
+        FlattenCacheOperation {
+            operation: name.to_owned(),
+            symbol: None,
+            identifiers: identifiers.to_vec(),
+        }
     }
 
     fn request(operations: Vec<FlattenCacheOperation>) -> FlattenCacheRequest {
@@ -326,11 +405,12 @@ mod tests {
             // 现在缓存里是强制那次的值 3.0。 / The cache now holds the forced value 3.0.
             op("flattenCached", Some(symbol(1, 99.0))),
             op("cacheSize", None),
-        ])).unwrap();
+        ]))
+        .unwrap();
         assert_eq!(report.operations[0].value, Some(2.0));
         assert_eq!(report.operations[0].flattened, Some(true));
         assert_eq!(report.operations[0].polynomials_after, 1);
-        // 第二次命中返回**缓存里的 2.0**，而不是新符号的 99.0——这就是"命中不发算"。 
+        // 第二次命中返回**缓存里的 2.0**，而不是新符号的 99.0——这就是"命中不发算"。
         // The hit returns the **cached 2.0**, not the new symbol's 99.0.
         assert_eq!(report.operations[1].value, Some(2.0));
         assert_eq!(report.operations[1].flattened, Some(false));
@@ -354,9 +434,14 @@ mod tests {
             op("flattenCached", Some(symbol(7, 1.0))),
             op("flattenCached", Some(symbol(7, 2.0))),
             op("flattenCached", Some(symbol(8, 3.0))),
-        ])).unwrap();
+        ]))
+        .unwrap();
         assert_eq!(report.operations[0].value, Some(1.0));
-        assert_eq!(report.operations[1].value, Some(1.0), "identifier 7 already cached by the first symbol");
+        assert_eq!(
+            report.operations[1].value,
+            Some(1.0),
+            "identifier 7 already cached by the first symbol"
+        );
         assert_eq!(report.operations[1].flattened, Some(false));
         assert_eq!(report.operations[2].value, Some(3.0));
         assert_eq!(report.operations[1].polynomials_after, 1);
@@ -373,7 +458,8 @@ mod tests {
             // 再清一次：没命中。 / Clearing again misses.
             clearing("clearPolynomial", &[1]),
             op("cacheSize", None),
-        ])).unwrap();
+        ]))
+        .unwrap();
         // 清到了：`removed = true`，多项式缓存从 1 变 0。 / A hit reports `true` and the polynomial cache drops to 0.
         assert_eq!(report.operations[1].removed, Some(true));
         assert_eq!(report.operations[1].polynomials_after, 0);
@@ -399,7 +485,8 @@ mod tests {
             op("areDependenciesCached", Some(probe.clone())),
             op("clearItems", None),
             op("isCacheEmpty", None),
-        ])).unwrap();
+        ]))
+        .unwrap();
         assert_eq!(report.operations[0].flag, Some(false));
         assert_eq!(report.operations[2].flag, Some(false));
         assert_eq!(report.operations[2].polynomials_after, 1);
@@ -419,7 +506,8 @@ mod tests {
             op("cacheSize", None),
             clearing("clear", &[]),
             op("isCacheEmpty", None),
-        ])).unwrap();
+        ]))
+        .unwrap();
         assert_eq!(report.operations[2].polynomials_after, 1);
         assert_eq!(report.operations[3].cache_size, Some(1));
         assert_eq!(report.operations[5].flag, Some(true));
@@ -433,23 +521,57 @@ mod tests {
         // 未知操作 / 缺符号 / 标识符个数不对。 / An unknown operation, a missing symbol, a wrong identifier count.
         // 已知操作但没给符号 → "needs a symbol"；未知操作 → "unknown operation"。两者必须分开报。
         // A known operation without a symbol says "needs a symbol"; an unknown one says "unknown operation".
-        assert!(verify_flatten_cache(&request(vec![op("flattenForce", None)])).unwrap_err().message
-            .contains("needs a symbol"));
-        assert!(verify_flatten_cache(&request(vec![op("areDependenciesCached", None)])).unwrap_err().message
-            .contains("needs a symbol"));
+        assert!(
+            verify_flatten_cache(&request(vec![op("flattenForce", None)]))
+                .unwrap_err()
+                .message
+                .contains("needs a symbol")
+        );
+        assert!(
+            verify_flatten_cache(&request(vec![op("areDependenciesCached", None)]))
+                .unwrap_err()
+                .message
+                .contains("needs a symbol")
+        );
         let mut unknown = request(vec![op("flattenCached", Some(symbol(1, 1.0)))]);
         unknown.operations[0].operation = "peek".to_owned();
-        assert!(verify_flatten_cache(&unknown).unwrap_err().message.contains("unknown operation"));
-        assert!(verify_flatten_cache(&request(vec![op("flattenCached", None)])).unwrap_err().message
-            .contains("needs a symbol"));
+        assert!(
+            verify_flatten_cache(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown operation")
+        );
+        assert!(
+            verify_flatten_cache(&request(vec![op("flattenCached", None)]))
+                .unwrap_err()
+                .message
+                .contains("needs a symbol")
+        );
         // `clearPolynomial` 恰好要一个标识符。 / `clearPolynomial` needs exactly one identifier.
-        assert!(verify_flatten_cache(&request(vec![clearing("clearPolynomial", &[1, 2])]))
-            .unwrap_err().message.contains("exactly one identifier"));
-        assert!(verify_flatten_cache(&request(vec![clearing("clearPolynomial", &[])]))
-            .unwrap_err().message.contains("exactly one identifier"));
+        assert!(
+            verify_flatten_cache(&request(vec![clearing("clearPolynomial", &[1, 2])]))
+                .unwrap_err()
+                .message
+                .contains("exactly one identifier")
+        );
+        assert!(
+            verify_flatten_cache(&request(vec![clearing("clearPolynomial", &[])]))
+                .unwrap_err()
+                .message
+                .contains("exactly one identifier")
+        );
         // 上限。 / The cap.
-        let many = request((0..=MAX_OPERATIONS).map(|_| op("cacheSize", None)).collect());
-        assert!(verify_flatten_cache(&many).unwrap_err().message.contains("at most"));
+        let many = request(
+            (0..=MAX_OPERATIONS)
+                .map(|_| op("cacheSize", None))
+                .collect(),
+        );
+        assert!(
+            verify_flatten_cache(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         // 空请求：合法。 / A bare request is legal.
         let report = verify_flatten_cache(&request(Vec::new())).unwrap();
         assert_eq!(report.operation_count, 0);

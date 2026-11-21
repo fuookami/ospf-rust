@@ -1,7 +1,7 @@
 //! 邻域搜索入口 / Neighbourhood search entry
 
-use crate::heuristic::composition::neighborhood_search as compose;
 use crate::heuristic::composition::TrajectorySolver;
+use crate::heuristic::composition::neighborhood_search as compose;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::model::HeuristicValue;
 use crate::heuristic::operator::neighborhood::RandomPerturbation;
@@ -15,9 +15,5 @@ pub fn neighborhood_search<V>(
 where
     V: HeuristicValue,
 {
-    compose(
-        stopping,
-        entropy,
-        Box::new(RandomPerturbation::default()),
-    )
+    compose(stopping, entropy, Box::new(RandomPerturbation::default()))
 }

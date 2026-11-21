@@ -36,9 +36,13 @@ pub struct ColumnGenerationScope {
 
 impl ColumnGenerationScope {
     fn is_valid(&self) -> bool {
-        [&self.request, &self.model, &self.dual, &self.branch].iter()
+        [&self.request, &self.model, &self.dual, &self.branch]
+            .iter()
             .all(|identity| !identity.trim().is_empty())
-            && self.groups.iter().chain(&self.executor_slots)
+            && self
+                .groups
+                .iter()
+                .chain(&self.executor_slots)
                 .all(|identity| !identity.trim().is_empty())
     }
 }
@@ -73,7 +77,8 @@ impl<C> ColumnGenerationBatch<C> {
     /// 验证完整作用域及两轴组合的子请求覆盖，不验证 LP 对偶来源。 / Check exhaustive scope and child coverage of axis combinations, not LP dual provenance.
     pub fn certifies(&self, expected: &ColumnGenerationScope) -> bool {
         if self.completion != ColumnGenerationCompletion::Exhausted
-            || !expected.global || !expected.is_valid()
+            || !expected.global
+            || !expected.is_valid()
             || self.scope.as_ref() != Some(expected)
         {
             return false;
@@ -85,12 +90,16 @@ impl<C> ColumnGenerationBatch<C> {
         let mut slots = BTreeSet::new();
         let mut requests = BTreeSet::new();
         for child in &self.children {
-            let Some(scope) = &child.scope else { return false; };
+            let Some(scope) = &child.scope else {
+                return false;
+            };
             if !requests.insert(&scope.request)
                 || !(scope.request == expected.request
                     || scope.request.starts_with(&format!("{}:", expected.request)))
-                || scope.model != expected.model || scope.dual != expected.dual
-                || scope.branch != expected.branch || !child.certifies(scope)
+                || scope.model != expected.model
+                || scope.dual != expected.dual
+                || scope.branch != expected.branch
+                || !child.certifies(scope)
             {
                 return false;
             }
@@ -107,9 +116,14 @@ impl<C> ColumnGenerationBatch<C> {
 
     /// 检查完整域无改进证据；空候选不自动成立。 / Check scoped no-improvement evidence; empty output alone is insufficient.
     pub fn certifies_no_improving_columns(&self, expected: &ColumnGenerationScope) -> bool {
-        self.no_improving_columns == Some(true) && self.certifies(expected)
-            && self.children.iter().all(|child| child.scope.as_ref()
-                .is_some_and(|scope| child.certifies_no_improving_columns(scope)))
+        self.no_improving_columns == Some(true)
+            && self.certifies(expected)
+            && self.children.iter().all(|child| {
+                child
+                    .scope
+                    .as_ref()
+                    .is_some_and(|scope| child.certifies_no_improving_columns(scope))
+            })
     }
 }
 
@@ -119,16 +133,23 @@ mod tests {
 
     fn scope() -> ColumnGenerationScope {
         ColumnGenerationScope {
-            request: "round-1".into(), groups: ["a".into(), "b".into()].into(),
-            model: "model-1".into(), dual: "dual-1".into(), branch: "root".into(),
-            global: true, executor_slots: ["a:0".into(), "b:0".into()].into(),
+            request: "round-1".into(),
+            groups: ["a".into(), "b".into()].into(),
+            model: "model-1".into(),
+            dual: "dual-1".into(),
+            branch: "root".into(),
+            global: true,
+            executor_slots: ["a:0".into(), "b:0".into()].into(),
         }
     }
 
     fn exhausted(scope: ColumnGenerationScope) -> ColumnGenerationBatch<()> {
         ColumnGenerationBatch {
-            columns: Vec::new(), completion: ColumnGenerationCompletion::Exhausted,
-            scope: Some(scope), no_improving_columns: Some(true), children: Vec::new(),
+            columns: Vec::new(),
+            completion: ColumnGenerationCompletion::Exhausted,
+            scope: Some(scope),
+            no_improving_columns: Some(true),
+            children: Vec::new(),
         }
     }
 
@@ -139,9 +160,11 @@ mod tests {
         batch.no_improving_columns = None;
         assert!(batch.certifies(&scope()));
         assert!(!batch.certifies_no_improving_columns(&scope()));
-        for completion in [ColumnGenerationCompletion::BudgetLimit,
-            ColumnGenerationCompletion::Interrupted, ColumnGenerationCompletion::Heuristic]
-        {
+        for completion in [
+            ColumnGenerationCompletion::BudgetLimit,
+            ColumnGenerationCompletion::Interrupted,
+            ColumnGenerationCompletion::Heuristic,
+        ] {
             batch.completion = completion;
             assert!(!batch.certifies(&scope()));
         }

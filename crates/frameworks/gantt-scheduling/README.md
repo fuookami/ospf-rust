@@ -44,6 +44,11 @@ The crate follows the context / aggregation / pipeline architecture:
 
 Ordinary MILP, RMP LP, and final MILP share context and iterative compilation entry points for registration, column addition, shadow-price extraction, and solution extraction where possible.
 
+`materialize_gantt_triad` controls validation order, default bounds, relaxation,
+variable-reference checks, and snapshot assembly. Its `GanttTriadRuntime` host
+supplies object access, collections, numeric comparisons, callbacks, and result
+construction; it does not select a solver or alter the source model.
+
 ## Core Concepts
 
 1. A task is a schedulable work unit with executor, time, duration, status, and optional multi-step dependency graph.
@@ -67,6 +72,7 @@ Ordinary MILP, RMP LP, and final MILP share context and iterative compilation en
 | `domain::bunch_generation::{SlotBasedBunchGenerator, BunchFeasibilityPolicy, BunchTaskCandidate, CapacityIntermediateValues}` | Pricing and feasibility extension surface. | migration |
 | `application::service::{create_bunch_branch_and_price, create_slot_bunch_branch_and_price, search_bunch_branch_and_price_with_fresh_model, search_bunch_branch_and_price_with_hooks}` | Application helper constructors, slot capacity pre-solving, and search entries. | migration |
 | `application::algorithm::{BranchAndPriceTreeSearch, StrongBranchingStrategy, BranchCutCallback, BranchNodeCallback}` | Isolated branch-and-price tree search hooks. | migration |
+| `application::algorithm::{GanttTriadRuntime, materialize_gantt_triad, gantt_triad_upper_bound}` | Ordered linear-snapshot validation and materialization through host protocols. | migration |
 | `domain::common::GanttDynamicModelLifecycle` | Compatibility alias over shared framework dynamic lifecycle. | migration |
 | `infrastructure::{CalendarPolicy, CompositeCalendarPolicy}` | Calendar extension policy surface. | migration |
 
@@ -218,6 +224,37 @@ cargo check -p ospf-rust-framework-gantt-scheduling --features serde
 ```
 
 ## Current Boundaries
+
+`extract_bunch_schedule` orders model and solver checks, chooses finite-column
+or compiled-model recovery and assembles the returned snapshot through host
+protocols. Cancellation validation remains at the caller's boundary.
+
+`route_task_schedule` owns the task extraction order across model and problem
+registration, solver-result checks, cancellation, active-column selection and
+the finite or compiled-model route. The host keeps time-limit, cancellation
+type and progress-callable validation at the public Python boundary.
+
+`publish_bunch_solutions` selects the finite-column or compiled-model route and
+orders result checks and bunch-snapshot publication. Its host runtime supplies
+solver calls, iteration, object constructors and errors; it does not establish
+pricing completeness or global optimality.
+
+`recover_finite_bunch` orders report validation, selected-column coverage,
+schedule recovery and snapshot publication. `finite_bunch_task_uncovered`
+rebuilds coverage for each task through the host's iteration, hashing and
+equality protocols. These operations cover the supplied finite columns; they
+do not certify completeness of the pricing domain or continuous calendars.
+
+`prepare_task_shadow_input` validates the task count and constraint indices before
+building dual values in constraint-name order. `TaskShadowInputRuntime` supplies
+host collection, numeric and lazy-callback protocols; host errors are preserved.
+This input preparation does not establish the provenance of a dual certificate.
+
+`refresh_task_shadow_prices` orders model and solver selection, the pre-solve
+snapshot, cancellation, LP status and certificate checks, row validation, task
+count selection and price publication. `TaskShadowSolveRuntime` supplies the
+host's solver, object and result protocols; price publication is still subject
+to the caller's certificate and model identity checks.
 
 `BunchBranchAndPriceAlgorithm::run_report` reuses the same loop, preserving structured initial
 infeasible, no-incumbent time-limit, cancellation and interruption outcomes. Backend/numerical

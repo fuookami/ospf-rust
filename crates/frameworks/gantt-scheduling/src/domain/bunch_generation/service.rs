@@ -442,8 +442,14 @@ where
                 })
                 .collect();
 
-            let reduced_cost = |bunch: &BunchEntry<E::Id>| bunch.cost - bunch.task_indices.iter()
-                .filter_map(|task| request.shadow_prices.get(task)).sum::<f64>();
+            let reduced_cost = |bunch: &BunchEntry<E::Id>| {
+                bunch.cost
+                    - bunch
+                        .task_indices
+                        .iter()
+                        .filter_map(|task| request.shadow_prices.get(task))
+                        .sum::<f64>()
+            };
             generated.sort_by(|a, b| reduced_cost(a).total_cmp(&reduced_cost(b)));
             result.extend(generated.into_iter().map(|bunch| SlotBasedBunchEntry {
                 bunch,
@@ -907,10 +913,15 @@ mod tests {
         assert!(bunches.iter().all(|entry| entry.bunch.cost == 0.0));
         let next_prices = HashMap::from([(0, 9.0)]);
         let next_request = SlotBunchPricingRequest::new(3, 0, &slot, &constraints, &next_prices);
-        let next = generator.generate_with_pricing_request(&next_request, &candidates).unwrap();
+        let next = generator
+            .generate_with_pricing_request(&next_request, &candidates)
+            .unwrap();
         assert_eq!(bunches[0].bunch.id, next[0].bunch.id);
-        let other_slot_request = SlotBunchPricingRequest::new(3, 1, &slot, &constraints, &next_prices);
-        let other_slot = generator.generate_with_pricing_request(&other_slot_request, &candidates).unwrap();
+        let other_slot_request =
+            SlotBunchPricingRequest::new(3, 1, &slot, &constraints, &next_prices);
+        let other_slot = generator
+            .generate_with_pricing_request(&other_slot_request, &candidates)
+            .unwrap();
         assert_ne!(bunches[0].bunch.id, other_slot[0].bunch.id);
     }
 

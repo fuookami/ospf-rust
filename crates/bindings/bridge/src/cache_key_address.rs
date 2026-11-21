@@ -115,65 +115,118 @@ struct Addressed {
 
 impl Addressed {
     fn boxed(value: i64) -> Box<Self> {
-        let mut boxed = Box::new(Self { value, key: CacheKey::from_raw(0) });
+        let mut boxed = Box::new(Self {
+            value,
+            key: CacheKey::from_raw(0),
+        });
         boxed.key = CacheKey::from_box(&*boxed);
         boxed
     }
 }
 
 impl Cacheable for Addressed {
-    fn cache_key(&self) -> CacheKey { self.key }
+    fn cache_key(&self) -> CacheKey {
+        self.key
+    }
 }
 
 /// 复核缓存键的身份语义。非法输入是**错误**。
 /// Re-check the identity semantics of the cache key. Illegal input is an **error**.
 pub fn verify_cache_key_address(request: &CacheKeyAddressRequest) -> Result<CacheKeyAddressReport> {
     if request.arc_groups.len() > MAX_GROUPS || request.box_groups.len() > MAX_GROUPS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "cache key address failed validation: at most {MAX_GROUPS} groups are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "cache key address failed validation: at most {MAX_GROUPS} groups are accepted"
+            ),
+        ));
     }
     for address in &request.raw_addresses {
         if *address > MAX_SAFE_RAW_ADDRESS {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "cache key address failed validation: raw address {address} exceeds the JS safe integer ceiling                  {MAX_SAFE_RAW_ADDRESS}, so it cannot round-trip through a JSON number")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "cache key address failed validation: raw address {address} exceeds the JS safe integer ceiling                  {MAX_SAFE_RAW_ADDRESS}, so it cannot round-trip through a JSON number"
+                ),
+            ));
         }
     }
     for group in request.arc_groups.iter().chain(request.box_groups.iter()) {
         if group.count == 0 {
-            return Err(BridgeError::new("InvalidInput",
-                "cache key address failed validation: every group needs at least one object"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "cache key address failed validation: every group needs at least one object",
+            ));
         }
         if group.count > MAX_PER_GROUP {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "cache key address failed validation: at most {MAX_PER_GROUP} objects per group are accepted")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "cache key address failed validation: at most {MAX_PER_GROUP} objects per group are accepted"
+                ),
+            ));
         }
     }
     // `Arc` 组：先全部造出来**再**取键——否则前面的会先被释放，地址被后面的复用，结论就不是"值相等而键不等"了。
     // `Arc` groups: build every object **before** taking keys, otherwise earlier ones drop and their addresses get reused.
-    let arcs = request.arc_groups.iter()
-        .map(|group| (group.value, (0..group.count).map(|_| Arc::new(group.value)).collect::<Vec<_>>()))
+    let arcs = request
+        .arc_groups
+        .iter()
+        .map(|group| {
+            (
+                group.value,
+                (0..group.count)
+                    .map(|_| Arc::new(group.value))
+                    .collect::<Vec<_>>(),
+            )
+        })
         .collect::<Vec<_>>();
-    let arc_keys = arcs.iter()
-        .map(|(_, group)| group.iter().map(|item| CacheKey::from_arc(item).value).collect())
+    let arc_keys = arcs
+        .iter()
+        .map(|(_, group)| {
+            group
+                .iter()
+                .map(|item| CacheKey::from_arc(item).value)
+                .collect()
+        })
         .collect::<Vec<Vec<u64>>>();
-    let boxes = request.box_groups.iter()
-        .map(|group| (0..group.count).map(|_| Addressed::boxed(group.value)).collect::<Vec<_>>())
+    let boxes = request
+        .box_groups
+        .iter()
+        .map(|group| {
+            (0..group.count)
+                .map(|_| Addressed::boxed(group.value))
+                .collect::<Vec<_>>()
+        })
         .collect::<Vec<Vec<Box<Addressed>>>>();
-    let box_keys = boxes.iter()
+    let box_keys = boxes
+        .iter()
         .map(|group| group.iter().map(|item| item.cache_key().value).collect())
         .collect::<Vec<Vec<u64>>>();
-    let raw_keys = request.raw_addresses.iter().map(|address| CacheKey::from_raw(*address).value)
+    let raw_keys = request
+        .raw_addresses
+        .iter()
+        .map(|address| CacheKey::from_raw(*address).value)
         .collect::<Vec<u64>>();
     // 同一个对象取两次：键恒相同。 / One object twice: the key is identical.
-    let same_arc_same_key = arcs.iter().all(|(_, group)| group.iter()
-        .all(|item| CacheKey::from_arc(item) == CacheKey::from_arc(item)));
-    let same_box_same_key = boxes.iter().all(|group| group.iter()
-        .all(|item| item.cache_key() == item.cache_key()));
+    let same_arc_same_key = arcs.iter().all(|(_, group)| {
+        group
+            .iter()
+            .all(|item| CacheKey::from_arc(item) == CacheKey::from_arc(item))
+    });
+    let same_box_same_key = boxes.iter().all(|group| {
+        group
+            .iter()
+            .all(|item| item.cache_key() == item.cache_key())
+    });
     // 值相同但对象不同：键应当**互不相同**（实验里没造出两个时不算失败）。
     // Equal values but distinct objects: the keys must **all differ** (a group of one proves nothing).
-    let distinct = |keys: &Vec<Vec<u64>>| keys.iter()
-        .all(|group| group.len() < 2
-            || group.iter().collect::<std::collections::HashSet<_>>().len() == group.len());
+    let distinct = |keys: &Vec<Vec<u64>>| {
+        keys.iter().all(|group| {
+            group.len() < 2
+                || group.iter().collect::<std::collections::HashSet<_>>().len() == group.len()
+        })
+    };
     // 先把"没造出反例"两条算出来，再移动键表进报告。 / Compute the two vacuity flags before moving the key tables.
     let distinct_arcs_distinct_keys = distinct(&arc_keys);
     let distinct_boxes_distinct_keys = distinct(&box_keys);
@@ -200,11 +253,16 @@ pub fn verify_cache_key_address(request: &CacheKeyAddressRequest) -> Result<Cach
 mod tests {
     use super::*;
 
-    fn group(value: i64, count: u32) -> EqualValueGroup { EqualValueGroup { value, count } }
+    fn group(value: i64, count: u32) -> EqualValueGroup {
+        EqualValueGroup { value, count }
+    }
 
     fn request() -> CacheKeyAddressRequest {
-        CacheKeyAddressRequest { arc_groups: Vec::new(), box_groups: Vec::new(),
-            raw_addresses: Vec::new() }
+        CacheKeyAddressRequest {
+            arc_groups: Vec::new(),
+            box_groups: Vec::new(),
+            raw_addresses: Vec::new(),
+        }
     }
 
     #[test]
@@ -223,10 +281,22 @@ mod tests {
         assert!(report.address_identity);
         assert_eq!(report.arc_keys.len(), 1);
         assert_eq!(report.arc_keys[0].len(), 3);
-        let arc_distinct = report.arc_keys[0].iter().collect::<std::collections::HashSet<_>>();
-        assert_eq!(arc_distinct.len(), 3, "three Arcs holding 42 must own three keys");
-        let box_distinct = report.box_keys[0].iter().collect::<std::collections::HashSet<_>>();
-        assert_eq!(box_distinct.len(), 3, "three Boxes holding 7 must own three keys");
+        let arc_distinct = report.arc_keys[0]
+            .iter()
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(
+            arc_distinct.len(),
+            3,
+            "three Arcs holding 42 must own three keys"
+        );
+        let box_distinct = report.box_keys[0]
+            .iter()
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(
+            box_distinct.len(),
+            3,
+            "three Boxes holding 7 must own three keys"
+        );
         // 键是真实地址，不会是 0。 / The keys are real addresses, never zero.
         assert!(report.arc_keys[0].iter().all(|key| *key != 0));
         assert!(report.box_keys[0].iter().all(|key| *key != 0));
@@ -258,8 +328,12 @@ mod tests {
         // 超过 JS 安全整数：**入口就拒**，不让它在 JSON 往返里悄悄变形。
         // Above the JS safe integer it is refused at the entry rather than silently mangled by the JSON round trip.
         document.raw_addresses = vec![u64::MAX];
-        assert!(verify_cache_key_address(&document).unwrap_err().message
-            .contains("exceeds the JS safe integer ceiling"));
+        assert!(
+            verify_cache_key_address(&document)
+                .unwrap_err()
+                .message
+                .contains("exceeds the JS safe integer ceiling")
+        );
         assert!(report.zero_address_is_representable);
         // 所以"空键"与"真键"在类型层分不开——这条如实标出。 / An "empty" key is indistinguishable from a real one.
         assert!(report.address_reuse_hazard);
@@ -271,14 +345,30 @@ mod tests {
         // 组内对象数为 0 / 超上限 / 组数超上限。 / A zero object count, the per-group cap, the group cap.
         let mut empty = request();
         empty.arc_groups = vec![group(1, 0)];
-        assert!(verify_cache_key_address(&empty).unwrap_err().message
-            .contains("at least one object"));
+        assert!(
+            verify_cache_key_address(&empty)
+                .unwrap_err()
+                .message
+                .contains("at least one object")
+        );
         let mut too_many = request();
         too_many.box_groups = vec![group(1, MAX_PER_GROUP + 1)];
-        assert!(verify_cache_key_address(&too_many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_cache_key_address(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         let mut too_many_groups = request();
-        too_many_groups.arc_groups = (0..=MAX_GROUPS).map(|index| group(index as i64, 1)).collect();
-        assert!(verify_cache_key_address(&too_many_groups).unwrap_err().message.contains("at most"));
+        too_many_groups.arc_groups = (0..=MAX_GROUPS)
+            .map(|index| group(index as i64, 1))
+            .collect();
+        assert!(
+            verify_cache_key_address(&too_many_groups)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         // 空请求：合法，全空且三条"没造出反例"的字段仍为真。 / A bare request is legal and empty.
         let report = verify_cache_key_address(&request()).unwrap();
         assert!(report.arc_keys.is_empty());

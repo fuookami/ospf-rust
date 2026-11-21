@@ -7,13 +7,13 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use ospf_rust_core::solver::SolveReport;
 use ospf_rust_framework_network_scheduling::domain::structure::{
     FacilityAssignmentQuota, FacilityPartitionRequest, NetworkStructureProblem as DomainProblem,
     NetworkStructureSolution as DomainSolution,
 };
-use ospf_rust_core::solver::SolveReport;
 
-use crate::network_design::{decode_construction, NetworkConstruction, NetworkDesignProblem};
+use crate::network_design::{NetworkConstruction, NetworkDesignProblem, decode_construction};
 use crate::network_flow::summarize_domain_report;
 use crate::{BridgeError, ReportSummary, Result};
 
@@ -74,69 +74,129 @@ impl NetworkStructureProblem {
     /// Map onto the original domain problem; node references, partitions and quotas are checked here.
     pub fn to_domain(&self) -> Result<DomainProblem<f64>> {
         let design = self.design.to_domain()?;
-        let nodes = self.design.flow.nodes.iter().map(|node| node.id.as_str()).collect::<BTreeSet<_>>();
+        let nodes = self
+            .design
+            .flow
+            .nodes
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect::<BTreeSet<_>>();
         let known = |id: &str| nodes.contains(id);
         if self.root.trim().is_empty() || !known(self.root.as_str()) {
-            return Err(BridgeError::new("InvalidInput", "network structure root is unknown"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "network structure root is unknown",
+            ));
         }
         let mut terminals = BTreeSet::new();
         for terminal in &self.terminals {
             if !known(terminal.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "network structure terminal is unknown"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure terminal is unknown",
+                ));
             }
             if !terminals.insert(terminal.as_str().into()) {
-                return Err(BridgeError::new("InvalidInput", "network structure repeats a terminal"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure repeats a terminal",
+                ));
             }
         }
         let mut steiner = BTreeSet::new();
         for relay in &self.steiner_nodes {
             if !known(relay.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "network structure relay is unknown"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure relay is unknown",
+                ));
             }
             if !steiner.insert(relay.as_str().into()) {
-                return Err(BridgeError::new("InvalidInput", "network structure repeats a relay"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure repeats a relay",
+                ));
             }
         }
         let mut partition_ids = BTreeSet::new();
         let mut partitions = Vec::with_capacity(self.partitions.len());
         for partition in &self.partitions {
             if partition.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "network structure partition ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure partition ID must not be empty",
+                ));
             }
             if !partition_ids.insert(partition.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "network structure repeats a partition ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure repeats a partition ID",
+                ));
             }
             let mut eligible = BTreeSet::new();
             for facility in &partition.eligible_facilities {
                 if !known(facility.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "network structure partition references an unknown facility node"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network structure partition references an unknown facility node",
+                    ));
                 }
                 if !eligible.insert(facility.as_str().into()) {
-                    return Err(BridgeError::new("InvalidInput", "network structure repeats an eligible facility"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network structure repeats an eligible facility",
+                    ));
                 }
             }
-            partitions.push(FacilityPartitionRequest { id: partition.id.clone(), eligible_facilities: eligible,
-                required: partition.required });
+            partitions.push(FacilityPartitionRequest {
+                id: partition.id.clone(),
+                eligible_facilities: eligible,
+                required: partition.required,
+            });
         }
         let mut quota_nodes = BTreeSet::new();
         let mut quotas = Vec::with_capacity(self.quotas.len());
         for quota in &self.quotas {
             if !known(quota.facility.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "network structure quota references an unknown facility node"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure quota references an unknown facility node",
+                ));
             }
             if !quota_nodes.insert(quota.facility.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "network structure repeats a facility quota"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure repeats a facility quota",
+                ));
             }
-            let minimum = usize::try_from(quota.minimum).map_err(|_| BridgeError::new("InvalidInput", "quota minimum overflow"))?;
-            let maximum = quota.maximum.map(usize::try_from).transpose()
+            let minimum = usize::try_from(quota.minimum)
+                .map_err(|_| BridgeError::new("InvalidInput", "quota minimum overflow"))?;
+            let maximum = quota
+                .maximum
+                .map(usize::try_from)
+                .transpose()
                 .map_err(|_| BridgeError::new("InvalidInput", "quota maximum overflow"))?;
             if maximum.is_some_and(|maximum| maximum < minimum) {
-                return Err(BridgeError::new("InvalidInput", "network structure quota maximum is below its minimum"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network structure quota maximum is below its minimum",
+                ));
             }
-            quotas.push(FacilityAssignmentQuota { facility: quota.facility.as_str().into(), minimum, maximum });
+            quotas.push(FacilityAssignmentQuota {
+                facility: quota.facility.as_str().into(),
+                minimum,
+                maximum,
+            });
         }
-        DomainProblem::new(design, self.root.as_str().into(), terminals, steiner, partitions, quotas)
-            .map_err(|error| BridgeError::new("InvalidInput", &error))
+        DomainProblem::new(
+            design,
+            self.root.as_str().into(),
+            terminals,
+            steiner,
+            partitions,
+            quotas,
+        )
+        .map_err(|error| BridgeError::new("InvalidInput", &error))
     }
 }
 
@@ -190,23 +250,45 @@ pub struct NetworkStructureReport {
 
 /// 把原领域解展开成 DTO；父弧与归属都保持确定性顺序。
 /// Expand the domain solution into DTOs while keeping parent arcs and ownership in a deterministic order.
-pub fn decode_network_structure_solution(solution: &DomainSolution<f64>) -> Result<NetworkStructureSolution> {
+pub fn decode_network_structure_solution(
+    solution: &DomainSolution<f64>,
+) -> Result<NetworkStructureSolution> {
     Ok(NetworkStructureSolution {
         construction: decode_construction(&solution.construction)?,
-        selected_tree_arcs: solution.selected_tree_arcs.iter().map(|id| id.as_str().to_owned()).collect(),
-        connected_nodes: solution.connected_nodes.iter().map(|id| id.as_str().to_owned()).collect(),
-        parent_arcs: solution.parent_arcs.iter()
-            .map(|(node, arc)| NetworkParentArc { node: node.as_str().to_owned(), arc: arc.as_str().to_owned() })
+        selected_tree_arcs: solution
+            .selected_tree_arcs
+            .iter()
+            .map(|id| id.as_str().to_owned())
             .collect(),
-        partition_owners: solution.partition_owners.iter()
-            .map(|(partition, owner)| NetworkPartitionOwner { partition: partition.clone(), owner: owner.as_str().to_owned() })
+        connected_nodes: solution
+            .connected_nodes
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect(),
+        parent_arcs: solution
+            .parent_arcs
+            .iter()
+            .map(|(node, arc)| NetworkParentArc {
+                node: node.as_str().to_owned(),
+                arc: arc.as_str().to_owned(),
+            })
+            .collect(),
+        partition_owners: solution
+            .partition_owners
+            .iter()
+            .map(|(partition, owner)| NetworkPartitionOwner {
+                partition: partition.clone(),
+                owner: owner.as_str().to_owned(),
+            })
             .collect(),
     })
 }
 
 /// 组装并复核报告。 / Assemble and re-check the report.
-pub fn summarize_network_structure_report(report: &SolveReport<DomainSolution<f64>>,
-    solution: Option<NetworkStructureSolution>) -> Result<NetworkStructureReport> {
+pub fn summarize_network_structure_report(
+    report: &SolveReport<DomainSolution<f64>>,
+    solution: Option<NetworkStructureSolution>,
+) -> Result<NetworkStructureReport> {
     let summary = summarize_domain_report(report, solution.is_some())?;
     Ok(NetworkStructureReport { summary, solution })
 }
@@ -214,33 +296,85 @@ pub fn summarize_network_structure_report(report: &SolveReport<DomainSolution<f6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NetworkDesignFacility, NetworkDesignLevel, NetworkDesignService, NetworkFlowArc, NetworkFlowCommodity,
-        NetworkFlowNode, NetworkFlowNodeQuantity, PhysicalQuantity, QuantityUnit};
+    use crate::{
+        NetworkDesignFacility, NetworkDesignLevel, NetworkDesignService, NetworkFlowArc,
+        NetworkFlowCommodity, NetworkFlowNode, NetworkFlowNodeQuantity, PhysicalQuantity,
+        QuantityUnit,
+    };
 
-    fn mass(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Kilogram } }
-    fn pure(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Dimensionless } }
+    fn mass(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Kilogram,
+        }
+    }
+    fn pure(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Dimensionless,
+        }
+    }
 
     fn problem() -> NetworkStructureProblem {
         NetworkStructureProblem {
             design: NetworkDesignProblem {
                 flow: crate::NetworkFlowProblem {
-                    nodes: vec![NetworkFlowNode { id: "a".into() }, NetworkFlowNode { id: "b".into() }],
-                    arcs: vec![NetworkFlowArc { id: "a-b".into(), from: "a".into(), to: "b".into(),
-                        capacity_lower: mass(0.0), capacity_upper: mass(10.0), cost: pure(1.0) }],
-                    commodities: vec![NetworkFlowCommodity { id: "c".into(),
-                        balances: vec![NetworkFlowNodeQuantity { node: "a".into(), quantity: mass(5.0) },
-                            NetworkFlowNodeQuantity { node: "b".into(), quantity: mass(-5.0) }],
-                        unit: None, allowed_arcs: None, costs: Vec::new(), capacity_consumption: Vec::new(), integer_step: None }],
+                    nodes: vec![
+                        NetworkFlowNode { id: "a".into() },
+                        NetworkFlowNode { id: "b".into() },
+                    ],
+                    arcs: vec![NetworkFlowArc {
+                        id: "a-b".into(),
+                        from: "a".into(),
+                        to: "b".into(),
+                        capacity_lower: mass(0.0),
+                        capacity_upper: mass(10.0),
+                        cost: pure(1.0),
+                    }],
+                    commodities: vec![NetworkFlowCommodity {
+                        id: "c".into(),
+                        balances: vec![
+                            NetworkFlowNodeQuantity {
+                                node: "a".into(),
+                                quantity: mass(5.0),
+                            },
+                            NetworkFlowNodeQuantity {
+                                node: "b".into(),
+                                quantity: mass(-5.0),
+                            },
+                        ],
+                        unit: None,
+                        allowed_arcs: None,
+                        costs: Vec::new(),
+                        capacity_consumption: Vec::new(),
+                        integer_step: None,
+                    }],
                 },
-                services: vec![NetworkDesignService { arc: "a-b".into(), required: true, levels: vec![
-                    NetworkDesignLevel { id: "small".into(), capacity: mass(8.0), cost: mass(3.0) }] }],
-                facilities: vec![NetworkDesignFacility { node: "b".into(), cost: mass(2.0), required: false, capacity_rows: Vec::new() }],
+                services: vec![NetworkDesignService {
+                    arc: "a-b".into(),
+                    required: true,
+                    levels: vec![NetworkDesignLevel {
+                        id: "small".into(),
+                        capacity: mass(8.0),
+                        cost: mass(3.0),
+                    }],
+                }],
+                facilities: vec![NetworkDesignFacility {
+                    node: "b".into(),
+                    cost: mass(2.0),
+                    required: false,
+                    capacity_rows: Vec::new(),
+                }],
                 budget: None,
             },
             root: "a".into(),
             terminals: vec!["b".into()],
             steiner_nodes: Vec::new(),
-            partitions: vec![NetworkStructurePartition { id: "p1".into(), eligible_facilities: vec!["b".into()], required: true }],
+            partitions: vec![NetworkStructurePartition {
+                id: "p1".into(),
+                eligible_facilities: vec!["b".into()],
+                required: true,
+            }],
             quotas: Vec::new(),
         }
     }
@@ -249,20 +383,89 @@ mod tests {
     fn structure_problems_reject_unknown_nodes_partitions_and_quota_inversions() {
         problem().to_domain().unwrap();
         let broken: Vec<(&str, NetworkStructureProblem)> = vec![
-            ("unknown root", NetworkStructureProblem { root: "ghost".into(), ..problem() }),
-            ("unknown terminal", NetworkStructureProblem { terminals: vec!["ghost".into()], ..problem() }),
-            ("unknown relay", NetworkStructureProblem { steiner_nodes: vec!["ghost".into()], ..problem() }),
-            ("empty partition ID", NetworkStructureProblem { partitions: vec![NetworkStructurePartition {
-                id: String::new(), eligible_facilities: vec!["b".into()], required: false }], ..problem() }),
-            ("unknown eligible facility", NetworkStructureProblem { partitions: vec![NetworkStructurePartition {
-                id: "p1".into(), eligible_facilities: vec!["ghost".into()], required: false }], ..problem() }),
-            ("repeated partition", NetworkStructureProblem { partitions: vec![
-                NetworkStructurePartition { id: "p1".into(), eligible_facilities: vec!["b".into()], required: false },
-                NetworkStructurePartition { id: "p1".into(), eligible_facilities: vec!["b".into()], required: false }], ..problem() }),
-            ("quota inversion", NetworkStructureProblem { quotas: vec![NetworkStructureQuota {
-                facility: "b".into(), minimum: 3, maximum: Some(1) }], ..problem() }),
-            ("unknown quota facility", NetworkStructureProblem { quotas: vec![NetworkStructureQuota {
-                facility: "ghost".into(), minimum: 0, maximum: None }], ..problem() }),
+            (
+                "unknown root",
+                NetworkStructureProblem {
+                    root: "ghost".into(),
+                    ..problem()
+                },
+            ),
+            (
+                "unknown terminal",
+                NetworkStructureProblem {
+                    terminals: vec!["ghost".into()],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown relay",
+                NetworkStructureProblem {
+                    steiner_nodes: vec!["ghost".into()],
+                    ..problem()
+                },
+            ),
+            (
+                "empty partition ID",
+                NetworkStructureProblem {
+                    partitions: vec![NetworkStructurePartition {
+                        id: String::new(),
+                        eligible_facilities: vec!["b".into()],
+                        required: false,
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown eligible facility",
+                NetworkStructureProblem {
+                    partitions: vec![NetworkStructurePartition {
+                        id: "p1".into(),
+                        eligible_facilities: vec!["ghost".into()],
+                        required: false,
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "repeated partition",
+                NetworkStructureProblem {
+                    partitions: vec![
+                        NetworkStructurePartition {
+                            id: "p1".into(),
+                            eligible_facilities: vec!["b".into()],
+                            required: false,
+                        },
+                        NetworkStructurePartition {
+                            id: "p1".into(),
+                            eligible_facilities: vec!["b".into()],
+                            required: false,
+                        },
+                    ],
+                    ..problem()
+                },
+            ),
+            (
+                "quota inversion",
+                NetworkStructureProblem {
+                    quotas: vec![NetworkStructureQuota {
+                        facility: "b".into(),
+                        minimum: 3,
+                        maximum: Some(1),
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown quota facility",
+                NetworkStructureProblem {
+                    quotas: vec![NetworkStructureQuota {
+                        facility: "ghost".into(),
+                        minimum: 0,
+                        maximum: None,
+                    }],
+                    ..problem()
+                },
+            ),
         ];
         for (label, case) in broken {
             assert!(case.to_domain().is_err(), "{label} must be rejected");

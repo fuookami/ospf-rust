@@ -1,9 +1,9 @@
 //! 局部搜索的已计费评估句柄 / Already-metered evaluation handles for local search
 
+use super::HeuristicValue;
+use ospf_rust_core::model::callback::Solution;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
-use ospf_rust_core::model::callback::Solution;
-use super::HeuristicValue;
 
 /// 显式评估账本，目标类型留在实现侧，不做Any擦除 / Explicit evaluation ledger retaining objective types in implementations without Any erasure
 pub trait LocalEvaluation<V: HeuristicValue> {
@@ -29,25 +29,46 @@ impl<'m, V: HeuristicValue> EvaluatedSolution<'m, V> {
     /// 通过同一模型预算入口评估完整解 / Evaluate a complete solution through the model's ordinary budget entry point
     pub fn evaluate(ledger: &'m dyn LocalEvaluation<V>, solution: Solution<V>) -> Option<Self> {
         let key = ledger.evaluate(&solution)?;
-        Some(Self { ledger, key, solution })
+        Some(Self {
+            ledger,
+            key,
+            solution,
+        })
     }
 
     /// 已评估的原解，不携带伪造适应度 / Evaluated original solution without fabricated fitness
-    pub fn solution(&self) -> &Solution<V> { &self.solution }
+    pub fn solution(&self) -> &Solution<V> {
+        &self.solution
+    }
 
     /// 同一账本下的完整个体比较；不同账本明确不兼容 / Complete-individual comparison within one ledger; different ledgers are incompatible
     pub fn compare(&self, other: &Self) -> Option<Ordering> {
-        if !std::ptr::eq(self.ledger, other.ledger) { return None; }
+        if !std::ptr::eq(self.ledger, other.ledger) {
+            return None;
+        }
         self.ledger.compare(self.key, other.key)
     }
 
     /// 稳定账本排名，校验排列以保护自定义实现边界 / Ledger ranking with permutation validation at custom implementation boundaries
     pub fn rank(entries: &[Self]) -> Option<Vec<usize>> {
-        let Some(first) = entries.first() else { return Some(Vec::new()); };
-        if entries.iter().any(|entry| !std::ptr::eq(first.ledger, entry.ledger)) { return None; }
-        let ranking = first.ledger.rank(&entries.iter().map(|entry| entry.key).collect::<Vec<_>>())?;
-        if ranking.len() != entries.len() || ranking.iter().any(|index| *index >= entries.len())
-            || ranking.iter().copied().collect::<BTreeSet<_>>().len() != entries.len() { return None; }
+        let Some(first) = entries.first() else {
+            return Some(Vec::new());
+        };
+        if entries
+            .iter()
+            .any(|entry| !std::ptr::eq(first.ledger, entry.ledger))
+        {
+            return None;
+        }
+        let ranking = first
+            .ledger
+            .rank(&entries.iter().map(|entry| entry.key).collect::<Vec<_>>())?;
+        if ranking.len() != entries.len()
+            || ranking.iter().any(|index| *index >= entries.len())
+            || ranking.iter().copied().collect::<BTreeSet<_>>().len() != entries.len()
+        {
+            return None;
+        }
         Some(ranking)
     }
 }

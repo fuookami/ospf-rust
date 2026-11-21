@@ -12,11 +12,12 @@ use ospf_rust_base::error::Ret;
 
 use crate::domain::item::model::{Layer, SheetTypeId};
 use crate::domain::layer_assignment::model::{
-    Bpp2dAssignmentDemandEntry, Bpp2dDemandShadowPriceKey, Bpp2dDemandShadowPriceMap, Load,
-    LoadPrecision, LayerAggregation, LayerAssignmentObjectiveConfig, layer_demand_coefficient,
+    Bpp2dAssignmentDemandEntry, Bpp2dDemandShadowPriceKey, Bpp2dDemandShadowPriceMap,
+    LayerAggregation, LayerAssignmentObjectiveConfig, Load, LoadPrecision,
+    layer_demand_coefficient,
 };
-use ospf_rust_quantities::unit::derived::Meter;
 use crate::infrastructure::validation_error;
+use ospf_rust_quantities::unit::derived::Meter;
 
 // ============================================================================
 // RmpAssignmentArtifacts - RMP 赋值构件 / RMP assignment artifacts
@@ -188,7 +189,8 @@ impl LayerAssignmentContext {
             ));
         }
         let cap = crate::domain::layer_assignment::model::demand_cap(&demand_entries);
-        let max_copies = crate::domain::layer_assignment::model::max_copies_per_column(&layers, cap);
+        let max_copies =
+            crate::domain::layer_assignment::model::max_copies_per_column(&layers, cap);
         let mut load = Load::precise(demand_entries);
         if enable_capacity_constraint {
             // 容量约束关闭时不启用任何松弛，容量本身由 SheetCapacityConstraint 表达。
@@ -204,10 +206,7 @@ impl LayerAssignmentContext {
     }
 
     /// 第五阶段：交付最终目标项 / Stage five: deliver the final objective terms
-    pub fn final_objective_terms(
-        &self,
-        layers: &[Layer<f64, Meter>],
-    ) -> Vec<(usize, f64)> {
+    pub fn final_objective_terms(&self, layers: &[Layer<f64, Meter>]) -> Vec<(usize, f64)> {
         self.objective_config.all_terms(layers)
     }
 

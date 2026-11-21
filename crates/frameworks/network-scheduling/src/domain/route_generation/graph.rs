@@ -10,7 +10,8 @@ use ospf_rust_quantities::unit::UnitConversionValue;
 
 use crate::domain::vrp::{
     ArcCostCalculator, ArcFeasibilityPolicy, BranchMask, DistanceCalculator, PricingDuals,
-    RouteCostPolicy, RoutePricingArc, RoutePricingRows, TravelTimeCalculator, VehicleTypeId, VrptwInstance, default_arc_id,
+    RouteCostPolicy, RoutePricingArc, RoutePricingRows, TravelTimeCalculator, VehicleTypeId,
+    VrptwInstance, default_arc_id,
 };
 use crate::error::{NetworkSchedulingError, Result};
 use crate::infrastructure::{NetworkNodeId, NetworkSchedulingSolverValueAdapter};
@@ -200,8 +201,16 @@ where
         branch_mask: Option<&BranchMask<VehicleTypeId>>,
     ) -> Result<PricingGraph> {
         self.pricing_rows.validate_dual_keys(&duals.extension)?;
-        if duals.customer.values().chain(duals.fleet.values()).chain(duals.extension.values()).any(|value| !value.is_finite()) {
-            return Err(NetworkSchedulingError::pricing("定价对偶必须有限 / pricing duals must be finite"));
+        if duals
+            .customer
+            .values()
+            .chain(duals.fleet.values())
+            .chain(duals.extension.values())
+            .any(|value| !value.is_finite())
+        {
+            return Err(NetworkSchedulingError::pricing(
+                "定价对偶必须有限 / pricing duals must be finite",
+            ));
         }
         let vehicle_type = self.instance.vehicle_type(vehicle_type_id).ok_or_else(|| {
             NetworkSchedulingError::validation(format!(
@@ -306,12 +315,22 @@ where
         let mut original_nodes = HashMap::with_capacity(self.instance.customers.len() + 2);
         for node in std::iter::once(&self.instance.start_depot.node)
             .chain(std::iter::once(&self.instance.end_depot.node))
-            .chain(self.instance.customers.iter().map(|customer| &customer.node))
+            .chain(
+                self.instance
+                    .customers
+                    .iter()
+                    .map(|customer| &customer.node),
+            )
         {
             original_nodes.entry(&node.id).or_insert(node);
         }
-        let implicit_count = if self.instance.arcs.is_empty() { nodes.len() } else { 0 };
-        let candidates = (0..implicit_count).flat_map(|from| (0..implicit_count).map(move |to| (from, to, None)))
+        let implicit_count = if self.instance.arcs.is_empty() {
+            nodes.len()
+        } else {
+            0
+        };
+        let candidates = (0..implicit_count)
+            .flat_map(|from| (0..implicit_count).map(move |to| (from, to, None)))
             .chain(self.instance.arcs.iter().filter_map(|arc| {
                 let from = *node_indices.get(&arc.from)?;
                 let to = *node_indices.get(&arc.to)?;
@@ -447,14 +466,27 @@ where
             };
             let index = arcs.len();
             let adapter = NetworkSchedulingSolverValueAdapter::<V>::default();
-            let row_coefficients: BTreeMap<_, _> = self.pricing_rows.arc_coefficients(&RoutePricingArc {
-                instance: &self.instance, vehicle_type: vehicle_type_id, arc: &arc_id,
-                from: &nodes[from_index].node_id, to: &nodes[to_index].node_id,
-            })?.into_iter().map(|(id, value)| Ok((id, adapter.to_solver(&value)?))).collect::<Result<_>>()?;
-            let row_price: f64 = row_coefficients.iter().map(|(id, value)| value * duals.extension[id]).sum();
+            let row_coefficients: BTreeMap<_, _> = self
+                .pricing_rows
+                .arc_coefficients(&RoutePricingArc {
+                    instance: &self.instance,
+                    vehicle_type: vehicle_type_id,
+                    arc: &arc_id,
+                    from: &nodes[from_index].node_id,
+                    to: &nodes[to_index].node_id,
+                })?
+                .into_iter()
+                .map(|(id, value)| Ok((id, adapter.to_solver(&value)?)))
+                .collect::<Result<_>>()?;
+            let row_price: f64 = row_coefficients
+                .iter()
+                .map(|(id, value)| value * duals.extension[id])
+                .sum();
             let reduced_cost = phase_cost - customer_dual - fleet_dual - row_price;
             if !reduced_cost.is_finite() {
-                return Err(NetworkSchedulingError::pricing("逐弧 reduced cost 必须有限 / arc reduced cost must be finite"));
+                return Err(NetworkSchedulingError::pricing(
+                    "逐弧 reduced cost 必须有限 / arc reduced cost must be finite",
+                ));
             }
             arcs.push(PricingArc {
                 arc_id,

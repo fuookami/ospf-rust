@@ -5,7 +5,6 @@ use ospf_rust_core::model::intermediate::{
     BasicLinearTriadModel, BasicQuadraticTetradModel, LinearTriadModel, QuadraticTetradModel,
     SparseVector,
 };
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
 use ospf_rust_core::solver::{
     linear_model_fingerprint, require_optimal_lp_certificate_for_linear_model,
     require_optimal_lp_certificate_for_model,
@@ -14,6 +13,7 @@ use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{
     ContinuousVariableItem, UContinuousVariableItem, VariableId, VariableType,
 };
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
 
 fn assert_close(actual: f64, expected: f64) {
     assert!(

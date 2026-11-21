@@ -228,7 +228,10 @@ where
     if !allow_rotate {
         return vec![upright];
     }
-    let Some(rectangle) = shape.rectangle().filter(|rectangle| rectangle.is_rotatable()) else {
+    let Some(rectangle) = shape
+        .rectangle()
+        .filter(|rectangle| rectangle.is_rotatable())
+    else {
         return vec![upright];
     };
     vec![

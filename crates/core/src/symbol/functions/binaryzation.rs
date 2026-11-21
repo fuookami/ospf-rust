@@ -172,14 +172,17 @@ pub fn binaryzation_core_relations(method: BinaryzationMethod) -> BinaryzationCo
         // Big-M 编码：`y = 1 ⇒ s >= ε`，`y = 0 ⇒ s <= 0`；松弛行是 `s <= M` 与 `s >= ε - M`。
         // Big-M encoding: `y = 1 ⇒ s >= ε` and `y = 0 ⇒ s <= 0`; the relaxed rows are `s <= M` and
         // `s >= ε - M`.
-        BinaryzationMethod::BigM
-        | BinaryzationMethod::Indicator
-        | BinaryzationMethod::SOS1 => BinaryzationCoreRelations {
-            when_true: (ConstraintRelation::GreaterEqual, BINARYZATION_STRICT_EPSILON),
-            when_false: (ConstraintRelation::LessEqual, 0.0),
-            relaxed_lower_rhs: BINARYZATION_STRICT_EPSILON,
-            relaxed_upper_rhs: 0.0,
-        },
+        BinaryzationMethod::BigM | BinaryzationMethod::Indicator | BinaryzationMethod::SOS1 => {
+            BinaryzationCoreRelations {
+                when_true: (
+                    ConstraintRelation::GreaterEqual,
+                    BINARYZATION_STRICT_EPSILON,
+                ),
+                when_false: (ConstraintRelation::LessEqual, 0.0),
+                relaxed_lower_rhs: BINARYZATION_STRICT_EPSILON,
+                relaxed_upper_rhs: 0.0,
+            }
+        }
     }
 }
 
@@ -915,7 +918,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -928,11 +934,12 @@ mod tests {
         let no_tokens_structure = f
             .deferred_structure_with_tokens(&[])
             .expect("binaryzation should fall back to the configured big-M");
-        let eager_default = <BinaryzationFunction<f64> as IntermediateSymbol<f64>>::mechanism_constraints(
-            &f,
-            &symbol_to_index,
-        )
-        .expect("eager binary constraints should be generated");
+        let eager_default =
+            <BinaryzationFunction<f64> as IntermediateSymbol<f64>>::mechanism_constraints(
+                &f,
+                &symbol_to_index,
+            )
+            .expect("eager binary constraints should be generated");
         let deferred_default = no_tokens_structure
             .materialize(&symbol_to_index)
             .expect("binaryzation structure should materialize");
@@ -1074,16 +1081,10 @@ mod tests {
                 let mut cores = Vec::new();
                 let mut relaxations = Vec::new();
                 for (small_row, large_row) in small_rows.iter().zip(large_rows.iter()) {
-                    let small = eager_binaryzation_projection(
-                        small_row,
-                        INDICATOR_COLUMN,
-                        indicator_value,
-                    );
-                    let large = eager_binaryzation_projection(
-                        large_row,
-                        INDICATOR_COLUMN,
-                        indicator_value,
-                    );
+                    let small =
+                        eager_binaryzation_projection(small_row, INDICATOR_COLUMN, indicator_value);
+                    let large =
+                        eager_binaryzation_projection(large_row, INDICATOR_COLUMN, indicator_value);
                     assert_eq!(
                         small.0, large.0,
                         "a row's relation must not depend on the big-M"
@@ -1100,7 +1101,10 @@ mod tests {
                     1,
                     "exactly one eager row per indicator value must be free of the big-M ({method:?})"
                 );
-                assert_eq!(cores[0].0, core_expected.0, "{method:?} at y = {indicator_value}");
+                assert_eq!(
+                    cores[0].0, core_expected.0,
+                    "{method:?} at y = {indicator_value}"
+                );
                 assert!(
                     (cores[0].1 - core_expected.1).abs() <= projection_tolerance,
                     "{method:?} at y = {indicator_value}: eager {} vs table {}",

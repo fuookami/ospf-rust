@@ -16,9 +16,7 @@ use crate::heuristic::model::HeuristicValue;
 use crate::heuristic::operator::archive::BestArchive;
 use crate::heuristic::operator::initializer::ModelInitializer;
 use crate::heuristic::operator::mutation::NoMutation;
-use crate::heuristic::operator::rl::{
-    QlearningAgent, QlearningObserver, QlearningUpdate,
-};
+use crate::heuristic::operator::rl::{QlearningAgent, QlearningObserver, QlearningUpdate};
 use crate::heuristic::operator::stopping::StoppingCriterion;
 use crate::heuristic::operator::survivor::ElitistSurvivor;
 use crate::heuristic::operator::topology::GlobalTopology;

@@ -356,13 +356,7 @@ where
             .http_client
             .resume(task_id, &RemoteTaskResumeRequest::default())
             .await?;
-        validate_resume_action(
-            &response,
-            expected_checkpoint,
-            slice_id,
-            task_id,
-            tenant_id,
-        )?;
+        validate_resume_action(&response, expected_checkpoint, slice_id, task_id, tenant_id)?;
         Ok(Self::handle(
             response.task_id,
             slice_id.clone(),
@@ -1007,10 +1001,7 @@ pub struct RemoteTaskView {
     )]
     pub provenance: BTreeMap<String, String>,
     /// Complete cancellation chain retained across attempts.
-    #[serde(
-        default,
-        deserialize_with = "deserialize_cancellation_chain"
-    )]
+    #[serde(default, deserialize_with = "deserialize_cancellation_chain")]
     pub cancellation_chain: Vec<CancellationRecord>,
     /// 实际生效调度信息 / Effective scheduling information.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1292,9 +1283,7 @@ where
         return Ok(Some(provenance));
     }
     let Some(object) = value.as_object() else {
-        return Err(serde::de::Error::custom(
-            "provenance must be an object",
-        ));
+        return Err(serde::de::Error::custom("provenance must be an object"));
     };
     let text = |keys: &[&str]| {
         keys.iter()
@@ -1302,32 +1291,39 @@ where
             .map(str::to_owned)
     };
     let parse_usize = |keys: &[&str]| {
-        text(keys).and_then(|value| value.parse::<usize>().ok()).or_else(|| {
-            keys.iter().find_map(|key| {
-                object
-                    .get(*key)
-                    .and_then(serde_json::Value::as_u64)
-                    .and_then(|value| usize::try_from(value).ok())
+        text(keys)
+            .and_then(|value| value.parse::<usize>().ok())
+            .or_else(|| {
+                keys.iter().find_map(|key| {
+                    object
+                        .get(*key)
+                        .and_then(serde_json::Value::as_u64)
+                        .and_then(|value| usize::try_from(value).ok())
+                })
             })
-        })
     };
     let parse_u64 = |keys: &[&str]| {
-        text(keys).and_then(|value| value.parse::<u64>().ok()).or_else(|| {
-            keys.iter()
-                .find_map(|key| object.get(*key).and_then(serde_json::Value::as_u64))
-        })
+        text(keys)
+            .and_then(|value| value.parse::<u64>().ok())
+            .or_else(|| {
+                keys.iter()
+                    .find_map(|key| object.get(*key).and_then(serde_json::Value::as_u64))
+            })
     };
     let parse_bool = |keys: &[&str]| {
         text(keys)
             .and_then(|value| value.parse::<bool>().ok())
-            .or_else(|| keys.iter().find_map(|key| object.get(*key).and_then(serde_json::Value::as_bool)))
+            .or_else(|| {
+                keys.iter()
+                    .find_map(|key| object.get(*key).and_then(serde_json::Value::as_bool))
+            })
     };
     let mut environment_summary = ["environmentSummary", "environment_summary"]
         .iter()
         .find_map(|key| {
-            object
-                .get(*key)
-                .and_then(|value| serde_json::from_value::<BTreeMap<String, String>>(value.clone()).ok())
+            object.get(*key).and_then(|value| {
+                serde_json::from_value::<BTreeMap<String, String>>(value.clone()).ok()
+            })
         })
         .unwrap_or_default();
     for (key, value) in object {
@@ -1387,9 +1383,7 @@ where
     }))
 }
 
-fn deserialize_provenance_map<'de, D>(
-    deserializer: D,
-) -> Result<BTreeMap<String, String>, D::Error>
+fn deserialize_provenance_map<'de, D>(deserializer: D) -> Result<BTreeMap<String, String>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -1520,9 +1514,7 @@ where
                     .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
             })
             .ok_or_else(|| {
-                serde::de::Error::custom(
-                    "cancellationChain entry is missing requestedAtEpochMs",
-                )
+                serde::de::Error::custom("cancellationChain entry is missing requestedAtEpochMs")
             })?;
         // 线格式契约把 `reason` 定义为可空字段，Kotlin 侧会实际填充它。此前解析器只读取
         // origin 与时间戳，导致跨语言传输的取消原因被静默丢弃。
@@ -1733,7 +1725,8 @@ fn validate_resume_action(
             actual.value == expected.value
                 && (actual.schema_version.is_empty()
                     || actual.schema_version == expected.schema_version)
-                && (actual.algorithm.is_empty() || actual.algorithm.eq_ignore_ascii_case(&expected.algorithm))
+                && (actual.algorithm.is_empty()
+                    || actual.algorithm.eq_ignore_ascii_case(&expected.algorithm))
         });
         if !matches {
             return Err(RemoteSolverError::checkpoint_restore(
@@ -1774,8 +1767,9 @@ fn slice_result_from_view(
     let is_v2 = schema_version
         .as_deref()
         .is_some_and(|version| version.split('.').next() == Some("2"));
-    if is_v2 && (run_id.as_deref().is_none_or(str::is_empty)
-        || attempt_id.as_deref().is_none_or(str::is_empty))
+    if is_v2
+        && (run_id.as_deref().is_none_or(str::is_empty)
+            || attempt_id.as_deref().is_none_or(str::is_empty))
     {
         return Err(RemoteSolverError::invalid_argument(
             "remote V2 slice view is missing canonical runId or attemptId",
@@ -1785,7 +1779,14 @@ fn slice_result_from_view(
         .slice_id
         .clone()
         .or_else(|| nested.map(|slice| slice.slice_id.clone()))
-        .or_else(|| attempt_id.as_deref().map(SliceId::of).transpose().ok().flatten())
+        .or_else(|| {
+            attempt_id
+                .as_deref()
+                .map(SliceId::of)
+                .transpose()
+                .ok()
+                .flatten()
+        })
         .unwrap_or_else(|| slice_id.clone());
     let checkpoint_ref = nested
         .and_then(|slice| slice.checkpoint_ref.clone())
@@ -1992,7 +1993,9 @@ fn slice_result_from_view(
         scheduling,
         outcome,
         cancellation_chain: nested
-            .and_then(|slice| (!slice.cancellation_chain.is_empty()).then(|| slice.cancellation_chain.clone()))
+            .and_then(|slice| {
+                (!slice.cancellation_chain.is_empty()).then(|| slice.cancellation_chain.clone())
+            })
             .unwrap_or_else(|| view.cancellation_chain.clone()),
     })
 }
@@ -2071,15 +2074,11 @@ fn solve_result_from_view(
             .entry("bestBound".to_owned())
             .or_insert_with(|| value.to_string());
     }
-    let schema_version = view
-        .schema_version
-        .clone()
-        .or_else(|| {
-            view
-                .slice
-                .as_ref()
-                .and_then(|slice| slice.schema_version.clone())
-        });
+    let schema_version = view.schema_version.clone().or_else(|| {
+        view.slice
+            .as_ref()
+            .and_then(|slice| slice.schema_version.clone())
+    });
     let is_v2 = schema_version
         .as_deref()
         .is_some_and(|version| version.split('.').next() == Some("2"));
@@ -2087,12 +2086,14 @@ fn solve_result_from_view(
         .run_id
         .clone()
         .or_else(|| view.slice.as_ref().and_then(|slice| slice.run_id.clone()));
-    let attempt_id = view
-        .attempt_id
-        .clone()
-        .or_else(|| view.slice.as_ref().and_then(|slice| slice.attempt_id.clone()));
-    if is_v2 && (run_id.as_deref().is_none_or(str::is_empty)
-        || attempt_id.as_deref().is_none_or(str::is_empty))
+    let attempt_id = view.attempt_id.clone().or_else(|| {
+        view.slice
+            .as_ref()
+            .and_then(|slice| slice.attempt_id.clone())
+    });
+    if is_v2
+        && (run_id.as_deref().is_none_or(str::is_empty)
+            || attempt_id.as_deref().is_none_or(str::is_empty))
     {
         return Err(RemoteSolverError::invalid_argument(
             "remote V2 task view is missing canonical runId or attemptId",
@@ -2208,8 +2209,9 @@ fn solve_result_from_solution(
     });
     let run_id = run_id.or_else(|| view.run_id.clone());
     let attempt_id = attempt_id.or_else(|| view.attempt_id.clone());
-    if is_v2 && (run_id.as_deref().is_none_or(str::is_empty)
-        || attempt_id.as_deref().is_none_or(str::is_empty))
+    if is_v2
+        && (run_id.as_deref().is_none_or(str::is_empty)
+            || attempt_id.as_deref().is_none_or(str::is_empty))
     {
         return Err(RemoteSolverError::invalid_argument(
             "remote V2 result artifact is missing canonical runId or attemptId",
@@ -2511,10 +2513,8 @@ mod tests {
     fn resume_action_without_identity_fields_is_rejected() {
         let checkpoint = checkpoint_fixture("task-1", "slice-0");
         let action: RemoteTaskAction =
-            serde_json::from_str(
-                r#"{"taskId":"task-1","tenantId":"tenant-1","status":"RUNNING"}"#,
-            )
-            .unwrap();
+            serde_json::from_str(r#"{"taskId":"task-1","tenantId":"tenant-1","status":"RUNNING"}"#)
+                .unwrap();
 
         let error = validate_resume_action(
             &action,
@@ -2585,12 +2585,15 @@ mod tests {
         assert_eq!(chain[1].reason, None);
 
         let round_trip = serde_json::to_value(&action).unwrap();
-        assert_eq!(round_trip["provenance"]["requestedConfiguration"]["seed"], "17");
-        assert_eq!(round_trip["provenance"]["environmentSummary"]["os"], "linux");
         assert_eq!(
-            round_trip["cancellationChain"][1]["requestedAtEpochMs"],
-            20
+            round_trip["provenance"]["requestedConfiguration"]["seed"],
+            "17"
         );
+        assert_eq!(
+            round_trip["provenance"]["environmentSummary"]["os"],
+            "linux"
+        );
+        assert_eq!(round_trip["cancellationChain"][1]["requestedAtEpochMs"], 20);
         // 这一面必须写**规范代码**，不能写 SCREAMING_SNAKE 变体名——否则同一枚举在线格式上会出现
         // 两种拼写，对端只能把 `USER` 当作未知代码兜底。
         //
@@ -2876,8 +2879,14 @@ mod tests {
         let submit_body: serde_json::Value =
             serde_json::from_str(requests[0].body.as_deref().unwrap()).unwrap();
         assert_eq!(submit_body["requestId"], "caller-task-9");
-        assert_eq!(requests[1].url, "http://localhost/api/v1/tasks/server-task-9");
-        assert_eq!(requests[2].url, "http://localhost/api/v1/tasks/server-task-9");
+        assert_eq!(
+            requests[1].url,
+            "http://localhost/api/v1/tasks/server-task-9"
+        );
+        assert_eq!(
+            requests[2].url,
+            "http://localhost/api/v1/tasks/server-task-9"
+        );
         assert_eq!(
             requests[3].url,
             "http://localhost/api/v1/tasks/server-task-9/stop"

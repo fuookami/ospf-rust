@@ -8,9 +8,8 @@ mod pipeline;
 pub use aggregation::{GeneralizedFlowAggregation, GeneralizedFlowExpressions};
 pub use context::{GeneralizedFlowContext, GeneralizedFlowPipeline, GeneralizedFlowRegistration};
 pub use model::{
-    GeneralizedFlowArc, GeneralizedFlowArcResult, GeneralizedFlowNode,
-    GeneralizedFlowNodeResult, GeneralizedFlowProblem, GeneralizedFlowSolution,
-    GeneralizedFlowSolverTolerance,
+    GeneralizedFlowArc, GeneralizedFlowArcResult, GeneralizedFlowNode, GeneralizedFlowNodeResult,
+    GeneralizedFlowProblem, GeneralizedFlowSolution, GeneralizedFlowSolverTolerance,
 };
 
 #[cfg(test)]

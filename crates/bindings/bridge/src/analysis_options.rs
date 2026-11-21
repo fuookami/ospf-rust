@@ -151,27 +151,43 @@ fn build(request: &AnalysisOptionsRequest) -> Result<CriticalConstraintAnalysisO
     options.funnel = CandidateFunnelConfig {
         dual_threshold: request.dual_threshold.unwrap_or(1e-9),
         default_candidate_limit: usize::try_from(request.funnel_default_limit.unwrap_or(32))
-            .map_err(|_| BridgeError::new("InvalidInput",
-                "stage options failed validation: funnel limit overflows usize"))?,
+            .map_err(|_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "stage options failed validation: funnel limit overflows usize",
+                )
+            })?,
     };
     if let Some(limit) = request.candidate_limit {
-        options.candidate_limit = usize::try_from(limit)
-            .map_err(|_| BridgeError::new("InvalidInput",
-                "stage options failed validation: candidate limit overflows usize"))?;
+        options.candidate_limit = usize::try_from(limit).map_err(|_| {
+            BridgeError::new(
+                "InvalidInput",
+                "stage options failed validation: candidate limit overflows usize",
+            )
+        })?;
     }
     options.run_fixed_integer = request.run_fixed_integer.unwrap_or(true);
     options.run_perturbation = request.run_perturbation.unwrap_or(true);
     options.run_target_analysis = request.run_target_analysis.unwrap_or(true);
     options.run_conflict_analysis = request.run_conflict_analysis.unwrap_or(true);
     options.solve_options = ConstraintProgrammingSolveOptions {
-        enumeration_limit: usize::try_from(request.enumeration_limit.unwrap_or(10_000))
-            .map_err(|_| BridgeError::new("InvalidInput",
-                "stage options failed validation: enumeration limit overflows usize"))?,
+        enumeration_limit: usize::try_from(request.enumeration_limit.unwrap_or(10_000)).map_err(
+            |_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "stage options failed validation: enumeration limit overflows usize",
+                )
+            },
+        )?,
         request_conflict: request.request_conflict.unwrap_or(false),
         shrink_conflict: request.shrink_conflict.unwrap_or(false),
         max_conflict_resolves: usize::try_from(request.max_conflict_resolves.unwrap_or(128))
-            .map_err(|_| BridgeError::new("InvalidInput",
-                "stage options failed validation: conflict budget overflows usize"))?,
+            .map_err(|_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "stage options failed validation: conflict budget overflows usize",
+                )
+            })?,
         ..ConstraintProgrammingSolveOptions::new()
     };
     let mut policy = ConstraintPerturbationPolicy::default();
@@ -181,9 +197,12 @@ fn build(request: &AnalysisOptionsRequest) -> Result<CriticalConstraintAnalysisO
     if request.adaptive.unwrap_or(false) {
         policy.adaptive = Some(adaptive_config());
     }
-    policy.max_solves = usize::try_from(request.max_solves.unwrap_or(32))
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "stage options failed validation: solve cap overflows usize"))?;
+    policy.max_solves = usize::try_from(request.max_solves.unwrap_or(32)).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "stage options failed validation: solve cap overflows usize",
+        )
+    })?;
     options.perturbation = policy;
     options.fixed_integer = FixedIntegerLpSensitivityConfig::default();
     Ok(options)
@@ -191,39 +210,67 @@ fn build(request: &AnalysisOptionsRequest) -> Result<CriticalConstraintAnalysisO
 
 /// 走一遍阶段配置探针。非法输入是**错误**。 / Walk the stage-configuration probe.
 pub fn verify_analysis_options(request: &AnalysisOptionsRequest) -> Result<AnalysisOptionsReport> {
-    if request.deltas.as_ref().is_some_and(|deltas| deltas.len() > 16) {
-        return Err(BridgeError::new("InvalidInput",
-            "stage options failed validation: at most 16 deltas are accepted"));
+    if request
+        .deltas
+        .as_ref()
+        .is_some_and(|deltas| deltas.len() > 16)
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "stage options failed validation: at most 16 deltas are accepted",
+        ));
     }
     let options = build(request)?;
     let validate_message = options.validate().err().map(|error| error.to_string());
-    // 顺序探针：funnel 与扰动**同时**坏，看先报谁。 
+    // 顺序探针：funnel 与扰动**同时**坏，看先报谁。
     // The order probe breaks the funnel and the perturbation **at once** to see which one speaks first.
     let order_probe_message = {
         let mut broken = CriticalConstraintAnalysisOptions::default();
-        broken.funnel = CandidateFunnelConfig { dual_threshold: -1.0, default_candidate_limit: 32 };
+        broken.funnel = CandidateFunnelConfig {
+            dual_threshold: -1.0,
+            default_candidate_limit: 32,
+        };
         broken.perturbation = ConstraintPerturbationPolicy {
-            deltas: Vec::new(), adaptive: None, removal_test: false, max_solves: 0,
-            time_budget: None, objective_tolerance: 1e-7 };
-        broken.validate().err().map(|error| error.to_string())
+            deltas: Vec::new(),
+            adaptive: None,
+            removal_test: false,
+            max_solves: 0,
+            time_budget: None,
+            objective_tolerance: 1e-7,
+        };
+        broken
+            .validate()
+            .err()
+            .map(|error| error.to_string())
             .unwrap_or_else(|| "accepted".to_owned())
     };
     // 只坏 conflict 阶段自带的 CP 参数。 / Break only the conflict stage's own CP options.
     let conflict_only_probe_message = {
         let mut broken = CriticalConstraintAnalysisOptions::default();
         broken.conflict = ConflictAnalysisOptions {
-            solve_options: ConstraintProgrammingSolveOptions { enumeration_limit: 0,
-                ..ConstraintProgrammingSolveOptions::new() },
-            ..ConflictAnalysisOptions::default() };
-        broken.validate().err().map(|error| error.to_string())
+            solve_options: ConstraintProgrammingSolveOptions {
+                enumeration_limit: 0,
+                ..ConstraintProgrammingSolveOptions::new()
+            },
+            ..ConflictAnalysisOptions::default()
+        };
+        broken
+            .validate()
+            .err()
+            .map(|error| error.to_string())
             .unwrap_or_else(|| "accepted".to_owned())
     };
     // 只坏流水线的 CP 参数。 / Break only the pipeline's CP options.
     let pipeline_only_probe_message = {
         let mut broken = CriticalConstraintAnalysisOptions::default();
-        broken.solve_options = ConstraintProgrammingSolveOptions { enumeration_limit: 0,
-            ..ConstraintProgrammingSolveOptions::new() };
-        broken.validate().err().map(|error| error.to_string())
+        broken.solve_options = ConstraintProgrammingSolveOptions {
+            enumeration_limit: 0,
+            ..ConstraintProgrammingSolveOptions::new()
+        };
+        broken
+            .validate()
+            .err()
+            .map(|error| error.to_string())
             .unwrap_or_else(|| "accepted".to_owned())
     };
     let findings = canonical_findings();
@@ -244,19 +291,21 @@ pub fn verify_analysis_options(request: &AnalysisOptionsRequest) -> Result<Analy
         max_solves: options.perturbation.max_solves as u64,
         integrality_tolerance: options.fixed_integer.integrality_tolerance.to_string(),
         dual_tolerance: options.fixed_integer.dual_tolerance.to_string(),
-        validate_message, order_probe_message, conflict_only_probe_message,
+        validate_message,
+        order_probe_message,
+        conflict_only_probe_message,
         pipeline_only_probe_message,
         all_four_stage_flags_default_true: findings.all_four_stage_flags_default_true,
-        the_candidate_limit_is_snapshotted_from_the_funnel:
-            findings.the_candidate_limit_is_snapshotted_from_the_funnel,
+        the_candidate_limit_is_snapshotted_from_the_funnel: findings
+            .the_candidate_limit_is_snapshotted_from_the_funnel,
         a_zero_candidate_limit_is_legal: findings.a_zero_candidate_limit_is_legal,
-        the_four_run_flags_are_never_validated:
-            findings.the_four_run_flags_are_never_validated,
+        the_four_run_flags_are_never_validated: findings.the_four_run_flags_are_never_validated,
         validation_runs_in_stage_order: findings.validation_runs_in_stage_order,
-        the_pipeline_and_the_conflict_stage_carry_separate_cp_options:
-            findings.the_pipeline_and_the_conflict_stage_carry_separate_cp_options,
-        the_perturbation_policy_requires_exactly_one_source:
-            findings.the_perturbation_policy_requires_exactly_one_source })
+        the_pipeline_and_the_conflict_stage_carry_separate_cp_options: findings
+            .the_pipeline_and_the_conflict_stage_carry_separate_cp_options,
+        the_perturbation_policy_requires_exactly_one_source: findings
+            .the_perturbation_policy_requires_exactly_one_source,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -276,8 +325,11 @@ fn canonical_findings() -> Findings {
     // 1) 四个 `run_*` 默认全真。 / All four `run_*` flags default true.
     let all_four_stage_flags_default_true = {
         let options = CriticalConstraintAnalysisOptions::default();
-        options.run_fixed_integer && options.run_perturbation && options.run_target_analysis
-            && options.run_conflict_analysis && options.validate().is_ok()
+        options.run_fixed_integer
+            && options.run_perturbation
+            && options.run_target_analysis
+            && options.run_conflict_analysis
+            && options.validate().is_ok()
     };
     // 2) 候选上限是快照：改 funnel 不回灌。 / The limit is a snapshot: funnel edits never flow back.
     let the_candidate_limit_is_snapshotted_from_the_funnel = {
@@ -289,7 +341,8 @@ fn canonical_findings() -> Findings {
     // 3) 零候选上限合法。 / A zero candidate limit is legal.
     let a_zero_candidate_limit_is_legal = {
         let zeroed = CriticalConstraintAnalysisOptions::default().with_candidate_limit(0);
-        zeroed.candidate_limit == 0 && zeroed.validate().is_ok()
+        zeroed.candidate_limit == 0
+            && zeroed.validate().is_ok()
             && CriticalConstraintAnalysisOptions::default().candidate_limit == 32
     };
     // 4) 四个开关从不被校验：全关掉仍通过。 / The four flags are never validated: all off still passes.
@@ -302,33 +355,61 @@ fn canonical_findings() -> Findings {
         options.candidate_limit = 0;
         options.validate().is_ok()
     };
-    // 5) `validate()` 按阶段顺序短路：funnel 先说话。 
+    // 5) `validate()` 按阶段顺序短路：funnel 先说话。
     // 5) `validate()` short-circuits in stage order: the funnel speaks first.
     let validation_runs_in_stage_order = {
         let mut broken = CriticalConstraintAnalysisOptions::default();
-        broken.funnel = CandidateFunnelConfig { dual_threshold: -1.0, default_candidate_limit: 32 };
-        broken.perturbation = ConstraintPerturbationPolicy { deltas: Vec::new(),
-            adaptive: None, removal_test: false, max_solves: 0, time_budget: None,
-            objective_tolerance: 1e-7 };
-        let both = broken.validate().err().expect("both stages are broken").to_string();
-        let funnel_only = CandidateFunnelConfig { dual_threshold: -1.0, default_candidate_limit: 32 }
-            .validate().err().expect("the funnel is broken").to_string();
-        let perturbation_only = broken.perturbation.validate().err()
-            .expect("the perturbation is broken").to_string();
+        broken.funnel = CandidateFunnelConfig {
+            dual_threshold: -1.0,
+            default_candidate_limit: 32,
+        };
+        broken.perturbation = ConstraintPerturbationPolicy {
+            deltas: Vec::new(),
+            adaptive: None,
+            removal_test: false,
+            max_solves: 0,
+            time_budget: None,
+            objective_tolerance: 1e-7,
+        };
+        let both = broken
+            .validate()
+            .err()
+            .expect("both stages are broken")
+            .to_string();
+        let funnel_only = CandidateFunnelConfig {
+            dual_threshold: -1.0,
+            default_candidate_limit: 32,
+        }
+        .validate()
+        .err()
+        .expect("the funnel is broken")
+        .to_string();
+        let perturbation_only = broken
+            .perturbation
+            .validate()
+            .err()
+            .expect("the perturbation is broken")
+            .to_string();
         both == funnel_only && both != perturbation_only
     };
     // 6) 两套 CP 参数互不影响。 / The two CP option sets are independent.
     let the_pipeline_and_the_conflict_stage_carry_separate_cp_options = {
         let mut conflict_broken = CriticalConstraintAnalysisOptions::default();
         conflict_broken.conflict = ConflictAnalysisOptions {
-            solve_options: ConstraintProgrammingSolveOptions { enumeration_limit: 0,
-                ..ConstraintProgrammingSolveOptions::new() },
-            ..ConflictAnalysisOptions::default() };
+            solve_options: ConstraintProgrammingSolveOptions {
+                enumeration_limit: 0,
+                ..ConstraintProgrammingSolveOptions::new()
+            },
+            ..ConflictAnalysisOptions::default()
+        };
         let mut pipeline_broken = CriticalConstraintAnalysisOptions::default();
         pipeline_broken.solve_options = ConstraintProgrammingSolveOptions {
-            enumeration_limit: 0, ..ConstraintProgrammingSolveOptions::new() };
+            enumeration_limit: 0,
+            ..ConstraintProgrammingSolveOptions::new()
+        };
         // 两套各自能坏、也各自能单独修好。 / Each set breaks on its own and each is fixed on its own.
-        conflict_broken.validate().is_err() && pipeline_broken.validate().is_err()
+        conflict_broken.validate().is_err()
+            && pipeline_broken.validate().is_err()
             && {
                 conflict_broken.solve_options = ConstraintProgrammingSolveOptions::new();
                 conflict_broken.validate().is_err()
@@ -340,25 +421,48 @@ fn canonical_findings() -> Findings {
     };
     // 7) 扰动策略要求恰好一个来源。 / The policy demands exactly one source.
     let the_perturbation_policy_requires_exactly_one_source = {
-        let both_empty = ConstraintPerturbationPolicy { deltas: Vec::new(), adaptive: None,
-            removal_test: false, max_solves: 32, time_budget: None, objective_tolerance: 1e-7 };
-        let both_given = ConstraintPerturbationPolicy { deltas: vec![1.0],
-            adaptive: Some(adaptive_config()), removal_test: false, max_solves: 32,
-            time_budget: None, objective_tolerance: 1e-7 };
-        let empty_message = both_empty.validate().err().expect("both empty is refused")
+        let both_empty = ConstraintPerturbationPolicy {
+            deltas: Vec::new(),
+            adaptive: None,
+            removal_test: false,
+            max_solves: 32,
+            time_budget: None,
+            objective_tolerance: 1e-7,
+        };
+        let both_given = ConstraintPerturbationPolicy {
+            deltas: vec![1.0],
+            adaptive: Some(adaptive_config()),
+            removal_test: false,
+            max_solves: 32,
+            time_budget: None,
+            objective_tolerance: 1e-7,
+        };
+        let empty_message = both_empty
+            .validate()
+            .err()
+            .expect("both empty is refused")
             .to_string();
-        let given_message = both_given.validate().err().expect("both given is refused")
+        let given_message = both_given
+            .validate()
+            .err()
+            .expect("both given is refused")
             .to_string();
         empty_message == given_message
             && empty_message.contains("either explicit deltas or an adaptive strategy")
-            && ConstraintPerturbationPolicy::single_delta(1.0).validate().is_ok()
+            && ConstraintPerturbationPolicy::single_delta(1.0)
+                .validate()
+                .is_ok()
             && ConstraintPerturbationPolicy::default().validate().is_ok()
     };
-    Findings { all_four_stage_flags_default_true, the_candidate_limit_is_snapshotted_from_the_funnel,
-        a_zero_candidate_limit_is_legal, the_four_run_flags_are_never_validated,
+    Findings {
+        all_four_stage_flags_default_true,
+        the_candidate_limit_is_snapshotted_from_the_funnel,
+        a_zero_candidate_limit_is_legal,
+        the_four_run_flags_are_never_validated,
         validation_runs_in_stage_order,
         the_pipeline_and_the_conflict_stage_carry_separate_cp_options,
-        the_perturbation_policy_requires_exactly_one_source }
+        the_perturbation_policy_requires_exactly_one_source,
+    }
 }
 
 #[cfg(test)]
@@ -366,11 +470,22 @@ mod tests {
     use super::*;
 
     fn request() -> AnalysisOptionsRequest {
-        AnalysisOptionsRequest { dual_threshold: None, funnel_default_limit: None,
-            candidate_limit: None, run_fixed_integer: None, run_perturbation: None,
-            run_target_analysis: None, run_conflict_analysis: None, enumeration_limit: None,
-            request_conflict: None, shrink_conflict: None, max_conflict_resolves: None,
-            deltas: None, adaptive: None, max_solves: None }
+        AnalysisOptionsRequest {
+            dual_threshold: None,
+            funnel_default_limit: None,
+            candidate_limit: None,
+            run_fixed_integer: None,
+            run_perturbation: None,
+            run_target_analysis: None,
+            run_conflict_analysis: None,
+            enumeration_limit: None,
+            request_conflict: None,
+            shrink_conflict: None,
+            max_conflict_resolves: None,
+            deltas: None,
+            adaptive: None,
+            max_solves: None,
+        }
     }
 
     #[test]
@@ -402,44 +517,89 @@ mod tests {
     #[test]
     fn the_order_and_isolation_probes_report_the_funnel_and_both_cp_sets() {
         let report = verify_analysis_options(&request()).unwrap();
-        assert!(report.order_probe_message.contains("dual threshold"), "{}",
-            report.order_probe_message);
-        assert!(report.conflict_only_probe_message.contains("enumeration limit"), "{}",
-            report.conflict_only_probe_message);
-        assert_eq!(report.conflict_only_probe_message, report.pipeline_only_probe_message);
+        assert!(
+            report.order_probe_message.contains("dual threshold"),
+            "{}",
+            report.order_probe_message
+        );
+        assert!(
+            report
+                .conflict_only_probe_message
+                .contains("enumeration limit"),
+            "{}",
+            report.conflict_only_probe_message
+        );
+        assert_eq!(
+            report.conflict_only_probe_message,
+            report.pipeline_only_probe_message
+        );
     }
 
     #[test]
     fn a_broken_funnel_is_reported_and_a_zero_limit_is_not() {
         let report = verify_analysis_options(&AnalysisOptionsRequest {
-            dual_threshold: Some(-1.0), ..request() }).unwrap();
-        assert!(report.validate_message.as_deref().unwrap().contains("dual threshold"));
-        let zero = verify_analysis_options(&AnalysisOptionsRequest { candidate_limit: Some(0),
-            ..request() }).unwrap();
+            dual_threshold: Some(-1.0),
+            ..request()
+        })
+        .unwrap();
+        assert!(
+            report
+                .validate_message
+                .as_deref()
+                .unwrap()
+                .contains("dual threshold")
+        );
+        let zero = verify_analysis_options(&AnalysisOptionsRequest {
+            candidate_limit: Some(0),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(zero.candidate_limit, 0);
         assert_eq!(zero.validate_message, None);
     }
 
     #[test]
     fn the_perturbation_source_is_exclusive() {
-        let both = verify_analysis_options(&AnalysisOptionsRequest { deltas: Some(vec![1.0]),
-            adaptive: Some(true), ..request() }).unwrap();
-        assert!(both.validate_message.as_deref().unwrap().contains("either explicit deltas"));
-        let neither = verify_analysis_options(&AnalysisOptionsRequest { deltas: Some(Vec::new()),
-            ..request() }).unwrap();
+        let both = verify_analysis_options(&AnalysisOptionsRequest {
+            deltas: Some(vec![1.0]),
+            adaptive: Some(true),
+            ..request()
+        })
+        .unwrap();
+        assert!(
+            both.validate_message
+                .as_deref()
+                .unwrap()
+                .contains("either explicit deltas")
+        );
+        let neither = verify_analysis_options(&AnalysisOptionsRequest {
+            deltas: Some(Vec::new()),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(neither.validate_message, both.validate_message);
         assert_eq!(neither.delta_count, 0);
-        let adaptive = verify_analysis_options(&AnalysisOptionsRequest { deltas: Some(Vec::new()),
-            adaptive: Some(true), ..request() }).unwrap();
+        let adaptive = verify_analysis_options(&AnalysisOptionsRequest {
+            deltas: Some(Vec::new()),
+            adaptive: Some(true),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(adaptive.validate_message, None);
         assert!(adaptive.has_adaptive);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_analysis_options(&AnalysisOptionsRequest {
-            deltas: Some(vec![1.0; 17]), ..request() }).unwrap_err().message
-            .contains("at most 16 deltas"));
+        assert!(
+            verify_analysis_options(&AnalysisOptionsRequest {
+                deltas: Some(vec![1.0; 17]),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 deltas")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -448,7 +608,10 @@ mod tests {
         let report = verify_analysis_options(&request()).unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"candidateLimit\""), "{json}");
-        assert!(json.contains("\"theCandidateLimitIsSnapshottedFromTheFunnel\""), "{json}");
+        assert!(
+            json.contains("\"theCandidateLimitIsSnapshottedFromTheFunnel\""),
+            "{json}"
+        );
         assert!(json.contains("\"runConflictAnalysis\""), "{json}");
         assert!(!json.contains("candidate_limit"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();

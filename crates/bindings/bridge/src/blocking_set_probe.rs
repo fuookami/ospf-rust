@@ -158,7 +158,8 @@ fn minimality_name(minimality: ConflictMinimality) -> String {
         ConflictMinimality::Irreducible => "Irreducible",
         ConflictMinimality::Partial => "Partial",
         ConflictMinimality::NotChecked => "NotChecked",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 层级名（回读）。 / The tier name, read back.
@@ -168,20 +169,27 @@ fn tier_name(tier: ConflictExtractionTier) -> String {
         ConflictExtractionTier::AssumptionExtraction => "AssumptionExtraction",
         ConflictExtractionTier::RepeatedSolving => "RepeatedSolving",
         ConflictExtractionTier::Unavailable => "Unavailable",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 造一个成员来源。 / Build one member source.
 fn member_of(id: &str) -> DiagnosticSource {
-    DiagnosticSource::Constraint { id: StableConstraintId(id.to_owned()) }
+    DiagnosticSource::Constraint {
+        id: StableConstraintId(id.to_owned()),
+    }
 }
 
 /// 造一条复验记录。 / Build one verification record.
 fn verification_of(spec: &VerificationSpec) -> Result<ConflictVerification> {
     let status = match spec.status.as_deref() {
         None => AnalysisStatus::Unknown,
-        Some(name) => status_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "blocking set probe failed validation: unknown verification status"))?,
+        Some(name) => status_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "blocking set probe failed validation: unknown verification status",
+            )
+        })?,
     };
     Ok(ConflictVerification {
         source: member_of(&spec.id),
@@ -195,8 +203,12 @@ fn verification_of(spec: &VerificationSpec) -> Result<ConflictVerification> {
 
 /// 造一个最小阻塞集合。 / Build one minimal blocking set.
 fn blocking_set_of(request: &BlockingSetRequest) -> Result<MinimalBlockingSet> {
-    let invalid = |what: &str| BridgeError::new("InvalidInput",
-        format!("blocking set probe failed validation: unknown {what}"));
+    let invalid = |what: &str| {
+        BridgeError::new(
+            "InvalidInput",
+            format!("blocking set probe failed validation: unknown {what}"),
+        )
+    };
     let target = ObjectiveTarget::at_least("objective", 0.0)
         .map_err(|error| BridgeError::new("InvalidInput", error))?;
     Ok(MinimalBlockingSet {
@@ -214,7 +226,10 @@ fn blocking_set_of(request: &BlockingSetRequest) -> Result<MinimalBlockingSet> {
             None => ConflictValidity::Verified,
             Some(name) => validity_named(name).ok_or_else(|| invalid("validity"))?,
         },
-        verifications: request.verifications.iter().map(verification_of)
+        verifications: request
+            .verifications
+            .iter()
+            .map(verification_of)
             .collect::<Result<Vec<_>>>()?,
         background_blocking: request.background_blocking.unwrap_or(false),
         extraction_tier: match request.extraction_tier.as_deref() {
@@ -227,8 +242,11 @@ fn blocking_set_of(request: &BlockingSetRequest) -> Result<MinimalBlockingSet> {
 /// 走一遍最小阻塞集合探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
 pub fn verify_blocking_set(request: &BlockingSetRequest) -> Result<BlockingSetReport> {
     if request.members.len() > 8 || request.verifications.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "blocking set probe failed validation: \
-            at most eight entries per list"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "blocking set probe failed validation: \
+            at most eight entries per list",
+        ));
     }
     let findings = canonical_findings();
     let set = blocking_set_of(request)?;
@@ -238,14 +256,13 @@ pub fn verify_blocking_set(request: &BlockingSetRequest) -> Result<BlockingSetRe
         extraction_tier: tier_name(set.extraction_tier),
         native_tier: set.extraction_tier.is_native(),
         verified_reads_only_the_minimality: findings.verified_reads_only_the_minimality,
-        the_minimality_three_way_split_is_shared:
-            findings.the_minimality_three_way_split_is_shared,
+        the_minimality_three_way_split_is_shared: findings.the_minimality_three_way_split_is_shared,
         verified_ignores_the_status: findings.verified_ignores_the_status,
         verified_ignores_the_validity: findings.verified_ignores_the_validity,
         verified_ignores_the_verifications: findings.verified_ignores_the_verifications,
         verified_ignores_the_members: findings.verified_ignores_the_members,
-        verified_ignores_the_background_and_the_tier:
-            findings.verified_ignores_the_background_and_the_tier,
+        verified_ignores_the_background_and_the_tier: findings
+            .verified_ignores_the_background_and_the_tier,
         only_the_native_tier_is_native: findings.only_the_native_tier_is_native,
     })
 }
@@ -267,22 +284,33 @@ struct Findings {
 
 /// 一份全默认的请求。 / A fully defaulted request.
 fn plain() -> BlockingSetRequest {
-    BlockingSetRequest { minimality: Some("Irreducible".to_owned()), status: None,
-        validity: None, members: vec!["c1".to_owned()],
-        verifications: vec![VerificationSpec { id: "c1".to_owned(), status: None,
-            removed: Some(false), retained: Some(true), target_fixed: Some(true) }],
-        background_blocking: None, extraction_tier: None }
+    BlockingSetRequest {
+        minimality: Some("Irreducible".to_owned()),
+        status: None,
+        validity: None,
+        members: vec!["c1".to_owned()],
+        verifications: vec![VerificationSpec {
+            id: "c1".to_owned(),
+            status: None,
+            removed: Some(false),
+            retained: Some(true),
+            target_fixed: Some(true),
+        }],
+        background_blocking: None,
+        extraction_tier: None,
+    }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
-        let verified = |request: BlockingSetRequest| {
-            blocking_set_of(&request).expect("set builds").verified()
-        };
+        let verified =
+            |request: BlockingSetRequest| blocking_set_of(&request).expect("set builds").verified();
         let with = |minimality: &str| BlockingSetRequest {
-            minimality: Some(minimality.to_owned()), ..plain() };
+            minimality: Some(minimality.to_owned()),
+            ..plain()
+        };
         // 1) verified 只认 Irreducible。 / verified only accepts Irreducible.
         let verified_reads_only_the_minimality = {
             verified(with("Irreducible"))
@@ -307,34 +335,59 @@ fn canonical_findings() -> &'static Findings {
         };
         // 3) 状态不参与。 / The status takes no part.
         let verified_ignores_the_status = {
-            ["Reachable", "Unreachable", "Unknown", "Unsupported"].iter().all(|name| {
-                verified(BlockingSetRequest { status: Some((*name).to_owned()), ..plain() })
-            })
+            ["Reachable", "Unreachable", "Unknown", "Unsupported"]
+                .iter()
+                .all(|name| {
+                    verified(BlockingSetRequest {
+                        status: Some((*name).to_owned()),
+                        ..plain()
+                    })
+                })
         };
         // 4) 有效性不参与。 / The validity takes no part.
         let verified_ignores_the_validity = {
-            verified(BlockingSetRequest { validity: Some("Verified".to_owned()), ..plain() })
-                && verified(BlockingSetRequest { validity: Some("Unknown".to_owned()), ..plain() })
+            verified(BlockingSetRequest {
+                validity: Some("Verified".to_owned()),
+                ..plain()
+            }) && verified(BlockingSetRequest {
+                validity: Some("Unknown".to_owned()),
+                ..plain()
+            })
         };
         // 5) 复验记录不参与。 / The verification records take no part.
         let verified_ignores_the_verifications = {
-            // 空记录照样已证明；记录里说"保留了"也一样。 
+            // 空记录照样已证明；记录里说"保留了"也一样。
             // An empty list is still proven, and so is a record claiming retention.
-            verified(BlockingSetRequest { verifications: Vec::new(), ..plain() })
-                && verified(BlockingSetRequest { verifications: vec![VerificationSpec {
-                    id: "c1".to_owned(), status: Some("Reachable".to_owned()),
-                    removed: Some(false), retained: Some(true), target_fixed: Some(false) }],
-                    ..plain() })
+            verified(BlockingSetRequest {
+                verifications: Vec::new(),
+                ..plain()
+            }) && verified(BlockingSetRequest {
+                verifications: vec![VerificationSpec {
+                    id: "c1".to_owned(),
+                    status: Some("Reachable".to_owned()),
+                    removed: Some(false),
+                    retained: Some(true),
+                    target_fixed: Some(false),
+                }],
+                ..plain()
+            })
         };
         // 6) 成员不参与。 / The members take no part.
         let verified_ignores_the_members = {
-            verified(BlockingSetRequest { members: Vec::new(), ..plain() })
+            verified(BlockingSetRequest {
+                members: Vec::new(),
+                ..plain()
+            })
         };
         // 7) 背景阻塞与层级不参与。 / The background flag and the tier take no part.
         let verified_ignores_the_background_and_the_tier = {
-            verified(BlockingSetRequest { background_blocking: Some(true),
-                extraction_tier: Some("Unavailable".to_owned()), members: Vec::new(),
-                verifications: Vec::new(), ..plain() })
+            verified(BlockingSetRequest {
+                background_blocking: Some(true),
+                extraction_tier: Some("Unavailable".to_owned()),
+                members: Vec::new(),
+                verifications: Vec::new(),
+                ..plain()
+            })
         };
         // 8) is_native 只认原生层级。 / is_native only accepts the native tier.
         let only_the_native_tier_is_native = {
@@ -384,27 +437,47 @@ mod tests {
     #[test]
     fn only_irreducible_is_verified() {
         for name in ["Irreducible"] {
-            assert!(ask(BlockingSetRequest { minimality: Some(name.to_owned()), ..plain() })
-                .verified, "{name}");
+            assert!(
+                ask(BlockingSetRequest {
+                    minimality: Some(name.to_owned()),
+                    ..plain()
+                })
+                .verified,
+                "{name}"
+            );
         }
         for name in ["Partial", "NotChecked"] {
-            assert!(!ask(BlockingSetRequest { minimality: Some(name.to_owned()), ..plain() })
-                .verified, "{name}");
+            assert!(
+                !ask(BlockingSetRequest {
+                    minimality: Some(name.to_owned()),
+                    ..plain()
+                })
+                .verified,
+                "{name}"
+            );
         }
         // 缺省即 NotChecked。 / Absent means NotChecked.
-        let default = ask(BlockingSetRequest { minimality: None, ..plain() });
+        let default = ask(BlockingSetRequest {
+            minimality: None,
+            ..plain()
+        });
         assert!(!default.verified);
         assert_eq!(default.minimality, "NotChecked");
     }
 
     #[test]
     fn nothing_else_participates() {
-        // 空成员 + 空记录 + 背景阻塞 + Unavailable 层级，仍然"已证明最小"。 
+        // 空成员 + 空记录 + 背景阻塞 + Unavailable 层级，仍然"已证明最小"。
         // Empty members and records with background blocking and an unavailable tier is still proven.
-        let absurd = ask(BlockingSetRequest { members: Vec::new(), verifications: Vec::new(),
-            background_blocking: Some(true), extraction_tier: Some("Unavailable".to_owned()),
-            status: Some("Reachable".to_owned()), validity: Some("Unknown".to_owned()),
-            ..plain() });
+        let absurd = ask(BlockingSetRequest {
+            members: Vec::new(),
+            verifications: Vec::new(),
+            background_blocking: Some(true),
+            extraction_tier: Some("Unavailable".to_owned()),
+            status: Some("Reachable".to_owned()),
+            validity: Some("Unknown".to_owned()),
+            ..plain()
+        });
         assert!(absurd.verified);
         assert_eq!(absurd.extraction_tier, "Unavailable");
         assert!(!absurd.native_tier);
@@ -413,31 +486,73 @@ mod tests {
     #[test]
     fn the_native_tier_is_the_only_native_one() {
         let native = ask(BlockingSetRequest {
-            extraction_tier: Some("NativeUnsatCore".to_owned()), ..plain() });
+            extraction_tier: Some("NativeUnsatCore".to_owned()),
+            ..plain()
+        });
         assert!(native.native_tier);
         for name in ["AssumptionExtraction", "RepeatedSolving", "Unavailable"] {
-            assert!(!ask(BlockingSetRequest { extraction_tier: Some(name.to_owned()),
-                ..plain() }).native_tier, "{name}");
+            assert!(
+                !ask(BlockingSetRequest {
+                    extraction_tier: Some(name.to_owned()),
+                    ..plain()
+                })
+                .native_tier,
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn bad_input_is_refused() {
         let bad = |request: BlockingSetRequest| verify_blocking_set(&request).unwrap_err().message;
-        assert!(bad(BlockingSetRequest { minimality: Some("Nearly".to_owned()), ..plain() })
-            .contains("unknown minimality"));
-        assert!(bad(BlockingSetRequest { status: Some("Nearly".to_owned()), ..plain() })
-            .contains("unknown status"));
-        assert!(bad(BlockingSetRequest { validity: Some("Nearly".to_owned()), ..plain() })
-            .contains("unknown validity"));
-        assert!(bad(BlockingSetRequest { extraction_tier: Some("Nearly".to_owned()),
-            ..plain() }).contains("unknown extraction tier"));
-        assert!(bad(BlockingSetRequest { verifications: vec![VerificationSpec {
-            id: "c1".to_owned(), status: Some("Nearly".to_owned()), removed: None,
-            retained: None, target_fixed: None }], ..plain() })
-            .contains("unknown verification status"));
-        assert!(bad(BlockingSetRequest { members: (0..9).map(|index| format!("c{index}"))
-            .collect(), ..plain() }).contains("at most eight entries"));
+        assert!(
+            bad(BlockingSetRequest {
+                minimality: Some("Nearly".to_owned()),
+                ..plain()
+            })
+            .contains("unknown minimality")
+        );
+        assert!(
+            bad(BlockingSetRequest {
+                status: Some("Nearly".to_owned()),
+                ..plain()
+            })
+            .contains("unknown status")
+        );
+        assert!(
+            bad(BlockingSetRequest {
+                validity: Some("Nearly".to_owned()),
+                ..plain()
+            })
+            .contains("unknown validity")
+        );
+        assert!(
+            bad(BlockingSetRequest {
+                extraction_tier: Some("Nearly".to_owned()),
+                ..plain()
+            })
+            .contains("unknown extraction tier")
+        );
+        assert!(
+            bad(BlockingSetRequest {
+                verifications: vec![VerificationSpec {
+                    id: "c1".to_owned(),
+                    status: Some("Nearly".to_owned()),
+                    removed: None,
+                    retained: None,
+                    target_fixed: None
+                }],
+                ..plain()
+            })
+            .contains("unknown verification status")
+        );
+        assert!(
+            bad(BlockingSetRequest {
+                members: (0..9).map(|index| format!("c{index}")).collect(),
+                ..plain()
+            })
+            .contains("at most eight entries")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

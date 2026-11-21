@@ -21,7 +21,9 @@ use ospf_rust_quantities::unit::concept::UnitTrait;
 use ospf_rust_quantities::unit::physical_unit::CTUnit;
 
 use crate::point::{QuantityPoint2, QuantityVector2};
-use crate::quantity_core::{half_value, quantity_minus_safe, quantity_ord_or_null, quantity_plus_safe, quantity_scaled_by};
+use crate::quantity_core::{
+    half_value, quantity_minus_safe, quantity_ord_or_null, quantity_plus_safe, quantity_scaled_by,
+};
 use crate::shape::PackingShape2;
 use std::cmp::Ordering;
 use std::ops::Add;
@@ -55,19 +57,38 @@ where
     /// 非矩形、单位未统一或不可比较时返回 None；调用方先验证有限性和正尺寸。
     /// Returns None for nonrectangles, inconsistent units or incomparable values; callers first validate finite positive extents.
     pub fn rectangle_overlapped(&self, other: &Self) -> Option<bool> {
-        let (PackingShape2::Rectangle(first), PackingShape2::Rectangle(second)) = (&self.shape, &other.shape) else { return None; };
-        let quantities = [&self.x, &self.y, &first.width, &first.height, &other.x, &other.y, &second.width, &second.height];
+        let (PackingShape2::Rectangle(first), PackingShape2::Rectangle(second)) =
+            (&self.shape, &other.shape)
+        else {
+            return None;
+        };
+        let quantities = [
+            &self.x,
+            &self.y,
+            &first.width,
+            &first.height,
+            &other.x,
+            &other.y,
+            &second.width,
+            &second.height,
+        ];
         let unit = &self.x.unit;
-        if quantities.iter().any(|quantity| quantity.unit.dimension_symbol() != unit.dimension_symbol()
-            || quantity.unit.scale_value() != unit.scale_value()) { return None; }
+        if quantities.iter().any(|quantity| {
+            quantity.unit.dimension_symbol() != unit.dimension_symbol()
+                || quantity.unit.scale_value() != unit.scale_value()
+        }) {
+            return None;
+        }
         let first_max_x = self.x.value.clone() + first.width.value.clone();
         let first_max_y = self.y.value.clone() + first.height.value.clone();
         let second_max_x = other.x.value.clone() + second.width.value.clone();
         let second_max_y = other.y.value.clone() + second.height.value.clone();
-        Some(first_max_x.partial_cmp(&other.x.value)? == Ordering::Greater
-            && second_max_x.partial_cmp(&self.x.value)? == Ordering::Greater
-            && first_max_y.partial_cmp(&other.y.value)? == Ordering::Greater
-            && second_max_y.partial_cmp(&self.y.value)? == Ordering::Greater)
+        Some(
+            first_max_x.partial_cmp(&other.x.value)? == Ordering::Greater
+                && second_max_x.partial_cmp(&self.x.value)? == Ordering::Greater
+                && first_max_y.partial_cmp(&other.y.value)? == Ordering::Greater
+                && second_max_y.partial_cmp(&self.y.value)? == Ordering::Greater,
+        )
     }
 }
 
@@ -100,7 +121,6 @@ where
     V: Field + Clone + PartialOrd + num_traits::Float,
     U: UnitTrait + CTUnit + Clone,
 {
-
     /// 包围宽度 / Bounding width
     pub fn width(&self) -> Quantity<V, U> {
         self.shape.bounding_width()
@@ -200,7 +220,10 @@ where
             quantity_ord_or_null(&other_max_y, &self.y),
             Some(Ordering::Greater)
         );
-        strictly_greater_left && strictly_greater_right && strictly_greater_bottom && strictly_greater_top
+        strictly_greater_left
+            && strictly_greater_right
+            && strictly_greater_bottom
+            && strictly_greater_top
     }
 
     /// 精确圆盘相交 / Exact disk intersection
@@ -218,7 +241,8 @@ where
         let other_centre = other.centre()?;
         let dx = quantity_minus_safe(&self_centre.x, &other_centre.x).ok()?;
         let dy = quantity_minus_safe(&self_centre.y, &other_centre.y).ok()?;
-        let distance_squared = dx.value.clone() * dx.value.clone() + dy.value.clone() * dy.value.clone();
+        let distance_squared =
+            dx.value.clone() * dx.value.clone() + dy.value.clone() * dy.value.clone();
         let radii = quantity_plus_safe(&self_radius, &other_radius).ok()?;
         // 平方比较避免开方误差：distance² < (r1 + r2)² 等价于 distance < r1 + r2，两边均非负。
         // Compare squares to avoid a square-root rounding step: distance² < (r1 + r2)² is equivalent

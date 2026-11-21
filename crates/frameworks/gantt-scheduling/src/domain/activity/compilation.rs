@@ -1,15 +1,20 @@
 //! 在注册前冻结并校验完整候选，不截取、不修改模型。 / Freeze and validate complete choices before registration, without truncation or model mutation.
 
-use std::collections::{BTreeMap, BTreeSet};
-use time::{Duration, OffsetDateTime};
-use ospf_rust_quantities::{Quantity, unit::{Unit, UnitConversionValue}};
-use ospf_rust_core::solver::value::SolveValue;
+use super::model::*;
+use super::numeric::{
+    ActivityValue, activity_value, input, normalize_activity_value, validate_activity_unit, zero,
+};
+use crate::GanttResult;
 use crate::domain::common::TaskId;
 use crate::domain::task::SchedulingSolverValueAdapter;
 use crate::infrastructure::{TimeRange, distant_future, distant_past};
-use crate::GanttResult;
-use super::model::*;
-use super::numeric::{ActivityValue, activity_value, input, normalize_activity_value, validate_activity_unit, zero};
+use ospf_rust_core::solver::value::SolveValue;
+use ospf_rust_quantities::{
+    Quantity,
+    unit::{Unit, UnitConversionValue},
+};
+use std::collections::{BTreeMap, BTreeSet};
+use time::{Duration, OffsetDateTime};
 
 /// 已准备的完整候选，保留领域数值与 solver 边界系数。 / Prepared complete choice retaining native values and solver coefficients.
 #[derive(Debug, Clone)]
@@ -52,7 +57,12 @@ where
             || !adapter.preserves_f64_identity();
         let mut resources = BTreeMap::new();
         for resource in &mut problem.resources {
-            unique(&mut resources, resource.id.clone(), resource.capacity.unit.clone(), "resource")?;
+            unique(
+                &mut resources,
+                resource.id.clone(),
+                resource.capacity.unit.clone(),
+                "resource",
+            )?;
             let unit = resource.capacity.unit.clone();
             normalize(&mut resource.capacity, &unit, adapter, true)?;
             for time in &resource.unavailable_times {
@@ -69,7 +79,10 @@ where
                     return Err(input("resource capacity intervals must be nonempty"));
                 }
                 if previous_end.is_some_and(|end| end > capacity.time.start) {
-                    return Err(input(format!("overlapping capacity overrides: {}", resource.id)));
+                    return Err(input(format!(
+                        "overlapping capacity overrides: {}",
+                        resource.id
+                    )));
                 }
                 previous_end = Some(capacity.time.end);
                 solver_model_only |= capacity.capacity.unit != unit;
@@ -78,7 +91,12 @@ where
         }
         let mut materials = BTreeMap::new();
         for material in &mut problem.materials {
-            unique(&mut materials, material.id.clone(), material.initial.unit.clone(), "material")?;
+            unique(
+                &mut materials,
+                material.id.clone(),
+                material.initial.unit.clone(),
+                "material",
+            )?;
             let unit = material.initial.unit.clone();
             normalize(&mut material.initial, &unit, adapter, false)?;
             if let Some(minimum) = &mut material.minimum {
@@ -88,7 +106,10 @@ where
             if let Some(maximum) = &mut material.maximum {
                 solver_model_only |= maximum.unit != unit;
                 normalize(maximum, &unit, adapter, true)?;
-                let minimum = material.minimum.as_ref().map(|quantity| quantity.value.clone())
+                let minimum = material
+                    .minimum
+                    .as_ref()
+                    .map(|quantity| quantity.value.clone())
                     .unwrap_or(zero::<V>()?);
                 if maximum.value < minimum {
                     return Err(input(format!("inverted inventory bounds: {}", material.id)));
@@ -97,7 +118,8 @@ where
         }
         for event in &mut problem.material_events {
             point_in_horizon(event.time, problem.horizon)?;
-            let unit = materials.get(&event.material)
+            let unit = materials
+                .get(&event.material)
                 .ok_or_else(|| input(format!("unknown material: {}", event.material)))?;
             solver_model_only |= event.quantity.unit != *unit;
             normalize(&mut event.quantity, unit, adapter, false)?;
@@ -119,7 +141,10 @@ where
                 normalize(&mut mode.cost, &problem.cost_unit, adapter, false)?;
                 mode.starts.sort();
                 if mode.starts.windows(2).any(|pair| pair[0] == pair[1]) {
-                    return Err(input(format!("duplicate mode start: {} / {}", activity.id, mode.id)));
+                    return Err(input(format!(
+                        "duplicate mode start: {} / {}",
+                        activity.id, mode.id
+                    )));
                 }
                 for usage in &mut mode.resources {
                     nonnegative_duration(usage.from)?;
@@ -128,7 +153,8 @@ where
                     if usage.from > until || until > mode.duration {
                         return Err(input("resource offsets must lie within mode duration"));
                     }
-                    let unit = resources.get(&usage.resource)
+                    let unit = resources
+                        .get(&usage.resource)
                         .ok_or_else(|| input(format!("unknown resource: {}", usage.resource)))?;
                     solver_model_only |= usage.quantity.unit != *unit;
                     normalize(&mut usage.quantity, unit, adapter, true)?;
@@ -138,7 +164,8 @@ where
                     if flow.at > mode.duration {
                         return Err(input("material offset exceeds mode duration"));
                     }
-                    let unit = materials.get(&flow.material)
+                    let unit = materials
+                        .get(&flow.material)
                         .ok_or_else(|| input(format!("unknown material: {}", flow.material)))?;
                     solver_model_only |= flow.quantity.unit != *unit;
                     normalize(&mut flow.quantity, unit, adapter, false)?;
@@ -155,24 +182,35 @@ where
                 return Err(input("fact key start differs from placement start"));
             }
             match fact.status {
-                ActivityExecutionStatus::Completed if placement.time.end > problem.horizon.start => {
+                ActivityExecutionStatus::Completed
+                    if placement.time.end > problem.horizon.start =>
+                {
                     return Err(input("completed fact ends after horizon start"));
                 }
-                ActivityExecutionStatus::Running if placement.time.start > problem.horizon.start
-                    || placement.time.end <= problem.horizon.start => {
+                ActivityExecutionStatus::Running
+                    if placement.time.start > problem.horizon.start
+                        || placement.time.end <= problem.horizon.start =>
+                {
                     return Err(input("running fact must straddle horizon start"));
                 }
                 _ => {}
             }
             for reservation in &mut placement.reservations {
                 interval(reservation.time)?;
-                if reservation.time.start < placement.time.start || reservation.time.end > placement.time.end {
+                if reservation.time.start < placement.time.start
+                    || reservation.time.end > placement.time.end
+                {
                     return Err(input("fact reservation lies outside its placement"));
                 }
-                if fact.status == ActivityExecutionStatus::Running && reservation.time.start < problem.horizon.start {
-                    return Err(input("running reservations must explicitly describe remaining usage"));
+                if fact.status == ActivityExecutionStatus::Running
+                    && reservation.time.start < problem.horizon.start
+                {
+                    return Err(input(
+                        "running reservations must explicitly describe remaining usage",
+                    ));
                 }
-                let unit = resources.get(&reservation.resource)
+                let unit = resources
+                    .get(&reservation.resource)
                     .ok_or_else(|| input(format!("unknown resource: {}", reservation.resource)))?;
                 solver_model_only |= reservation.quantity.unit != *unit;
                 normalize(&mut reservation.quantity, unit, adapter, true)?;
@@ -187,12 +225,29 @@ where
             finite_time(baseline.choice.start)?;
             solver_model_only |= baseline.start_change_cost.unit != problem.cost_unit
                 || baseline.mode_change_cost.unit != problem.cost_unit;
-            normalize(&mut baseline.start_change_cost, &problem.cost_unit, adapter, true)?;
-            normalize(&mut baseline.mode_change_cost, &problem.cost_unit, adapter, true)?;
-            unique(&mut baselines, baseline.choice.task.clone(), baseline.clone(), "baseline")?;
+            normalize(
+                &mut baseline.start_change_cost,
+                &problem.cost_unit,
+                adapter,
+                true,
+            )?;
+            normalize(
+                &mut baseline.mode_change_cost,
+                &problem.cost_unit,
+                adapter,
+                true,
+            )?;
+            unique(
+                &mut baselines,
+                baseline.choice.task.clone(),
+                baseline.clone(),
+                "baseline",
+            )?;
         }
         for dependency in &problem.dependencies {
-            if !tasks.contains_key(&dependency.predecessor) || !tasks.contains_key(&dependency.successor) {
+            if !tasks.contains_key(&dependency.predecessor)
+                || !tasks.contains_key(&dependency.successor)
+            {
                 return Err(input("dependency references an unknown task/fact"));
             }
             finite_duration(dependency.minimum)?;
@@ -210,22 +265,45 @@ where
                     point_in_horizon(*start, problem.horizon)?;
                     let end = add_time(*start, mode.duration)?;
                     point_in_horizon(end, problem.horizon)?;
-                    let key = ActivityChoiceKey { task: activity.id.clone(), mode: mode.id.clone(), start: *start };
-                    let reservations = mode.resources.iter().map(|usage| {
-                        Ok(ActivityReservation {
-                            resource: usage.resource.clone(),
-                            time: TimeRange::new(add_time(*start, usage.from)?, add_time(*start, usage.until.unwrap_or(mode.duration))?),
-                            quantity: usage.quantity.clone(),
+                    let key = ActivityChoiceKey {
+                        task: activity.id.clone(),
+                        mode: mode.id.clone(),
+                        start: *start,
+                    };
+                    let reservations = mode
+                        .resources
+                        .iter()
+                        .map(|usage| {
+                            Ok(ActivityReservation {
+                                resource: usage.resource.clone(),
+                                time: TimeRange::new(
+                                    add_time(*start, usage.from)?,
+                                    add_time(*start, usage.until.unwrap_or(mode.duration))?,
+                                ),
+                                quantity: usage.quantity.clone(),
+                            })
                         })
-                    }).collect::<GanttResult<Vec<_>>>()?;
-                    let placement = ActivityPlacement { key: key.clone(), time: TimeRange::new(*start, end), reservations };
+                        .collect::<GanttResult<Vec<_>>>()?;
+                    let placement = ActivityPlacement {
+                        key: key.clone(),
+                        time: TimeRange::new(*start, end),
+                        reservations,
+                    };
                     let mut cost = mode.cost.value.clone();
                     if let Some(baseline) = baselines.get(&activity.id) {
                         if key.start != baseline.choice.start {
-                            cost = checked_add(cost, baseline.start_change_cost.value.clone(), adapter)?;
+                            cost = checked_add(
+                                cost,
+                                baseline.start_change_cost.value.clone(),
+                                adapter,
+                            )?;
                         }
                         if key.mode != baseline.choice.mode {
-                            cost = checked_add(cost, baseline.mode_change_cost.value.clone(), adapter)?;
+                            cost = checked_add(
+                                cost,
+                                baseline.mode_change_cost.value.clone(),
+                                adapter,
+                            )?;
                         }
                     }
                     if let Some(policy) = additional_cost {
@@ -234,14 +312,25 @@ where
                         let extra = normalize_activity_value(&extra, &problem.cost_unit, adapter)?;
                         cost = checked_add(cost, extra.value, adapter)?;
                     }
-                    let material_events = mode.material_flows.iter().map(|flow| {
-                        Ok(ActivityMaterialEvent {
-                            material: flow.material.clone(),
-                            time: add_time(*start, flow.at)?,
-                            quantity: flow.quantity.clone(),
+                    let material_events = mode
+                        .material_flows
+                        .iter()
+                        .map(|flow| {
+                            Ok(ActivityMaterialEvent {
+                                material: flow.material.clone(),
+                                time: add_time(*start, flow.at)?,
+                                quantity: flow.quantity.clone(),
+                            })
                         })
-                    }).collect::<GanttResult<Vec<_>>>()?;
-                    choices.insert(key, PreparedActivityChoice { placement, cost: activity_value(cost, adapter)?, material_events });
+                        .collect::<GanttResult<Vec<_>>>()?;
+                    choices.insert(
+                        key,
+                        PreparedActivityChoice {
+                            placement,
+                            cost: activity_value(cost, adapter)?,
+                            material_events,
+                        },
+                    );
                 }
             }
         }
@@ -279,21 +368,40 @@ where
             }
             for (task, quantity) in &mut row.cancellation_coefficients {
                 if !cancellation_costs.contains_key(task) {
-                    return Err(input("activity row references a task without explicit cancellation"));
+                    return Err(input(
+                        "activity row references a task without explicit cancellation",
+                    ));
                 }
                 solver_model_only |= quantity.unit != row.unit;
                 normalize(quantity, &row.unit, adapter, false)?;
             }
         }
-        let mut prepared = Self { problem, choices, cancellation_costs, solver_model_only, rows: Vec::new() };
+        let mut prepared = Self {
+            problem,
+            choices,
+            cancellation_costs,
+            solver_model_only,
+            rows: Vec::new(),
+        };
         prepared.rows = super::pipeline::prepare_rows(&prepared, adapter)?;
         // 恒等声明不是数值等价证明；仍检查本次真正使用的每个系数。
         // An identity declaration is not numeric equivalence; check every coefficient actually used in this preparation.
         use ospf_rust_core::solver::value::SolveValueConversionPolicy;
-        for value in prepared.rows.iter().flat_map(|row| row.terms.values().chain(row.lower.iter()).chain(row.upper.iter()))
-            .chain(prepared.choices.values().map(|choice| &choice.cost)).chain(prepared.cancellation_costs.values())
+        for value in prepared
+            .rows
+            .iter()
+            .flat_map(|row| {
+                row.terms
+                    .values()
+                    .chain(row.lower.iter())
+                    .chain(row.upper.iter())
+            })
+            .chain(prepared.choices.values().map(|choice| &choice.cost))
+            .chain(prepared.cancellation_costs.values())
         {
-            let native = value.value.to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
+            let native = value
+                .value
+                .to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
                 .map_err(|error| super::numeric::conversion(error.to_string()))?;
             prepared.solver_model_only |= native != value.solver;
         }
@@ -322,7 +430,9 @@ where
     }
 
     /// 已完成全部可失败计算的受管行。 / Managed rows with all fallible calculations already completed.
-    pub fn rows(&self) -> &[super::pipeline::ActivityPreparedRow<V>] { &self.rows }
+    pub fn rows(&self) -> &[super::pipeline::ActivityPreparedRow<V>] {
+        &self.rows
+    }
 }
 
 fn nonempty(value: &str, kind: &str) -> GanttResult<()> {
@@ -407,13 +517,17 @@ fn interval(time: TimeRange) -> GanttResult<()> {
 fn point_in_horizon(time: OffsetDateTime, horizon: TimeRange) -> GanttResult<()> {
     finite_time(time)?;
     if time < horizon.start || time > horizon.end {
-        return Err(input("declared activity candidate/event lies outside the horizon"));
+        return Err(input(
+            "declared activity candidate/event lies outside the horizon",
+        ));
     }
     Ok(())
 }
 
 fn add_time(time: OffsetDateTime, duration: Duration) -> GanttResult<OffsetDateTime> {
-    let result = time.checked_add(duration).ok_or_else(|| input("activity date arithmetic overflow"))?;
+    let result = time
+        .checked_add(duration)
+        .ok_or_else(|| input("activity date arithmetic overflow"))?;
     finite_time(result)?;
     Ok(result)
 }

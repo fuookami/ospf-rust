@@ -7,7 +7,9 @@ use std::collections::{HashMap, HashSet};
 
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::solver::SolveReport;
-use ospf_rust_framework::model::{ColumnGenerationBatch, ColumnGenerationCompletion, ColumnGenerationScope};
+use ospf_rust_framework::model::{
+    ColumnGenerationBatch, ColumnGenerationCompletion, ColumnGenerationScope,
+};
 use ospf_rust_framework::solver::column_generation_solver::{
     ColumnGenerationSolver, FeasibleSolution, LPResult,
 };
@@ -20,7 +22,9 @@ use crate::application::iteration::Iteration;
 use crate::domain::task::Cost;
 use crate::domain::task_compilation::context::IterativeTaskCompilationContext;
 use crate::domain::task_compilation::iterative::AddedTaskColumn;
-use crate::domain::task_generation::{TaskCGPolicy, TaskPricingColumn, TaskPricingDomain, TaskPricingRequest, TaskPricingSession};
+use crate::domain::task_generation::{
+    TaskCGPolicy, TaskPricingColumn, TaskPricingDomain, TaskPricingRequest, TaskPricingSession,
+};
 
 /// 任务级列生成算法 / Task-level column generation algorithm
 ///
@@ -132,32 +136,52 @@ where
             crate::domain::task_generation::validate_column(column, &domain)?;
         }
         self.pricing.invalidate();
-        self.context.add_columns(self.iteration.iteration,
-            columns.into_iter().map(|column| (column.task_index, column.executor_index, column.cost)).collect(), model)
+        self.context.add_columns(
+            self.iteration.iteration,
+            columns
+                .into_iter()
+                .map(|column| (column.task_index, column.executor_index, column.cost))
+                .collect(),
+            model,
+        )
     }
 
     /// 读取并保留正常不可行、限时或取消报告，不伪造 incumbent。 / Preserve normal infeasible, limited or cancelled reports without inventing incumbents.
     pub fn solve_rmp_lp_report(&mut self, model: &MetaModel<f64>) -> GanttResult<SolveReport<f64>> {
         self.pricing.invalidate();
         self.shadow_prices.clear();
-        let mut current = model.try_to_linear_triad_model().map_err(|error| GanttError::Calculation {
-            message: error.to_string(),
-        })?;
+        let mut current =
+            model
+                .try_to_linear_triad_model()
+                .map_err(|error| GanttError::Calculation {
+                    message: error.to_string(),
+                })?;
         current.linear_relax();
-        let report = solve_lp_report_with_options_sync(&self.solver, &current, FrameworkSolveOptions::new())
-            .map_err(|error| GanttError::Calculation { message: error.to_string() })?;
+        let report =
+            solve_lp_report_with_options_sync(&self.solver, &current, FrameworkSolveOptions::new())
+                .map_err(|error| GanttError::Calculation {
+                    message: error.to_string(),
+                })?;
         self.pricing.accept_report(model, &self.context, &report)?;
         Ok(report)
     }
 
     /// 接收外部 LP 的原报告并逐一核对兼容投影；裸对偶不能认证。 / Accept an external LP source report and check its projections; raw duals cannot certify.
-    pub fn accept_pricing_lp(&mut self, model: &MetaModel<f64>, result: &LPResult) -> GanttResult<()> {
+    pub fn accept_pricing_lp(
+        &mut self,
+        model: &MetaModel<f64>,
+        result: &LPResult,
+    ) -> GanttResult<()> {
         self.shadow_prices.clear();
         self.pricing.accept_result(model, &self.context, result)
     }
 
     /// 直接绑定当前 LP 原报告；正常非最优报告不会产生认证价格。 / Bind the original current LP report directly; normal nonoptimal reports produce no certified prices.
-    pub fn accept_pricing_report(&mut self, model: &MetaModel<f64>, report: &SolveReport<f64>) -> GanttResult<()> {
+    pub fn accept_pricing_report(
+        &mut self,
+        model: &MetaModel<f64>,
+        report: &SolveReport<f64>,
+    ) -> GanttResult<()> {
         self.shadow_prices.clear();
         self.pricing.accept_report(model, &self.context, report)
     }
@@ -171,19 +195,33 @@ where
     ) -> GanttResult<ColumnGenerationBatch<TaskPricingColumn>> {
         let request = TaskPricingRequest {
             scope: ColumnGenerationScope {
-                request: String::new(), groups: Default::default(), model: String::new(), dual: String::new(),
-                branch: String::new(), global: false, executor_slots: Default::default(),
+                request: String::new(),
+                groups: Default::default(),
+                model: String::new(),
+                dual: String::new(),
+                branch: String::new(),
+                global: false,
+                executor_slots: Default::default(),
             },
-            iteration: self.iteration.iteration, domain,
-            shadow_prices: self.shadow_prices.clone(), row_duals: Default::default(),
-            fixed_columns: self.fixed_columns.clone(), kept_columns: self.kept_columns.clone(), verified_duals: None,
+            iteration: self.iteration.iteration,
+            domain,
+            shadow_prices: self.shadow_prices.clone(),
+            row_duals: Default::default(),
+            fixed_columns: self.fixed_columns.clone(),
+            kept_columns: self.kept_columns.clone(),
+            verified_duals: None,
         };
         self.pricing.generate(model, &self.context, request, policy)
     }
 
     /// 完整定价域的认证最小化 LP 下界；不代表整数最优。 / Certified minimization LP bound over the complete pricing domain, not integer optimality.
     pub fn certified_lower_bound(&self, model: &MetaModel<f64>) -> GanttResult<Option<f64>> {
-        self.pricing.lower_bound(model, &self.context, &self.fixed_columns, &self.kept_columns)
+        self.pricing.lower_bound(
+            model,
+            &self.context,
+            &self.fixed_columns,
+            &self.kept_columns,
+        )
     }
 
     /// 最近一次成功批次的真实完成度，不等同无改进证明。 / Actual completion of the last successful batch, distinct from no-improvement proof.
@@ -197,7 +235,9 @@ where
     /// Solves LP relaxation and extracts shadow prices.
     pub fn solve_rmp_lp(&mut self, model: &MetaModel<f64>) -> GanttResult<LPResult> {
         let report = self.solve_rmp_lp_report(model)?;
-        LPResult::try_from_solve_report(&report).map_err(|error| GanttError::Calculation { message: error.to_string() })
+        LPResult::try_from_solve_report(&report).map_err(|error| GanttError::Calculation {
+            message: error.to_string(),
+        })
     }
 
     /// 求解 MILP / Solve MILP

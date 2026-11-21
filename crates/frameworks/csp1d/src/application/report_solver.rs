@@ -1,13 +1,16 @@
 //! 报告驱动的原生 LP/MILP 边界，禁止伪造对偶和启发式终态。 / Report-driven native LP/MILP boundary, without fabricated duals or heuristic terminal states.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use crate::application::lp_solver::{Csp1dLpSolver, LpMasterSolution, LpTerminalStatus};
 use ospf_rust_base::error::{Error, ErrorCode, Ret};
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::model::intermediate::LinearTriadModel;
 use ospf_rust_core::solver::{LinearSolver, ProblemStatus, SolveReport};
-use ospf_rust_framework::solver::{LinearExecutionMode, LinearExecutionOptions, LinearReportExecutor, validate_linear_execution_report};
-use crate::application::lp_solver::{Csp1dLpSolver, LpMasterSolution, LpTerminalStatus};
+use ospf_rust_framework::solver::{
+    LinearExecutionMode, LinearExecutionOptions, LinearReportExecutor,
+    validate_linear_execution_report,
+};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// 实际求解子阶段；报告只属于其接收的模型。 / Actual solve stage; a report belongs only to its submitted model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +32,7 @@ pub struct Csp1dStageReport {
     pub model: LinearTriadModel,
     /// 完整实际报告及模型身份。 / Complete actual report and model identity.
     pub report: SolveReport<f64>,
-    /// 编译时独立保留、未进入子模型目标的常数。 / Separately retained compilation constant, excluded from the child model objective.
+    /// 已包含在报告完整目标中的常数元数据，消费方不得再次相加。 / Constant metadata already included in the full report objective; consumers must not add it again.
     pub objective_constant: f64,
 }
 
@@ -39,7 +42,11 @@ pub type Csp1dExecutionOptions = LinearExecutionOptions;
 /// 可注入的真实 MILP 报告入口，不接受启发式向量冒充报告。 / Injectable actual MILP-report entry, not heuristic vectors masquerading as reports.
 pub trait Csp1dMilpBackend: std::fmt::Debug + Send + Sync {
     /// 接收原始模型，返回其编译模型的真实报告，保留原始可行性校验。 / Receive the original model and return its compiled model's actual report, retaining original feasibility validation.
-    fn solve_milp(&self, model: &MetaModel<f64>, final_milp: bool) -> ospf_rust_core::Result<SolveReport<f64>>;
+    fn solve_milp(
+        &self,
+        model: &MetaModel<f64>,
+        final_milp: bool,
+    ) -> ospf_rust_core::Result<SolveReport<f64>>;
 }
 
 /// 兼容原 CSP1D 报告门禁；实际校验由领域共用边界实现。
@@ -61,54 +68,126 @@ pub struct Csp1dNativeBackend {
 
 impl Csp1dNativeBackend {
     /// 校验配置；不会选择或替换调用方后端。 / Validate options without choosing or substituting the caller's backend.
-    pub fn new(solver: Arc<dyn LinearSolver>, options: Csp1dExecutionOptions) -> ospf_rust_core::Result<Self> {
-        Ok(Self { executor: LinearReportExecutor::new(solver, options)? })
+    pub fn new(
+        solver: Arc<dyn LinearSolver>,
+        options: Csp1dExecutionOptions,
+    ) -> ospf_rust_core::Result<Self> {
+        Ok(Self {
+            executor: LinearReportExecutor::new(solver, options)?,
+        })
     }
 
     /// 原始子报告副本，含最终不可行、限时或取消报告。 / Copies of original child reports, including final infeasibility, timeout or cancellation.
     pub fn reports(&self) -> Vec<Csp1dStageReport> {
-        self.executor.reports().into_iter().map(|record| Csp1dStageReport {
-            stage: record.stage, model: record.model, report: record.report, objective_constant: record.objective_constant,
-        }).collect()
+        self.executor
+            .reports()
+            .into_iter()
+            .map(|record| Csp1dStageReport {
+                stage: record.stage,
+                model: record.model,
+                report: record.report,
+                objective_constant: record.objective_constant,
+            })
+            .collect()
     }
 
     fn solve_lp_model(&self, model: &MetaModel<f64>) -> ospf_rust_core::Result<LpMasterSolution> {
-        let execution = self.executor.solve(model, Csp1dSolveStage::Lp, LinearExecutionMode::Lp)?;
+        let execution = self
+            .executor
+            .solve(model, Csp1dSolveStage::Lp, LinearExecutionMode::Lp)?;
         let report = &execution.stage_report.report;
         let mut result = match report.problem_status {
             ProblemStatus::Infeasible => LpMasterSolution::infeasible(),
-            ProblemStatus::Unbounded => LpMasterSolution { status: LpTerminalStatus::Unbounded, objective: 0.0, duals: Vec::new(), primal: Vec::new(), info: BTreeMap::new() },
+            ProblemStatus::Unbounded => LpMasterSolution {
+                status: LpTerminalStatus::Unbounded,
+                objective: 0.0,
+                duals: Vec::new(),
+                primal: Vec::new(),
+                info: BTreeMap::new(),
+            },
             _ if report.is_optimal() => LpMasterSolution::optimal(
-                execution.objective.ok_or_else(|| ospf_rust_core::error::SolverError::ContractViolation("optimal CSP1D LP lacks an objective".into()))?,
-                execution.original_duals.ok_or_else(|| ospf_rust_core::error::SolverError::ContractViolation("optimal CSP1D LP lacks certified duals".into()))?,
-                report.solution.as_ref().ok_or_else(|| ospf_rust_core::error::SolverError::ContractViolation("optimal CSP1D LP lacks an incumbent".into()))?.values.clone(),
+                execution.objective.ok_or_else(|| {
+                    ospf_rust_core::error::SolverError::ContractViolation(
+                        "optimal CSP1D LP lacks an objective".into(),
+                    )
+                })?,
+                execution.original_duals.ok_or_else(|| {
+                    ospf_rust_core::error::SolverError::ContractViolation(
+                        "optimal CSP1D LP lacks certified duals".into(),
+                    )
+                })?,
+                report
+                    .solution
+                    .as_ref()
+                    .ok_or_else(|| {
+                        ospf_rust_core::error::SolverError::ContractViolation(
+                            "optimal CSP1D LP lacks an incumbent".into(),
+                        )
+                    })?
+                    .values
+                    .clone(),
             ),
-            _ => LpMasterSolution { status: LpTerminalStatus::Other, objective: 0.0, duals: Vec::new(), primal: Vec::new(), info: BTreeMap::new() },
+            _ => LpMasterSolution {
+                status: LpTerminalStatus::Other,
+                objective: 0.0,
+                duals: Vec::new(),
+                primal: Vec::new(),
+                info: BTreeMap::new(),
+            },
         };
-        result.info.insert("terminationReason".into(), format!("{:?}", report.termination_reason));
+        result.info.insert(
+            "terminationReason".into(),
+            format!("{:?}", report.termination_reason),
+        );
         Ok(result)
     }
 }
 
 impl Csp1dMilpBackend for Csp1dNativeBackend {
-    fn solve_milp(&self, model: &MetaModel<f64>, final_milp: bool) -> ospf_rust_core::Result<SolveReport<f64>> {
-        Ok(self.executor.solve(
-            model,
-            if final_milp { Csp1dSolveStage::FinalMilp } else { Csp1dSolveStage::Milp },
-            LinearExecutionMode::Milp,
-        )?.stage_report.report)
+    fn solve_milp(
+        &self,
+        model: &MetaModel<f64>,
+        final_milp: bool,
+    ) -> ospf_rust_core::Result<SolveReport<f64>> {
+        Ok(self
+            .executor
+            .solve(
+                model,
+                if final_milp {
+                    Csp1dSolveStage::FinalMilp
+                } else {
+                    Csp1dSolveStage::Milp
+                },
+                LinearExecutionMode::Milp,
+            )?
+            .stage_report
+            .report)
     }
 }
 
 #[derive(Debug)]
 struct LpError(String);
-impl std::fmt::Display for LpError { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.0.fmt(f) } }
-impl Error for LpError { fn code(&self) -> ErrorCode { ErrorCode::OREngineSolvingException } fn msg(&self) -> String { self.0.clone() } }
+impl std::fmt::Display for LpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl Error for LpError {
+    fn code(&self) -> ErrorCode {
+        ErrorCode::OREngineSolvingException
+    }
+    fn msg(&self) -> String {
+        self.0.clone()
+    }
+}
 
 impl<V: ospf_rust_core::solver::SolveValue> Csp1dLpSolver<V> for Csp1dNativeBackend {
-    fn name(&self) -> &str { self.executor.name() }
+    fn name(&self) -> &str {
+        self.executor.name()
+    }
     fn solve_lp(&self, _: &str, model: &MetaModel<f64>) -> Ret<LpMasterSolution> {
-        self.solve_lp_model(model).map_err(|error| Box::new(LpError(error.to_string())) as Box<dyn Error>)
+        self.solve_lp_model(model)
+            .map_err(|error| Box::new(LpError(error.to_string())) as Box<dyn Error>)
     }
 }
 

@@ -19,7 +19,7 @@ pub use error::{
 pub use region::{CutOrientation2, Region2, region2_of};
 
 pub use ospf_rust_framework_geometry2d::{
-    Box2Geometry, Placement2, PackingShape2, QuantityPoint2, Sheet2Shape, area_of,
+    Box2Geometry, PackingShape2, Placement2, QuantityPoint2, Sheet2Shape, area_of,
     quantity_greater_or_equal, quantity_is_positive, quantity_less_or_equal, quantity_multiply,
     quantity_zero_of,
 };

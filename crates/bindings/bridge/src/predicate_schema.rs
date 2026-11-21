@@ -21,8 +21,8 @@
 //! treating it as "the field is null" is not. And **`with_same_field` derives the backend name from `path.value()`** (the
 //! path body after its prefix), not from the raw string.
 
-use ospf_rust_framework::persistence::expression::predicate_schema::PredicateSchema;
 use ospf_rust_framework::persistence::expression::persistence_field_resolver::PersistenceFieldResolver;
+use ospf_rust_framework::persistence::expression::predicate_schema::PredicateSchema;
 use ospf_rust_math::symbol::PropertyPath;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -119,21 +119,32 @@ pub fn verify_predicate_schema(request: &PredicateSchemaRequest) -> Result<Predi
         || request.probes.len() > MAX_ENTRIES
         || request.same_field_paths.len() > MAX_ENTRIES
     {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "predicate schema failed validation: at most {MAX_ENTRIES} entries are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "predicate schema failed validation: at most {MAX_ENTRIES} entries are accepted"
+            ),
+        ));
     }
     if request.name.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "predicate schema failed validation: the schema name must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "predicate schema failed validation: the schema name must not be blank",
+        ));
     }
     let mut schema = PredicateSchema::new(request.name.clone());
     let mut order: Vec<String> = Vec::with_capacity(request.fields.len());
     for field in &request.fields {
         if field.path.trim().is_empty() || field.backend_field.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "predicate schema failed validation: a field needs a path and a backend name"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "predicate schema failed validation: a field needs a path and a backend name",
+            ));
         }
-        schema = schema.with_field(PropertyPath::parse(&field.path), field.backend_field.clone());
+        schema = schema.with_field(
+            PropertyPath::parse(&field.path),
+            field.backend_field.clone(),
+        );
         order.push(PropertyPath::parse(&field.path).value().to_owned());
     }
     let map = schema.to_field_map();
@@ -146,23 +157,32 @@ pub fn verify_predicate_schema(request: &PredicateSchemaRequest) -> Result<Predi
         let resolved = schema.resolve(path.clone());
         let mapped = map.get(&path).cloned();
         resolver_matches_resolve &= resolver(probe) == resolved;
-        resolves.push(ResolveRow { path: probe.clone(), agrees: resolved == mapped,
-            resolved, mapped });
+        resolves.push(ResolveRow {
+            path: probe.clone(),
+            agrees: resolved == mapped,
+            resolved,
+            mapped,
+        });
     }
     // 重复路径：`resolve` 与字段表在此时必然分歧。 / Duplicates: `resolve` and the map must disagree here.
-    let mut seen: std::collections::BTreeMap<String, usize> =
-        std::collections::BTreeMap::new();
+    let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for path in &order {
         *seen.entry(path.clone()).or_insert(0) += 1;
     }
-    let duplicate_paths: Vec<String> = seen.iter()
-        .filter(|(_, count)| **count > 1).map(|(path, _)| path.clone()).collect();
+    let duplicate_paths: Vec<String> = seen
+        .iter()
+        .filter(|(_, count)| **count > 1)
+        .map(|(path, _)| path.clone())
+        .collect();
     let mut resolve_is_first_wins = true;
     let mut map_is_last_wins = true;
     for path in &duplicate_paths {
-        let registered: Vec<&str> = request.fields.iter()
+        let registered: Vec<&str> = request
+            .fields
+            .iter()
             .filter(|field| PropertyPath::parse(&field.path).value() == path.as_str())
-            .map(|field| field.backend_field.as_str()).collect();
+            .map(|field| field.backend_field.as_str())
+            .collect();
         guard(registered.len(), path)?;
         let resolved = schema.resolve(PropertyPath::parse(path));
         let mapped = map.get(&PropertyPath::parse(path)).cloned();
@@ -172,17 +192,24 @@ pub fn verify_predicate_schema(request: &PredicateSchemaRequest) -> Result<Predi
     // 未知路径：静默无值，而不是报错。 / An unknown path is silently absent instead of an error.
     let unknown = format!("{}__absent", request.name);
     let unknown_is_silent = schema.resolve(PropertyPath::parse(&unknown)).is_none()
-        && resolver(&unknown).is_none() && !map.contains_key(&PropertyPath::parse(&unknown));
+        && resolver(&unknown).is_none()
+        && !map.contains_key(&PropertyPath::parse(&unknown));
     // 同名字段：后端名取 `path.value()`。 / The same-name helper derives from `path.value()`.
     let mut same_fields = Vec::with_capacity(request.same_field_paths.len());
     for path in &request.same_field_paths {
         let mut probe = PredicateSchema::new("same");
         probe = probe.with_same_field(PropertyPath::parse(path));
         let backend_field = probe.resolve(PropertyPath::parse(path)).ok_or_else(|| {
-            BridgeError::new("Internal", "predicate schema failed to resolve a same-name field")
+            BridgeError::new(
+                "Internal",
+                "predicate schema failed to resolve a same-name field",
+            )
         })?;
-        same_fields.push(SameFieldRow { path: path.clone(), backend_field,
-            value: PropertyPath::parse(path).value().to_owned() });
+        same_fields.push(SameFieldRow {
+            path: path.clone(),
+            backend_field,
+            value: PropertyPath::parse(path).value().to_owned(),
+        });
     }
     Ok(PredicateSchemaReport {
         name: schema.name().to_owned(),
@@ -201,8 +228,12 @@ pub fn verify_predicate_schema(request: &PredicateSchemaRequest) -> Result<Predi
 /// 防御：注册条数为零时这条判据无从验证。 / A guard: with no registrations there is nothing to check.
 fn guard(length: usize, path: &str) -> Result<()> {
     if length == 0 {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "predicate schema failed validation: duplicated path `{path}` has no registration")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "predicate schema failed validation: duplicated path `{path}` has no registration"
+            ),
+        ));
     }
     Ok(())
 }
@@ -212,21 +243,30 @@ mod tests {
     use super::*;
 
     fn field(path: &str, backend: &str) -> SchemaFieldSpec {
-        SchemaFieldSpec { path: path.to_owned(), backend_field: backend.to_owned() }
+        SchemaFieldSpec {
+            path: path.to_owned(),
+            backend_field: backend.to_owned(),
+        }
     }
 
     fn request(fields: Vec<SchemaFieldSpec>, probes: &[&str]) -> PredicateSchemaRequest {
-        PredicateSchemaRequest { name: "orders".to_owned(), fields,
+        PredicateSchemaRequest {
+            name: "orders".to_owned(),
+            fields,
             probes: probes.iter().map(|probe| (*probe).to_owned()).collect(),
-            same_field_paths: Vec::new() }
+            same_field_paths: Vec::new(),
+        }
     }
 
     #[test]
     fn the_two_lookups_disagree_on_duplicates() {
-        // 同一路径注册两次：`resolve` 先到先得，字段表后到覆盖，两者直接矛盾。 
+        // 同一路径注册两次：`resolve` 先到先得，字段表后到覆盖，两者直接矛盾。
         // The same path twice: `resolve` is first-wins, the map last-wins — a direct contradiction.
         let report = verify_predicate_schema(&request(
-            vec![field("id", "orders.id"), field("id", "legacy_id")], &["id"])).unwrap();
+            vec![field("id", "orders.id"), field("id", "legacy_id")],
+            &["id"],
+        ))
+        .unwrap();
         assert_eq!(report.field_count, 2);
         assert_eq!(report.distinct_paths, 1);
         assert_eq!(report.duplicate_paths, vec!["id".to_owned()]);
@@ -242,7 +282,9 @@ mod tests {
     fn without_duplicates_the_lookups_agree_and_unknown_paths_are_silent() {
         let report = verify_predicate_schema(&request(
             vec![field("user.name", "name"), field("total", "amount")],
-            &["user.name", "total", "missing"])).unwrap();
+            &["user.name", "total", "missing"],
+        ))
+        .unwrap();
         assert_eq!(report.resolves[0].resolved.as_deref(), Some("name"));
         assert!(report.resolves[0].agrees);
         assert!(report.resolves[1].agrees);
@@ -277,14 +319,29 @@ mod tests {
         // 空名字被拒。 / A blank name is refused.
         let mut blank = request(Vec::new(), &[]);
         blank.name = "   ".to_owned();
-        assert!(verify_predicate_schema(&blank).unwrap_err().message.contains("must not be blank"));
+        assert!(
+            verify_predicate_schema(&blank)
+                .unwrap_err()
+                .message
+                .contains("must not be blank")
+        );
         // 缺后端名被拒。 / A missing backend name is refused.
         let mut partial = request(vec![field("id", "")], &[]);
         partial.name = "orders".to_owned();
-        assert!(verify_predicate_schema(&partial).unwrap_err().message.contains("needs a path"));
+        assert!(
+            verify_predicate_schema(&partial)
+                .unwrap_err()
+                .message
+                .contains("needs a path")
+        );
         // 上限。 / The cap.
         let many = request(vec![field("id", "a"); MAX_ENTRIES + 1], &[]);
-        assert!(verify_predicate_schema(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_predicate_schema(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

@@ -21,7 +21,7 @@ pub struct MPS;
 pub struct LSP;
 
 pub use algorithm::{
-    BunchBranchAndPriceAlgorithm, BunchCGPolicy, ColumnGenerationPolicy,
-    TaskColumnGenerationAlgorithm,
+    BareTaskPricingAlgorithm, BunchBranchAndPriceAlgorithm, BunchCGPolicy, ColumnGenerationPolicy,
+    ExplicitTaskPricingAlgorithm, TaskColumnGenerationAlgorithm, TaskPricingRunOutcome,
 };
 pub use iteration::{Iteration, IterationSnapshot};

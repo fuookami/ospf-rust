@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use ospf_rust_framework_bpp2d::application::service::ColumnGenerationLayerRequestBuilder;
 use ospf_rust_framework_bpp2d::application::{
     ColumnGenerationAlgorithm, ColumnGenerationApplicationService, ColumnGenerationConfig,
     ColumnGenerationFailureStage, ColumnGenerationFinalSolver, ColumnGenerationInput,
@@ -16,7 +17,6 @@ use ospf_rust_framework_bpp2d::application::{
     ColumnGenerationStandardExecutorConfig, CsvDatasetLoader, CsvDatasetSchema, CsvShapeType,
     TailSheetOptimizer, deduplicate_layers,
 };
-use ospf_rust_framework_bpp2d::application::service::ColumnGenerationLayerRequestBuilder;
 use ospf_rust_framework_bpp2d::domain::item::model::{
     ActualItem, Bpp2dDemandMode, ItemId, Layer, SheetType, SheetTypeId,
 };
@@ -50,7 +50,12 @@ fn meters(value: f64) -> Quantity<f64, Meter> {
 }
 
 fn sheet_type() -> SheetType<f64, Meter> {
-    SheetType::new(meters(10.0), meters(8.0), meters(100.0), SheetTypeId::new("S1"))
+    SheetType::new(
+        meters(10.0),
+        meters(8.0),
+        meters(100.0),
+        SheetTypeId::new("S1"),
+    )
 }
 
 fn item(id: &str, width: f64, height: f64) -> ActualItem<f64, Meter> {
@@ -67,15 +72,23 @@ fn layer(from: &str, amount: usize) -> Layer<f64, Meter> {
     let shape = PackingShape2::Rectangle(rectangle_shape2(meters(2.0), meters(2.0)).expect("rect"));
     let units = (0..amount)
         .map(|index| {
-            Placement2::new(shape.clone(), QuantityPoint2 {
-                x: meters(index as f64 * 2.0),
-                y: meters(0.0),
-            })
+            Placement2::new(
+                shape.clone(),
+                QuantityPoint2 {
+                    x: meters(index as f64 * 2.0),
+                    y: meters(0.0),
+                },
+            )
             .with_item_id("a")
         })
         .collect();
-    Layer::new(0, from, Some(sheet_type()), Sheet2Shape::new(meters(10.0), meters(8.0)))
-        .with_units(units)
+    Layer::new(
+        0,
+        from,
+        Some(sheet_type()),
+        Sheet2Shape::new(meters(10.0), meters(8.0)),
+    )
+    .with_units(units)
 }
 
 // ============================================================================
@@ -145,9 +158,8 @@ impl ColumnGenerationRmpSolver for FixedDualSolver {
         &self,
         state: &ospf_rust_framework_bpp2d::application::ColumnGenerationState<f64, Meter>,
         demand_entries: &[Bpp2dAssignmentDemandEntry],
-    ) -> ospf_rust_base::error::Ret<
-        ospf_rust_framework_bpp2d::application::ColumnGenerationLpResult,
-    > {
+    ) -> ospf_rust_base::error::Ret<ospf_rust_framework_bpp2d::application::ColumnGenerationLpResult>
+    {
         // 层分配需求项 → 层生成需求模式键：两者都按「模式 + 物品」索引。
         // Layer-assignment demand entry → layer-generation demand mode key: both index by mode plus item.
         let mut shadow_prices = BTreeMap::new();
@@ -160,16 +172,15 @@ impl ColumnGenerationRmpSolver for FixedDualSolver {
                 self.dual,
             );
         }
-        Ok(ospf_rust_framework_bpp2d::application::ColumnGenerationLpResult {
-            status: ospf_rust_framework_bpp2d::application::Bpp2dLpTerminalStatus::Optimal,
-            shadow_prices,
-            objective: Some(self.objective),
-            info: BTreeMap::from([(
-                "columns".to_string(),
-                state.columns.len().to_string(),
-            )]),
-            additional_shadow_prices: BTreeMap::new(),
-        })
+        Ok(
+            ospf_rust_framework_bpp2d::application::ColumnGenerationLpResult {
+                status: ospf_rust_framework_bpp2d::application::Bpp2dLpTerminalStatus::Optimal,
+                shadow_prices,
+                objective: Some(self.objective),
+                info: BTreeMap::from([("columns".to_string(), state.columns.len().to_string())]),
+                additional_shadow_prices: BTreeMap::new(),
+            },
+        )
     }
 }
 
@@ -444,7 +455,8 @@ fn trim_with_empty_demand_drops_all() {
 /// grouped-layer schema 正常解析 / The grouped-layer schema parses
 #[test]
 fn csv_grouped_layer_parses() {
-    let text = "item_id,width_meter,height_meter,amount,allow_rotate\na,2,2,5,true\nb,3,1,2,false\n";
+    let text =
+        "item_id,width_meter,height_meter,amount,allow_rotate\na,2,2,5,true\nb,3,1,2,false\n";
     let records = CsvDatasetLoader::new()
         .load_str(text, CsvDatasetSchema::GroupedLayer)
         .expect("parse");
@@ -567,7 +579,10 @@ fn csv_rejects_empty_dataset() {
     );
     assert!(
         CsvDatasetLoader::new()
-            .load_str("item_id,width_meter,amount\n", CsvDatasetSchema::GroupedLayer)
+            .load_str(
+                "item_id,width_meter,amount\n",
+                CsvDatasetSchema::GroupedLayer
+            )
             .is_err()
     );
 }
@@ -660,7 +675,10 @@ fn failure_stages_are_stable() {
         ColumnGenerationFailureStage::CandidateFilter.as_str(),
         "candidate_filter"
     );
-    assert_eq!(ColumnGenerationFailureStage::FinalMilp.as_str(), "final_milp");
+    assert_eq!(
+        ColumnGenerationFailureStage::FinalMilp.as_str(),
+        "final_milp"
+    );
     assert_eq!(
         ColumnGenerationFailureStage::SolutionAnalysis.as_str(),
         "solution_analysis"
@@ -691,7 +709,10 @@ fn lp_terminal_status_allows_pricing_only_when_optimal() {
         Bpp2dLpTerminalStatus::Unbounded,
         Bpp2dLpTerminalStatus::Other,
     ] {
-        assert!(!status.allows_pricing(), "{status:?} must not allow pricing");
+        assert!(
+            !status.allows_pricing(),
+            "{status:?} must not allow pricing"
+        );
         let error = require_pricing_ready(status).expect_err("must be rejected");
         assert!(
             error.to_string().contains("终态") || error.to_string().contains("terminal"),
@@ -703,9 +724,7 @@ fn lp_terminal_status_allows_pricing_only_when_optimal() {
 /// LP 结果默认终态为最优以兼容启发式注入 / The LP result defaults to optimal for heuristic injection
 #[test]
 fn lp_result_defaults_to_optimal() {
-    use ospf_rust_framework_bpp2d::application::{
-        Bpp2dLpTerminalStatus, ColumnGenerationLpResult,
-    };
+    use ospf_rust_framework_bpp2d::application::{Bpp2dLpTerminalStatus, ColumnGenerationLpResult};
 
     let result = ColumnGenerationLpResult::default();
     assert_eq!(result.status, Bpp2dLpTerminalStatus::Optimal);

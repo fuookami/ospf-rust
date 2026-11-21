@@ -1,9 +1,9 @@
+use super::*;
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::{Arc, Barrier, Mutex, mpsc};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
-use super::*;
 
 type Job = Box<dyn FnOnce() + Send>;
 type ChunkResult = Result<(usize, Vec<Vec<f64>>), Box<dyn Any + Send>>;
@@ -29,7 +29,9 @@ struct BuildPool {
 struct Release<'a>(&'a AtomicBool);
 
 impl Drop for Release<'_> {
-    fn drop(&mut self) { self.0.store(false, Ordering::Release); }
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl BuildPool {
@@ -38,21 +40,33 @@ impl BuildPool {
         let (sender, receiver) = mpsc::sync_channel::<Job>(workers);
         let receiver = Arc::new(Mutex::new(receiver));
         let counters = Arc::new(Counters::default());
-        let threads = (0..workers).map(|index| {
-            let receiver = receiver.clone();
-            let counters = counters.clone();
-            thread::Builder::new().name(format!("coverage-{index}")).spawn(move || {
-                loop {
-                    let job = receiver.lock().unwrap().recv();
-                    let Ok(job) = job else { break; };
-                    let active = counters.active.fetch_add(1, Ordering::SeqCst) + 1;
-                    counters.peak.fetch_max(active, Ordering::SeqCst);
-                    job();
-                    counters.active.fetch_sub(1, Ordering::SeqCst);
-                }
-            }).unwrap()
-        }).collect();
-        Self { sender: Some(sender), threads, busy: AtomicBool::new(false), counters }
+        let threads = (0..workers)
+            .map(|index| {
+                let receiver = receiver.clone();
+                let counters = counters.clone();
+                thread::Builder::new()
+                    .name(format!("coverage-{index}"))
+                    .spawn(move || {
+                        loop {
+                            let job = receiver.lock().unwrap().recv();
+                            let Ok(job) = job else {
+                                break;
+                            };
+                            let active = counters.active.fetch_add(1, Ordering::SeqCst) + 1;
+                            counters.peak.fetch_max(active, Ordering::SeqCst);
+                            job();
+                            counters.active.fetch_sub(1, Ordering::SeqCst);
+                        }
+                    })
+                    .unwrap()
+            })
+            .collect();
+        Self {
+            sender: Some(sender),
+            threads,
+            busy: AtomicBool::new(false),
+            counters,
+        }
     }
 
     fn projection(&self, master: &Arc<Csp2dMasterProblem>, fail: bool) -> CoverageProjection {
@@ -60,24 +74,38 @@ impl BuildPool {
         let workers = self.threads.len();
         let chunk = master.assignment.len().div_ceil(workers);
         let (sender, receiver) = mpsc::channel::<ChunkResult>();
-        let needs_area = master.demands.iter().any(|demand| demand.mode == DemandMode2::Area);
+        let needs_area = master
+            .demands
+            .iter()
+            .any(|demand| demand.mode == DemandMode2::Area);
         let mut tasks = 0;
         for start in (0..master.assignment.len()).step_by(chunk) {
             tasks += 1;
             let sender = sender.clone();
             let master = master.clone();
-            self.sender.as_ref().unwrap().send(Box::new(move || {
-                let result = catch_unwind(AssertUnwindSafe(|| {
-                    assert!(!fail || start != 0, "injected build failure");
-                    let end = (start + chunk).min(master.assignment.len());
-                    let plans: Vec<_> = master.assignment.plans[start..end].iter()
-                        .map(|plan| PlanCoverage::new(plan, needs_area)).collect();
-                    let rows = master.demands.iter().map(|demand| plans.iter()
-                        .map(|plan| plan.coefficient(demand)).collect()).collect();
-                    (start, rows)
-                }));
-                let _ = sender.send(result);
-            })).unwrap();
+            self.sender
+                .as_ref()
+                .unwrap()
+                .send(Box::new(move || {
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        assert!(!fail || start != 0, "injected build failure");
+                        let end = (start + chunk).min(master.assignment.len());
+                        let plans: Vec<_> = master.assignment.plans[start..end]
+                            .iter()
+                            .map(|plan| PlanCoverage::new(plan, needs_area))
+                            .collect();
+                        let rows = master
+                            .demands
+                            .iter()
+                            .map(|demand| {
+                                plans.iter().map(|plan| plan.coefficient(demand)).collect()
+                            })
+                            .collect();
+                        (start, rows)
+                    }));
+                    let _ = sender.send(result);
+                }))
+                .unwrap();
         }
         drop(sender);
         // 先排空全部结果再传播失败，避免提前释放构建配额。 / Drain all results before propagating failure so the build permit is not released early.
@@ -86,15 +114,24 @@ impl BuildPool {
         for _ in 0..tasks {
             match receiver.recv().unwrap() {
                 Ok(chunk) => chunks.push(chunk),
-                Err(payload) => { failure.get_or_insert(payload); },
+                Err(payload) => {
+                    failure.get_or_insert(payload);
+                }
             }
         }
-        if let Some(payload) = failure { resume_unwind(payload); }
+        if let Some(payload) = failure {
+            resume_unwind(payload);
+        }
         chunks.sort_by_key(|(start, _)| *start);
-        let mut rows: Vec<Vec<f64>> = master.demands.iter()
-            .map(|_| Vec::with_capacity(master.assignment.len())).collect();
+        let mut rows: Vec<Vec<f64>> = master
+            .demands
+            .iter()
+            .map(|_| Vec::with_capacity(master.assignment.len()))
+            .collect();
         for (_, chunk) in chunks {
-            for (row, values) in rows.iter_mut().zip(chunk) { row.extend(values); }
+            for (row, values) in rows.iter_mut().zip(chunk) {
+                row.extend(values);
+            }
         }
         CoverageProjection { rows }
     }
@@ -105,7 +142,11 @@ impl BuildPool {
             return serial(master);
         }
         // 不排队等待配额；同一进程的其他求解立即走原串行入口。 / Do not queue for a permit; other solves in the process immediately use the original serial entry.
-        if self.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             self.counters.busy.fetch_add(1, Ordering::Relaxed);
             return serial(master);
         }
@@ -118,12 +159,17 @@ impl BuildPool {
 impl Drop for BuildPool {
     fn drop(&mut self) {
         self.sender.take();
-        for thread in self.threads.drain(..) { thread.join().unwrap(); }
+        for thread in self.threads.drain(..) {
+            thread.join().unwrap();
+        }
     }
 }
 
 fn serial(master: &Csp2dMasterProblem) -> Vec<f64> {
-    Csp2dHeuristicMasterSolver::new().solve_master(master).unwrap().usage
+    Csp2dHeuristicMasterSolver::new()
+        .solve_master(master)
+        .unwrap()
+        .usage
 }
 
 fn master(count: usize) -> Arc<Csp2dMasterProblem> {
@@ -150,7 +196,9 @@ fn shared_budget_is_bounded_with_serial_small_and_busy_fallback() {
             for _ in 0..4 {
                 scope.spawn(|| {
                     barrier.wait();
-                    for _ in 0..2 { assert_eq!(pool.solve(&large), expected); }
+                    for _ in 0..2 {
+                        assert_eq!(pool.solve(&large), expected);
+                    }
                 });
             }
         });
@@ -185,18 +233,24 @@ fn chunked_projection_preserves_uneven_and_mutated_inputs() {
         mutable.assignment.plans.reverse();
         mutable.assignment.usage_upper_bounds[0] = 0;
         mutable.demands.push(Csp2dMasterDemand::new(
-            product_id2("missing"), DemandValue2::Amount(2),
+            product_id2("missing"),
+            DemandValue2::Amount(2),
         ));
         for variant in 0..3 {
             let mutable = Arc::get_mut(&mut master).unwrap();
             match variant {
-                1 => mutable.demands.retain(|demand| demand.mode == DemandMode2::Amount),
+                1 => mutable
+                    .demands
+                    .retain(|demand| demand.mode == DemandMode2::Amount),
                 2 => mutable.demands.clear(),
-                _ => {},
+                _ => {}
             }
             pool.busy.store(true, Ordering::Release);
             let projection = pool.projection(&master, false);
-            assert_eq!(projection.rows, master.assignment.coverage_projection(&master.demands).rows);
+            assert_eq!(
+                projection.rows,
+                master.assignment.coverage_projection(&master.demands).rows
+            );
             assert!(!pool.busy.load(Ordering::Acquire));
             assert_eq!(pool.solve(&master), serial(&master));
         }
@@ -207,8 +261,16 @@ fn chunked_projection_preserves_uneven_and_mutated_inputs() {
 fn report(label: &str, mut values: Vec<f64>, elapsed: f64) {
     values.sort_by(f64::total_cmp);
     let percentile = |percent: usize| values[(values.len() * percent).div_ceil(100) - 1];
-    println!("POOL_RESULT {label} n={} p50_ms={:.6} p95_ms={:.6} p99_ms={:.6} min_ms={:.6} max_ms={:.6} wall_s={elapsed:.6} requests_s={:.6}",
-        values.len(), percentile(50), percentile(95), percentile(99), values[0], values[values.len() - 1], values.len() as f64 / elapsed);
+    println!(
+        "POOL_RESULT {label} n={} p50_ms={:.6} p95_ms={:.6} p99_ms={:.6} min_ms={:.6} max_ms={:.6} wall_s={elapsed:.6} requests_s={:.6}",
+        values.len(),
+        percentile(50),
+        percentile(95),
+        percentile(99),
+        values[0],
+        values[values.len() - 1],
+        values.len() as f64 / elapsed
+    );
     println!("POOL_LATENCIES {label} sorted_ms={values:?}");
 }
 
@@ -231,29 +293,52 @@ fn memory(label: &str) {
     }
     #[link(name = "psapi")]
     unsafe extern "system" {
-        fn GetProcessMemoryInfo(process: *mut std::ffi::c_void, info: *mut Memory, size: u32) -> i32;
+        fn GetProcessMemoryInfo(
+            process: *mut std::ffi::c_void,
+            info: *mut Memory,
+            size: u32,
+        ) -> i32;
     }
     let mut info = Memory::default();
     info.size = std::mem::size_of::<Memory>() as u32;
     // Windows 当前进程伪句柄；结构布局对应 PROCESS_MEMORY_COUNTERS_EX。 / Windows current-process pseudo-handle; layout matches PROCESS_MEMORY_COUNTERS_EX.
-    assert_ne!(unsafe { GetProcessMemoryInfo(-1isize as *mut _, &mut info, std::mem::size_of::<Memory>() as u32) }, 0);
-    println!("POOL_MEMORY {label} working_set={} peak_working_set={} private_bytes={} peak_commit={}",
-        info.working_set, info.peak_working_set, info.private, info.peak_pagefile);
+    assert_ne!(
+        unsafe {
+            GetProcessMemoryInfo(
+                -1isize as *mut _,
+                &mut info,
+                std::mem::size_of::<Memory>() as u32,
+            )
+        },
+        0
+    );
+    println!(
+        "POOL_MEMORY {label} working_set={} peak_working_set={} private_bytes={} peak_commit={}",
+        info.working_set, info.peak_working_set, info.private, info.peak_pagefile
+    );
 }
 
 #[cfg(not(windows))]
-fn memory(label: &str) { println!("POOL_MEMORY {label} unavailable=true"); }
+fn memory(label: &str) {
+    println!("POOL_MEMORY {label} unavailable=true");
+}
 
 #[test]
 #[ignore = "新进程手动release共享线程配额验证 / Manual release shared-worker budget validation in fresh processes"]
 fn performance_shared_worker_budget() {
     let _budget = VALIDATION_LOCK.lock().unwrap();
-    let workers: usize = std::env::var("OSPF_BUILD_WORKERS").unwrap().parse().unwrap();
+    let workers: usize = std::env::var("OSPF_BUILD_WORKERS")
+        .unwrap()
+        .parse()
+        .unwrap();
     assert!(matches!(workers, 0 | 2 | 4));
     memory(&format!("workers={workers} stage=startup"));
     let start = Instant::now();
     let pool = (workers > 0).then(|| BuildPool::new(workers));
-    println!("POOL_INIT workers={workers} elapsed_us={:.3}", start.elapsed().as_secs_f64() * 1e6);
+    println!(
+        "POOL_INIT workers={workers} elapsed_us={:.3}",
+        start.elapsed().as_secs_f64() * 1e6
+    );
     memory(&format!("workers={workers} stage=pool_ready"));
     let solve = |master: &Arc<Csp2dMasterProblem>| match &pool {
         Some(pool) => pool.solve(master),
@@ -264,26 +349,40 @@ fn performance_shared_worker_budget() {
         let expected = serial(&master);
         let start = Instant::now();
         assert_eq!(solve(&master), expected);
-        println!("POOL_FIRST workers={workers} plans={count} elapsed_ms={:.6}", start.elapsed().as_secs_f64() * 1000.0);
+        println!(
+            "POOL_FIRST workers={workers} plans={count} elapsed_ms={:.6}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
         for outer in [1, 4] {
             let barrier = Barrier::new(outer);
             let start = Instant::now();
             let latencies: Vec<_> = thread::scope(|scope| {
-                let handles: Vec<_> = (0..outer).map(|_| scope.spawn(|| {
-                    let mut latencies = Vec::with_capacity(200 / outer);
-                    barrier.wait();
-                    for _ in 0..200 / outer {
-                        let start = Instant::now();
-                        let actual = solve(black_box(&master));
-                        let elapsed = start.elapsed().as_secs_f64() * 1000.0;
-                        assert_eq!(actual, expected);
-                        latencies.push(elapsed);
-                    }
-                    latencies
-                })).collect();
-                handles.into_iter().flat_map(|handle| handle.join().unwrap()).collect()
+                let handles: Vec<_> = (0..outer)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            let mut latencies = Vec::with_capacity(200 / outer);
+                            barrier.wait();
+                            for _ in 0..200 / outer {
+                                let start = Instant::now();
+                                let actual = solve(black_box(&master));
+                                let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+                                assert_eq!(actual, expected);
+                                latencies.push(elapsed);
+                            }
+                            latencies
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .flat_map(|handle| handle.join().unwrap())
+                    .collect()
             });
-            report(&format!("workers={workers} plans={count} outer={outer}"), latencies, start.elapsed().as_secs_f64());
+            report(
+                &format!("workers={workers} plans={count} outer={outer}"),
+                latencies,
+                start.elapsed().as_secs_f64(),
+            );
             memory(&format!("workers={workers} plans={count} outer={outer}"));
         }
     }
@@ -295,17 +394,21 @@ fn performance_shared_worker_budget() {
     let stop = AtomicBool::new(false);
     let barrier = Barrier::new(4);
     let (foreground, background, elapsed) = thread::scope(|scope| {
-        let handles: Vec<_> = (0..3).map(|_| scope.spawn(|| {
-            let mut latencies = Vec::new();
-            barrier.wait();
-            while !stop.load(Ordering::Acquire) {
-                let start = Instant::now();
-                let actual = solve(&large);
-                latencies.push(start.elapsed().as_secs_f64() * 1000.0);
-                assert_eq!(actual, expected_large);
-            }
-            latencies
-        })).collect();
+        let handles: Vec<_> = (0..3)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut latencies = Vec::new();
+                    barrier.wait();
+                    while !stop.load(Ordering::Acquire) {
+                        let start = Instant::now();
+                        let actual = solve(&large);
+                        latencies.push(start.elapsed().as_secs_f64() * 1000.0);
+                        assert_eq!(actual, expected_large);
+                    }
+                    latencies
+                })
+            })
+            .collect();
         barrier.wait();
         let start = Instant::now();
         let mut foreground = Vec::with_capacity(200);
@@ -316,16 +419,31 @@ fn performance_shared_worker_budget() {
             assert_eq!(actual, expected_small);
         }
         stop.store(true, Ordering::Release);
-        let background: Vec<_> = handles.into_iter().flat_map(|handle| handle.join().unwrap()).collect();
+        let background: Vec<_> = handles
+            .into_iter()
+            .flat_map(|handle| handle.join().unwrap())
+            .collect();
         (foreground, background, start.elapsed().as_secs_f64())
     });
-    report(&format!("workers={workers} foreground=small32 background_callers=3"), foreground, elapsed);
-    report(&format!("workers={workers} background=large1024 foreground_callers=1"), background, elapsed);
+    report(
+        &format!("workers={workers} foreground=small32 background_callers=3"),
+        foreground,
+        elapsed,
+    );
+    report(
+        &format!("workers={workers} background=large1024 foreground_callers=1"),
+        background,
+        elapsed,
+    );
     memory(&format!("workers={workers} mixed=true"));
     if let Some(pool) = &pool {
-        println!("POOL_COUNTERS workers={workers} peak_active={} parallel={} busy_fallback={} small_fallback={}",
-            pool.counters.peak.load(Ordering::SeqCst), pool.counters.parallel.load(Ordering::Relaxed),
-            pool.counters.busy.load(Ordering::Relaxed), pool.counters.small.load(Ordering::Relaxed));
+        println!(
+            "POOL_COUNTERS workers={workers} peak_active={} parallel={} busy_fallback={} small_fallback={}",
+            pool.counters.peak.load(Ordering::SeqCst),
+            pool.counters.parallel.load(Ordering::Relaxed),
+            pool.counters.busy.load(Ordering::Relaxed),
+            pool.counters.small.load(Ordering::Relaxed)
+        );
         assert!(pool.counters.peak.load(Ordering::SeqCst) <= workers);
     }
 }

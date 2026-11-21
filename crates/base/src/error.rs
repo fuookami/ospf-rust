@@ -2,6 +2,7 @@
 //! Error handling module.
 
 use paste::paste;
+use std::any::Any;
 use std::fmt::{Debug, Display, Formatter};
 use strum::{Display, EnumString};
 
@@ -303,6 +304,14 @@ pub trait Error: Display + Debug {
     /// 返回错误消息。
     /// Returns the error message.
     fn msg(&self) -> String;
+    /// 返回可选的动态错误视图 / Return an optional dynamic error view
+    ///
+    /// 旧错误类型默认返回 `None`；需要按类型读取稳定诊断字段的类型覆盖该方法。
+    /// Legacy error types return `None` by default; types with stable diagnostic
+    /// fields override this method.
+    fn as_any(&self) -> Option<&(dyn Any + Send + Sync)> {
+        None
+    }
 }
 
 /// 带附加参数的错误trait。
@@ -638,6 +647,7 @@ macro_rules! error_type {
                 &self.position
             }
         }
+
     };
 }
 
@@ -705,6 +715,10 @@ macro_rules! error_enum {
                 match self {
                     $(Self::$variant(err) => err.msg(),)*
                 }
+            }
+
+            fn as_any(&self) -> Option<&(dyn ::std::any::Any + Send + Sync)> {
+                Some(self)
             }
         }
     };

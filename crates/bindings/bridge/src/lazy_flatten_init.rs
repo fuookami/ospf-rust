@@ -107,14 +107,19 @@ pub struct LazyInitReport {
 
 /// 造一个探针列表。 / Build one probe list.
 fn probe_list(label: u64) -> Arc<ProbeList> {
-    Arc::new(ProbeList { label: label as usize, tokens: Vec::new() })
+    Arc::new(ProbeList {
+        label: label as usize,
+        tokens: Vec::new(),
+    })
 }
 
 /// 走一遍惰性上下文。非法输入是**错误**。 / Walk the lazy context.
 pub fn verify_lazy_flatten_init(request: &LazyInitRequest) -> Result<LazyInitReport> {
     if request.first.unwrap_or(1) > 1024 || request.second.unwrap_or(2) > 1024 {
-        return Err(BridgeError::new("InvalidInput",
-            "lazy flatten context failed validation: labels must be at most 1024"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "lazy flatten context failed validation: labels must be at most 1024",
+        ));
     }
     let context = LazyLinearFlattenContext::<f64, ProbeList>::new();
     let reference_is_none = context.token_list_ref().is_none();
@@ -127,8 +132,11 @@ pub fn verify_lazy_flatten_init(request: &LazyInitRequest) -> Result<LazyInitRep
     }
     let initialized = context.is_initialized();
     let label = context.token_list_ref().map(|list| list.label as u64);
-    let cache_counts = vec![context.monomial_cache().len() as u64,
-        context.polynomial_cache().len() as u64, context.symbol_cache().len() as u64];
+    let cache_counts = vec![
+        context.monomial_cache().len() as u64,
+        context.polynomial_cache().len() as u64,
+        context.symbol_cache().len() as u64,
+    ];
     // 未初始化时读 `token_list()` 会 panic；用 `catch_unwind` 观测，不把 panic 传给调用方。
     // Reading `token_list()` while uninitialized panics; observe it with `catch_unwind` instead of propagating.
     let (panicked, panic_message) = if initialized {
@@ -140,24 +148,36 @@ pub fn verify_lazy_flatten_init(request: &LazyInitRequest) -> Result<LazyInitRep
         match outcome {
             Ok(()) => (false, None),
             Err(payload) => {
-                let message = payload.downcast_ref::<String>().cloned()
-                    .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+                let message = payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| {
+                        payload
+                            .downcast_ref::<&str>()
+                            .map(|text| (*text).to_owned())
+                    })
                     .unwrap_or_else(|| "panic".to_owned());
                 (true, Some(message.chars().take(120).collect::<String>()))
             }
         }
     };
     let findings = canonical_findings();
-    Ok(LazyInitReport { panicked, panic_message, initialized, label,
-        reference_is_none: reference_is_none && label_before.is_none(), cache_counts,
+    Ok(LazyInitReport {
+        panicked,
+        panic_message,
+        initialized,
+        label,
+        reference_is_none: reference_is_none && label_before.is_none(),
+        cache_counts,
         init_is_first_wins: findings.init_is_first_wins,
         new_and_default_are_uninitialized: findings.new_and_default_are_uninitialized,
         token_list_panics_before_init: findings.token_list_panics_before_init,
         the_three_contexts_share_it: findings.the_three_contexts_share_it,
-        only_the_linear_context_can_read_the_list_back:
-            findings.only_the_linear_context_can_read_the_list_back,
+        only_the_linear_context_can_read_the_list_back: findings
+            .only_the_linear_context_can_read_the_list_back,
         the_flag_agrees_with_the_reference: findings.the_flag_agrees_with_the_reference,
-        the_caches_start_empty: findings.the_caches_start_empty })
+        the_caches_start_empty: findings.the_caches_start_empty,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -182,10 +202,10 @@ fn canonical_findings() -> Findings {
         context.token_list_ref().map(|list| list.label) == Some(7) && context.is_initialized()
     };
     // 2) `new()` 与 `Default` 都未初始化。 / Both `new()` and `Default` start uninitialized.
-    let new_and_default_are_uninitialized =
-        !LazyLinearFlattenContext::<f64, ProbeList>::new().is_initialized()
-            && !LazyLinearFlattenContext::<f64, ProbeList>::default().is_initialized();
-    // 3) 未初始化读 `token_list()` 会 panic，消息点名 init。 
+    let new_and_default_are_uninitialized = !LazyLinearFlattenContext::<f64, ProbeList>::new()
+        .is_initialized()
+        && !LazyLinearFlattenContext::<f64, ProbeList>::default().is_initialized();
+    // 3) 未初始化读 `token_list()` 会 panic，消息点名 init。
     // 3) Reading before init panics, and the message names init.
     let token_list_panics_before_init = {
         let context = LazyLinearFlattenContext::<f64, ProbeList>::new();
@@ -194,8 +214,14 @@ fn canonical_findings() -> Findings {
         }));
         match outcome {
             Err(payload) => {
-                let message = payload.downcast_ref::<String>().cloned()
-                    .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+                let message = payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| {
+                        payload
+                            .downcast_ref::<&str>()
+                            .map(|text| (*text).to_owned())
+                    })
                     .unwrap_or_default();
                 message.contains("not initialized") && message.contains("init()")
             }
@@ -207,54 +233,66 @@ fn canonical_findings() -> Findings {
         let linear = LazyLinearFlattenContext::<f64, ProbeList>::new();
         let quadratic = LazyQuadraticFlattenContext::<f64, ProbeList>::new();
         let canonical = LazyCanonicalFlattenContext::<f64, ProbeList>::new();
-        let before = !linear.is_initialized() && !quadratic.is_initialized()
-            && !canonical.is_initialized();
+        let before =
+            !linear.is_initialized() && !quadratic.is_initialized() && !canonical.is_initialized();
         linear.init(probe_list(1));
         quadratic.init(probe_list(1));
         canonical.init(probe_list(1));
-        let after = linear.is_initialized() && quadratic.is_initialized()
-            && canonical.is_initialized();
+        let after =
+            linear.is_initialized() && quadratic.is_initialized() && canonical.is_initialized();
         // 二次 `init` 之后仍然只是"已初始化"。 / A second `init` still just means "initialized".
         quadratic.init(probe_list(2));
         canonical.init(probe_list(2));
         before && after && quadratic.is_initialized() && canonical.is_initialized()
     };
-    // 5) 只有 linear 暴露 `token_list_ref()`；另两个只能走会 panic 的 `token_list()`。 
+    // 5) 只有 linear 暴露 `token_list_ref()`；另两个只能走会 panic 的 `token_list()`。
     // 5) Only the linear context exposes `token_list_ref()`; the others must use the panicking accessor.
     let only_the_linear_context_can_read_the_list_back = {
         let uninitialized = LazyQuadraticFlattenContext::<f64, ProbeList>::new();
         let canonical = LazyCanonicalFlattenContext::<f64, ProbeList>::new();
         let quadratic_panics = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = uninitialized.token_list();
-        })).is_err();
+        }))
+        .is_err();
         let canonical_panics = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = canonical.token_list();
-        })).is_err();
+        }))
+        .is_err();
         let initialized = LazyQuadraticFlattenContext::<f64, ProbeList>::new();
         initialized.init(probe_list(3));
         !LazyLinearFlattenContext::<f64, ProbeList>::new().is_initialized()
-            && quadratic_panics && canonical_panics && initialized.is_initialized()
+            && quadratic_panics
+            && canonical_panics
+            && initialized.is_initialized()
     };
-    // 6) `is_initialized()` 与 `token_list_ref().is_some()` 一致。 
+    // 6) `is_initialized()` 与 `token_list_ref().is_some()` 一致。
     // 6) `is_initialized()` agrees with `token_list_ref().is_some()`.
     let the_flag_agrees_with_the_reference = {
         let fresh = LazyLinearFlattenContext::<f64, ProbeList>::new();
         let before = fresh.is_initialized() == fresh.token_list_ref().is_some();
         fresh.init(probe_list(4));
-        before && fresh.is_initialized() == fresh.token_list_ref().is_some()
+        before
+            && fresh.is_initialized() == fresh.token_list_ref().is_some()
             && fresh.token_list_ref().is_some()
     };
     // 7) 三类缓存首查为空。 / All three caches start empty.
     let the_caches_start_empty = {
         let context = LazyLinearFlattenContext::<f64, ProbeList>::new();
         let empty = context.monomial_cache().is_empty()
-            && context.polynomial_cache().is_empty() && context.symbol_cache().is_empty();
+            && context.polynomial_cache().is_empty()
+            && context.symbol_cache().is_empty();
         context.init(probe_list(5));
         empty && context.monomial_cache().is_empty() && context.symbol_cache().is_empty()
     };
-    Findings { init_is_first_wins, new_and_default_are_uninitialized, token_list_panics_before_init,
-        the_three_contexts_share_it, only_the_linear_context_can_read_the_list_back,
-        the_flag_agrees_with_the_reference, the_caches_start_empty }
+    Findings {
+        init_is_first_wins,
+        new_and_default_are_uninitialized,
+        token_list_panics_before_init,
+        the_three_contexts_share_it,
+        only_the_linear_context_can_read_the_list_back,
+        the_flag_agrees_with_the_reference,
+        the_caches_start_empty,
+    }
 }
 
 #[cfg(test)]
@@ -263,8 +301,12 @@ mod tests {
 
     #[test]
     fn initializing_twice_keeps_the_first_list() {
-        let report = verify_lazy_flatten_init(&LazyInitRequest { first: Some(11),
-            second: Some(22), initialize: true }).unwrap();
+        let report = verify_lazy_flatten_init(&LazyInitRequest {
+            first: Some(11),
+            second: Some(22),
+            initialize: true,
+        })
+        .unwrap();
         assert!(report.initialized);
         assert_eq!(report.label, Some(11));
         assert!(!report.panicked);
@@ -281,8 +323,12 @@ mod tests {
 
     #[test]
     fn reading_before_init_panics_with_the_expected_message() {
-        let report = verify_lazy_flatten_init(&LazyInitRequest { first: None, second: None,
-            initialize: false }).unwrap();
+        let report = verify_lazy_flatten_init(&LazyInitRequest {
+            first: None,
+            second: None,
+            initialize: false,
+        })
+        .unwrap();
         assert!(report.panicked);
         let message = report.panic_message.as_deref().unwrap_or_default();
         assert!(message.contains("not initialized"), "{message}");
@@ -294,8 +340,12 @@ mod tests {
 
     #[test]
     fn initializing_without_a_second_call_also_works() {
-        let report = verify_lazy_flatten_init(&LazyInitRequest { first: Some(5), second: None,
-            initialize: true }).unwrap();
+        let report = verify_lazy_flatten_init(&LazyInitRequest {
+            first: Some(5),
+            second: None,
+            initialize: true,
+        })
+        .unwrap();
         assert!(report.initialized);
         assert_eq!(report.label, Some(5));
         assert!(!report.panicked);
@@ -303,26 +353,42 @@ mod tests {
 
     #[test]
     fn a_second_init_without_the_first_only_wins_once() {
-        // 未调 `init` 但给了 `second`：它会成为唯一的一次初始化。 
+        // 未调 `init` 但给了 `second`：它会成为唯一的一次初始化。
         // No `init` call requested but `second` is given: it becomes the single initialization.
-        let report = verify_lazy_flatten_init(&LazyInitRequest { first: Some(1), second: Some(9),
-            initialize: false }).unwrap();
+        let report = verify_lazy_flatten_init(&LazyInitRequest {
+            first: Some(1),
+            second: Some(9),
+            initialize: false,
+        })
+        .unwrap();
         assert!(report.initialized);
         assert_eq!(report.label, Some(9));
     }
 
     #[test]
     fn bad_input_is_refused() {
-        let too_large = LazyInitRequest { first: Some(1025), second: None, initialize: true };
-        assert!(verify_lazy_flatten_init(&too_large).unwrap_err().message
-            .contains("at most 1024"));
+        let too_large = LazyInitRequest {
+            first: Some(1025),
+            second: None,
+            initialize: true,
+        };
+        assert!(
+            verify_lazy_flatten_init(&too_large)
+                .unwrap_err()
+                .message
+                .contains("at most 1024")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
     #[test]
     fn the_report_wire_is_camel_case_and_rejects_unknown_fields() {
-        let report = verify_lazy_flatten_init(&LazyInitRequest { first: Some(1), second: None,
-            initialize: true }).unwrap();
+        let report = verify_lazy_flatten_init(&LazyInitRequest {
+            first: Some(1),
+            second: None,
+            initialize: true,
+        })
+        .unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"panicMessage\""), "{json}");
         assert!(json.contains("\"cacheCounts\""), "{json}");

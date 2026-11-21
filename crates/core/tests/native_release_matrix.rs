@@ -217,8 +217,14 @@ fn assert_limit_report(
         // 无有限 bound 时不能伪造 gap；否则最大化 bound 必须支配 incumbent。
         // Without a finite bound, no gap may be fabricated; otherwise a maximization bound must dominate the incumbent.
         if let Some(best_bound) = report.statistics.best_bound_value {
-            let absolute_gap = report.statistics.absolute_gap.expect("incumbent MIP absolute gap");
-            let relative_gap = report.statistics.relative_gap.expect("incumbent MIP relative gap");
+            let absolute_gap = report
+                .statistics
+                .absolute_gap
+                .expect("incumbent MIP absolute gap");
+            let relative_gap = report
+                .statistics
+                .relative_gap
+                .expect("incumbent MIP relative gap");
             assert!(best_bound.is_finite());
             assert!(absolute_gap.is_finite());
             assert!(relative_gap.is_finite());
@@ -280,15 +286,17 @@ fn assert_unbounded_report(report: &SolveReport<f64>) {
 mod gurobi {
     use super::*;
     use ospf_rust_core::error::CoreError;
-    use ospf_rust_core_plugin_gurobi::grb;
-    use ospf_rust_core_plugin_gurobi::GurobiSolver;
-    use ospf_rust_core::solver::{ProgressValue, SolveProgressReporter, SolveProgressSnapshot, SolveStage};
-    use ospf_rust_core_plugin_gurobi::{
-        GurobiConfig, GurobiEnvCallback, GurobiNativeCallback, GurobiNativeControl, GurobiNativeObserver,
-        GurobiNativeWhere, GurobiTelemetryCallback,
+    use ospf_rust_core::solver::{
+        ProgressValue, SolveProgressReporter, SolveProgressSnapshot, SolveStage,
     };
-    use std::sync::{Arc, Mutex};
+    use ospf_rust_core_plugin_gurobi::GurobiSolver;
+    use ospf_rust_core_plugin_gurobi::grb;
+    use ospf_rust_core_plugin_gurobi::{
+        GurobiConfig, GurobiEnvCallback, GurobiNativeCallback, GurobiNativeControl,
+        GurobiNativeObserver, GurobiNativeWhere, GurobiTelemetryCallback,
+    };
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
     fn config_without_root_shortcuts() -> GurobiConfig {
         let callback: GurobiEnvCallback = Arc::new(|env| {
@@ -391,13 +399,24 @@ mod gurobi {
         });
         let options = SolveOptions::new().with_progress_reporter(Some(&reporter));
         let report = solver
-            .solve_linear_report_with_options(&build_unbounded_model("gurobi_release_unbounded"), &options)
+            .solve_linear_report_with_options(
+                &build_unbounded_model("gurobi_release_unbounded"),
+                &options,
+            )
             .expect("Gurobi unbounded report");
         assert_unbounded_report(&report);
-        assert!(report.statistics.best_bound_value.is_none_or(|bound| bound.abs() < grb::INFINITY));
+        assert!(
+            report
+                .statistics
+                .best_bound_value
+                .is_none_or(|bound| bound.abs() < grb::INFINITY)
+        );
         let events = events.lock().unwrap();
         assert!(events.last().unwrap().terminal);
-        assert_eq!(events.last().unwrap().best_bound, report.statistics.best_bound_value);
+        assert_eq!(
+            events.last().unwrap().best_bound,
+            report.statistics.best_bound_value
+        );
     }
 
     #[test]
@@ -450,7 +469,9 @@ mod gurobi {
     #[test]
     #[ignore = "requires matching Gurobi native library and license"]
     fn intermediate_progress_coexists_with_native_telemetry() {
-        use ospf_rust_core::intermediate::{BasicQuadraticTetradModel, QuadraticTetradModel, SparseMatrix};
+        use ospf_rust_core::intermediate::{
+            BasicQuadraticTetradModel, QuadraticTetradModel, SparseMatrix,
+        };
         use ospf_rust_core::model::{ConstraintRelation, mechanism::QuadraticInequality};
         use ospf_rust_core::solver::QuadraticSolver;
         use ospf_rust_core::symbol::flatten::{Quadratic, QuadraticMonomial};
@@ -468,12 +489,19 @@ mod gurobi {
                 recorded_hits.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             });
-            let solver = GurobiSolver::with_config(config_without_root_shortcuts()
-                .with_telemetry_min_interval(1e-9).with_telemetry_callback(Some(telemetry)));
-            let options = SolveOptions::new().with_solution_amount(pool_size).with_progress_reporter(Some(&reporter));
+            let solver = GurobiSolver::with_config(
+                config_without_root_shortcuts()
+                    .with_telemetry_min_interval(1e-9)
+                    .with_telemetry_callback(Some(telemetry)),
+            );
+            let options = SolveOptions::new()
+                .with_solution_amount(pool_size)
+                .with_progress_reporter(Some(&reporter));
             let linear = build_mip_model("gurobi_progress", false);
             let report = if quadratic {
-                let mut model = QuadraticTetradModel::from_basic(BasicQuadraticTetradModel::from_linear(linear.basic));
+                let mut model = QuadraticTetradModel::from_basic(
+                    BasicQuadraticTetradModel::from_linear(linear.basic),
+                );
                 model.set_objective(linear.c, SparseMatrix::new(), linear.objective_category);
                 model.add_quadratic_constraint_with_metadata(
                     QuadraticInequality::new(
@@ -481,28 +509,55 @@ mod gurobi {
                         ConstraintRelation::LessEqual,
                         1.0,
                     ),
-                    "binary-square".to_owned(), None, false, 0, None, None,
+                    "binary-square".to_owned(),
+                    None,
+                    false,
+                    0,
+                    None,
+                    None,
                 );
                 solver.solve_quadratic_report_with_options(&model, &options)
             } else {
                 solver.solve_linear_report_with_options(&linear, &options)
-            }.expect("Gurobi progress solve");
+            }
+            .expect("Gurobi progress solve");
             report.validate().unwrap();
             assert!(telemetry_hits.load(Ordering::SeqCst) > 0);
             let events = events.lock().unwrap();
-            assert_eq!(events.first().unwrap().stage_progress, ProgressValue::Known(0.0));
+            assert_eq!(
+                events.first().unwrap().stage_progress,
+                ProgressValue::Known(0.0)
+            );
             assert!(events.last().unwrap().terminal);
-            assert!(events.windows(2).all(|pair| pair[0].elapsed <= pair[1].elapsed));
-            let intermediate: Vec<_> = events.iter().filter(|event| {
-                !event.terminal && event.stage_progress == ProgressValue::Indeterminate
-            }).collect();
-            assert!(!intermediate.is_empty(), "missing intermediate progress: {events:?}");
+            assert!(
+                events
+                    .windows(2)
+                    .all(|pair| pair[0].elapsed <= pair[1].elapsed)
+            );
+            let intermediate: Vec<_> = events
+                .iter()
+                .filter(|event| {
+                    !event.terminal && event.stage_progress == ProgressValue::Indeterminate
+                })
+                .collect();
+            assert!(
+                !intermediate.is_empty(),
+                "missing intermediate progress: {events:?}"
+            );
             for event in intermediate {
                 assert_eq!(event.attempt_id, "Gurobi");
                 assert_eq!(event.stage, SolveStage::Solving);
                 assert_eq!(event.overall_progress, ProgressValue::Indeterminate);
-                assert!(event.objective_value.is_none_or(|value| value.is_finite() && value.abs() < grb::INFINITY));
-                assert!(event.best_bound.is_none_or(|value| value.is_finite() && value.abs() < grb::INFINITY));
+                assert!(
+                    event
+                        .objective_value
+                        .is_none_or(|value| value.is_finite() && value.abs() < grb::INFINITY)
+                );
+                assert!(
+                    event
+                        .best_bound
+                        .is_none_or(|value| value.is_finite() && value.abs() < grb::INFINITY)
+                );
                 match (event.objective_value, event.best_bound, event.relative_gap) {
                     (Some(objective), Some(bound), Some(gap)) => {
                         let expected = (objective - bound).abs() / objective.abs().max(1.0);
@@ -521,16 +576,26 @@ mod gurobi {
         for panic_in_reporter in [false, true] {
             let reporter: SolveProgressReporter = Arc::new(move |event| {
                 if event.stage_progress == ProgressValue::Indeterminate {
-                    if panic_in_reporter { panic!("progress panic"); }
+                    if panic_in_reporter {
+                        panic!("progress panic");
+                    }
                     return Err(CoreError::callback_error("progress failure"));
                 }
                 Ok(())
             });
             let solver = GurobiSolver::with_config(config_without_root_shortcuts());
             let options = SolveOptions::new().with_progress_reporter(Some(&reporter));
-            let error = solver.solve_linear_report_with_options(&build_mip_model("gurobi_progress_failure", false), &options)
+            let error = solver
+                .solve_linear_report_with_options(
+                    &build_mip_model("gurobi_progress_failure", false),
+                    &options,
+                )
                 .expect_err("intermediate callback must fail the solve");
-            assert!(error.to_string().contains(if panic_in_reporter { "progress callback panicked" } else { "progress failure" }));
+            assert!(error.to_string().contains(if panic_in_reporter {
+                "progress callback panicked"
+            } else {
+                "progress failure"
+            }));
         }
     }
 
@@ -546,8 +611,14 @@ mod gurobi {
             Ok(())
         });
         let solver = GurobiSolver::with_config(config_without_root_shortcuts());
-        let options = SolveOptions::new().with_cancellation_handle(Some(&handle)).with_progress_reporter(Some(&reporter));
-        let report = solver.solve_linear_report_with_options(&build_mip_model("gurobi_progress_cancel", false), &options)
+        let options = SolveOptions::new()
+            .with_cancellation_handle(Some(&handle))
+            .with_progress_reporter(Some(&reporter));
+        let report = solver
+            .solve_linear_report_with_options(
+                &build_mip_model("gurobi_progress_cancel", false),
+                &options,
+            )
             .expect("progress cancellation report");
         assert_cancelled_report(&report);
     }
@@ -565,16 +636,27 @@ mod gurobi {
         let captured = observed.clone();
         let callback: GurobiNativeCallback = Arc::new(move |where_ctx| {
             if let grb::callback::Where::MIPSol(context) = where_ctx {
-                let expected = context.obj_best().ok().filter(|value| value.is_finite() && value.abs() < grb::INFINITY);
+                let expected = context
+                    .obj_best()
+                    .ok()
+                    .filter(|value| value.is_finite() && value.abs() < grb::INFINITY);
                 let latest = events.lock().unwrap().last().cloned();
                 captured.lock().unwrap().push((latest, expected));
             }
             Ok(())
         });
-        let solver = GurobiSolver::with_config(config_without_root_shortcuts()
-            .with_telemetry_min_interval(1e-9).with_native_callback(Some(callback)));
+        let solver = GurobiSolver::with_config(
+            config_without_root_shortcuts()
+                .with_telemetry_min_interval(1e-9)
+                .with_native_callback(Some(callback)),
+        );
         let options = SolveOptions::new().with_progress_reporter(Some(&reporter));
-        solver.solve_linear_report_with_options(&build_mip_model("gurobi_accepted_incumbent", false), &options).unwrap();
+        solver
+            .solve_linear_report_with_options(
+                &build_mip_model("gurobi_accepted_incumbent", false),
+                &options,
+            )
+            .unwrap();
         let observed = observed.lock().unwrap();
         assert!(!observed.is_empty());
         for (latest, expected) in observed.iter() {
@@ -589,10 +671,12 @@ mod gurobi {
     fn continuous_progress_and_cp_objective_constant_are_preserved() {
         use ospf_rust_core::model::constraint_programming::{
             ConstraintDefinition, ConstraintProgrammingConstraint, ConstraintProgrammingModel,
-            IntegerDomain, IntegerExpression, IntegerObjective, IntegerRelation, IntegerTerm, IntegerVariable,
+            IntegerDomain, IntegerExpression, IntegerObjective, IntegerRelation, IntegerTerm,
+            IntegerVariable,
         };
         use ospf_rust_core::solver::constraint_programming::{
-            ConstraintProgrammingSolveOptions, ConstraintProgrammingSolver, MipBackedConstraintProgrammingSolver,
+            ConstraintProgrammingSolveOptions, ConstraintProgrammingSolver,
+            MipBackedConstraintProgrammingSolver,
         };
 
         let events = Arc::new(Mutex::new(Vec::<SolveProgressSnapshot>::new()));
@@ -604,8 +688,16 @@ mod gurobi {
         let config = config_without_root_shortcuts().with_telemetry_min_interval(1e-9);
         let solver = GurobiSolver::with_config(config.clone());
         let options = SolveOptions::new().with_progress_reporter(Some(&reporter));
-        solver.solve_linear_report_with_options(&build_lp_model("gurobi_lp_progress"), &options).unwrap();
-        assert!(events.lock().unwrap().iter().any(|event| event.stage_progress == ProgressValue::Indeterminate));
+        solver
+            .solve_linear_report_with_options(&build_lp_model("gurobi_lp_progress"), &options)
+            .unwrap();
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| event.stage_progress == ProgressValue::Indeterminate)
+        );
         events.lock().unwrap().clear();
 
         let mut model = ConstraintProgrammingModel::new("gurobi-cp-progress");
@@ -613,32 +705,63 @@ mod gurobi {
         let mut limit_terms = Vec::new();
         for index in 0..48 {
             let variable = IntegerVariable::new(format!("x{index}"));
-            model.register_variable(variable.clone(), IntegerDomain::boolean()).unwrap();
-            objective_terms.push(IntegerTerm { variable: variable.clone(), coefficient: index + 2 });
-            limit_terms.push(IntegerTerm { variable, coefficient: 1 });
+            model
+                .register_variable(variable.clone(), IntegerDomain::boolean())
+                .unwrap();
+            objective_terms.push(IntegerTerm {
+                variable: variable.clone(),
+                coefficient: index + 2,
+            });
+            limit_terms.push(IntegerTerm {
+                variable,
+                coefficient: 1,
+            });
         }
-        model.add_constraint(ConstraintDefinition::new(
-            "limit",
-            ConstraintProgrammingConstraint::integer(
-                IntegerExpression::linear(0, limit_terms).unwrap(), IntegerRelation::LessOrEqual, 17,
-            ),
-        )).unwrap();
-        model.set_objective(IntegerObjective::maximize(IntegerExpression::linear(137, objective_terms).unwrap()));
-        let options = ConstraintProgrammingSolveOptions::builder().progress_reporter(Some(&reporter)).finish();
+        model
+            .add_constraint(ConstraintDefinition::new(
+                "limit",
+                ConstraintProgrammingConstraint::integer(
+                    IntegerExpression::linear(0, limit_terms).unwrap(),
+                    IntegerRelation::LessOrEqual,
+                    17,
+                ),
+            ))
+            .unwrap();
+        model.set_objective(IntegerObjective::maximize(
+            IntegerExpression::linear(137, objective_terms).unwrap(),
+        ));
+        let options = ConstraintProgrammingSolveOptions::builder()
+            .progress_reporter(Some(&reporter))
+            .finish();
         let report = MipBackedConstraintProgrammingSolver::new(GurobiSolver::with_config(config))
-            .solve_constraint_programming(&model.freeze().unwrap(), &options).unwrap();
+            .solve_constraint_programming(&model.freeze().unwrap(), &options)
+            .unwrap();
         assert!(report.is_optimal());
         let events = events.lock().unwrap();
-        let intermediate: Vec<_> = events.iter().filter(|event| event.stage_progress == ProgressValue::Indeterminate).collect();
+        let intermediate: Vec<_> = events
+            .iter()
+            .filter(|event| event.stage_progress == ProgressValue::Indeterminate)
+            .collect();
         assert!(!intermediate.is_empty());
-        assert!(intermediate.iter().any(|event| event.objective_value.is_some() || event.best_bound.is_some()));
+        assert!(
+            intermediate
+                .iter()
+                .any(|event| event.objective_value.is_some() || event.best_bound.is_some())
+        );
         for event in intermediate {
             assert!(event.objective_value.is_none_or(|value| value >= 137.0));
             assert!(event.best_bound.is_none_or(|value| value >= 137.0));
         }
         let terminal = events.last().unwrap();
         assert!(terminal.terminal);
-        assert_eq!(terminal.objective_value, report.solution.as_ref().and_then(|solution| solution.objective).map(|value| value as f64));
+        assert_eq!(
+            terminal.objective_value,
+            report
+                .solution
+                .as_ref()
+                .and_then(|solution| solution.objective)
+                .map(|value| value as f64)
+        );
     }
 
     #[test]
@@ -650,7 +773,9 @@ mod gurobi {
             let observer: GurobiNativeObserver = Arc::new(move |snapshot| {
                 if snapshot.where_point == GurobiNativeWhere::Mip
                     && snapshot.incumbent_solution.is_none()
-                    && snapshot.objective_value.is_some_and(|value| value.abs() < 1e90)
+                    && snapshot
+                        .objective_value
+                        .is_some_and(|value| value.abs() < 1e90)
                 {
                     if cancel {
                         callback_handle.cancel(CancellationOrigin::Callback);
@@ -671,13 +796,19 @@ mod gurobi {
                 .expect("Gurobi interruption report");
             assert_eq!(
                 report.termination_reason,
-                if cancel { TerminationReason::Cancelled } else { TerminationReason::Interrupted }
+                if cancel {
+                    TerminationReason::Cancelled
+                } else {
+                    TerminationReason::Interrupted
+                }
             );
             assert_eq!(report.problem_status, ProblemStatus::Feasible);
             assert!(report.has_incumbent());
             assert!(report.statistics.solution_count.unwrap_or_default() > 0);
             assert!(report.proof.is_none());
-            report.validate().expect("interrupted incumbent report must validate");
+            report
+                .validate()
+                .expect("interrupted incumbent report must validate");
         }
     }
 }
@@ -686,13 +817,15 @@ mod gurobi {
 mod scip {
     use super::*;
     use ospf_rust_core::error::CoreError;
+    use ospf_rust_core::solver::{
+        ProgressValue, SolveProgressReporter, SolveProgressSnapshot, SolveStage,
+    };
     use ospf_rust_core_plugin_scip::SCIPSolver;
-    use ospf_rust_core::solver::{ProgressValue, SolveProgressReporter, SolveProgressSnapshot, SolveStage};
     use ospf_rust_core_plugin_scip::{
         PresolvingMode, SCIPConfig, SCIPNativeControl, SCIPNativeObserver, SCIPTelemetryCallback,
     };
-    use std::sync::{Arc, Mutex};
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
     fn config() -> SCIPConfig {
         SCIPConfig::recommended_lp_subproblem_defaults()
@@ -804,13 +937,24 @@ mod scip {
         });
         let options = SolveOptions::new().with_progress_reporter(Some(&reporter));
         let report = solver
-            .solve_linear_report_with_options(&build_unbounded_model("scip_release_unbounded"), &options)
+            .solve_linear_report_with_options(
+                &build_unbounded_model("scip_release_unbounded"),
+                &options,
+            )
             .expect("SCIP unbounded report");
         assert_unbounded_report(&report);
-        assert!(report.statistics.best_bound_value.is_none_or(|bound| bound.abs() < 1e20));
+        assert!(
+            report
+                .statistics
+                .best_bound_value
+                .is_none_or(|bound| bound.abs() < 1e20)
+        );
         let events = events.lock().unwrap();
         assert!(events.last().unwrap().terminal);
-        assert_eq!(events.last().unwrap().best_bound, report.statistics.best_bound_value);
+        assert_eq!(
+            events.last().unwrap().best_bound,
+            report.statistics.best_bound_value
+        );
     }
 
     #[test]
@@ -852,13 +996,17 @@ mod scip {
     #[test]
     #[ignore = "requires matching SCIP native library"]
     fn intermediate_progress_coexists_with_native_telemetry() {
-        use ospf_rust_core::intermediate::{BasicQuadraticTetradModel, QuadraticTetradModel, SparseMatrix};
+        use ospf_rust_core::intermediate::{
+            BasicQuadraticTetradModel, QuadraticTetradModel, SparseMatrix,
+        };
         use ospf_rust_core::model::{ConstraintRelation, mechanism::QuadraticInequality};
         use ospf_rust_core::solver::QuadraticSolver;
         use ospf_rust_core::symbol::flatten::{Quadratic, QuadraticMonomial};
 
         for (quadratic, pool_size) in [(false, 1), (false, 2), (true, 1)] {
-            if quadratic && !cfg!(feature = "scip-quadratic") { continue; }
+            if quadratic && !cfg!(feature = "scip-quadratic") {
+                continue;
+            }
             let events = Arc::new(Mutex::new(Vec::<SolveProgressSnapshot>::new()));
             let recorded = events.clone();
             let reporter: SolveProgressReporter = Arc::new(move |event| {
@@ -872,10 +1020,14 @@ mod scip {
                 Ok(())
             });
             let solver = SCIPSolver::with_config(config().with_telemetry_callback(Some(telemetry)));
-            let options = SolveOptions::new().with_solution_amount(pool_size).with_progress_reporter(Some(&reporter));
+            let options = SolveOptions::new()
+                .with_solution_amount(pool_size)
+                .with_progress_reporter(Some(&reporter));
             let linear = build_mip_model("scip_progress", true);
             let report = if quadratic {
-                let mut model = QuadraticTetradModel::from_basic(BasicQuadraticTetradModel::from_linear(linear.basic));
+                let mut model = QuadraticTetradModel::from_basic(
+                    BasicQuadraticTetradModel::from_linear(linear.basic),
+                );
                 model.set_objective(linear.c, SparseMatrix::new(), linear.objective_category);
                 model.add_quadratic_constraint_with_metadata(
                     QuadraticInequality::new(
@@ -883,27 +1035,50 @@ mod scip {
                         ConstraintRelation::LessEqual,
                         1.0,
                     ),
-                    "binary-square".to_owned(), None, false, 0, None, None,
+                    "binary-square".to_owned(),
+                    None,
+                    false,
+                    0,
+                    None,
+                    None,
                 );
                 solver.solve_quadratic_report_with_options(&model, &options)
             } else {
                 solver.solve_linear_report_with_options(&linear, &options)
-            }.expect("SCIP progress solve");
+            }
+            .expect("SCIP progress solve");
             report.validate().unwrap();
             assert!(telemetry_hits.load(Ordering::SeqCst) > 0);
             let events = events.lock().unwrap();
-            assert_eq!(events.first().unwrap().stage_progress, ProgressValue::Known(0.0));
+            assert_eq!(
+                events.first().unwrap().stage_progress,
+                ProgressValue::Known(0.0)
+            );
             assert!(events.last().unwrap().terminal);
-            let intermediate: Vec<_> = events.iter().filter(|event| {
-                !event.terminal && event.stage_progress == ProgressValue::Indeterminate
-            }).collect();
-            assert!(!intermediate.is_empty(), "missing intermediate progress: {events:?}");
+            let intermediate: Vec<_> = events
+                .iter()
+                .filter(|event| {
+                    !event.terminal && event.stage_progress == ProgressValue::Indeterminate
+                })
+                .collect();
+            assert!(
+                !intermediate.is_empty(),
+                "missing intermediate progress: {events:?}"
+            );
             for event in intermediate {
                 assert_eq!(event.attempt_id, "SCIP");
                 assert_eq!(event.stage, SolveStage::Solving);
                 assert_eq!(event.overall_progress, ProgressValue::Indeterminate);
-                assert!(event.objective_value.is_none_or(|value| value.is_finite() && value.abs() < 1e20));
-                assert!(event.best_bound.is_none_or(|value| value.is_finite() && value.abs() < 1e20));
+                assert!(
+                    event
+                        .objective_value
+                        .is_none_or(|value| value.is_finite() && value.abs() < 1e20)
+                );
+                assert!(
+                    event
+                        .best_bound
+                        .is_none_or(|value| value.is_finite() && value.abs() < 1e20)
+                );
                 match (event.objective_value, event.best_bound, event.relative_gap) {
                     (Some(objective), Some(bound), Some(gap)) => {
                         let expected = (objective - bound).abs() / objective.abs().max(1.0);
@@ -922,16 +1097,26 @@ mod scip {
         for panic_in_reporter in [false, true] {
             let reporter: SolveProgressReporter = Arc::new(move |event| {
                 if event.stage_progress == ProgressValue::Indeterminate {
-                    if panic_in_reporter { panic!("progress panic"); }
+                    if panic_in_reporter {
+                        panic!("progress panic");
+                    }
                     return Err(CoreError::callback_error("progress failure"));
                 }
                 Ok(())
             });
             let solver = SCIPSolver::with_config(config());
             let options = SolveOptions::new().with_progress_reporter(Some(&reporter));
-            let error = solver.solve_linear_report_with_options(&build_mip_model("scip_progress_failure", true), &options)
+            let error = solver
+                .solve_linear_report_with_options(
+                    &build_mip_model("scip_progress_failure", true),
+                    &options,
+                )
                 .expect_err("intermediate callback must fail the solve");
-            assert!(error.to_string().contains(if panic_in_reporter { "progress callback panicked" } else { "progress failure" }));
+            assert!(error.to_string().contains(if panic_in_reporter {
+                "progress callback panicked"
+            } else {
+                "progress failure"
+            }));
         }
     }
 
@@ -947,8 +1132,14 @@ mod scip {
             Ok(())
         });
         let solver = SCIPSolver::with_config(config());
-        let options = SolveOptions::new().with_cancellation_handle(Some(&handle)).with_progress_reporter(Some(&reporter));
-        let report = solver.solve_linear_report_with_options(&build_mip_model("scip_progress_cancel", true), &options)
+        let options = SolveOptions::new()
+            .with_cancellation_handle(Some(&handle))
+            .with_progress_reporter(Some(&reporter));
+        let report = solver
+            .solve_linear_report_with_options(
+                &build_mip_model("scip_progress_cancel", true),
+                &options,
+            )
             .expect("progress cancellation report");
         assert_cancelled_report(&report);
     }
@@ -1007,7 +1198,11 @@ mod scip {
                 .expect("SCIP interruption report");
                 assert_eq!(
                     report.termination_reason,
-                    if cancel { TerminationReason::Cancelled } else { TerminationReason::Interrupted }
+                    if cancel {
+                        TerminationReason::Cancelled
+                    } else {
+                        TerminationReason::Interrupted
+                    }
                 );
                 assert_eq!(report.problem_status, ProblemStatus::Feasible);
                 assert!(report.has_incumbent());

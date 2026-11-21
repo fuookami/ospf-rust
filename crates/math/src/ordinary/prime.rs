@@ -6,6 +6,9 @@
 use std::sync::{Mutex, OnceLock};
 use std::vec::Vec;
 
+use num_bigint::BigUint;
+use num_traits::{ToPrimitive, Zero};
+
 /// 素数缓存结构
 /// Prime number cache structure
 ///
@@ -198,9 +201,12 @@ fn get_cache() -> &'static Mutex<PrimeCache> {
 /// ```
 pub fn is_prime(num: usize) -> bool {
     {
-        let mut cache = get_cache().lock()
+        let mut cache = get_cache()
+            .lock()
             .expect("prime cache mutex poisoned / 素数缓存互斥锁已中毒");
-        if num <= cache.current || num <= 1_000_000 { return cache.is_prime(num); }
+        if num <= cache.current || num <= 1_000_000 {
+            return cache.is_prime(num);
+        }
     }
     // 缓存查询结束即释放锁，模幂计算不阻塞其他筛查询。 / Release the cache lock before modular powers so other sieve queries can proceed.
     is_prime_deterministic(num as u64)
@@ -241,24 +247,68 @@ pub fn is_prime_u64(num: u64) -> bool {
     }
 }
 
-fn modular_power(
-    mut base: u64,
-    mut exponent: u64,
-    modulus: u64,
-) -> u64 {
+/// 判断任意精度非负整数是否为素数。
+/// Check whether an arbitrary-precision nonnegative integer is prime.
+///
+/// 先用已证明覆盖 `u64` 的确定性见证集快速判断；超出 `u64` 后使用精确试除。
+/// 试除可能很慢，但不会把有限见证集当作任意位宽的证明。
+/// Proven witnesses provide a fast exact decision through `u64`; wider values
+/// use exact trial division. Trial division can be slow, but a finite witness
+/// set is never presented as a proof for arbitrary-width integers.
+pub fn is_prime_biguint(num: &BigUint) -> bool {
+    if let Some(num) = num.to_u64() {
+        return is_prime_u64(num);
+    }
+    if num % BigUint::from(2_u8) == BigUint::zero() {
+        return false;
+    }
+    let mut divisor = BigUint::from(3_u8);
+    let two = BigUint::from(2_u8);
+    while &divisor * &divisor <= *num {
+        if num % &divisor == BigUint::zero() {
+            return false;
+        }
+        divisor += &two;
+    }
+    true
+}
+
+/// 返回第 `n` 个素数；非正索引按既有 Python 语义返回 1。
+/// Return the nth prime; a nonpositive index follows the existing Python
+/// behavior and returns 1.
+pub fn nth_prime(n: usize) -> usize {
+    if n == 0 {
+        return 1;
+    }
+    let mut count = 0;
+    let mut candidate = 1;
+    while count < n {
+        candidate += 1;
+        if is_prime(candidate) {
+            count += 1;
+        }
+    }
+    candidate
+}
+
+fn modular_power(mut base: u64, mut exponent: u64, modulus: u64) -> u64 {
     let mut result = 1 % modulus;
     base %= modulus;
     // 32位模数的剩余数乘积可由u64精确容纳，避免不必要的宽除法。 / Residue products for 32-bit moduli fit exactly in u64, avoiding unnecessary wide division.
     if modulus <= u32::MAX as u64 {
         while exponent != 0 {
-            if exponent & 1 != 0 { result = result * base % modulus; }
+            if exponent & 1 != 0 {
+                result = result * base % modulus;
+            }
             base = base * base % modulus;
             exponent >>= 1;
         }
         return result;
     }
     while exponent != 0 {
-        if exponent & 1 != 0 { result = (result as u128 * base as u128 % modulus as u128) as u64; }
+        if exponent & 1 != 0 {
+            result = (result as u128 * base as u128 % modulus as u128) as u64;
+        }
         base = (base as u128 * base as u128 % modulus as u128) as u64;
         exponent >>= 1;
     }
@@ -266,26 +316,42 @@ fn modular_power(
 }
 
 fn is_prime_deterministic(n: u64) -> bool {
-    if n < 2 { return false; }
+    if n < 2 {
+        return false;
+    }
     for prime in [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] {
-        if n % prime == 0 { return n == prime; }
+        if n % prime == 0 {
+            return n == prime;
+        }
     }
     let powers = (n - 1).trailing_zeros();
     let odd = (n - 1) >> powers;
     // 三见证覆盖u32，七见证覆盖u64；宽乘积不溢出，不是概率素性判断。 / Three witnesses cover u32 and seven cover u64; wide products avoid overflow, making this deterministic rather than probabilistic.
-    let witnesses: &[u64] = if n <= u32::MAX as u64 { &[2, 7, 61] }
-        else { &[2, 325, 9375, 28178, 450775, 9780504, 1795265022] };
+    let witnesses: &[u64] = if n <= u32::MAX as u64 {
+        &[2, 7, 61]
+    } else {
+        &[2, 325, 9375, 28178, 450775, 9780504, 1795265022]
+    };
     for &witness in witnesses {
         let base = witness % n;
-        if base == 0 { continue; }
+        if base == 0 {
+            continue;
+        }
         let mut value = modular_power(base, odd, n);
-        if value == 1 || value == n - 1 { continue; }
+        if value == 1 || value == n - 1 {
+            continue;
+        }
         let mut passed = false;
         for _ in 1..powers {
             value = (value as u128 * value as u128 % n as u128) as u64;
-            if value == n - 1 { passed = true; break; }
+            if value == n - 1 {
+                passed = true;
+                break;
+            }
         }
-        if !passed { return false; }
+        if !passed {
+            return false;
+        }
     }
     true
 }
@@ -293,12 +359,17 @@ fn is_prime_deterministic(n: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use num_traits::One;
 
     fn trial_prime(n: u64) -> bool {
-        if n < 2 { return false; }
+        if n < 2 {
+            return false;
+        }
         let mut divisor = 2;
         while divisor <= n / divisor {
-            if n % divisor == 0 { return false; }
+            if n % divisor == 0 {
+                return false;
+            }
             divisor += 1;
         }
         true
@@ -311,7 +382,9 @@ mod tests {
         sieve[1] = false;
         for divisor in 2..=316 {
             if sieve[divisor] {
-                for multiple in (divisor * divisor..sieve.len()).step_by(divisor) { sieve[multiple] = false; }
+                for multiple in (divisor * divisor..sieve.len()).step_by(divisor) {
+                    sieve[multiple] = false;
+                }
             }
         }
         for (number, expected) in sieve.into_iter().enumerate() {
@@ -323,12 +396,37 @@ mod tests {
             let number = random % 10_000_000_000;
             assert_eq!(is_prime_u64(number), trial_prime(number), "{number}");
         }
-        for number in [2, 37, 41, 1_000_000_007, 4_294_967_291, 2_305_843_009_213_693_951, 18_446_744_073_709_551_557] {
+        for number in [
+            2,
+            37,
+            41,
+            1_000_000_007,
+            4_294_967_291,
+            2_305_843_009_213_693_951,
+            18_446_744_073_709_551_557,
+        ] {
             assert!(is_prime_u64(number), "{number}");
         }
-        for number in [0, 1, 4, 561, 1105, 1729, 2465, 2821, 6601, 1_373_653, 9_080_191, 3_215_031_751, 4_759_123_141, 341_550_071_728_321,
-            3_825_123_056_546_413_051, 4_294_967_291u64 * 4_294_967_291, u64::MAX - 1, u64::MAX]
-        {
+        for number in [
+            0,
+            1,
+            4,
+            561,
+            1105,
+            1729,
+            2465,
+            2821,
+            6601,
+            1_373_653,
+            9_080_191,
+            3_215_031_751,
+            4_759_123_141,
+            341_550_071_728_321,
+            3_825_123_056_546_413_051,
+            4_294_967_291u64 * 4_294_967_291,
+            u64::MAX - 1,
+            u64::MAX,
+        ] {
             assert!(!is_prime_u64(number), "{number}");
         }
     }
@@ -337,14 +435,47 @@ mod tests {
     fn modular_powers_match_big_integer_oracle_without_overflow() {
         use num_bigint::BigUint;
         use num_traits::ToPrimitive;
-        for modulus in [1, 2, 41, 4_294_967_291, 4_294_967_295, 4_294_967_296, u64::MAX - 58, u64::MAX] {
+        for modulus in [
+            1,
+            2,
+            41,
+            4_294_967_291,
+            4_294_967_295,
+            4_294_967_296,
+            u64::MAX - 58,
+            u64::MAX,
+        ] {
             for base in [0, 1, 2, 450775, u64::MAX - 1, u64::MAX] {
                 for exponent in [0, 1, 2, 63, u64::MAX] {
-                    let expected = BigUint::from(base).modpow(&BigUint::from(exponent), &BigUint::from(modulus)).to_u64().unwrap();
+                    let expected = BigUint::from(base)
+                        .modpow(&BigUint::from(exponent), &BigUint::from(modulus))
+                        .to_u64()
+                        .unwrap();
                     assert_eq!(modular_power(base, exponent, modulus), expected);
                 }
             }
         }
+    }
+
+    #[test]
+    fn arbitrary_precision_prime_check_is_exact_across_u64_boundary() {
+        assert!(is_prime_biguint(&BigUint::from(2_u8)));
+        assert!(!is_prime_biguint(&BigUint::from(1_u8)));
+        assert!(!is_prime_biguint(
+            &((BigUint::one() << 64_u32) + BigUint::one())
+        ));
+        assert!(!is_prime_biguint(
+            &(BigUint::from(4_294_967_291_u64) * BigUint::from(4_294_967_291_u64))
+        ));
+    }
+
+    #[test]
+    fn nth_prime_preserves_the_existing_nonpositive_result() {
+        assert_eq!(nth_prime(0), 1);
+        assert_eq!(
+            (1..=10).map(nth_prime).collect::<Vec<_>>(),
+            vec![2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+        );
     }
 
     #[test]
@@ -358,15 +489,25 @@ mod tests {
         }
         assert_eq!(cache.current, current);
         std::thread::scope(|scope| {
-            let workers = (0..4).map(|worker| scope.spawn(move || {
-                for iteration in 0..64 {
-                    assert!(is_prime_u64(18_446_744_073_709_551_557));
-                    assert!(!is_prime_u64(3_825_123_056_546_413_051));
-                    let limit = 1000 + worker * 100 + iteration;
-                    assert!(get_primes(limit).into_iter().all(|number| trial_prime(number as u64)));
-                }
-            })).collect::<Vec<_>>();
-            for worker in workers { worker.join().unwrap(); }
+            let workers = (0..4)
+                .map(|worker| {
+                    scope.spawn(move || {
+                        for iteration in 0..64 {
+                            assert!(is_prime_u64(18_446_744_073_709_551_557));
+                            assert!(!is_prime_u64(3_825_123_056_546_413_051));
+                            let limit = 1000 + worker * 100 + iteration;
+                            assert!(
+                                get_primes(limit)
+                                    .into_iter()
+                                    .all(|number| trial_prime(number as u64))
+                            );
+                        }
+                    })
+                })
+                .collect::<Vec<_>>();
+            for worker in workers {
+                worker.join().unwrap();
+            }
         });
     }
 
@@ -375,7 +516,9 @@ mod tests {
         let mut cache = PrimeCache::new();
         cache.get_primes(25_000);
         for limit in [0, 1, 2, 3, 4, 997, 1000, 10_007, 25_000] {
-            let expected: Vec<_> = (0..=limit).filter(|&number| trial_prime(number as u64)).collect();
+            let expected: Vec<_> = (0..=limit)
+                .filter(|&number| trial_prime(number as u64))
+                .collect();
             assert_eq!(cache.primes_up_to(limit), expected);
             assert_eq!(cache.get_primes(limit), expected);
         }
@@ -389,11 +532,17 @@ mod tests {
                         if worker < 2 {
                             let limit = 30_000 + worker * 10_000 + iteration * 100;
                             let primes = get_primes(limit);
-                            assert!(primes.iter().all(|&number| number <= limit && trial_prime(number as u64)));
+                            assert!(
+                                primes
+                                    .iter()
+                                    .all(|&number| number <= limit && trial_prime(number as u64))
+                            );
                             assert!(primes.windows(2).all(|pair| pair[0] < pair[1]));
                         } else {
                             let limit = iteration * 10;
-                            let expected: Vec<_> = (0..=limit).filter(|&number| trial_prime(number as u64)).collect();
+                            let expected: Vec<_> = (0..=limit)
+                                .filter(|&number| trial_prime(number as u64))
+                                .collect();
                             assert_eq!(get_primes(limit), expected);
                             let number = 29_000 + iteration;
                             assert_eq!(is_prime(number), trial_prime(number as u64));
@@ -413,8 +562,13 @@ mod tests {
             assert!(is_prime_u64(number));
             for sample in 0..5 {
                 let start = Instant::now();
-                for _ in 0..10 { assert!(black_box(is_prime_u64(black_box(number)))); }
-                println!("prime_queries number={number} repetitions=10 sample={sample} elapsed={:?}", start.elapsed());
+                for _ in 0..10 {
+                    assert!(black_box(is_prime_u64(black_box(number))));
+                }
+                println!(
+                    "prime_queries number={number} repetitions=10 sample={sample} elapsed={:?}",
+                    start.elapsed()
+                );
             }
         }
     }

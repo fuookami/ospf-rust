@@ -53,13 +53,13 @@ where
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use ospf_rust_core::model::callback::AbstractCallBackModel;
     use crate::heuristic::entropy::{Entropy, SeededEntropy};
     use crate::heuristic::individual::Individual;
     use crate::heuristic::iteration::Iteration;
     use crate::heuristic::operator::archive::BestArchive;
     use crate::heuristic::operator::stopping::IterationLimit;
     use crate::heuristic::runner::iteration_observer::IterationObserver;
+    use ospf_rust_core::model::callback::AbstractCallBackModel;
     use ospf_rust_core::variable::new_standalone_id;
 
     use super::{RunnerCore, drive};
@@ -84,9 +84,7 @@ mod tests {
         let x = new_standalone_id();
         let mut model = AbstractCallBackModel::<f64>::new("drive");
         model.register_variable_name(x, "x".to_string());
-        model.set_objective_evaluator(Arc::new(|solution| {
-            Some(solution.values().copied().sum())
-        }));
+        model.set_objective_evaluator(Arc::new(|solution| Some(solution.values().copied().sum())));
 
         let recorded = Arc::new(Mutex::new(Vec::new()));
         let mut core = RunnerCore::new(

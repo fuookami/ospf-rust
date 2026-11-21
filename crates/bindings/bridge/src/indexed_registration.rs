@@ -110,27 +110,46 @@ pub struct IndexedRegistrationReport {
 /// Validate the request: blank prefixes, repeated keys, non-finite bounds and cross-mode field mixing are refused here.
 fn validate(request: &IndexedRegistrationRequest) -> Result<()> {
     if request.prefix.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput", "indexed registration prefix must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "indexed registration prefix must not be blank",
+        ));
     }
     if request.keys.is_empty() {
-        return Err(BridgeError::new("InvalidInput", "indexed registration requires at least one key"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "indexed registration requires at least one key",
+        ));
     }
     let mut seen = std::collections::BTreeSet::new();
     for key in &request.keys {
         if key.key.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "indexed registration key must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "indexed registration key must not be blank",
+            ));
         }
         if !seen.insert(key.key.as_str()) {
-            return Err(BridgeError::new("InvalidInput", "indexed registration repeats a key"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "indexed registration repeats a key",
+            ));
         }
         for bound in [key.lower_bound, key.upper_bound].into_iter().flatten() {
             if !bound.is_finite() {
-                return Err(BridgeError::new("InvalidInput", "indexed registration bounds must be finite"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "indexed registration bounds must be finite",
+                ));
             }
         }
         if let (Some(lower), Some(upper)) = (key.lower_bound, key.upper_bound)
-            && lower > upper {
-            return Err(BridgeError::new("InvalidInput", "indexed registration lower bound exceeds the upper bound"));
+            && lower > upper
+        {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "indexed registration lower bound exceeds the upper bound",
+            ));
         }
     }
     if request.kind == IndexedVariableKind::Binary {
@@ -139,7 +158,10 @@ fn validate(request: &IndexedRegistrationRequest) -> Result<()> {
         for key in &request.keys {
             for bound in [key.lower_bound, key.upper_bound].into_iter().flatten() {
                 if !(0.0..=1.0).contains(&bound) {
-                    return Err(BridgeError::new("InvalidInput", "binary indexed registration bounds must lie in [0, 1]"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "binary indexed registration bounds must lie in [0, 1]",
+                    ));
                 }
             }
         }
@@ -149,17 +171,25 @@ fn validate(request: &IndexedRegistrationRequest) -> Result<()> {
             let mut retired = std::collections::BTreeSet::new();
             for key in &request.retired_keys {
                 if !seen.contains(key.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "retired key is not part of the registration"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "retired key is not part of the registration",
+                    ));
                 }
                 if !retired.insert(key.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "indexed registration repeats a retired key"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "indexed registration repeats a retired key",
+                    ));
                 }
             }
         }
         _ => {
             if !request.retired_keys.is_empty() {
-                return Err(BridgeError::new("InvalidInput",
-                    "only appendable registration accepts retired keys"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "only appendable registration accepts retired keys",
+                ));
             }
         }
     }
@@ -168,10 +198,16 @@ fn validate(request: &IndexedRegistrationRequest) -> Result<()> {
 
 /// 执行一次真实的键注册，返回注册后的模型与键映射。
 /// Perform one real key registration and return the resulting model together with the key mapping.
-pub fn register_indexed_keys(request: &IndexedRegistrationRequest) -> Result<IndexedRegistrationReport> {
+pub fn register_indexed_keys(
+    request: &IndexedRegistrationRequest,
+) -> Result<IndexedRegistrationReport> {
     validate(request)?;
     let mut model = MetaModel::<f64>::new(&request.prefix);
-    let retired: std::collections::BTreeSet<&str> = request.retired_keys.iter().map(|key| key.as_str()).collect();
+    let retired: std::collections::BTreeSet<&str> = request
+        .retired_keys
+        .iter()
+        .map(|key| key.as_str())
+        .collect();
     let mut indices = BTreeMap::new();
     for key in &request.keys {
         // 退役键仍会注册进模型（`appendable_pool` 的语义就是"保留但不活跃"），只是不进入映射。
@@ -180,31 +216,37 @@ pub fn register_indexed_keys(request: &IndexedRegistrationRequest) -> Result<Ind
         let name = format!("{}:{}", request.prefix, key.key);
         let range = VariableRange::new(key.lower_bound, key.upper_bound);
         let registered = match request.kind {
-            IndexedVariableKind::Continuous => {
-                model.add_variable(ContinuousVariableItem::auto_with_range(&name, range))
-                    .map_err(|error| BridgeError::new("InvalidInput", &error.to_string()))?
-            }
-            IndexedVariableKind::Integer => {
-                model.add_variable(ospf_rust_core::variable::IntegerVariableItem::auto_with_range(&name, range))
-                    .map_err(|error| BridgeError::new("InvalidInput", &error.to_string()))?
-            }
-            IndexedVariableKind::Binary => {
-                model.add_variable(ospf_rust_core::variable::BinaryVariableItem::auto(&name))
-                    .map_err(|error| BridgeError::new("InvalidInput", &error.to_string()))?
-            }
+            IndexedVariableKind::Continuous => model
+                .add_variable(ContinuousVariableItem::auto_with_range(&name, range))
+                .map_err(|error| BridgeError::new("InvalidInput", &error.to_string()))?,
+            IndexedVariableKind::Integer => model
+                .add_variable(
+                    ospf_rust_core::variable::IntegerVariableItem::auto_with_range(&name, range),
+                )
+                .map_err(|error| BridgeError::new("InvalidInput", &error.to_string()))?,
+            IndexedVariableKind::Binary => model
+                .add_variable(ospf_rust_core::variable::BinaryVariableItem::auto(&name))
+                .map_err(|error| BridgeError::new("InvalidInput", &error.to_string()))?,
         };
         if !retired.contains(key.key.as_str()) {
             indices.insert(key.key.clone(), registered);
         }
     }
-    let linear = model.try_to_linear_triad_model()
+    let linear = model
+        .try_to_linear_triad_model()
         .map_err(|error| BridgeError::new("InvalidInput", &error.to_string()))?;
     let artifact = crate::encode_model(&linear)?;
     Ok(IndexedRegistrationReport {
         model: artifact,
-        indices: indices.into_iter()
-            .map(|(key, index)| Ok(IndexedKeyIndex { key,
-                index: u32::try_from(index).map_err(|_| BridgeError::new("InvalidInput", "model index overflow"))? }))
+        indices: indices
+            .into_iter()
+            .map(|(key, index)| {
+                Ok(IndexedKeyIndex {
+                    key,
+                    index: u32::try_from(index)
+                        .map_err(|_| BridgeError::new("InvalidInput", "model index overflow"))?,
+                })
+            })
             .collect::<Result<Vec<_>>>()?,
         retired_keys: retired.iter().map(|key| (*key).to_owned()).collect(),
         variable_count: u32::try_from(linear.num_variables())
@@ -216,18 +258,46 @@ pub fn register_indexed_keys(request: &IndexedRegistrationRequest) -> Result<Ind
 mod tests {
     use super::*;
 
-    fn request(mode: IndexedRegistrationMode, kind: IndexedVariableKind) -> IndexedRegistrationRequest {
-        IndexedRegistrationRequest { prefix: "x".into(), mode, kind,
-            keys: vec![IndexedKey { key: "a".into(), lower_bound: Some(0.0), upper_bound: Some(4.0) },
-                IndexedKey { key: "b".into(), lower_bound: Some(0.0), upper_bound: Some(4.0) }],
-            retired_keys: Vec::new() }
+    fn request(
+        mode: IndexedRegistrationMode,
+        kind: IndexedVariableKind,
+    ) -> IndexedRegistrationRequest {
+        IndexedRegistrationRequest {
+            prefix: "x".into(),
+            mode,
+            kind,
+            keys: vec![
+                IndexedKey {
+                    key: "a".into(),
+                    lower_bound: Some(0.0),
+                    upper_bound: Some(4.0),
+                },
+                IndexedKey {
+                    key: "b".into(),
+                    lower_bound: Some(0.0),
+                    upper_bound: Some(4.0),
+                },
+            ],
+            retired_keys: Vec::new(),
+        }
     }
 
     #[test]
     fn registration_returns_a_solvable_model_and_a_stable_key_map() {
-        for (mode, kind) in [(IndexedRegistrationMode::Optional, IndexedVariableKind::Continuous),
-            (IndexedRegistrationMode::Appendable, IndexedVariableKind::Integer),
-            (IndexedRegistrationMode::Combination, IndexedVariableKind::Continuous)] {
+        for (mode, kind) in [
+            (
+                IndexedRegistrationMode::Optional,
+                IndexedVariableKind::Continuous,
+            ),
+            (
+                IndexedRegistrationMode::Appendable,
+                IndexedVariableKind::Integer,
+            ),
+            (
+                IndexedRegistrationMode::Combination,
+                IndexedVariableKind::Continuous,
+            ),
+        ] {
             let report = register_indexed_keys(&request(mode, kind)).unwrap();
             assert_eq!(report.indices.len(), 2, "{mode:?}");
             assert_eq!(report.variable_count, 2, "{mode:?}");
@@ -238,14 +308,26 @@ mod tests {
             assert_eq!(report.indices[1].index, 1);
             assert!(report.retired_keys.is_empty());
             // 产出的模型必须能往返编解码。 / The produced model must round-trip through the codec.
-            assert_eq!(crate::decode_model(&report.model).unwrap().num_variables(), 2);
+            assert_eq!(
+                crate::decode_model(&report.model).unwrap().num_variables(),
+                2
+            );
         }
     }
 
     #[test]
     fn binary_registration_accepts_zero_one_bounds() {
-        let request = IndexedRegistrationRequest { keys: vec![IndexedKey { key: "a".into(), lower_bound: Some(0.0),
-            upper_bound: Some(1.0) }], ..request(IndexedRegistrationMode::Optional, IndexedVariableKind::Binary) };
+        let request = IndexedRegistrationRequest {
+            keys: vec![IndexedKey {
+                key: "a".into(),
+                lower_bound: Some(0.0),
+                upper_bound: Some(1.0),
+            }],
+            ..request(
+                IndexedRegistrationMode::Optional,
+                IndexedVariableKind::Binary,
+            )
+        };
         let report = register_indexed_keys(&request).unwrap();
         assert_eq!(report.variable_count, 1);
         assert_eq!(report.indices[0].index, 0);
@@ -253,7 +335,10 @@ mod tests {
 
     #[test]
     fn retired_keys_are_kept_in_the_model_but_absent_from_the_map() {
-        let mut request = request(IndexedRegistrationMode::Appendable, IndexedVariableKind::Continuous);
+        let mut request = request(
+            IndexedRegistrationMode::Appendable,
+            IndexedVariableKind::Continuous,
+        );
         request.retired_keys = vec!["b".into()];
         let report = register_indexed_keys(&request).unwrap();
         // 退役键仍占一列，但不给出索引。 / The retired key still occupies a column but gets no index.
@@ -266,26 +351,115 @@ mod tests {
     #[test]
     fn bad_requests_are_refused_before_registration() {
         let broken: Vec<(&str, IndexedRegistrationRequest)> = vec![
-            ("blank prefix", IndexedRegistrationRequest { prefix: "  ".into(), ..request(IndexedRegistrationMode::Optional, IndexedVariableKind::Continuous) }),
-            ("no keys", IndexedRegistrationRequest { keys: Vec::new(), ..request(IndexedRegistrationMode::Optional, IndexedVariableKind::Continuous) }),
-            ("blank key", IndexedRegistrationRequest { keys: vec![IndexedKey { key: " ".into(), lower_bound: None, upper_bound: None }],
-                ..request(IndexedRegistrationMode::Optional, IndexedVariableKind::Continuous) }),
-            ("repeated key", IndexedRegistrationRequest { keys: vec![
-                IndexedKey { key: "a".into(), lower_bound: None, upper_bound: None },
-                IndexedKey { key: "a".into(), lower_bound: None, upper_bound: None }],
-                ..request(IndexedRegistrationMode::Optional, IndexedVariableKind::Continuous) }),
-            ("inverted bounds", IndexedRegistrationRequest { keys: vec![IndexedKey { key: "a".into(), lower_bound: Some(4.0),
-                upper_bound: Some(0.0) }], ..request(IndexedRegistrationMode::Optional, IndexedVariableKind::Continuous) }),
-            ("binary out of range", IndexedRegistrationRequest { keys: vec![IndexedKey { key: "a".into(),
-                lower_bound: Some(0.0), upper_bound: Some(4.0) }],
-                ..request(IndexedRegistrationMode::Optional, IndexedVariableKind::Binary) }),
-            ("retired under optional", IndexedRegistrationRequest { retired_keys: vec!["a".into()],
-                ..request(IndexedRegistrationMode::Optional, IndexedVariableKind::Continuous) }),
-            ("retired key not declared", IndexedRegistrationRequest { retired_keys: vec!["ghost".into()],
-                ..request(IndexedRegistrationMode::Appendable, IndexedVariableKind::Continuous) }),
+            (
+                "blank prefix",
+                IndexedRegistrationRequest {
+                    prefix: "  ".into(),
+                    ..request(
+                        IndexedRegistrationMode::Optional,
+                        IndexedVariableKind::Continuous,
+                    )
+                },
+            ),
+            (
+                "no keys",
+                IndexedRegistrationRequest {
+                    keys: Vec::new(),
+                    ..request(
+                        IndexedRegistrationMode::Optional,
+                        IndexedVariableKind::Continuous,
+                    )
+                },
+            ),
+            (
+                "blank key",
+                IndexedRegistrationRequest {
+                    keys: vec![IndexedKey {
+                        key: " ".into(),
+                        lower_bound: None,
+                        upper_bound: None,
+                    }],
+                    ..request(
+                        IndexedRegistrationMode::Optional,
+                        IndexedVariableKind::Continuous,
+                    )
+                },
+            ),
+            (
+                "repeated key",
+                IndexedRegistrationRequest {
+                    keys: vec![
+                        IndexedKey {
+                            key: "a".into(),
+                            lower_bound: None,
+                            upper_bound: None,
+                        },
+                        IndexedKey {
+                            key: "a".into(),
+                            lower_bound: None,
+                            upper_bound: None,
+                        },
+                    ],
+                    ..request(
+                        IndexedRegistrationMode::Optional,
+                        IndexedVariableKind::Continuous,
+                    )
+                },
+            ),
+            (
+                "inverted bounds",
+                IndexedRegistrationRequest {
+                    keys: vec![IndexedKey {
+                        key: "a".into(),
+                        lower_bound: Some(4.0),
+                        upper_bound: Some(0.0),
+                    }],
+                    ..request(
+                        IndexedRegistrationMode::Optional,
+                        IndexedVariableKind::Continuous,
+                    )
+                },
+            ),
+            (
+                "binary out of range",
+                IndexedRegistrationRequest {
+                    keys: vec![IndexedKey {
+                        key: "a".into(),
+                        lower_bound: Some(0.0),
+                        upper_bound: Some(4.0),
+                    }],
+                    ..request(
+                        IndexedRegistrationMode::Optional,
+                        IndexedVariableKind::Binary,
+                    )
+                },
+            ),
+            (
+                "retired under optional",
+                IndexedRegistrationRequest {
+                    retired_keys: vec!["a".into()],
+                    ..request(
+                        IndexedRegistrationMode::Optional,
+                        IndexedVariableKind::Continuous,
+                    )
+                },
+            ),
+            (
+                "retired key not declared",
+                IndexedRegistrationRequest {
+                    retired_keys: vec!["ghost".into()],
+                    ..request(
+                        IndexedRegistrationMode::Appendable,
+                        IndexedVariableKind::Continuous,
+                    )
+                },
+            ),
         ];
         for (label, case) in broken {
-            assert!(register_indexed_keys(&case).is_err(), "{label} must be refused");
+            assert!(
+                register_indexed_keys(&case).is_err(),
+                "{label} must be refused"
+            );
         }
     }
 }

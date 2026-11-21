@@ -93,14 +93,23 @@ pub fn reduced_cost_of(
     } else {
         assignment.consumed_area(plan_index)
     };
-    let needs_area = demands.iter().any(|demand| demand.mode == crate::domain::material::DemandMode2::Area);
-    let projection = assignment.plans.get(plan_index).map(|plan| PlanCoverage::new(plan, needs_area));
+    let needs_area = demands
+        .iter()
+        .any(|demand| demand.mode == crate::domain::material::DemandMode2::Area);
+    let projection = assignment
+        .plans
+        .get(plan_index)
+        .map(|plan| PlanCoverage::new(plan, needs_area));
     let mut revenue = 0.0;
     for demand in demands {
         let Some(price) = shadow_prices.get(&demand.product_id) else {
             continue;
         };
-        revenue += projection.as_ref().map(|plan| plan.coefficient(demand)).unwrap_or(0.0) * price;
+        revenue += projection
+            .as_ref()
+            .map(|plan| plan.coefficient(demand))
+            .unwrap_or(0.0)
+            * price;
     }
     Csp2dReducedCost {
         plan_index,
@@ -129,10 +138,11 @@ pub fn improving_columns(
     shadow_prices: &Csp2dShadowPrices,
     config: &Csp2dPricingConfig,
 ) -> Vec<Csp2dReducedCost> {
-    let mut improving: Vec<Csp2dReducedCost> = reduced_costs(assignment, demands, shadow_prices, config)
-        .into_iter()
-        .filter(|entry| entry.is_improving(config.tolerance))
-        .collect();
+    let mut improving: Vec<Csp2dReducedCost> =
+        reduced_costs(assignment, demands, shadow_prices, config)
+            .into_iter()
+            .filter(|entry| entry.is_improving(config.tolerance))
+            .collect();
     improving.sort_by(|lhs, rhs| {
         lhs.reduced_cost
             .partial_cmp(&rhs.reduced_cost)
@@ -161,14 +171,18 @@ pub fn estimate_reduced_cost(
     } else {
         plan.consumed_area().value
     };
-    let needs_area = demands.iter().any(|demand| demand.mode == crate::domain::material::DemandMode2::Area);
+    let needs_area = demands
+        .iter()
+        .any(|demand| demand.mode == crate::domain::material::DemandMode2::Area);
     let projection = PlanCoverage::new(plan, needs_area);
     let mut revenue = 0.0;
     for demand in demands {
         let Some(price) = shadow_prices.get(&demand.product_id) else {
             continue;
         };
-        let Some(coefficient) = projection.coefficient_if_present(demand) else { continue; };
+        let Some(coefficient) = projection.coefficient_if_present(demand) else {
+            continue;
+        };
         revenue += coefficient * price;
     }
     Csp2dReducedCost {

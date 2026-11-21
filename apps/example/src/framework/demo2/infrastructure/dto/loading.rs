@@ -1,9 +1,9 @@
 //! 显式装载合同；重量为 kg，力臂和几何归一到 m。 / Explicit loading contract; weights in kg, arms and geometry normalized to m.
 
+use ospf_rust_framework_bpp::application::PartitionColumnGenerationConfig;
+use ospf_rust_framework_bpp::{LayoutSelectionGroup, LoadingPartition, PositionConflict};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
-use ospf_rust_framework_bpp::{LayoutSelectionGroup, LoadingPartition, PositionConflict};
-use ospf_rust_framework_bpp::application::PartitionColumnGenerationConfig;
 
 /// 请求几何长度单位。 / Request geometry length unit.
 #[derive(Clone, Copy, Debug, Default)]
@@ -19,7 +19,12 @@ pub enum LengthUnitInput {
 
 impl LengthUnitInput {
     pub(crate) fn meters(self, value: f64) -> f64 {
-        value * match self { Self::Meter => 1.0, Self::Centimeter => 0.01, Self::Inch => 0.0254 }
+        value
+            * match self {
+                Self::Meter => 1.0,
+                Self::Centimeter => 0.01,
+                Self::Inch => 0.0254,
+            }
     }
 }
 
@@ -100,8 +105,19 @@ pub struct Demo2LoadingInput {
 
 impl Default for Demo2LoadingInput {
     fn default() -> Self {
-        Self { adjacent_positions: vec![], max_clim: None, length_unit: LengthUnitInput::Meter, cargos: BTreeMap::new(), positions: BTreeMap::new(),
-            conflicts: BTreeSet::new(), layout_groups: vec![], partition_column_generation: false,
-            partitions: vec![], column_generation: PartitionColumnGenerationConfig::default(), time_limit: Duration::from_secs(60), acceleration_time_ratio: 0.5 }
+        Self {
+            adjacent_positions: vec![],
+            max_clim: None,
+            length_unit: LengthUnitInput::Meter,
+            cargos: BTreeMap::new(),
+            positions: BTreeMap::new(),
+            conflicts: BTreeSet::new(),
+            layout_groups: vec![],
+            partition_column_generation: false,
+            partitions: vec![],
+            column_generation: PartitionColumnGenerationConfig::default(),
+            time_limit: Duration::from_secs(60),
+            acceleration_time_ratio: 0.5,
+        }
     }
 }

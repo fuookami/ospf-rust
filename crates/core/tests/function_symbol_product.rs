@@ -26,10 +26,12 @@ fn product_is_expression_only_and_registers_no_rows_or_helpers() {
     let mut helpers = Vec::new();
     product.register_tokens(&mut helpers).unwrap();
     assert!(helpers.is_empty());
-    assert!(product
-        .mechanism_constraints(&std::collections::HashMap::new())
-        .unwrap()
-        .is_empty());
+    assert!(
+        product
+            .mechanism_constraints(&std::collections::HashMap::new())
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         <ProductFunction<f64> as IntermediateSymbol<f64>>::category(&product),
         Category::Quadratic
@@ -44,8 +46,10 @@ fn product_is_expression_only_and_registers_no_rows_or_helpers() {
     tokens.add_token(ty);
     assert_eq!(product.calculate_value(&tokens, false), Some(-2.0));
     let polynomial = product.to_quadratic_polynomial();
-    assert!(polynomial
-        .monomials()
-        .iter()
-        .any(|m| m.var_index2().is_some()));
+    assert!(
+        polynomial
+            .monomials()
+            .iter()
+            .any(|m| m.var_index2().is_some())
+    );
 }

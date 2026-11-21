@@ -41,7 +41,9 @@ pub struct HyperHeuristicConfigRequest {
 }
 
 /// 默认格式。 / The default format.
-fn default_format() -> String { "json".to_owned() }
+fn default_format() -> String {
+    "json".to_owned()
+}
 
 /// 一个算法实例的投影。 / One algorithm instance projection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -185,25 +187,40 @@ pub struct HyperHeuristicConfigReport {
 /// 解码、校验并规范化一份超启发式配置文本。非法输入是**错误**，原因原样带出。
 /// Decode, validate and normalize a hyper-heuristic config text. An illegal input is an **error** carrying the reason
 /// verbatim.
-pub fn verify_hyper_heuristic_config(request: &HyperHeuristicConfigRequest) -> Result<HyperHeuristicConfigReport> {
+pub fn verify_hyper_heuristic_config(
+    request: &HyperHeuristicConfigRequest,
+) -> Result<HyperHeuristicConfigReport> {
     let format = match request.format.as_str() {
         "json" => ConfigurationFormat::Json,
         "yaml" => ConfigurationFormat::Yaml,
         "toml" => ConfigurationFormat::Toml,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "configuration failed validation: unsupported format `{other}` (expected json, yaml or toml)"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "configuration failed validation: unsupported format `{other}` (expected json, yaml or toml)"
+                ),
+            ));
+        }
     };
     // 领域自己的入口：严格解码（重复键/未知字段/非有限数一律拒绝）+ 结构校验。
     // The domain's own entry: strict decoding (duplicate keys, unknown fields and non-finite numbers are all refused) plus
     // structural validation.
     let config = ConfigurationFormats::decode_format(&request.text, format).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("configuration failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("configuration failed validation: {error}"),
+        )
     })?;
     // 规范化输出也走领域：这里不重新实现 pretty-print 或字段顺序。
     // The normalized output also comes from the domain: no re-implementation of pretty-printing or field order here.
-    let canonical_json = ConfigurationFormats::encode_format(&config, ConfigurationFormat::Json).map_err(|error| {
-        BridgeError::new("CodecFailure", &format!("configuration could not be encoded: {error}"))
-    })?;
+    let canonical_json = ConfigurationFormats::encode_format(&config, ConfigurationFormat::Json)
+        .map_err(|error| {
+            BridgeError::new(
+                "CodecFailure",
+                &format!("configuration could not be encoded: {error}"),
+            )
+        })?;
     Ok(HyperHeuristicConfigReport {
         version: config.version,
         problem: config.problem.r#type.clone(),
@@ -218,10 +235,18 @@ pub fn verify_hyper_heuristic_config(request: &HyperHeuristicConfigRequest) -> R
             slice_evaluations: config.budget.slice_evaluations,
             slice_steps: config.budget.slice_steps,
             allocator: config.budget.allocator.r#type.clone(),
-            global_limit_count: u32::try_from([
-                config.budget.evaluations, config.budget.decisions,
-                config.budget.steps, config.budget.time_millis,
-            ].iter().filter(|limit| limit.is_some()).count()).unwrap_or(u32::MAX),
+            global_limit_count: u32::try_from(
+                [
+                    config.budget.evaluations,
+                    config.budget.decisions,
+                    config.budget.steps,
+                    config.budget.time_millis,
+                ]
+                .iter()
+                .filter(|limit| limit.is_some())
+                .count(),
+            )
+            .unwrap_or(u32::MAX),
         },
         execution: ExecutionRow {
             mode: serde_name(config.execution.mode),
@@ -281,7 +306,8 @@ fn algorithm_row(algorithm: &AlgorithmConfig) -> AlgorithmRow {
 
 /// 取一个枚举的 serde 表示。 / Read an enum's serde representation.
 fn serde_name<T: Serialize>(value: T) -> String {
-    serde_json::to_value(value).ok()
+    serde_json::to_value(value)
+        .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default()
 }
@@ -299,7 +325,10 @@ mod tests {
     }"#;
 
     fn request(text: &str, format: &str) -> HyperHeuristicConfigRequest {
-        HyperHeuristicConfigRequest { text: text.to_owned(), format: format.to_owned() }
+        HyperHeuristicConfigRequest {
+            text: text.to_owned(),
+            format: format.to_owned(),
+        }
     }
 
     #[test]
@@ -345,8 +374,12 @@ mod tests {
 
         // 规范化 JSON 必须能被再次解码（往返稳定），并且与摘要一致。
         // The normalized JSON must decode again (stable round trip) and agree with the summary.
-        let again = verify_hyper_heuristic_config(&request(&report.canonical_json, "json")).unwrap();
-        assert_eq!(again.canonical_json, report.canonical_json, "normalization must be idempotent");
+        let again =
+            verify_hyper_heuristic_config(&request(&report.canonical_json, "json")).unwrap();
+        assert_eq!(
+            again.canonical_json, report.canonical_json,
+            "normalization must be idempotent"
+        );
         assert_eq!(again.budget.evaluations, report.budget.evaluations);
     }
 
@@ -373,38 +406,72 @@ mod tests {
             "budget":{"sliceEvaluations":256,"sliceSteps":1}}"#;
         let error = verify_hyper_heuristic_config(&request(no_limit, "json")).unwrap_err();
         assert_eq!(error.code, "InvalidInput");
-        assert!(error.message.contains("global stopping limit"), "{}", error.message);
+        assert!(
+            error.message.contains("global stopping limit"),
+            "{}",
+            error.message
+        );
 
         // 算法 ID 以非字母数字开头：拒绝。 / An algorithm id starting with a non-alphanumeric: refused.
         let bad_id = r#"{"problem":{"type":"bpp"},"algorithms":[{"id":"_a1","algorithm":{"type":"sa"}}],
             "budget":{"evaluations":10}}"#;
         let error = verify_hyper_heuristic_config(&request(bad_id, "json")).unwrap_err();
-        assert!(error.message.contains("invalid configuration version or algorithms"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("invalid configuration version or algorithms"),
+            "{}",
+            error.message
+        );
 
         // 重复算法 ID：拒绝。 / A duplicate algorithm id: refused.
         let duplicate = r#"{"problem":{"type":"bpp"},"algorithms":[
             {"id":"a1","algorithm":{"type":"sa"}},{"id":"a1","algorithm":{"type":"tabu"}}],
             "budget":{"evaluations":10}}"#;
         let error = verify_hyper_heuristic_config(&request(duplicate, "json")).unwrap_err();
-        assert!(error.message.contains("invalid configuration version or algorithms"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("invalid configuration version or algorithms"),
+            "{}",
+            error.message
+        );
 
         // 并行度为 0：拒绝。 / Zero parallelism: refused.
         let zero_parallel = r#"{"problem":{"type":"bpp"},"algorithms":[{"id":"a1","algorithm":{"type":"sa"}}],
             "budget":{"evaluations":10},"execution":{"parallelism":0}}"#;
         let error = verify_hyper_heuristic_config(&request(zero_parallel, "json")).unwrap_err();
-        assert!(error.message.contains("capacities and parallelism must be positive"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("capacities and parallelism must be positive"),
+            "{}",
+            error.message
+        );
 
         // 自动检查点但没有启用持久化：拒绝。 / Automatic checkpoints without persistence: refused.
         let no_persistence = r#"{"problem":{"type":"bpp"},"algorithms":[{"id":"a1","algorithm":{"type":"sa"}}],
             "budget":{"evaluations":10},"persistence":{"everyDecisions":5}}"#;
         let error = verify_hyper_heuristic_config(&request(no_persistence, "json")).unwrap_err();
-        assert!(error.message.contains("automatic checkpoints require persistence"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("automatic checkpoints require persistence"),
+            "{}",
+            error.message
+        );
 
         // 启用了持久化但没有目标路径：同样拒绝。 / Persistence enabled without a destination: also refused.
         let no_path = r#"{"problem":{"type":"bpp"},"algorithms":[{"id":"a1","algorithm":{"type":"sa"}}],
             "budget":{"evaluations":10},"persistence":{"enabled":true,"everyDecisions":5}}"#;
         let error = verify_hyper_heuristic_config(&request(no_path, "json")).unwrap_err();
-        assert!(error.message.contains("automatic checkpoints require persistence"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("automatic checkpoints require persistence"),
+            "{}",
+            error.message
+        );
 
         // 未知字段：严格解码拒绝（不静默接受）。 / An unknown field: strict decoding refuses it (never silently accepted).
         let unknown = r#"{"problem":{"type":"bpp"},"algorithms":[{"id":"a1","algorithm":{"type":"sa"}}],
@@ -419,10 +486,25 @@ mod tests {
         assert!(error.message.contains("duplicate key"), "{}", error.message);
 
         // 未知格式 / 非 JSON / 超限。 / An unknown format, non-JSON and over the limit.
-        assert_eq!(verify_hyper_heuristic_config(&request(MINIMAL, "xml")).unwrap_err().code, "InvalidInput");
-        assert_eq!(verify_hyper_heuristic_config(&request("not json", "json")).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            verify_hyper_heuristic_config(&request(MINIMAL, "xml"))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
+        assert_eq!(
+            verify_hyper_heuristic_config(&request("not json", "json"))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
         let huge = "x".repeat(5 * 1024 * 1024);
-        assert_eq!(verify_hyper_heuristic_config(&request(&huge, "json")).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            verify_hyper_heuristic_config(&request(&huge, "json"))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 
     #[test]
@@ -444,6 +526,12 @@ mod tests {
             {"id":"root","algorithm":{"type":"portfolio"},"constraints":{},
              "children":[{"id":"leaf-a","algorithm":{"type":"sa"}}]}]}"#;
         let error = verify_hyper_heuristic_config(&request(both, "json")).unwrap_err();
-        assert!(error.message.contains("invalid configuration version or algorithms"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("invalid configuration version or algorithms"),
+            "{}",
+            error.message
+        );
     }
 }

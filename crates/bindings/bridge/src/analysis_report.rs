@@ -77,13 +77,22 @@ pub struct CriticalAnalysisReport {
 /// verbatim.
 pub fn verify_critical_analysis(json: &str) -> Result<CriticalAnalysisReport> {
     if json.len() > 32 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the analysis report exceeds 32 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the analysis report exceeds 32 MiB",
+        ));
     }
     let report: CriticalConstraintAnalysisReport = serde_json::from_str(json).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("analysis report is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("analysis report is not decodable: {error}"),
+        )
     })?;
     report.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("analysis report failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("analysis report failed validation: {error}"),
+        )
     })?;
     Ok(CriticalAnalysisReport {
         schema_version: report.schema_version.clone(),
@@ -125,10 +134,13 @@ fn status_name(status: ospf_rust_core::analysis::AnalysisStatus) -> &'static str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ospf_rust_core::analysis::pipeline::{AnalysisBaselineSummary, CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION};
+    use ospf_rust_core::analysis::pipeline::{
+        AnalysisBaselineSummary, CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION,
+    };
     use ospf_rust_core::analysis::{
         AnalysisStatus, ConflictExplanation, ConflictExtractionTier, ConflictGroupSummary,
-        ConflictMinimality, ConflictValidity, DiagnosticSource, ObjectiveTarget, TargetFeasibilityReport,
+        ConflictMinimality, ConflictValidity, DiagnosticSource, ObjectiveTarget,
+        TargetFeasibilityReport,
     };
     use ospf_rust_core::solver::report::{ProofStatus, StableConstraintId};
 
@@ -148,8 +160,12 @@ mod tests {
         CriticalConstraintAnalysisReport {
             schema_version: CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION.to_owned(),
             baseline: baseline(false, None),
-            activity: None, local_sensitivity: None, funnel: None, effectiveness: None,
-            target: None, conflict: None,
+            activity: None,
+            local_sensitivity: None,
+            funnel: None,
+            effectiveness: None,
+            target: None,
+            conflict: None,
             group_summaries: Vec::new(),
             status: AnalysisStatus::Unknown,
             unavailable_reasons: vec!["activity stage was not run".to_owned()],
@@ -161,24 +177,37 @@ mod tests {
         let members = if background_blocking {
             Vec::new()
         } else {
-            vec![DiagnosticSource::Constraint { id: StableConstraintId("capacity".to_owned()) }]
+            vec![DiagnosticSource::Constraint {
+                id: StableConstraintId("capacity".to_owned()),
+            }]
         };
         ConflictExplanation {
-            schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION.to_owned(),
+            schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION
+                .to_owned(),
             target: target.clone(),
             target_feasibility: TargetFeasibilityReport {
                 schema_version: CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION.to_owned(),
                 target: target.clone(),
                 effective_integer_bound: None,
-                source: DiagnosticSource::ObjectiveTarget { target: target.clone() },
-                status: AnalysisStatus::Unreachable, solution: None, exact_objective: None,
-                objective_value: None, proof_status: ProofStatus::Verified, termination_reason: None,
-                solve_time: None, target_fixed: true, message: None,
+                source: DiagnosticSource::ObjectiveTarget {
+                    target: target.clone(),
+                },
+                status: AnalysisStatus::Unreachable,
+                solution: None,
+                exact_objective: None,
+                objective_value: None,
+                proof_status: ProofStatus::Verified,
+                termination_reason: None,
+                solve_time: None,
+                target_fixed: true,
+                message: None,
             },
             status: AnalysisStatus::Unreachable,
             available_evidence: Vec::new(),
             fixed_background: if background_blocking {
-                vec![DiagnosticSource::Constraint { id: StableConstraintId("bound".to_owned()) }]
+                vec![DiagnosticSource::Constraint {
+                    id: StableConstraintId("bound".to_owned()),
+                }]
             } else {
                 Vec::new()
             },
@@ -189,14 +218,22 @@ mod tests {
             // 而背景阻塞的成员列表按定义是空的。
             // Background blocking has no constraint-level minimal set, so this must **not** be `Irreducible`: an
             // irreducible verdict requires at least one blocking member and the member list is empty by definition.
-            minimality: if background_blocking { ConflictMinimality::NotChecked } else { ConflictMinimality::Irreducible },
+            minimality: if background_blocking {
+                ConflictMinimality::NotChecked
+            } else {
+                ConflictMinimality::Irreducible
+            },
             verifications: Vec::new(),
             group_summaries: if background_blocking {
                 Vec::new()
             } else {
-                vec![ConflictGroupSummary { group: Some("capacity".to_owned()), count: 1 }]
+                vec![ConflictGroupSummary {
+                    group: Some("capacity".to_owned()),
+                    count: 1,
+                }]
             },
-            resolve_count: 2, memoized_checks: 0,
+            resolve_count: 2,
+            memoized_checks: 0,
             extraction_tier: ConflictExtractionTier::AssumptionExtraction,
             unavailable_reason: None,
             background_blocking,
@@ -214,12 +251,31 @@ mod tests {
         assert!(!summary.has_minimal_blocking_set);
         // 没有冲突阶段：领域原话是"未执行"，而不是"没有阻塞"。
         // No conflict stage: the domain says "was not run", not "no blocking".
-        assert!(summary.blocking_summary.contains("未执行"), "{}", summary.blocking_summary);
-        assert!(summary.blocking_summary.contains("was not run"), "{}", summary.blocking_summary);
-        assert_eq!(summary.stages, CriticalStagePresence {
-            activity: false, local_sensitivity: false, funnel: false,
-            effectiveness: false, target: false, conflict: false });
-        assert_eq!(summary.unavailable_reasons, vec!["activity stage was not run".to_owned()]);
+        assert!(
+            summary.blocking_summary.contains("未执行"),
+            "{}",
+            summary.blocking_summary
+        );
+        assert!(
+            summary.blocking_summary.contains("was not run"),
+            "{}",
+            summary.blocking_summary
+        );
+        assert_eq!(
+            summary.stages,
+            CriticalStagePresence {
+                activity: false,
+                local_sensitivity: false,
+                funnel: false,
+                effectiveness: false,
+                target: false,
+                conflict: false
+            }
+        );
+        assert_eq!(
+            summary.unavailable_reasons,
+            vec!["activity stage was not run".to_owned()]
+        );
         assert_eq!(summary.group_summary_count, 0);
         assert_eq!(summary.baseline.proven_optimal, false);
         assert_eq!(summary.baseline.optimal_value, None);
@@ -231,9 +287,20 @@ mod tests {
         with_conflict.conflict = Some(conflict_explanation(false));
         with_conflict.status = AnalysisStatus::Unreachable;
         let summary = verify_critical_analysis(&encode(&with_conflict)).unwrap();
-        assert!(summary.has_minimal_blocking_set, "irreducible + verified must count as minimal");
-        assert!(summary.blocking_summary.contains("最小阻塞集合"), "{}", summary.blocking_summary);
-        assert!(summary.blocking_summary.contains("capacity: 1"), "{}", summary.blocking_summary);
+        assert!(
+            summary.has_minimal_blocking_set,
+            "irreducible + verified must count as minimal"
+        );
+        assert!(
+            summary.blocking_summary.contains("最小阻塞集合"),
+            "{}",
+            summary.blocking_summary
+        );
+        assert!(
+            summary.blocking_summary.contains("capacity: 1"),
+            "{}",
+            summary.blocking_summary
+        );
         assert_eq!(summary.stages.conflict, true);
 
         // 背景阻塞：摘要必须点名"固定背景"，且不存在约束级最小集合。
@@ -242,9 +309,18 @@ mod tests {
         background.conflict = Some(conflict_explanation(true));
         background.status = AnalysisStatus::Unreachable;
         let summary = verify_critical_analysis(&encode(&background)).unwrap();
-        assert!(summary.blocking_summary.contains("固定背景"), "{}", summary.blocking_summary);
-        assert!(summary.blocking_summary.contains("不存在约束级最小阻塞集合"),
-            "{}", summary.blocking_summary);
+        assert!(
+            summary.blocking_summary.contains("固定背景"),
+            "{}",
+            summary.blocking_summary
+        );
+        assert!(
+            summary
+                .blocking_summary
+                .contains("不存在约束级最小阻塞集合"),
+            "{}",
+            summary.blocking_summary
+        );
         // 背景阻塞下 `has_minimal_blocking_set` **为假**：没有成员就不可能有约束级最小集合。
         // 这不是"没证明"，而是"这类阻塞根本不存在约束级集合"。
         // With background blocking `has_minimal_blocking_set` is **false**: no members means no constraint-level
@@ -254,27 +330,57 @@ mod tests {
 
     #[test]
     fn broken_reports_are_refused_with_the_domain_reason() {
-        let cases: Vec<(&str, Box<dyn Fn(&mut CriticalConstraintAnalysisReport)>, &str)> = vec![
-            ("blank schema", Box::new(|report: &mut CriticalConstraintAnalysisReport| {
-                report.schema_version = "  ".to_owned();
-            }), "schema version"),
-            ("blank objective identity", Box::new(|report: &mut CriticalConstraintAnalysisReport| {
-                report.baseline.objective_id = "   ".to_owned();
-            }), "objective identity"),
-            ("blank sense", Box::new(|report: &mut CriticalConstraintAnalysisReport| {
-                report.baseline.sense = String::new();
-            }), "objective identity"),
-            ("proven baseline without a value", Box::new(|report: &mut CriticalConstraintAnalysisReport| {
-                report.baseline = baseline(true, None);
-            }), "requires an objective value"),
-            ("solver-generated evidence", Box::new(|report: &mut CriticalConstraintAnalysisReport| {
-                report.unavailable_reasons.push("leaked solver_row handle".to_owned());
-            }), "must not expose solver-generated evidence"),
-            ("invalid nested conflict", Box::new(|report: &mut CriticalConstraintAnalysisReport| {
-                let mut explanation = conflict_explanation(false);
-                explanation.members.clear();
-                report.conflict = Some(explanation);
-            }), "at least one blocking"),
+        let cases: Vec<(
+            &str,
+            Box<dyn Fn(&mut CriticalConstraintAnalysisReport)>,
+            &str,
+        )> = vec![
+            (
+                "blank schema",
+                Box::new(|report: &mut CriticalConstraintAnalysisReport| {
+                    report.schema_version = "  ".to_owned();
+                }),
+                "schema version",
+            ),
+            (
+                "blank objective identity",
+                Box::new(|report: &mut CriticalConstraintAnalysisReport| {
+                    report.baseline.objective_id = "   ".to_owned();
+                }),
+                "objective identity",
+            ),
+            (
+                "blank sense",
+                Box::new(|report: &mut CriticalConstraintAnalysisReport| {
+                    report.baseline.sense = String::new();
+                }),
+                "objective identity",
+            ),
+            (
+                "proven baseline without a value",
+                Box::new(|report: &mut CriticalConstraintAnalysisReport| {
+                    report.baseline = baseline(true, None);
+                }),
+                "requires an objective value",
+            ),
+            (
+                "solver-generated evidence",
+                Box::new(|report: &mut CriticalConstraintAnalysisReport| {
+                    report
+                        .unavailable_reasons
+                        .push("leaked solver_row handle".to_owned());
+                }),
+                "must not expose solver-generated evidence",
+            ),
+            (
+                "invalid nested conflict",
+                Box::new(|report: &mut CriticalConstraintAnalysisReport| {
+                    let mut explanation = conflict_explanation(false);
+                    explanation.members.clear();
+                    report.conflict = Some(explanation);
+                }),
+                "at least one blocking",
+            ),
         ];
         for (label, mutate, expected) in cases {
             let mut broken = bare_report();
@@ -284,10 +390,21 @@ mod tests {
                 Err(error) => error,
             };
             assert_eq!(error.code, "InvalidInput", "{label}");
-            assert!(error.message.contains(expected), "{label}: {}", error.message);
+            assert!(
+                error.message.contains(expected),
+                "{label}: {}",
+                error.message
+            );
         }
-        assert_eq!(verify_critical_analysis("not json").unwrap_err().code, "InvalidInput");
-        assert_eq!(verify_critical_analysis(&"x".repeat(33 * 1024 * 1024)).unwrap_err().code,
-            "InvalidInput");
+        assert_eq!(
+            verify_critical_analysis("not json").unwrap_err().code,
+            "InvalidInput"
+        );
+        assert_eq!(
+            verify_critical_analysis(&"x".repeat(33 * 1024 * 1024))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 }

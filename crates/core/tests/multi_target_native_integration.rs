@@ -59,11 +59,22 @@ fn assert_batch<S: ConstraintProgrammingSolver + ?Sized>(solver: &S) {
         .expect("native multi-target report");
 
     assert_eq!(report.results.len(), 2);
-    assert_eq!(report.results[0].feasibility.status, AnalysisStatus::Unreachable);
-    assert_eq!(report.results[1].feasibility.status, AnalysisStatus::Reachable);
+    assert_eq!(
+        report.results[0].feasibility.status,
+        AnalysisStatus::Unreachable
+    );
+    assert_eq!(
+        report.results[1].feasibility.status,
+        AnalysisStatus::Reachable
+    );
     assert_eq!(report.results[0].conflict.constraint_ids().len(), 1);
     assert_eq!(report.results[0].improvement_plans.len(), 1);
-    assert_eq!(report.results[0].improvement_plans[0].correction_set.total_cost, 1.0);
+    assert_eq!(
+        report.results[0].improvement_plans[0]
+            .correction_set
+            .total_cost,
+        1.0
+    );
     assert!(report.results[0].improvement_plans[0].requires_revalidation());
     assert!(report.results[0].conflict.minimality_verified());
     assert!(report.results[1].improvement_plans.is_empty());
@@ -87,8 +98,8 @@ fn gurobi_native_cp_adapter_runs_multi_target_analysis_and_recommendations() {
 #[cfg(feature = "scip")]
 #[test]
 fn scip_native_cp_adapter_runs_multi_target_analysis_and_recommendations() {
-    use ospf_rust_core_plugin_scip::ScipConstraintProgrammingSolver;
     use ospf_rust_core_plugin_scip::SCIPConfig;
+    use ospf_rust_core_plugin_scip::ScipConstraintProgrammingSolver;
 
     let solver = ScipConstraintProgrammingSolver::with_config(
         SCIPConfig::recommended_lp_subproblem_defaults().with_output(false),

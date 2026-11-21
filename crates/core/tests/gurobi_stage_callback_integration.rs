@@ -7,10 +7,10 @@ use ospf_rust_core::intermediate::{
     SparseMatrix, SparseVector,
 };
 use ospf_rust_core::model::ObjectiveCategory;
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
-use ospf_rust_core_plugin_gurobi::{GurobiConfig, GurobiStage, GurobiStageCallback};
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
+use ospf_rust_core_plugin_gurobi::{GurobiConfig, GurobiStage, GurobiStageCallback};
 
 fn assert_linear_stages(stages: &[GurobiStage]) {
     assert!(

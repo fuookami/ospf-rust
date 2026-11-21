@@ -33,12 +33,15 @@
 //! Note: The `Exponent` trait is defined in [`crate::operator::Exponent`].
 
 pub mod category;
+pub mod display_name;
 pub mod expression;
 pub mod inequality;
 pub mod monomial;
 pub mod operation;
 pub mod polynomial;
+pub mod serialization_host;
 pub mod symbol;
+pub mod symbol_quantity_host;
 
 // 序列化模块（可选，需要启用 serde feature）
 // Serialization module (optional, requires serde feature)
@@ -56,6 +59,7 @@ pub mod parser;
 pub mod macros;
 
 pub use category::*;
+pub use display_name::*;
 pub use expression::*;
 pub use symbol::*;
 // 允许模糊的 glob 重导出（monomial 和 inequality 模块都有 linear/quadratic/canonical 子模块）
@@ -66,6 +70,8 @@ pub use inequality::*;
 pub use monomial::*;
 pub use operation::*;
 pub use polynomial::*;
+pub use serialization_host::*;
+pub use symbol_quantity_host::*;
 
 /// 测试工具模块 / Test utilities module
 ///

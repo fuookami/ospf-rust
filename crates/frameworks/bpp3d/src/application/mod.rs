@@ -26,6 +26,15 @@ pub use report::{
 #[cfg(not(feature = "async"))]
 pub use service::ColumnGenerationSolverMetaModelBackend;
 pub use service::SolverBackendSurveyReport;
+#[cfg(feature = "serde")]
+pub use service::{
+    Bpp3dFinalStageEvidence, Bpp3dOneRoundEvidence, Bpp3dOneRoundOptions, Bpp3dRmpStageEvidence,
+    LayerGenerationFixtureQualityReport, LayerGenerationQualityComparison,
+    LayerGenerationQualityDifference, LayerGenerationQualityDifferenceSeverity,
+    LayerGenerationSourceQualityReport, LayerGenerationSuiteQualityReport, SolverDatasetFixture,
+    SolverDatasetFixtureManifest, SolverDatasetFixtureManifestEntry, SolverDatasetFixtureRunResult,
+    SolverDatasetFixtureSuite, SolverDatasetSuiteRunResult,
+};
 pub use service::{
     ColumnGenerationAlgorithm, ColumnGenerationApplicationFlowResult,
     ColumnGenerationApplicationService, ColumnGenerationApplicationState, ColumnGenerationConfig,
@@ -35,22 +44,12 @@ pub use service::{
     ColumnGenerationPackingAnalyzer, ColumnGenerationResult, ColumnGenerationRmpExecution,
     ColumnGenerationRmpExecutor, ColumnGenerationRmpModelExtension,
     ColumnGenerationStandardExecutors, ColumnGenerationState, ColumnGenerationStatus,
-    DepthBoundaryLayerOrientationPolicy, DepthBoundaryValidationStage,
-    MetaModelExecutionDiagnostics, MetaModelExecutorSolveResult, MetaModelFinalExecutor,
-    FinalPackingValidation, LayerAssignmentFinalExecution, LayerTracePair,
-    MetaModelFinalExecutorConfig, MetaModelRmpExecutor, MetaModelRmpExecutorConfig,
-    MetaModelSolverBackend, MockColumnGenerationFinalExecutor, MockColumnGenerationRmpExecutor,
-    NoopMetaModelSolverBackend, ObjectiveSense, SolverBackedMetaModelFinalExecutor,
-    SolverBackedMetaModelRmpExecutor, TraceValidatedMetaModelFinalExecutor, replay_strict_grouped_packing,
-};
-#[cfg(feature = "serde")]
-pub use service::{
-    Bpp3dFinalStageEvidence, Bpp3dOneRoundEvidence, Bpp3dOneRoundOptions,
-    Bpp3dRmpStageEvidence,
-    LayerGenerationFixtureQualityReport, LayerGenerationQualityComparison,
-    LayerGenerationQualityDifference, LayerGenerationQualityDifferenceSeverity,
-    LayerGenerationSourceQualityReport, LayerGenerationSuiteQualityReport, SolverDatasetFixture,
-    SolverDatasetFixtureManifest, SolverDatasetFixtureManifestEntry, SolverDatasetFixtureRunResult,
-    SolverDatasetFixtureSuite, SolverDatasetSuiteRunResult,
+    DepthBoundaryLayerOrientationPolicy, DepthBoundaryValidationStage, FinalPackingValidation,
+    LayerAssignmentFinalExecution, LayerTracePair, MetaModelExecutionDiagnostics,
+    MetaModelExecutorSolveResult, MetaModelFinalExecutor, MetaModelFinalExecutorConfig,
+    MetaModelRmpExecutor, MetaModelRmpExecutorConfig, MetaModelSolverBackend,
+    MockColumnGenerationFinalExecutor, MockColumnGenerationRmpExecutor, NoopMetaModelSolverBackend,
+    ObjectiveSense, SolverBackedMetaModelFinalExecutor, SolverBackedMetaModelRmpExecutor,
+    TraceValidatedMetaModelFinalExecutor, replay_strict_grouped_packing,
 };
 pub use service::{SolverDatasetSuiteDiagnostics, SolverFeatureMatrixDiagnostics};

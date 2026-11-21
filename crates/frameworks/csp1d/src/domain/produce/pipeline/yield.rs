@@ -76,28 +76,26 @@ impl<V: SolveValue> Pipeline<MetaModel<f64>> for YieldConstraintPipeline<V> {
             if let Some(over_variable) = self.r#yield.variables.over_index(demand_index) {
                 balance_terms.push((over_variable, -1.0));
             }
-            if balance_terms.len() > 1
+            if (balance_terms.len() > 1
                 || self.r#yield.variables.under_index(demand_index).is_some()
-                || self.r#yield.variables.over_index(demand_index).is_some()
+                || self.r#yield.variables.over_index(demand_index).is_some())
+                && let Some(rhs) = to_f64(&demand.quantity.value)
+                && let Err(error) = model.add_linear_constraint_with_metadata(
+                    &balance_terms,
+                    ConstraintRelation::Equal,
+                    rhs,
+                    &format!("yield_balance_{demand_index}"),
+                    self.group.clone().map(Arc::new),
+                    false,
+                    0,
+                    None,
+                )
             {
-                if let Some(rhs) = to_f64(&demand.quantity.value) {
-                    if let Err(error) = model.add_linear_constraint_with_metadata(
-                        &balance_terms,
-                        ConstraintRelation::Equal,
-                        rhs,
-                        &format!("yield_balance_{demand_index}"),
-                        self.group.clone().map(Arc::new),
-                        false,
-                        0,
-                        None,
-                    ) {
-                        log::warn!(
-                            "Failed to register yield balance constraint {}: {:?}",
-                            demand_index,
-                            error
-                        );
-                    }
-                }
+                log::warn!(
+                    "Failed to register yield balance constraint {}: {:?}",
+                    demand_index,
+                    error
+                );
             }
             let Some(upper_bound) = self
                 .r#yield
@@ -256,12 +254,10 @@ impl<V: SolveValue> WasteObjectivePipeline<V> {
                 }
                 if let Some(rest_penalty) =
                     self.config.rest_material_penalty.as_ref().and_then(to_f64)
-                {
-                    if let Some(rest_material) =
+                    && let Some(rest_material) =
                         rest_material_value(plan, self.config.rest_material_measure)
-                    {
-                        coefficient += rest_material * rest_penalty;
-                    }
+                {
+                    coefficient += rest_material * rest_penalty;
                 }
                 if let Some(material_penalty) = self
                     .config

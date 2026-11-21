@@ -25,8 +25,8 @@
 //! so any `Unknown` / `Unsupported` stage swallows `Reachable`.
 
 use ospf_rust_core::analysis::{
-    AnalysisBaselineSummary, AnalysisStatus, CandidateFunnelConfig,
-    ConstraintPerturbationReport, CriticalConstraintAnalysisReportBuilder,
+    AnalysisBaselineSummary, AnalysisStatus, CandidateFunnelConfig, ConstraintPerturbationReport,
+    CriticalConstraintAnalysisReportBuilder,
 };
 use ospf_rust_core::solver::StableConstraintId;
 use serde::{Deserialize, Serialize};
@@ -124,21 +124,35 @@ const MAX_CASES: usize = 256;
 const MAX_PERTURBATIONS: u32 = 64;
 
 /// 走一遍报告聚合。非法输入是**错误**。 / Walk the report aggregation.
-pub fn verify_critical_assembly(request: &CriticalAssemblyRequest) -> Result<CriticalAssemblyReport> {
+pub fn verify_critical_assembly(
+    request: &CriticalAssemblyRequest,
+) -> Result<CriticalAssemblyReport> {
     if request.cases.len() > MAX_CASES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "critical assembly failed validation: at most {MAX_CASES} cases are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("critical assembly failed validation: at most {MAX_CASES} cases are accepted"),
+        ));
     }
     for case in &request.cases {
         if case.perturbation_count > MAX_PERTURBATIONS {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "critical assembly failed validation: at most {MAX_PERTURBATIONS} perturbation reports are accepted")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "critical assembly failed validation: at most {MAX_PERTURBATIONS} perturbation reports are accepted"
+                ),
+            ));
         }
         status(&case.baseline_status)?;
         status(&case.perturbation_status)?;
-        if case.note_unavailable.iter().any(|reason| reason.trim().is_empty()) {
-            return Err(BridgeError::new("InvalidInput",
-                "critical assembly failed validation: an unavailable reason must not be blank"));
+        if case
+            .note_unavailable
+            .iter()
+            .any(|reason| reason.trim().is_empty())
+        {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "critical assembly failed validation: an unavailable reason must not be blank",
+            ));
         }
     }
     let config = CandidateFunnelConfig::default();
@@ -173,10 +187,16 @@ struct Findings {
 
 /// 用固定的五个探针测出全部发现。 / Measure every finding with five fixed probes.
 fn canonical_findings(config: &CandidateFunnelConfig) -> Result<Findings> {
-    let probe = |name: &str| AssemblyCase { name: name.to_owned(), with_baseline: true,
-        proven_optimal: true, optimal_value: Some(1.0),
-        baseline_status: "reachable".to_owned(), perturbation_count: 0,
-        perturbation_status: "reachable".to_owned(), note_unavailable: Vec::new() };
+    let probe = |name: &str| AssemblyCase {
+        name: name.to_owned(),
+        with_baseline: true,
+        proven_optimal: true,
+        optimal_value: Some(1.0),
+        baseline_status: "reachable".to_owned(),
+        perturbation_count: 0,
+        perturbation_status: "reachable".to_owned(),
+        note_unavailable: Vec::new(),
+    };
     let mut no_baseline = probe("no-baseline");
     no_baseline.with_baseline = false;
     let mut noted = probe("noted");
@@ -187,25 +207,45 @@ fn canonical_findings(config: &CandidateFunnelConfig) -> Result<Findings> {
     no_objective.perturbation_count = 1;
     let mut with_objective = probe("with-objective");
     with_objective.perturbation_count = 2;
-    let cases = [no_baseline, probe("baseline-only"), noted, no_objective, with_objective];
+    let cases = [
+        no_baseline,
+        probe("baseline-only"),
+        noted,
+        no_objective,
+        with_objective,
+    ];
     let mut rows = Vec::with_capacity(cases.len());
     for case in &cases {
         rows.push(run_case(case, config)?);
     }
     let row = |position: usize| &rows[position];
     Ok(Findings {
-        baseline_is_the_only_prerequisite: !row(0).built && row(0).error.as_deref()
-            .is_some_and(|error| error.contains("requires a baseline summary")),
+        baseline_is_the_only_prerequisite: !row(0).built
+            && row(0)
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("requires a baseline summary")),
         missing_activity_degrades_to_unsupported: row(1).built
             && row(1).status.as_deref() == Some("Unsupported")
-            && row(1).unavailable_reasons.iter().any(|reason| reason.contains("activity stage was not run")),
+            && row(1)
+                .unavailable_reasons
+                .iter()
+                .any(|reason| reason.contains("activity stage was not run")),
         note_unavailable_is_sticky: row(2).built
             && row(2).status.as_deref() == Some("Unsupported")
-            && row(2).unavailable_reasons.iter()
-                .filter(|reason| reason.as_str() == "manual note").count() == 2,
-        effectiveness_needs_proven_objective: !row(3).built && row(3).error.as_deref()
-            .is_some_and(|error| error.contains("requires a proven baseline objective value")),
-        proven_optimal_is_not_enough: row(1).built && row(1).status.as_deref() == Some("Unsupported"),
+            && row(2)
+                .unavailable_reasons
+                .iter()
+                .filter(|reason| reason.as_str() == "manual note")
+                .count()
+                == 2,
+        effectiveness_needs_proven_objective: !row(3).built
+            && row(3)
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("requires a proven baseline objective value")),
+        proven_optimal_is_not_enough: row(1).built
+            && row(1).status.as_deref() == Some("Unsupported"),
     })
 }
 
@@ -274,8 +314,10 @@ fn status(name: &str) -> Result<AnalysisStatus> {
         "unreachable" => Ok(AnalysisStatus::Unreachable),
         "unknown" | "" => Ok(AnalysisStatus::Unknown),
         "unsupported" => Ok(AnalysisStatus::Unsupported),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "critical assembly failed validation: unknown analysis status `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("critical assembly failed validation: unknown analysis status `{other}`"),
+        )),
     }
 }
 
@@ -284,10 +326,16 @@ mod tests {
     use super::*;
 
     fn case(name: &str) -> AssemblyCase {
-        AssemblyCase { name: name.to_owned(), with_baseline: true, proven_optimal: true,
-            optimal_value: Some(1.0), baseline_status: "reachable".to_owned(),
-            perturbation_count: 0, perturbation_status: "reachable".to_owned(),
-            note_unavailable: Vec::new() }
+        AssemblyCase {
+            name: name.to_owned(),
+            with_baseline: true,
+            proven_optimal: true,
+            optimal_value: Some(1.0),
+            baseline_status: "reachable".to_owned(),
+            perturbation_count: 0,
+            perturbation_status: "reachable".to_owned(),
+            note_unavailable: Vec::new(),
+        }
     }
 
     fn run(cases: Vec<AssemblyCase>) -> CriticalAssemblyReport {
@@ -295,7 +343,11 @@ mod tests {
     }
 
     fn row<'a>(report: &'a CriticalAssemblyReport, name: &str) -> &'a AssemblyRow {
-        report.rows.iter().find(|row| row.name == name).unwrap_or_else(|| panic!("case {name}"))
+        report
+            .rows
+            .iter()
+            .find(|row| row.name == name)
+            .unwrap_or_else(|| panic!("case {name}"))
     }
 
     /// 五个场景的完整集合，聚合发现都从这里读。 / The five cases the findings read.
@@ -309,7 +361,13 @@ mod tests {
         no_objective.optimal_value = None;
         no_objective.baseline_status = "unknown".to_owned();
         no_objective.perturbation_count = 1;
-        run(vec![no_baseline, case("baseline-only"), noted, no_objective, case("proven-only")])
+        run(vec![
+            no_baseline,
+            case("baseline-only"),
+            noted,
+            no_objective,
+            case("proven-only"),
+        ])
     }
 
     #[test]
@@ -318,12 +376,19 @@ mod tests {
         assert!(report.baseline_is_the_only_prerequisite);
         let row = row(&report, "no-baseline");
         assert!(!row.built);
-        assert!(row.error.as_deref().unwrap().contains("requires a baseline summary"), "{:?}", row.error);
+        assert!(
+            row.error
+                .as_deref()
+                .unwrap()
+                .contains("requires a baseline summary"),
+            "{:?}",
+            row.error
+        );
     }
 
     #[test]
     fn a_missing_activity_stage_degrades_to_unsupported() {
-        // 已证明最优的 baseline + 什么都没跑 ≠ Reachable。 
+        // 已证明最优的 baseline + 什么都没跑 ≠ Reachable。
         // A proven-optimal baseline with nothing else run is not Reachable.
         let report = standard();
         assert!(report.missing_activity_degrades_to_unsupported);
@@ -331,8 +396,11 @@ mod tests {
         let row = row(&report, "baseline-only");
         assert!(row.built);
         assert_eq!(row.status.as_deref(), Some("Unsupported"));
-        assert!(row.unavailable_reasons.iter()
-            .any(|reason| reason.contains("activity stage was not run")));
+        assert!(
+            row.unavailable_reasons
+                .iter()
+                .any(|reason| reason.contains("activity stage was not run"))
+        );
         assert!(!row.has_effectiveness);
         assert!(!row.has_funnel);
         assert_eq!(row.schema_version.as_deref(), Some("1.0"));
@@ -345,8 +413,13 @@ mod tests {
         let row = row(&report, "noted-then-proven");
         assert_eq!(row.status.as_deref(), Some("Unsupported"));
         // 传两次就记两次，不合并。 / Passed twice, recorded twice, not merged.
-        assert_eq!(row.unavailable_reasons.iter()
-            .filter(|reason| reason.as_str() == "manual note").count(), 2);
+        assert_eq!(
+            row.unavailable_reasons
+                .iter()
+                .filter(|reason| reason.as_str() == "manual note")
+                .count(),
+            2
+        );
     }
 
     #[test]
@@ -355,8 +428,14 @@ mod tests {
         assert!(report.effectiveness_needs_proven_objective);
         let row = row(&report, "perturbation-no-objective");
         assert!(!row.built);
-        assert!(row.error.as_deref().unwrap()
-            .contains("requires a proven baseline objective value"), "{:?}", row.error);
+        assert!(
+            row.error
+                .as_deref()
+                .unwrap()
+                .contains("requires a proven baseline objective value"),
+            "{:?}",
+            row.error
+        );
     }
 
     #[test]
@@ -377,18 +456,39 @@ mod tests {
     fn bad_input_is_refused() {
         let mut bad = case("bad-status");
         bad.baseline_status = "maybe".to_owned();
-        assert!(verify_critical_assembly(&CriticalAssemblyRequest { cases: vec![bad] })
-            .unwrap_err().message.contains("unknown analysis status"));
+        assert!(
+            verify_critical_assembly(&CriticalAssemblyRequest { cases: vec![bad] })
+                .unwrap_err()
+                .message
+                .contains("unknown analysis status")
+        );
         let mut blank = case("blank-reason");
         blank.note_unavailable = vec!["  ".to_owned()];
-        assert!(verify_critical_assembly(&CriticalAssemblyRequest { cases: vec![blank] })
-            .unwrap_err().message.contains("must not be blank"));
-        let many = CriticalAssemblyRequest { cases: vec![case("x"); MAX_CASES + 1] };
-        assert!(verify_critical_assembly(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_critical_assembly(&CriticalAssemblyRequest { cases: vec![blank] })
+                .unwrap_err()
+                .message
+                .contains("must not be blank")
+        );
+        let many = CriticalAssemblyRequest {
+            cases: vec![case("x"); MAX_CASES + 1],
+        };
+        assert!(
+            verify_critical_assembly(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         let mut too_many = case("too-many");
         too_many.perturbation_count = MAX_PERTURBATIONS + 1;
-        assert!(verify_critical_assembly(&CriticalAssemblyRequest { cases: vec![too_many] })
-            .unwrap_err().message.contains("at most"));
+        assert!(
+            verify_critical_assembly(&CriticalAssemblyRequest {
+                cases: vec![too_many]
+            })
+            .unwrap_err()
+            .message
+            .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -397,7 +497,10 @@ mod tests {
         let report = standard();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"baselineIsTheOnlyPrerequisite\""), "{json}");
-        assert!(json.contains("\"missingActivityDegradesToUnsupported\""), "{json}");
+        assert!(
+            json.contains("\"missingActivityDegradesToUnsupported\""),
+            "{json}"
+        );
         assert!(json.contains("\"unavailableReasons\""), "{json}");
         assert!(!json.contains("baseline_is_the_only"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();

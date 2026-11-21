@@ -462,10 +462,15 @@ mod tests {
             BTreeMap::from([(StableVariableId::from("x"), 1)]),
             BTreeMap::new(),
         )
-        .expect("满足全部约束的 hint 必须被接受 / a hint satisfying every constraint must be accepted");
+        .expect(
+            "满足全部约束的 hint 必须被接受 / a hint satisfying every constraint must be accepted",
+        );
 
         assert_eq!(
-            artifact.state.solution_hint.get(&StableVariableId::from("x")),
+            artifact
+                .state
+                .solution_hint
+                .get(&StableVariableId::from("x")),
             Some(&1)
         );
     }

@@ -1,8 +1,8 @@
 //! Pareto 档案 / Pareto archive
 
-use crate::heuristic::model::ObjectiveCoordinates;
 use super::dominance::Dominance;
 use super::non_dominated_sort::CrowdingDistance;
+use crate::heuristic::model::ObjectiveCoordinates;
 
 /// 有界 Pareto 档案，保存当前已知的非支配解集 / Bounded Pareto archive holding the currently known non-dominated set
 ///
@@ -67,11 +67,10 @@ where
 
             // 已被档案中某个成员支配：直接丢弃。
             // Dominated by an archive member: discard outright.
-            if self
-                .members
-                .iter()
-                .any(|member| self.dominance.dominates(&(self.objectives_of)(member), &candidate_objectives))
-            {
+            if self.members.iter().any(|member| {
+                self.dominance
+                    .dominates(&(self.objectives_of)(member), &candidate_objectives)
+            }) {
                 continue;
             }
             // 目标向量完全相同的重复解：保留已有的一份。
@@ -88,8 +87,9 @@ where
             // The newcomer dominates some members: evict them.
             let dominance = &self.dominance;
             let objectives_of = &self.objectives_of;
-            self.members
-                .retain(|member| !dominance.dominates(&candidate_objectives, &(objectives_of)(member)));
+            self.members.retain(|member| {
+                !dominance.dominates(&candidate_objectives, &(objectives_of)(member))
+            });
             self.members.push(candidate);
         }
 

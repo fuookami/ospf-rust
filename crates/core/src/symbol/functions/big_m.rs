@@ -1151,10 +1151,18 @@ where
 
     let mut lower_bound = lower;
     let mut upper_bound = upper;
-    if let Some(existing) = token.variable.lower_bound().and_then(|value| value.to_f64()) {
+    if let Some(existing) = token
+        .variable
+        .lower_bound()
+        .and_then(|value| value.to_f64())
+    {
         lower_bound = lower_bound.max(existing);
     }
-    if let Some(existing) = token.variable.upper_bound().and_then(|value| value.to_f64()) {
+    if let Some(existing) = token
+        .variable
+        .upper_bound()
+        .and_then(|value| value.to_f64())
+    {
         upper_bound = upper_bound.min(existing);
     }
     if lower_bound > upper_bound {

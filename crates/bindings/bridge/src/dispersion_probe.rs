@@ -114,103 +114,146 @@ pub struct DispersionReport {
 
 /// 把拥挤距离转成读数。 / Turn crowding distances into readings.
 fn crowding_views(members: &[u32], objectives: &[Vec<f64>]) -> Vec<CrowdingPointView> {
-    CrowdingDistance::assign(objectives).into_iter().zip(members.iter().copied())
+    CrowdingDistance::assign(objectives)
+        .into_iter()
+        .zip(members.iter().copied())
         .map(|(distance, position)| CrowdingPointView {
             position,
             infinite: !distance.is_finite(),
             distance: distance.is_finite().then_some(distance),
-        }).collect()
+        })
+        .collect()
 }
 
 /// 校验请求里的点集。 / Validate the point set in the request.
 fn validate_points(request: &DispersionRequest) -> Result<Vec<Vec<f64>>> {
     if request.points.len() > 64 {
-        return Err(BridgeError::new("InvalidInput",
-            "dispersion failed validation: at most 64 candidates are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "dispersion failed validation: at most 64 candidates are accepted",
+        ));
     }
     let axes = request.points.first().map(|point| point.len()).unwrap_or(0);
     if axes > 64 {
-        return Err(BridgeError::new("InvalidInput",
-            "dispersion failed validation: at most 64 axes are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "dispersion failed validation: at most 64 axes are accepted",
+        ));
     }
     for point in &request.points {
         if point.len() != axes {
-            return Err(BridgeError::new("InvalidInput",
-                "dispersion failed validation: every candidate needs the same axis count"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "dispersion failed validation: every candidate needs the same axis count",
+            ));
         }
         if point.iter().any(|value| !value.is_finite()) {
-            return Err(BridgeError::new("InvalidInput",
-                "dispersion failed validation: non-finite objective values cannot cross the boundary"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "dispersion failed validation: non-finite objective values cannot cross the boundary",
+            ));
         }
     }
     Ok(request.points.clone())
 }
 
 /// 走一遍分层与拥挤距离。 / Layer the population and compute crowding distances.
-fn layer(request: &DispersionRequest, points: &[Vec<f64>])
-    -> Result<(u32, Vec<DispersionFrontView>)>
-{
+fn layer(
+    request: &DispersionRequest,
+    points: &[Vec<f64>],
+) -> Result<(u32, Vec<DispersionFrontView>)> {
     let (relation, axes) = match request.mode.as_str() {
-        "directions" => (ParetoDominance::new(request.directions.clone()),
-            u32::try_from(request.directions.len()).unwrap_or(u32::MAX)),
+        "directions" => (
+            ParetoDominance::new(request.directions.clone()),
+            u32::try_from(request.directions.len()).unwrap_or(u32::MAX),
+        ),
         "minimization" => {
-            let amount = usize::try_from(request.objective_amount.unwrap_or(0))
-                .map_err(|_| BridgeError::new("InvalidInput",
-                    "dispersion failed validation: objective amount overflow"))?;
-            (ParetoDominance::minimization(amount), u32::try_from(amount).unwrap_or(u32::MAX))
+            let amount = usize::try_from(request.objective_amount.unwrap_or(0)).map_err(|_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "dispersion failed validation: objective amount overflow",
+                )
+            })?;
+            (
+                ParetoDominance::minimization(amount),
+                u32::try_from(amount).unwrap_or(u32::MAX),
+            )
         }
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "dispersion failed validation: unknown mode `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("dispersion failed validation: unknown mode `{other}`"),
+            ));
+        }
     };
     let fronts = FastNonDominatedSort::sort(points, |point| point.clone(), &relation);
     // `sort` 返回克隆后的点而不是下标，成员位置要回查原始输入（重复点取第一个未占用者）。
     // `sort` returns cloned points rather than indices, so member positions are recovered from the original input,
     // taking the first still-unused occurrence for duplicates.
     let mut used = vec![false; points.len()];
-    let views = fronts.iter().map(|front| {
-        let members = front.iter().filter_map(|point| {
-            let index = points.iter().enumerate()
-                .find(|(index, candidate)| !used[*index] && *candidate == point)
-                .map(|(index, _)| index)?;
-            used[index] = true;
-            u32::try_from(index).ok()
-        }).collect::<Vec<_>>();
-        DispersionFrontView { crowding: crowding_views(&members, front), members }
-    }).collect::<Vec<_>>();
+    let views = fronts
+        .iter()
+        .map(|front| {
+            let members = front
+                .iter()
+                .filter_map(|point| {
+                    let index = points
+                        .iter()
+                        .enumerate()
+                        .find(|(index, candidate)| !used[*index] && *candidate == point)
+                        .map(|(index, _)| index)?;
+                    used[index] = true;
+                    u32::try_from(index).ok()
+                })
+                .collect::<Vec<_>>();
+            DispersionFrontView {
+                crowding: crowding_views(&members, front),
+                members,
+            }
+        })
+        .collect::<Vec<_>>();
     Ok((axes, views))
 }
 
 /// 走一遍探针。非法输入是**错误**。 / Walk the probe.
 pub fn verify_dispersion(request: &DispersionRequest) -> Result<DispersionReport> {
     if request.directions.len() > 64 {
-        return Err(BridgeError::new("InvalidInput",
-            "dispersion failed validation: at most 64 directions are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "dispersion failed validation: at most 64 directions are accepted",
+        ));
     }
     let findings = canonical_findings();
     let points = validate_points(request)?;
     let (compared_axes, fronts) = layer(request, &points)?;
-    let all_crowding_infinite = fronts.iter()
+    let all_crowding_infinite = fronts
+        .iter()
         .flat_map(|front| front.crowding.iter())
         .all(|reading| reading.infinite);
     Ok(DispersionReport {
         mode: request.mode.clone(),
         compared_axes,
         front_count: u32::try_from(fronts.len()).unwrap_or(u32::MAX),
-        total_members: u32::try_from(fronts.iter().map(|front| front.members.len()).sum::<usize>())
-            .unwrap_or(u32::MAX),
+        total_members: u32::try_from(
+            fronts
+                .iter()
+                .map(|front| front.members.len())
+                .sum::<usize>(),
+        )
+        .unwrap_or(u32::MAX),
         fronts,
         all_crowding_infinite,
         the_fronts_partition_the_candidates: findings.the_fronts_partition_the_candidates,
         a_front_keeps_the_input_order: findings.a_front_keeps_the_input_order,
         front_zero_is_the_pareto_front: findings.front_zero_is_the_pareto_front,
         duplicates_share_the_first_front: findings.duplicates_share_the_first_front,
-        a_truncated_direction_list_regroups_the_fronts:
-            findings.a_truncated_direction_list_regroups_the_fronts,
+        a_truncated_direction_list_regroups_the_fronts: findings
+            .a_truncated_direction_list_regroups_the_fronts,
         an_empty_population_has_no_front: findings.an_empty_population_has_no_front,
-        the_crowding_boundary_is_infinite_even_on_a_constant_axis:
-            findings.the_crowding_boundary_is_infinite_even_on_a_constant_axis,
-        crowding_reads_the_first_point_for_the_axis_count:
-            findings.crowding_reads_the_first_point_for_the_axis_count,
+        the_crowding_boundary_is_infinite_even_on_a_constant_axis: findings
+            .the_crowding_boundary_is_infinite_even_on_a_constant_axis,
+        crowding_reads_the_first_point_for_the_axis_count: findings
+            .crowding_reads_the_first_point_for_the_axis_count,
     })
 }
 
@@ -231,19 +274,26 @@ struct Findings {
 fn canonical_findings() -> Findings {
     let relation = ParetoDominance::minimization(2);
     let population: Vec<Vec<f64>> = vec![
-        vec![1.0, 4.0], vec![2.0, 3.0], vec![3.0, 2.0], vec![4.0, 1.0], vec![5.0, 5.0],
-        vec![2.0, 3.0]];
+        vec![1.0, 4.0],
+        vec![2.0, 3.0],
+        vec![3.0, 2.0],
+        vec![4.0, 1.0],
+        vec![5.0, 5.0],
+        vec![2.0, 3.0],
+    ];
     let layered = FastNonDominatedSort::sort(&population, |point| point.clone(), &relation);
     // 1) 分层是一个划分。 / The layering is a partition.
     let the_fronts_partition_the_candidates = {
-        // 重复点必须用"第一个未占用者"回查，`position()` 会把两个重复点都算到第一个下标上。 
+        // 重复点必须用"第一个未占用者"回查，`position()` 会把两个重复点都算到第一个下标上。
         // Duplicates must be resolved to the first still-unused occurrence; `position()` would charge both copies to the
         // first index.
         let mut used = vec![false; population.len()];
         let mut placed = 0_usize;
         for front in &layered {
             for point in front {
-                if let Some(index) = population.iter().enumerate()
+                if let Some(index) = population
+                    .iter()
+                    .enumerate()
                     .find(|(index, candidate)| !used[*index] && *candidate == point)
                     .map(|(index, _)| index)
                 {
@@ -253,28 +303,33 @@ fn canonical_findings() -> Findings {
             }
         }
         // 每个候选恰好出现一次。 / Every candidate appears exactly once.
-        used.iter().all(|flag| *flag) && placed == population.len()
+        used.iter().all(|flag| *flag)
+            && placed == population.len()
             && layered.iter().map(|front| front.len()).sum::<usize>() == population.len()
     };
     // 2) 层内保持输入顺序。 / A front keeps the input order.
     let a_front_keeps_the_input_order = {
-        // 最差的点排在输入最前面：它被后两个支配，于是落到后一层。 
+        // 最差的点排在输入最前面：它被后两个支配，于是落到后一层。
         // The worst point sits first in the input; it is dominated by the other two and therefore lands in a later front.
         let ordered = vec![vec![9.0, 9.0], vec![1.0, 4.0], vec![2.0, 3.0]];
         let fronts = FastNonDominatedSort::sort(&ordered, |point| point.clone(), &relation);
-        // 第 0 层按**输入顺序**给 `[1,4]` 再 `[2,3]`（位置 1、2），而不是按质量重排。 
+        // 第 0 层按**输入顺序**给 `[1,4]` 再 `[2,3]`（位置 1、2），而不是按质量重排。
         // Front 0 lists `[1,4]` then `[2,3]` (positions 1 and 2), following the input order rather than the quality order.
-        fronts.len() == 2 && fronts[0] == vec![vec![1.0, 4.0], vec![2.0, 3.0]]
+        fronts.len() == 2
+            && fronts[0] == vec![vec![1.0, 4.0], vec![2.0, 3.0]]
             && fronts[1] == vec![vec![9.0, 9.0]]
     };
     // 3) 第 0 层就是 Pareto 前沿。 / Front 0 is the Pareto front.
     let front_zero_is_the_pareto_front = {
         let first = &layered[0];
-        let within = first.iter().all(|left| first.iter().all(|right| {
-            !relation.dominates(left, right)
-        }));
-        let rest = layered[1..].iter().flatten()
-            .all(|point| population.iter().any(|other| relation.dominates(other, point)));
+        let within = first
+            .iter()
+            .all(|left| first.iter().all(|right| !relation.dominates(left, right)));
+        let rest = layered[1..].iter().flatten().all(|point| {
+            population
+                .iter()
+                .any(|other| relation.dominates(other, point))
+        });
         within && rest && layered.len() == 2
     };
     // 4) 重复点同层。 / Duplicate points share the first front.
@@ -282,18 +337,26 @@ fn canonical_findings() -> Findings {
         let duplicated = vec![vec![1.0, 1.0], vec![1.0, 1.0], vec![2.0, 2.0]];
         let fronts = FastNonDominatedSort::sort(&duplicated, |point| point.clone(), &relation);
         // 两个完全相同的点互不支配 → 都在第 0 层。 / Two identical points never dominate each other, so both are in front 0.
-        fronts.len() == 2 && fronts[0].len() == 2
-            && fronts[0][0] == vec![1.0, 1.0] && fronts[0][1] == vec![1.0, 1.0]
+        fronts.len() == 2
+            && fronts[0].len() == 2
+            && fronts[0][0] == vec![1.0, 1.0]
+            && fronts[0][1] == vec![1.0, 1.0]
     };
     // 5) 方向表截断会重排分层。 / A truncated direction list re-layers the population.
     let a_truncated_direction_list_regroups_the_fronts = {
-        // 两个点在第二维互不可比，但第一维有大小关系。 
+        // 两个点在第二维互不可比，但第一维有大小关系。
         // Two points are incomparable on axis 1 yet ordered on axis 0.
         let probe = vec![vec![1.0, 10.0], vec![2.0, 0.0]];
-        let both = FastNonDominatedSort::sort(&probe, |point| point.clone(),
-            &ParetoDominance::minimization(2));
-        let truncated = FastNonDominatedSort::sort(&probe, |point| point.clone(),
-            &ParetoDominance::minimization(1));
+        let both = FastNonDominatedSort::sort(
+            &probe,
+            |point| point.clone(),
+            &ParetoDominance::minimization(2),
+        );
+        let truncated = FastNonDominatedSort::sort(
+            &probe,
+            |point| point.clone(),
+            &ParetoDominance::minimization(1),
+        );
         // 两维：同一层；一维：分成两层。 / Two axes put them in one front; one axis splits them.
         both.len() == 1 && truncated.len() == 2
     };
@@ -301,8 +364,8 @@ fn canonical_findings() -> Findings {
     let an_empty_population_has_no_front = {
         let empty: Vec<Vec<f64>> = Vec::new();
         let fronts = FastNonDominatedSort::sort(&empty, |point| point.clone(), &relation);
-        let single = FastNonDominatedSort::sort(&vec![vec![0.0, 0.0]], |point| point.clone(),
-            &relation);
+        let single =
+            FastNonDominatedSort::sort(&vec![vec![0.0, 0.0]], |point| point.clone(), &relation);
         fronts.is_empty() && single.len() == 1 && single[0].len() == 1
     };
     // 7) 常量轴上边界解照样无穷。 / The crowding boundary is infinite even on a constant axis.
@@ -313,11 +376,18 @@ fn canonical_findings() -> Findings {
         // so `inf` lands on indices 0 and 3, while index 0 is interior on both varying axes. Drop the constant axis and it
         // becomes finite at once.
         let with_constant = CrowdingDistance::assign(&[
-            vec![2.0, 5.0, 2.0], vec![1.0, 5.0, 0.0], vec![3.0, 5.0, 3.0],
-            vec![0.0, 5.0, 1.0]]);
+            vec![2.0, 5.0, 2.0],
+            vec![1.0, 5.0, 0.0],
+            vec![3.0, 5.0, 3.0],
+            vec![0.0, 5.0, 1.0],
+        ]);
         let without_constant = CrowdingDistance::assign(&[
-            vec![2.0, 2.0], vec![1.0, 0.0], vec![3.0, 3.0], vec![0.0, 1.0]]);
-        // 常量轴把下标 0 抬成无穷；去掉它就恢复有限。 
+            vec![2.0, 2.0],
+            vec![1.0, 0.0],
+            vec![3.0, 3.0],
+            vec![0.0, 1.0],
+        ]);
+        // 常量轴把下标 0 抬成无穷；去掉它就恢复有限。
         // The constant axis lifts index 0 to infinity, and removing it restores a finite value.
         with_constant[0].is_infinite() && without_constant[0].is_finite()
             // `span <= 0` 只是提前 `continue`，已经写下去的 `inf` 不会被撤回。 
@@ -326,10 +396,14 @@ fn canonical_findings() -> Findings {
     };
     // 8) 拥挤距离只按第一个点的维度数走。 / Crowding reads the first point for the axis count.
     let crowding_reads_the_first_point_for_the_axis_count = {
-        // 第一个点两维、后续点三维：第三维被忽略，结果与两维版本逐项相同。 
+        // 第一个点两维、后续点三维：第三维被忽略，结果与两维版本逐项相同。
         // The first point has two axes while later ones have three: the third is ignored and the result matches the
         // two-axis version entry by entry.
-        let ragged_trailing = [vec![0.0, 2.0], vec![1.0, 1.0, 999.0], vec![2.0, 0.0, -999.0]];
+        let ragged_trailing = [
+            vec![0.0, 2.0],
+            vec![1.0, 1.0, 999.0],
+            vec![2.0, 0.0, -999.0],
+        ];
         let two_axes = [vec![0.0, 2.0], vec![1.0, 1.0], vec![2.0, 0.0]];
         let from_trailing = CrowdingDistance::assign(&ragged_trailing);
         let from_two = CrowdingDistance::assign(&two_axes);
@@ -360,8 +434,12 @@ mod tests {
     use super::*;
 
     fn request() -> DispersionRequest {
-        DispersionRequest { mode: "directions".to_owned(), directions: vec![true, true],
-            objective_amount: None, points: Vec::new() }
+        DispersionRequest {
+            mode: "directions".to_owned(),
+            directions: vec![true, true],
+            objective_amount: None,
+            points: Vec::new(),
+        }
     }
 
     #[test]
@@ -384,13 +462,21 @@ mod tests {
     #[test]
     fn the_two_objective_population_splits_into_two_fronts() {
         let report = verify_dispersion(&DispersionRequest {
-            points: vec![vec![1.0, 4.0], vec![2.0, 3.0], vec![3.0, 2.0], vec![4.0, 1.0],
-                vec![5.0, 5.0]], ..request() }).unwrap();
+            points: vec![
+                vec![1.0, 4.0],
+                vec![2.0, 3.0],
+                vec![3.0, 2.0],
+                vec![4.0, 1.0],
+                vec![5.0, 5.0],
+            ],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.front_count, 2);
         assert_eq!(report.total_members, 5);
         assert_eq!(report.fronts[0].members, vec![0, 1, 2, 3]);
         assert_eq!(report.fronts[1].members, vec![4]);
-        // 第 0 层拥挤距离：两个边界无穷、中间有限。 
+        // 第 0 层拥挤距离：两个边界无穷、中间有限。
         // Front 0's crowding: two infinite boundaries and finite middles.
         assert!(report.fronts[0].crowding[0].infinite);
         assert!(report.fronts[0].crowding[3].infinite);
@@ -404,7 +490,10 @@ mod tests {
     #[test]
     fn duplicate_points_share_the_first_front() {
         let report = verify_dispersion(&DispersionRequest {
-            points: vec![vec![1.0, 1.0], vec![1.0, 1.0], vec![2.0, 2.0]], ..request() }).unwrap();
+            points: vec![vec![1.0, 1.0], vec![1.0, 1.0], vec![2.0, 2.0]],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.front_count, 2);
         assert_eq!(report.fronts[0].members, vec![0, 1]);
         assert_eq!(report.fronts[1].members, vec![2]);
@@ -412,14 +501,21 @@ mod tests {
 
     #[test]
     fn a_truncated_direction_list_splits_the_front() {
-        // 两维：同一层；一维：两层——截断会重排分层。 
+        // 两维：同一层；一维：两层——截断会重排分层。
         // Two axes put both in one front; one axis splits them into two.
         let both = verify_dispersion(&DispersionRequest {
-            points: vec![vec![1.0, 10.0], vec![2.0, 0.0]], ..request() }).unwrap();
+            points: vec![vec![1.0, 10.0], vec![2.0, 0.0]],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(both.front_count, 1);
         assert_eq!(both.fronts[0].members, vec![0, 1]);
-        let truncated = verify_dispersion(&DispersionRequest { directions: vec![true],
-            points: vec![vec![1.0, 10.0], vec![2.0, 0.0]], ..request() }).unwrap();
+        let truncated = verify_dispersion(&DispersionRequest {
+            directions: vec![true],
+            points: vec![vec![1.0, 10.0], vec![2.0, 0.0]],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(truncated.front_count, 2);
         assert_eq!(truncated.compared_axes, 1);
     }
@@ -428,58 +524,122 @@ mod tests {
     fn crowding_distances_are_finite_only_for_interior_points() {
         // 三点单调排列：首尾无穷、中间有限。 / Three monotone points: the ends are infinite, the middle is finite.
         let report = verify_dispersion(&DispersionRequest {
-            directions: vec![true, true], points: vec![vec![0.0, 2.0], vec![1.0, 1.0],
-                vec![2.0, 0.0]], ..request() }).unwrap();
+            directions: vec![true, true],
+            points: vec![vec![0.0, 2.0], vec![1.0, 1.0], vec![2.0, 0.0]],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.front_count, 1);
         let crowding = &report.fronts[0].crowding;
         assert!(crowding[0].infinite && crowding[2].infinite);
         assert!(!crowding[1].infinite);
-        // 每一维的间隔都是 2/2 = 1 → 中间点距离 2.0。 
+        // 每一维的间隔都是 2/2 = 1 → 中间点距离 2.0。
         // Each axis contributes 2/2 = 1, so the middle distance is 2.0.
         assert_eq!(crowding[1].distance, Some(2.0));
     }
 
     #[test]
     fn a_population_of_at_most_two_is_all_infinite() {
-        // 两个点在两维上互有支配关系 → 各成一层；而每层只有一两个成员时 `assign` 直接全给无穷。 
+        // 两个点在两维上互有支配关系 → 各成一层；而每层只有一两个成员时 `assign` 直接全给无穷。
         // Two points where one dominates the other form two fronts, and `assign` returns all-infinite whenever a front
         // has at most two members.
         let report = verify_dispersion(&DispersionRequest {
-            points: vec![vec![0.0, 0.0], vec![1.0, 1.0]], ..request() }).unwrap();
+            points: vec![vec![0.0, 0.0], vec![1.0, 1.0]],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.front_count, 2);
         assert!(report.all_crowding_infinite);
-        assert!(report.fronts[0].crowding.iter().all(|reading| reading.distance.is_none()));
+        assert!(
+            report.fronts[0]
+                .crowding
+                .iter()
+                .all(|reading| reading.distance.is_none())
+        );
     }
 
     #[test]
     fn ragged_or_non_finite_points_are_refused() {
-        assert!(verify_dispersion(&DispersionRequest {
-            points: vec![vec![0.0], vec![1.0, 2.0]], ..request() }).unwrap_err()
-            .message.contains("same axis count"));
-        assert!(verify_dispersion(&DispersionRequest {
-            points: vec![vec![f64::INFINITY]], ..request() }).unwrap_err()
-            .message.contains("non-finite objective values"));
-        assert!(verify_dispersion(&DispersionRequest {
-            points: vec![vec![f64::NAN]], ..request() }).unwrap_err()
-            .message.contains("non-finite objective values"));
-        assert!(verify_dispersion(&DispersionRequest { mode: "nope".to_owned(), ..request() })
-            .unwrap_err().message.contains("unknown mode"));
-        assert!(verify_dispersion(&DispersionRequest { points: (0..65)
-            .map(|_| vec![0.0]).collect(), ..request() }).unwrap_err()
-            .message.contains("at most 64 candidates"));
-        assert!(verify_dispersion(&DispersionRequest { points: vec![vec![0.0; 65]],
-            ..request() }).unwrap_err().message.contains("at most 64 axes"));
-        assert!(verify_dispersion(&DispersionRequest { directions: vec![true; 65],
-            ..request() }).unwrap_err().message.contains("at most 64 directions"));
+        assert!(
+            verify_dispersion(&DispersionRequest {
+                points: vec![vec![0.0], vec![1.0, 2.0]],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("same axis count")
+        );
+        assert!(
+            verify_dispersion(&DispersionRequest {
+                points: vec![vec![f64::INFINITY]],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite objective values")
+        );
+        assert!(
+            verify_dispersion(&DispersionRequest {
+                points: vec![vec![f64::NAN]],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite objective values")
+        );
+        assert!(
+            verify_dispersion(&DispersionRequest {
+                mode: "nope".to_owned(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown mode")
+        );
+        assert!(
+            verify_dispersion(&DispersionRequest {
+                points: (0..65).map(|_| vec![0.0]).collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 64 candidates")
+        );
+        assert!(
+            verify_dispersion(&DispersionRequest {
+                points: vec![vec![0.0; 65]],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 64 axes")
+        );
+        assert!(
+            verify_dispersion(&DispersionRequest {
+                directions: vec![true; 65],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 64 directions")
+        );
     }
 
     #[test]
     fn minimization_mode_matches_an_all_minimising_direction_list() {
         let points = vec![vec![1.0, 4.0], vec![2.0, 3.0], vec![5.0, 5.0]];
         let by_minimization = verify_dispersion(&DispersionRequest {
-            mode: "minimization".to_owned(), directions: Vec::new(), objective_amount: Some(2),
-            points: points.clone() }).unwrap();
-        let by_directions = verify_dispersion(&DispersionRequest { points, ..request() }).unwrap();
+            mode: "minimization".to_owned(),
+            directions: Vec::new(),
+            objective_amount: Some(2),
+            points: points.clone(),
+        })
+        .unwrap();
+        let by_directions = verify_dispersion(&DispersionRequest {
+            points,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(by_minimization.fronts, by_directions.fronts);
         assert_eq!(by_minimization.compared_axes, 2);
         assert_eq!(by_minimization.mode, "minimization");
@@ -492,7 +652,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"frontCount\""), "{json}");
         assert!(json.contains("\"allCrowdingInfinite\""), "{json}");
-        assert!(json.contains("\"theCrowdingBoundaryIsInfiniteEvenOnAConstantAxis\""), "{json}");
+        assert!(
+            json.contains("\"theCrowdingBoundaryIsInfiniteEvenOnAConstantAxis\""),
+            "{json}"
+        );
         assert!(!json.contains("front_count"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

@@ -229,8 +229,7 @@ fn validate_remote_result_identity(
         } else {
             context.slice_id.value()
         };
-        if checkpoint.run_id != expected_run_id || checkpoint.attempt_id != expected_attempt_id
-        {
+        if checkpoint.run_id != expected_run_id || checkpoint.attempt_id != expected_attempt_id {
             return Err(RemoteSolverError::invalid_argument(
                 "remote checkpoint identity does not match the solve context",
             ));
@@ -432,14 +431,17 @@ fn is_dispatcher_suspended_slice(slice: &super::domain::SliceResult) -> bool {
     if slice.completed {
         return false;
     }
-    let message = slice.message.as_deref().unwrap_or_default().to_ascii_lowercase();
+    let message = slice
+        .message
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     message.contains("suspended")
         || message.contains("dispatcher")
         || matches!(
             slice.outcome,
             Some(
-                super::domain::SliceOutcome::Checkpointed
-                    | super::domain::SliceOutcome::Resumable
+                super::domain::SliceOutcome::Checkpointed | super::domain::SliceOutcome::Resumable
             )
         )
 }
@@ -1746,8 +1748,17 @@ mod tests {
             RemoteSolverErrorCode::RemoteSolveNotCompletedWithinMaxRounds
         );
         let events = events.lock().unwrap();
-        assert_eq!(events.iter().filter(|event| **event == Event::Await).count(), 3);
-        assert_eq!(events.iter().filter(|event| **event == Event::Stop).count(), 0);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| **event == Event::Await)
+                .count(),
+            3
+        );
+        assert_eq!(
+            events.iter().filter(|event| **event == Event::Stop).count(),
+            0
+        );
     }
 
     #[tokio::test]

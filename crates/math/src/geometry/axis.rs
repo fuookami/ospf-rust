@@ -31,6 +31,14 @@ impl Axis2 {
         }
     }
 
+    /// Return the other axis. / 返回另一条坐标轴。
+    pub const fn other(self) -> Self {
+        match self {
+            Self::X => Self::Y,
+            Self::Y => Self::X,
+        }
+    }
+
     /// 从下标创建坐标轴。
     /// Create an axis from an index.
     pub const fn from_index(index: usize) -> Option<Self> {
@@ -368,6 +376,8 @@ mod tests {
     fn axis_indices_are_stable() {
         assert_eq!(Axis2::X.index(), 0);
         assert_eq!(Axis2::Y.index(), 1);
+        assert_eq!(Axis2::X.other(), Axis2::Y);
+        assert_eq!(Axis2::Y.other(), Axis2::X);
         assert_eq!(Axis3::Z.index(), 2);
         assert_eq!(Axis3::from_index(1), Some(Axis3::Y));
         assert_eq!(Axis3::from_index(3), None);

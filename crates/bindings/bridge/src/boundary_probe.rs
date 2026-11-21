@@ -86,7 +86,8 @@ fn handle_all(value: f64, lower_bound: f64, upper_bound: f64) -> (Option<f64>, f
     // Pure numerics: none of the three reads `iteration`, which is only there because the trait demands it.
     let clamped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         ClampBoundary.handle(&iteration, 0, value, lower_bound, upper_bound)
-    })).ok();
+    }))
+    .ok();
     let reflected = ReflectBoundary.handle(&iteration, 0, value, lower_bound, upper_bound);
     let wrapped = WrapBoundary.handle(&iteration, 0, value, lower_bound, upper_bound);
     (clamped, reflected, wrapped, clamped.is_none())
@@ -97,11 +98,15 @@ pub fn verify_boundary(request: &BoundaryRequest) -> Result<BoundaryReport> {
     // 请求侧只接受有限值：JSON 过不来 `NaN`/`±∞`，非有限语义由内部探针量出。
     // The request side accepts finite values only: JSON cannot carry `NaN` or `±∞`, so the non-finite semantics come
     // from the internal probes.
-    if !request.value.is_finite() || !request.lower_bound.is_finite()
+    if !request.value.is_finite()
+        || !request.lower_bound.is_finite()
         || !request.upper_bound.is_finite()
     {
-        return Err(BridgeError::new("InvalidInput", "boundary probe failed validation: \
-            non-finite values cannot cross the boundary"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "boundary probe failed validation: \
+            non-finite values cannot cross the boundary",
+        ));
     }
     let findings = canonical_findings();
     let (clamped, reflected, wrapped, clamp_panicked) =
@@ -117,17 +122,17 @@ pub fn verify_boundary(request: &BoundaryRequest) -> Result<BoundaryReport> {
         reflected,
         wrapped,
         clamp_panicked,
-        nan_lands_on_the_lower_bound_for_all_three:
-            findings.nan_lands_on_the_lower_bound_for_all_three,
-        the_infinities_diverge_between_clamp_and_the_others:
-            findings.the_infinities_diverge_between_clamp_and_the_others,
+        nan_lands_on_the_lower_bound_for_all_three: findings
+            .nan_lands_on_the_lower_bound_for_all_three,
+        the_infinities_diverge_between_clamp_and_the_others: findings
+            .the_infinities_diverge_between_clamp_and_the_others,
         an_inverted_range_panics_only_in_clamp: findings.an_inverted_range_panics_only_in_clamp,
         a_zero_width_clamps_to_the_value_itself: findings.a_zero_width_clamps_to_the_value_itself,
         reflection_folds_once_by_mirroring: findings.reflection_folds_once_by_mirroring,
         reflection_gives_up_after_64_periods: findings.reflection_gives_up_after_64_periods,
         wrap_uses_rem_euclid: findings.wrap_uses_rem_euclid,
-        wrapping_treats_the_interval_as_half_open:
-            findings.wrapping_treats_the_interval_as_half_open,
+        wrapping_treats_the_interval_as_half_open: findings
+            .wrapping_treats_the_interval_as_half_open,
     })
 }
 
@@ -162,26 +167,33 @@ fn measure_findings() -> Findings {
     };
     // 2) `±∞` 让截断分道扬镳。 / The infinities split the clamp away from the others.
     let the_infinities_diverge_between_clamp_and_the_others = {
-        let (high_clamped, high_reflected, high_wrapped, _) =
-            handle_all(f64::INFINITY, -2.0, 5.0);
-        let (low_clamped, low_reflected, low_wrapped, _) =
-            handle_all(f64::NEG_INFINITY, -2.0, 5.0);
-        high_clamped == Some(5.0) && high_reflected == -2.0 && high_wrapped == -2.0
-            && low_clamped == Some(-2.0) && low_reflected == -2.0 && low_wrapped == -2.0
+        let (high_clamped, high_reflected, high_wrapped, _) = handle_all(f64::INFINITY, -2.0, 5.0);
+        let (low_clamped, low_reflected, low_wrapped, _) = handle_all(f64::NEG_INFINITY, -2.0, 5.0);
+        high_clamped == Some(5.0)
+            && high_reflected == -2.0
+            && high_wrapped == -2.0
+            && low_clamped == Some(-2.0)
+            && low_reflected == -2.0
+            && low_wrapped == -2.0
     };
     // 3) 区间倒置时只有截断 panic。 / Only the clamp panics on an inverted range.
     let an_inverted_range_panics_only_in_clamp = {
-        // `lower = 5 > upper = -2`：`f64::clamp` 断言失败，另两路照旧返下界。 
+        // `lower = 5 > upper = -2`：`f64::clamp` 断言失败，另两路照旧返下界。
         // With lower 5 above upper -2 the `f64::clamp` assertion fails while the other two still return the lower bound.
         let (clamped, reflected, wrapped, panicked) = handle_all(1.0, 5.0, -2.0);
-        panicked && clamped.is_none() && reflected == 5.0 && wrapped == 5.0
+        panicked
+            && clamped.is_none()
+            && reflected == 5.0
+            && wrapped == 5.0
             && !handle_all(1.0, -2.0, 5.0).3
     };
     // 4) 宽度为零时只有截断给那个值。 / A zero width clamps to the value itself.
     let a_zero_width_clamps_to_the_value_itself = {
         let (clamped, reflected, wrapped, panicked) = handle_all(3.0, 3.0, 3.0);
-        !panicked && clamped == Some(3.0) && reflected == 3.0 && wrapped == 3.0
-            && { let (_, r, w, _) = handle_all(9.0, 3.0, 3.0); r == 3.0 && w == 3.0 }
+        !panicked && clamped == Some(3.0) && reflected == 3.0 && wrapped == 3.0 && {
+            let (_, r, w, _) = handle_all(9.0, 3.0, 3.0);
+            r == 3.0 && w == 3.0
+        }
     };
     // 5) 反射只折一次就镜像。 / Reflection folds once by mirroring.
     let reflection_folds_once_by_mirroring = {
@@ -193,20 +205,19 @@ fn measure_findings() -> Findings {
     // 6) 反射折 64 期就放弃。 / Reflection gives up after 64 periods.
     let reflection_gives_up_after_64_periods = {
         // 宽度 7：每两期折回 14，64 期上限只够折回 448，所以 60 个宽度（420）仍精确、
-        // 130 个宽度（910）撞上 `periods < 64` 后被 `.clamp()` 兜在上界。 
+        // 130 个宽度（910）撞上 `periods < 64` 后被 `.clamp()` 兜在上界。
         // Width 7 folds back 14 per two periods, so the 64-period cap covers only 448: sixty widths (420) stays exact
         // while a hundred and thirty (910) hits the cap and is pinned high by the trailing clamp.
         let width = 7.0;
         let (_, exact, _, _) = handle_all(-2.0 + 60.0 * width, -2.0, 5.0);
         let (_, capped, _, _) = handle_all(-2.0 + 130.0 * width, -2.0, 5.0);
-        exact >= -2.0 && exact <= 5.0 && capped == 5.0
-            && handle_all(0.0, -2.0, 5.0).1 == 0.0
+        exact >= -2.0 && exact <= 5.0 && capped == 5.0 && handle_all(0.0, -2.0, 5.0).1 == 0.0
     };
     // 7) 环绕用 `rem_euclid`，负偏移从另一侧回来。 / Wrapping uses `rem_euclid`.
     let wrap_uses_rem_euclid = {
         let width = 8.0;
         let (_, reflected, wrapped, _) = handle_all(-2.0 - 0.25 * width, -2.0, 6.0);
-        // 环绕落在 `lower + 0.75 * width`，反射落在 `lower + 0.25 * width`。 
+        // 环绕落在 `lower + 0.75 * width`，反射落在 `lower + 0.25 * width`。
         // Wrapping lands at `lower + 0.75 * width` while reflection lands at `lower + 0.25 * width`.
         (wrapped - (-2.0 + 0.75 * width)).abs() < 1e-12
             && (reflected - (-2.0 + 0.25 * width)).abs() < 1e-12
@@ -241,7 +252,11 @@ mod tests {
     use super::*;
 
     fn request() -> BoundaryRequest {
-        BoundaryRequest { value: 1.5, lower_bound: -2.0, upper_bound: 5.0 }
+        BoundaryRequest {
+            value: 1.5,
+            lower_bound: -2.0,
+            upper_bound: 5.0,
+        }
     }
 
     #[test]
@@ -263,8 +278,12 @@ mod tests {
 
     #[test]
     fn above_the_upper_bound_the_three_disagree() {
-        let report = verify_boundary(&BoundaryRequest { value: 7.0, lower_bound: -2.0,
-            upper_bound: 5.0 }).unwrap();
+        let report = verify_boundary(&BoundaryRequest {
+            value: 7.0,
+            lower_bound: -2.0,
+            upper_bound: 5.0,
+        })
+        .unwrap();
         // 截断停在上界，反射镜像到 3，环绕回卷到另一侧。 / The clamp stops high, reflection mirrors to 3 and wrapping
         // rolls to the other side.
         assert_eq!(report.clamped, Some(5.0));
@@ -276,8 +295,12 @@ mod tests {
 
     #[test]
     fn below_the_lower_bound_wrapping_reappears_near_the_upper_bound() {
-        let report = verify_boundary(&BoundaryRequest { value: -4.0, lower_bound: -2.0,
-            upper_bound: 5.0 }).unwrap();
+        let report = verify_boundary(&BoundaryRequest {
+            value: -4.0,
+            lower_bound: -2.0,
+            upper_bound: 5.0,
+        })
+        .unwrap();
         assert_eq!(report.clamped, Some(-2.0));
         assert_eq!(report.reflected, 0.0);
         // 下界外 2 个宽度 7 → 落回 `lower + 5`。 / Two below with a width of seven lands at `lower + 5`.
@@ -286,8 +309,12 @@ mod tests {
 
     #[test]
     fn an_inverted_range_panics_the_clamp_only() {
-        let report = verify_boundary(&BoundaryRequest { value: 1.0, lower_bound: 5.0,
-            upper_bound: -2.0 }).unwrap();
+        let report = verify_boundary(&BoundaryRequest {
+            value: 1.0,
+            lower_bound: 5.0,
+            upper_bound: -2.0,
+        })
+        .unwrap();
         assert!(report.clamp_panicked);
         assert_eq!(report.clamped, None);
         assert_eq!(report.reflected, 5.0);
@@ -296,9 +323,13 @@ mod tests {
 
     #[test]
     fn a_zero_width_range_lands_on_the_bound() {
-        let report = verify_boundary(&BoundaryRequest { value: 9.0, lower_bound: 3.0,
-            upper_bound: 3.0 }).unwrap();
-        // 截断返 3（`clamp(9, 3, 3)`），反射与环绕的 `width <= 0` 守卫也返下界 3。 
+        let report = verify_boundary(&BoundaryRequest {
+            value: 9.0,
+            lower_bound: 3.0,
+            upper_bound: 3.0,
+        })
+        .unwrap();
+        // 截断返 3（`clamp(9, 3, 3)`），反射与环绕的 `width <= 0` 守卫也返下界 3。
         // The clamp returns 3 and the `width <= 0` guard on the other two also returns the lower bound 3.
         assert_eq!(report.clamped, Some(3.0));
         assert_eq!(report.reflected, 3.0);
@@ -307,21 +338,33 @@ mod tests {
 
     #[test]
     fn far_away_reflection_is_capped() {
-        let report = verify_boundary(&BoundaryRequest { value: -2.0 + 130.0 * 7.0,
-            lower_bound: -2.0, upper_bound: 5.0 }).unwrap();
+        let report = verify_boundary(&BoundaryRequest {
+            value: -2.0 + 130.0 * 7.0,
+            lower_bound: -2.0,
+            upper_bound: 5.0,
+        })
+        .unwrap();
         // 折 64 期不够 → 被钳在上界。 / Sixty-four folds are not enough, so the result is pinned high.
         assert_eq!(report.reflected, 5.0);
         // 而 60 个宽度仍在 64 期上限内、精确落回下界。 / Sixty widths still fits the cap and lands exactly low.
-        let exact = verify_boundary(&BoundaryRequest { value: -2.0 + 60.0 * 7.0,
-            lower_bound: -2.0, upper_bound: 5.0 }).unwrap();
+        let exact = verify_boundary(&BoundaryRequest {
+            value: -2.0 + 60.0 * 7.0,
+            lower_bound: -2.0,
+            upper_bound: 5.0,
+        })
+        .unwrap();
         assert_eq!(exact.reflected, -2.0);
     }
 
     #[test]
     fn the_upper_bound_sends_wrapping_back_to_the_lower_bound() {
-        let report = verify_boundary(&BoundaryRequest { value: 5.0, lower_bound: -2.0,
-            upper_bound: 5.0 }).unwrap();
-        // 半开区间：上界环绕回下界，截断与反射停在上界。 
+        let report = verify_boundary(&BoundaryRequest {
+            value: 5.0,
+            lower_bound: -2.0,
+            upper_bound: 5.0,
+        })
+        .unwrap();
+        // 半开区间：上界环绕回下界，截断与反射停在上界。
         // Half-open: the upper bound wraps to the lower one while clamping and reflection stay put.
         assert_eq!(report.clamped, Some(5.0));
         assert_eq!(report.reflected, 5.0);
@@ -331,25 +374,51 @@ mod tests {
     #[test]
     fn non_finite_values_are_refused() {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert!(verify_boundary(&BoundaryRequest { value, lower_bound: -2.0,
-                upper_bound: 5.0 }).unwrap_err().message
-                .contains("non-finite values cannot cross"));
+            assert!(
+                verify_boundary(&BoundaryRequest {
+                    value,
+                    lower_bound: -2.0,
+                    upper_bound: 5.0
+                })
+                .unwrap_err()
+                .message
+                .contains("non-finite values cannot cross")
+            );
         }
-        assert!(verify_boundary(&BoundaryRequest { value: 1.0, lower_bound: f64::NAN,
-            upper_bound: 5.0 }).is_err());
-        assert!(verify_boundary(&BoundaryRequest { value: 1.0, lower_bound: -2.0,
-            upper_bound: f64::INFINITY }).is_err());
+        assert!(
+            verify_boundary(&BoundaryRequest {
+                value: 1.0,
+                lower_bound: f64::NAN,
+                upper_bound: 5.0
+            })
+            .is_err()
+        );
+        assert!(
+            verify_boundary(&BoundaryRequest {
+                value: 1.0,
+                lower_bound: -2.0,
+                upper_bound: f64::INFINITY
+            })
+            .is_err()
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
     #[test]
     fn the_report_wire_is_camel_case_and_rejects_unknown_fields() {
-        let report = verify_boundary(&BoundaryRequest { value: 7.0, lower_bound: -2.0,
-            upper_bound: 5.0 }).unwrap();
+        let report = verify_boundary(&BoundaryRequest {
+            value: 7.0,
+            lower_bound: -2.0,
+            upper_bound: 5.0,
+        })
+        .unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"lowerBound\""), "{json}");
         assert!(json.contains("\"clampPanicked\""), "{json}");
-        assert!(json.contains("\"theInfinitiesDivergeBetweenClampAndTheOthers\""), "{json}");
+        assert!(
+            json.contains("\"theInfinitiesDivergeBetweenClampAndTheOthers\""),
+            "{json}"
+        );
         assert!(!json.contains("lower_bound"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

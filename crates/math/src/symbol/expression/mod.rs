@@ -4,6 +4,9 @@
 mod boolean;
 mod dsl;
 mod evaluation;
+mod host;
+#[cfg(feature = "python-compat")]
+mod legacy_host;
 mod math_functions;
 mod normalize;
 mod operators;
@@ -18,6 +21,9 @@ mod scalar_parser;
 pub use boolean::*;
 pub use dsl::*;
 pub use evaluation::*;
+pub use host::*;
+#[cfg(feature = "python-compat")]
+pub use legacy_host::*;
 pub use math_functions::*;
 pub use normalize::*;
 pub use operators::*;

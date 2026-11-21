@@ -11,9 +11,9 @@ use ospf_rust_core::model::{
     BasicMechanismModel, ConstraintRelation, Linear, LinearConstraint, LinearInequality,
     LinearMonomial, MechanismModel, ObjectiveCategory, QuadraticConstraint, QuadraticInequality,
 };
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
 
 fn sparse_row(entries: &[(usize, f64)]) -> SparseVector<f64> {
     let mut row = SparseVector::new();

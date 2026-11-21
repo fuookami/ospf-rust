@@ -13,8 +13,11 @@ where
     V: HeuristicValue,
 {
     /// 计算种群多样性 / Compute population diversity
-    fn measure(&self, solutions: &[ospf_rust_core::model::callback::Solution<V>], order: &[VariableId])
-        -> f64;
+    fn measure(
+        &self,
+        solutions: &[ospf_rust_core::model::callback::Solution<V>],
+        order: &[VariableId],
+    ) -> f64;
 }
 
 /// 平均成对欧氏距离 / Mean pairwise Euclidean distance

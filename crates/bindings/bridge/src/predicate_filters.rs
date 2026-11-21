@@ -78,16 +78,24 @@ fn scalar_to_dto(value: &ospf_rust_math::symbol::ExpressionValue) -> Result<Quer
         ExpressionValue::Boolean(value) => QueryScalar::Boolean { value: *value },
         ExpressionValue::Number(value) => {
             if !value.is_finite() {
-                return Err(BridgeError::new("InvalidReport", "extracted filter numbers must be finite"));
+                return Err(BridgeError::new(
+                    "InvalidReport",
+                    "extracted filter numbers must be finite",
+                ));
             }
             QueryScalar::Number { value: *value }
         }
-        ExpressionValue::String(value) => QueryScalar::String { value: value.clone() },
+        ExpressionValue::String(value) => QueryScalar::String {
+            value: value.clone(),
+        },
     })
 }
 
-fn filter_to_dto(filter: &ospf_rust_framework::persistence::expression::predicate_field_filter::FieldFilter<
-    ospf_rust_math::symbol::ExpressionValue>) -> Result<FieldFilterSpec> {
+fn filter_to_dto(
+    filter: &ospf_rust_framework::persistence::expression::predicate_field_filter::FieldFilter<
+        ospf_rust_math::symbol::ExpressionValue,
+    >,
+) -> Result<FieldFilterSpec> {
     let mut in_values = Vec::with_capacity(filter.in_values.as_ref().map_or(0, Vec::len));
     for value in filter.in_values.iter().flatten() {
         in_values.push(scalar_to_dto(value)?);
@@ -109,15 +117,24 @@ pub fn extract_field_filters(predicate: &QueryFilter) -> Result<FieldFilterRepor
     // 领域实现是唯一裁判：它说不可分解就是不可分解，桥接不猜。
     // The domain implementation is the only judge: if it says "not decomposable", the bridge does not guess.
     let Some(filters) = expression.field_filters() else {
-        return Ok(FieldFilterReport { decomposable: false, filters: Vec::new() });
+        return Ok(FieldFilterReport {
+            decomposable: false,
+            filters: Vec::new(),
+        });
     };
     let mut entries = Vec::with_capacity(filters.len());
     for (field, filter) in filters {
-        entries.push(FieldFilterEntry { field, filter: filter_to_dto(&filter)? });
+        entries.push(FieldFilterEntry {
+            field,
+            filter: filter_to_dto(&filter)?,
+        });
     }
     // 按字段名稳定排序：调用方会拿这份顺序做 diff。 / Sorted by field name: callers diff against this order.
     entries.sort_by(|left, right| left.field.cmp(&right.field));
-    Ok(FieldFilterReport { decomposable: true, filters: entries })
+    Ok(FieldFilterReport {
+        decomposable: true,
+        filters: entries,
+    })
 }
 
 #[cfg(test)]
@@ -126,30 +143,70 @@ mod tests {
     use crate::relational_query::{QueryComparison, QueryTrivalent};
 
     fn field(path: &str) -> QueryScalar {
-        QueryScalar::Column { source: "orders".into(), path: path.into() }
+        QueryScalar::Column {
+            source: "orders".into(),
+            path: path.into(),
+        }
     }
 
     #[test]
     fn a_flat_conjunction_decomposes_per_field() {
-        let predicate = QueryFilter::And { items: vec![
-            QueryFilter::Comparison { operator: QueryComparison::Eq,
-                left: field("status"), right: QueryScalar::String { value: "paid".into() } },
-            QueryFilter::Comparison { operator: QueryComparison::Ge,
-                left: field("amount"), right: QueryScalar::Number { value: 10.0 } },
-            QueryFilter::NullCheck { source: "orders".into(), path: "note".into(), negated: true },
-        ] };
+        let predicate = QueryFilter::And {
+            items: vec![
+                QueryFilter::Comparison {
+                    operator: QueryComparison::Eq,
+                    left: field("status"),
+                    right: QueryScalar::String {
+                        value: "paid".into(),
+                    },
+                },
+                QueryFilter::Comparison {
+                    operator: QueryComparison::Ge,
+                    left: field("amount"),
+                    right: QueryScalar::Number { value: 10.0 },
+                },
+                QueryFilter::NullCheck {
+                    source: "orders".into(),
+                    path: "note".into(),
+                    negated: true,
+                },
+            ],
+        };
         let report = extract_field_filters(&predicate).unwrap();
         assert!(report.decomposable);
         // 字段名是属性路径原文，按键稳定排序。 / Field names are the raw property paths, stably sorted by key.
-        assert_eq!(report.filters.iter().map(|entry| entry.field.as_str()).collect::<Vec<_>>(),
-            vec!["orders.amount", "orders.note", "orders.status"]);
-        let status = report.filters.iter().find(|entry| entry.field == "orders.status").unwrap();
-        assert_eq!(status.filter.eq, Some(QueryScalar::String { value: "paid".into() }));
+        assert_eq!(
+            report
+                .filters
+                .iter()
+                .map(|entry| entry.field.as_str())
+                .collect::<Vec<_>>(),
+            vec!["orders.amount", "orders.note", "orders.status"]
+        );
+        let status = report
+            .filters
+            .iter()
+            .find(|entry| entry.field == "orders.status")
+            .unwrap();
+        assert_eq!(
+            status.filter.eq,
+            Some(QueryScalar::String {
+                value: "paid".into()
+            })
+        );
         assert!(status.filter.in_values.is_empty());
         assert_eq!(status.filter.ge, None);
-        let amount = report.filters.iter().find(|entry| entry.field == "orders.amount").unwrap();
+        let amount = report
+            .filters
+            .iter()
+            .find(|entry| entry.field == "orders.amount")
+            .unwrap();
         assert_eq!(amount.filter.ge, Some(QueryScalar::Number { value: 10.0 }));
-        let note = report.filters.iter().find(|entry| entry.field == "orders.note").unwrap();
+        let note = report
+            .filters
+            .iter()
+            .find(|entry| entry.field == "orders.note")
+            .unwrap();
         assert_eq!(note.filter.is_null, Some(false));
     }
 
@@ -157,12 +214,24 @@ mod tests {
     fn a_disjunction_is_reported_as_not_decomposable_instead_of_approximated() {
         // 两个字段的 OR 不能拆成"每字段一个条件"；桥接必须如实说不可分解。
         // An OR across two fields cannot be split into one condition per field; the bridge must say so faithfully.
-        let predicate = QueryFilter::Or { items: vec![
-            QueryFilter::Comparison { operator: QueryComparison::Eq,
-                left: field("status"), right: QueryScalar::String { value: "paid".into() } },
-            QueryFilter::Comparison { operator: QueryComparison::Eq,
-                left: field("status"), right: QueryScalar::String { value: "refunded".into() } },
-        ] };
+        let predicate = QueryFilter::Or {
+            items: vec![
+                QueryFilter::Comparison {
+                    operator: QueryComparison::Eq,
+                    left: field("status"),
+                    right: QueryScalar::String {
+                        value: "paid".into(),
+                    },
+                },
+                QueryFilter::Comparison {
+                    operator: QueryComparison::Eq,
+                    left: field("status"),
+                    right: QueryScalar::String {
+                        value: "refunded".into(),
+                    },
+                },
+            ],
+        };
         let report = extract_field_filters(&predicate).unwrap();
         // 同字段的 OR 可能被收成 IN；无论哪种结果，只要不可分解就不能有条目。
         // An OR on one field may collapse into IN; either way, a non-decomposable result must carry no entries.
@@ -174,13 +243,19 @@ mod tests {
         // 常量谓词在领域实现里算"没有字段条件可提取"，也就是不可分解——按实测行为转述，不自行改判。
         // In the domain implementation a constant predicate counts as "no field conditions extractable", i.e. not
         // decomposable; this is relayed as measured rather than re-judged here.
-        let report = extract_field_filters(&QueryFilter::Trivalent { value: QueryTrivalent::True }).unwrap();
+        let report = extract_field_filters(&QueryFilter::Trivalent {
+            value: QueryTrivalent::True,
+        })
+        .unwrap();
         assert!(!report.decomposable);
         assert!(report.filters.is_empty());
         // 非有限数字在提取阶段被发现时必须是错误，不能被写成 NaN 交给调用方。
         // A non-finite number discovered during extraction must be an error, never handed to callers as NaN.
-        let bad = QueryFilter::Comparison { operator: QueryComparison::Eq,
-            left: field("amount"), right: QueryScalar::Number { value: f64::NAN } };
+        let bad = QueryFilter::Comparison {
+            operator: QueryComparison::Eq,
+            left: field("amount"),
+            right: QueryScalar::Number { value: f64::NAN },
+        };
         assert!(extract_field_filters(&bad).is_err());
     }
 }

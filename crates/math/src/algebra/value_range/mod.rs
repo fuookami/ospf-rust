@@ -86,7 +86,10 @@ pub mod value_wrapper;
 
 // 重新导出主要类型 / Re-export main types
 pub use bound::Bound;
-pub use interval::{Closed, Interval, IntervalTrait, Open};
+pub use interval::{
+    Closed, Interval, IntervalTrait, Open, RelationOperation, interval_contains_with_relations,
+    interval_is_empty_with_relations,
+};
 pub use value_range::ValueRange;
 pub use value_wrapper::ValueWrapper;
 

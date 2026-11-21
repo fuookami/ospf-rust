@@ -20,6 +20,9 @@
 //!   [`ospf_rust_core::model::intermediate::NativeFunctionWriter`] and only calls `add_genconstr_abs` after
 //!   admission succeeded.
 
+use grb::constr::IneqExpr;
+use grb::expr::LinExpr;
+use grb::prelude::*;
 use ospf_rust_core::error::{ModelError, Result};
 use ospf_rust_core::model::ConstraintRelation;
 use ospf_rust_core::model::flatten::Linear;
@@ -28,17 +31,14 @@ use ospf_rust_core::model::intermediate::{
     NativeWriteRecord, NativeWriteRequest,
 };
 use ospf_rust_core::symbol::function::{
-    AbsStructure, AndStructure, BalanceTernaryzationStructure, NotStructure, BinaryzationStructure, ConditionalThenStructure, CosStructure,
-    INDICATOR_TOLERANCE, IfStructure, InValuesStructure, ImplyStructure, InequalityKind,
-    InequalityStructure, LogisticStructure, MaskingStructure, MaskingWithPolyMaskStructure,
-    MaxStructure, MinStructure, OrStructure, SinStructure, binaryzation_core_relations,
-    conditional_value_relation_core, imply_coupling_indicators, in_values_value_core_relations,
-    indicator_core_relations,
+    AbsStructure, AndStructure, BalanceTernaryzationStructure, BinaryzationStructure,
+    ConditionalThenStructure, CosStructure, INDICATOR_TOLERANCE, IfStructure, ImplyStructure,
+    InValuesStructure, InequalityKind, InequalityStructure, LogisticStructure, MaskingStructure,
+    MaskingWithPolyMaskStructure, MaxStructure, MinStructure, NotStructure, OrStructure,
+    SinStructure, binaryzation_core_relations, conditional_value_relation_core,
+    imply_coupling_indicators, in_values_value_core_relations, indicator_core_relations,
 };
 use ospf_rust_core::variable::VariableId;
-use grb::constr::IneqExpr;
-use grb::expr::LinExpr;
-use grb::prelude::*;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
@@ -91,7 +91,9 @@ pub struct AbsNativePlan {
 ///
 /// Other rejections: result and argument coincide (self-reference) and a non-unit input
 /// coefficient, which would change the meaning of the result.
-pub fn plan_abs_native(structure: &AbsStructure<f64>) -> std::result::Result<AbsNativePlan, FallbackReason> {
+pub fn plan_abs_native(
+    structure: &AbsStructure<f64>,
+) -> std::result::Result<AbsNativePlan, FallbackReason> {
     let input = structure.input();
     let monomials = input.monomials();
     if monomials.len() != 1 {
@@ -262,7 +264,10 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiAbsWriter {
     }
 
     fn supports(&self, structure: &dyn DeferredFunctionStructure<f64>) -> bool {
-        structure.as_any().downcast_ref::<AbsStructure<f64>>().is_some()
+        structure
+            .as_any()
+            .downcast_ref::<AbsStructure<f64>>()
+            .is_some()
     }
 
     fn write_batch(
@@ -298,10 +303,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiAbsWriter {
             // A fixed result forbids a native write: substituting the column would make the native
             // relation meaningless.
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "abs `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "abs `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -311,10 +318,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiAbsWriter {
             // only: the native relation constrains the result column and no longer the branch column,
             // so a native write would change its meaning if the model references it elsewhere.
             if !request.usage.helpers_are_exclusive() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "abs `{}` native lowering rejected externally referenced helper columns",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "abs `{}` native lowering rejected externally referenced helper columns",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -322,10 +331,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiAbsWriter {
                 container.variable(&plan.result),
                 container.variable_at(plan.argument_index),
             ) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "abs `{}` native lowering could not find both columns in the Gurobi model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "abs `{}` native lowering could not find both columns in the Gurobi model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
@@ -335,10 +346,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiAbsWriter {
             // is a column index, and only after both are resolved to SDK variables can they be
             // compared.
             if result_var == argument_var {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "abs `{}` native lowering requires distinct result and argument columns",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "abs `{}` native lowering requires distinct result and argument columns",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -347,7 +360,11 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiAbsWriter {
             // instead of keeping a half-written state.
             container
                 .model_mut()
-                .add_genconstr_abs(&format!("{}_abs_native", plan.name), result_var, argument_var)
+                .add_genconstr_abs(
+                    &format!("{}_abs_native", plan.name),
+                    result_var,
+                    argument_var,
+                )
                 .map_err(|error| {
                     ModelError::InvalidConstraint(format!(
                         "gurobi_abs writer failed to write abs `{}`: {error}",
@@ -570,7 +587,10 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiExtremumWriter {
 
             if request.usage.forbids_native_write() {
                 outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
-                    format!("{kind} `{}` native lowering rejected a fixed result column", plan.name),
+                    format!(
+                        "{kind} `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
                 )));
                 continue;
             }
@@ -587,7 +607,10 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiExtremumWriter {
 
             let Some(result_var) = container.variable(&plan.result) else {
                 outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
-                    format!("{kind} `{}` result column is missing from the solve model", plan.name),
+                    format!(
+                        "{kind} `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
                 )));
                 continue;
             };
@@ -605,7 +628,10 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiExtremumWriter {
             }
             if missing_operand {
                 outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
-                    format!("{kind} `{}` operand column is missing from the solve model", plan.name),
+                    format!(
+                        "{kind} `{}` operand column is missing from the solve model",
+                        plan.name
+                    ),
                 )));
                 continue;
             }
@@ -936,10 +962,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiPwlWriter {
             // A fixed result forbids a native write: substituting the column would make the native
             // relation meaningless.
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "{shape} `{}` native PWL lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "{shape} `{}` native PWL lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -1422,10 +1450,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIndicatorWriter 
             // A fixed result forbids a native write: substituting the column would make the native
             // relation meaningless.
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "relation indicator `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "relation indicator `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -1443,10 +1473,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIndicatorWriter 
             }
 
             let Some(indicator_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "relation indicator `{}` indicator column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "relation indicator `{}` indicator column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
@@ -1462,10 +1494,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIndicatorWriter 
                 }
             }
             if missing_condition_column {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "relation indicator `{}` condition column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "relation indicator `{}` condition column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -1581,8 +1615,7 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIndicatorWriter 
                 (true, plan.when_true, "indicator_true"),
                 (false, plan.when_false, "indicator_false"),
             ] {
-                let condition =
-                    indicator_condition(&terms, plan.constant, relation, rhs);
+                let condition = indicator_condition(&terms, plan.constant, relation, rhs);
                 container
                     .model_mut()
                     .add_genconstr_indicator(
@@ -1739,12 +1772,7 @@ impl InValuesNativePlan {
 
     /// 第 `value_index` 个候选值在输入盒 `[input_min, input_max]` 上的平移量范围
     /// The shift range of candidate `value_index` over the input box `[input_min, input_max]`
-    pub fn shifted_bounds(
-        &self,
-        input_min: f64,
-        input_max: f64,
-        value_index: usize,
-    ) -> (f64, f64) {
+    pub fn shifted_bounds(&self, input_min: f64, input_max: f64, value_index: usize) -> (f64, f64) {
         let value = self.values[value_index];
         (input_min - value, input_max - value)
     }
@@ -1959,10 +1987,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiInValuesWriter {
             // A fixed result forbids a native write: substituting the column would make the native
             // relation meaningless.
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if_in `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if_in `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -1974,18 +2004,22 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiInValuesWriter {
             // constraints still constrain those columns, but once the model references them elsewhere an
             // external row could tell the native write and eager expansion apart on them.
             if !request.usage.helpers_are_exclusive() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if_in `{}` native lowering rejected externally referenced helper columns",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if_in `{}` native lowering rejected externally referenced helper columns",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if_in `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if_in `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
@@ -2020,10 +2054,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiInValuesWriter {
                 }
             }
             if missing_condition_column {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if_in `{}` condition column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if_in `{}` condition column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -2044,7 +2080,8 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiInValuesWriter {
 
             // SDK 要求指示变量与 `or` 的结果/操作数都是二元变量。
             // The SDK requires the indicator variables and the `or` result/operands to be binary.
-            let mut binary_variables = Vec::with_capacity(1 + indicator_vars.len() + side_vars.len());
+            let mut binary_variables =
+                Vec::with_capacity(1 + indicator_vars.len() + side_vars.len());
             binary_variables.push(result_var);
             binary_variables.extend(indicator_vars.iter().copied());
             binary_variables.extend(side_vars.iter().copied());
@@ -2118,10 +2155,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiInValuesWriter {
                 }
             }
             if let Some(reason) = incomplete_bounds {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if_in `{}` native lowering cannot prove the big-M relaxation: {reason}",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if_in `{}` native lowering cannot prove the big-M relaxation: {reason}",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -2134,10 +2173,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiInValuesWriter {
                 }
             }
             if let Some(reason) = failed_proof {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if_in `{}` native lowering cannot prove the big-M relaxation: {reason}",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if_in `{}` native lowering cannot prove the big-M relaxation: {reason}",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -2501,10 +2542,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiLogicalWriter {
             // A fixed result forbids a native write: substituting the column would make the native
             // relation meaningless.
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "{kind} `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "{kind} `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -2514,18 +2557,22 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiLogicalWriter {
             // this gate is tautological; it is kept to preserve the same rejection semantics as the
             // other writers.
             if !request.usage.helpers_are_exclusive() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "{kind} `{}` native lowering rejected externally referenced helper columns",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "{kind} `{}` native lowering rejected externally referenced helper columns",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "{kind} `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "{kind} `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
@@ -2541,10 +2588,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiLogicalWriter {
                 }
             }
             if missing_operand {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "{kind} `{}` operand column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "{kind} `{}` operand column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -2913,10 +2962,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiBinaryzationWrit
             // A fixed result forbids a native write: substituting the column would make the native
             // relation meaningless.
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "binaryzation `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "binaryzation `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -2933,10 +2984,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiBinaryzationWrit
             }
 
             let Some(indicator_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "binaryzation `{}` indicator column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "binaryzation `{}` indicator column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
@@ -2952,10 +3005,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiBinaryzationWrit
                 }
             }
             if missing_condition_column {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "binaryzation `{}` condition column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "binaryzation `{}` condition column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -3309,10 +3364,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiImplyWriter {
             // A fixed result forbids a native write: substituting the column would make the native relation
             // meaningless.
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "imply `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "imply `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -3322,32 +3379,40 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiImplyWriter {
             // of this structure: once referenced elsewhere, an external row could tell the native write and
             // eager expansion apart on them.
             if !request.usage.helpers_are_exclusive() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "imply `{}` native lowering rejected externally referenced helper columns",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "imply `{}` native lowering rejected externally referenced helper columns",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "imply `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "imply `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(premise_var) = container.variable(&plan.premise.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "imply `{}` premise indicator column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "imply `{}` premise indicator column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(consequence_var) = container.variable(&plan.consequence.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "imply `{}` consequence indicator column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "imply `{}` consequence indicator column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
@@ -3365,8 +3430,9 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiImplyWriter {
                     match container.variable_at(*index) {
                         Some(var) => terms.push((var, *coefficient)),
                         None => {
-                            condition_problem =
-                                Some(format!("{label} condition column is missing from the solve model"));
+                            condition_problem = Some(format!(
+                                "{label} condition column is missing from the solve model"
+                            ));
                             break;
                         }
                     }
@@ -3420,10 +3486,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiImplyWriter {
                 }
             }
             if let Some(reason) = non_binary {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "imply `{}` native lowering requires binary r/p/c columns: {reason}",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "imply `{}` native lowering requires binary r/p/c columns: {reason}",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -3487,10 +3555,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiImplyWriter {
                 }
             }
             if let Some(reason) = proof_problem {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "imply `{}` native lowering cannot prove the big-M relaxation: {reason}",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "imply `{}` native lowering cannot prove the big-M relaxation: {reason}",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -3524,10 +3594,9 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiImplyWriter {
                 }
             }
             if let Some(reason) = write_failure {
-                return Err(ModelError::InvalidConstraint(format!(
-                    "gurobi_imply writer {reason}"
-                ))
-                .into());
+                return Err(
+                    ModelError::InvalidConstraint(format!("gurobi_imply writer {reason}")).into(),
+                );
             }
 
             // 3 条耦合指示约束：`r + other_coefficient · other REL rhs`，指示列取自前提或结论列。
@@ -3543,8 +3612,7 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiImplyWriter {
                 if indicator.other_coefficient != 0.0 {
                     terms.push((other_var, indicator.other_coefficient));
                 }
-                let condition =
-                    indicator_condition(&terms, 0.0, indicator.relation, indicator.rhs);
+                let condition = indicator_condition(&terms, 0.0, indicator.relation, indicator.rhs);
                 container
                     .model_mut()
                     .add_genconstr_indicator(
@@ -3935,10 +4003,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiConditionalValue
             };
 
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "conditional value `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "conditional value `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -3955,10 +4025,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiConditionalValue
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "conditional value `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "conditional value `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(indicator_var) = container.variable(&plan.condition_indicator) else {
@@ -4001,10 +4073,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiConditionalValue
                 }
             }
             if let Some(label) = missing_column {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "conditional value `{}` {label} column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "conditional value `{}` {label} column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -4208,8 +4282,9 @@ fn sdk_polynomial_box(
                 Err(error) => Err(error.to_string()),
             }
         };
-        let (lower_bound, upper_bound) =
-            bounds.map_err(|error| format!("could not read the column bounds from the Gurobi model: {error}"))?;
+        let (lower_bound, upper_bound) = bounds.map_err(|error| {
+            format!("could not read the column bounds from the Gurobi model: {error}")
+        })?;
         if !lower_bound.is_finite()
             || !upper_bound.is_finite()
             || lower_bound <= -INFINITY
@@ -4330,7 +4405,10 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiNotWriter {
     }
 
     fn supports(&self, structure: &dyn DeferredFunctionStructure<f64>) -> bool {
-        structure.as_any().downcast_ref::<NotStructure<f64>>().is_some()
+        structure
+            .as_any()
+            .downcast_ref::<NotStructure<f64>>()
+            .is_some()
     }
 
     fn write_batch(
@@ -4369,32 +4447,40 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiNotWriter {
             };
 
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "not `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "not `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
             if !request.usage.helpers_are_exclusive() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "not `{}` native lowering rejected externally referenced helper columns",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "not `{}` native lowering rejected externally referenced helper columns",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "not `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "not `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(input_var) = container.variable_at(plan.input_index) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "not `{}` input column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "not `{}` input column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             // NOT 的语义与「直接二值输入」分支都要求两列均为二元列。
@@ -4408,10 +4494,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiNotWriter {
                 Ok(VarType::Binary)
             );
             if !result_binary || !input_binary {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "not `{}` native lowering requires binary result and input columns",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "not `{}` native lowering requires binary result and input columns",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -4646,10 +4734,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiBalanceTernWrite
             };
 
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "balance ternary `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "balance ternary `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
             if !request.usage.helpers_are_exclusive() {
@@ -4661,28 +4751,35 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiBalanceTernWrite
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "balance ternary `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "balance ternary `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(positive_var) = container.variable(&plan.positive) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "balance ternary `{}` positive column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "balance ternary `{}` positive column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(negative_var) = container.variable(&plan.negative) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "balance ternary `{}` negative column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "balance ternary `{}` negative column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
-            let mut input_terms: Vec<(Var, f64)> = Vec::with_capacity(plan.input_coefficients.len());
+            let mut input_terms: Vec<(Var, f64)> =
+                Vec::with_capacity(plan.input_coefficients.len());
             let mut missing = false;
             for (index, coefficient) in &plan.input_coefficients {
                 match container.variable_at(*index) {
@@ -4694,10 +4791,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiBalanceTernWrite
                 }
             }
             if missing {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "balance ternary `{}` input column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "balance ternary `{}` input column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
             // 开关不能是自己的操作数 / A switch cannot be its own operand.
@@ -4734,11 +4833,15 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiBalanceTernWrite
             // 上面的 for 循环只为复用 break 语义；两条列类型校验都必须通过，因此这里再显式确认一次。
             // The loop above only reuses `break`; both column type checks must pass, so re-verify here.
             let pos_binary = matches!(
-                container.model_mut().get_obj_attr(attr::VType, &positive_var),
+                container
+                    .model_mut()
+                    .get_obj_attr(attr::VType, &positive_var),
                 Ok(VarType::Binary)
             );
             let neg_binary = matches!(
-                container.model_mut().get_obj_attr(attr::VType, &negative_var),
+                container
+                    .model_mut()
+                    .get_obj_attr(attr::VType, &negative_var),
                 Ok(VarType::Binary)
             );
             if !pos_binary || !neg_binary {
@@ -4833,12 +4936,7 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiBalanceTernWrite
                     "negative_lb",
                 ),
             ] {
-                let condition = indicator_condition(
-                    &input_terms,
-                    shift + offset,
-                    relation,
-                    0.0,
-                );
+                let condition = indicator_condition(&input_terms, shift + offset, relation, 0.0);
                 container
                     .model_mut()
                     .add_genconstr_indicator(
@@ -5039,10 +5137,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiMaskingWriter {
             };
 
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "masking `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "masking `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
             // 掩码列是本结构的辅助列：一旦被外部引用，原生写入与即时展开在它上面的含义就可能被外部分辨出来。
@@ -5057,21 +5157,26 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiMaskingWriter {
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "masking `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "masking `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(mask_var) = container.variable(&plan.mask) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "masking `{}` mask column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "masking `{}` mask column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
-            let mut input_terms: Vec<(Var, f64)> = Vec::with_capacity(plan.input_coefficients.len());
+            let mut input_terms: Vec<(Var, f64)> =
+                Vec::with_capacity(plan.input_coefficients.len());
             let mut missing = false;
             for (index, coefficient) in &plan.input_coefficients {
                 match container.variable_at(*index) {
@@ -5083,10 +5188,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiMaskingWriter {
                 }
             }
             if missing {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "masking `{}` input column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "masking `{}` input column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
             // 开关不能是自己的操作数：掩码列出现在输入多项式里时，`m = 1 ⇒ y − x = 0` 会把开关写进它自己的条件。
@@ -5132,10 +5239,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiMaskingWriter {
                 }
             };
             if let Err(reason) = plan.prove_input_box(input_min, input_max) {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "masking `{}` native lowering cannot prove the big-M relaxation: {reason}",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "masking `{}` native lowering cannot prove the big-M relaxation: {reason}",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
 
@@ -5413,10 +5522,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiPolyMaskWriter {
             };
 
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "polynomial mask `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "polynomial mask `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
             if !request.usage.helpers_are_exclusive() {
@@ -5428,21 +5539,26 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiPolyMaskWriter {
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "polynomial mask `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "polynomial mask `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(bridge_var) = container.variable(&plan.bridge) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "polynomial mask `{}` bridge column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "polynomial mask `{}` bridge column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
-            let mut input_terms: Vec<(Var, f64)> = Vec::with_capacity(plan.input_coefficients.len());
+            let mut input_terms: Vec<(Var, f64)> =
+                Vec::with_capacity(plan.input_coefficients.len());
             let mut mask_terms: Vec<(Var, f64)> = Vec::with_capacity(plan.mask_coefficients.len());
             let mut missing = None;
             for (index, coefficient) in &plan.input_coefficients {
@@ -5466,10 +5582,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiPolyMaskWriter {
                 }
             }
             if let Some(label) = missing {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "polynomial mask `{}` {label} column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "polynomial mask `{}` {label} column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
             if input_terms.iter().any(|(var, _)| *var == bridge_var)
@@ -5748,26 +5866,27 @@ pub fn plan_if_native(
         )));
     }
 
-    let collect =
-        |polynomial: &Linear<f64>, label: &str| -> std::result::Result<Vec<(usize, f64)>, FallbackReason> {
-            if !polynomial.constant_term().is_finite() {
+    let collect = |polynomial: &Linear<f64>,
+                   label: &str|
+     -> std::result::Result<Vec<(usize, f64)>, FallbackReason> {
+        if !polynomial.constant_term().is_finite() {
+            return Err(FallbackReason::Rejected(format!(
+                "if `{name}` native lowering requires a finite {label} constant, got {}",
+                polynomial.constant_term()
+            )));
+        }
+        let mut coefficients = Vec::with_capacity(polynomial.monomials().len());
+        for monomial in polynomial.monomials() {
+            let coefficient = *monomial.coefficient();
+            if !coefficient.is_finite() {
                 return Err(FallbackReason::Rejected(format!(
-                    "if `{name}` native lowering requires a finite {label} constant, got {}",
-                    polynomial.constant_term()
+                    "if `{name}` native lowering requires finite {label} coefficients, got {coefficient}"
                 )));
             }
-            let mut coefficients = Vec::with_capacity(polynomial.monomials().len());
-            for monomial in polynomial.monomials() {
-                let coefficient = *monomial.coefficient();
-                if !coefficient.is_finite() {
-                    return Err(FallbackReason::Rejected(format!(
-                        "if `{name}` native lowering requires finite {label} coefficients, got {coefficient}"
-                    )));
-                }
-                coefficients.push((monomial.var_index(), coefficient));
-            }
-            Ok(coefficients)
-        };
+            coefficients.push((monomial.var_index(), coefficient));
+        }
+        Ok(coefficients)
+    };
 
     let condition_coefficients = collect(symbol.condition_polynomial(), "condition")?;
     if !condition_coefficients
@@ -5856,7 +5975,8 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIfWriter {
                 .downcast_ref::<IfStructure<f64>>()
                 .ok_or_else(|| {
                     ModelError::InvalidConstraint(
-                        "gurobi_if writer received a structure that is not an IF structure".to_string(),
+                        "gurobi_if writer received a structure that is not an IF structure"
+                            .to_string(),
                     )
                 })?;
 
@@ -5869,10 +5989,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIfWriter {
             };
 
             if request.usage.forbids_native_write() {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if `{}` native lowering rejected a fixed result column",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if `{}` native lowering rejected a fixed result column",
+                        plan.name
+                    ),
+                )));
                 continue;
             }
             if !request.usage.helpers_are_exclusive() {
@@ -5884,17 +6006,21 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIfWriter {
             }
 
             let Some(result_var) = container.variable(&plan.result) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if `{}` result column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if `{}` result column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
             let Some(indicator_var) = container.variable(&plan.indicator) else {
-                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                    "if `{}` indicator column is missing from the solve model",
-                    plan.name
-                ))));
+                outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                    format!(
+                        "if `{}` indicator column is missing from the solve model",
+                        plan.name
+                    ),
+                )));
                 continue;
             };
 
@@ -5946,7 +6072,10 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIfWriter {
                     continue;
                 }
 
-                match container.model_mut().get_obj_attr(attr::VType, &indicator_var) {
+                match container
+                    .model_mut()
+                    .get_obj_attr(attr::VType, &indicator_var)
+                {
                     Ok(VarType::Binary) => {}
                     Ok(other) => {
                         outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
@@ -5996,12 +6125,14 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIfWriter {
                     continue;
                 }
 
-                let mut then_equality: Vec<(Var, f64)> = Vec::with_capacity(then_branch.1.len() + 1);
+                let mut then_equality: Vec<(Var, f64)> =
+                    Vec::with_capacity(then_branch.1.len() + 1);
                 then_equality.push((result_var, 1.0));
                 for (var, coefficient) in &then_branch.1 {
                     then_equality.push((*var, -*coefficient));
                 }
-                let mut else_equality: Vec<(Var, f64)> = Vec::with_capacity(else_branch.1.len() + 1);
+                let mut else_equality: Vec<(Var, f64)> =
+                    Vec::with_capacity(else_branch.1.len() + 1);
                 else_equality.push((result_var, 1.0));
                 for (var, coefficient) in &else_branch.1 {
                     else_equality.push((*var, -*coefficient));
@@ -6066,8 +6197,10 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIfWriter {
                     }
                 }
                 if let Some(reason) = write_failure {
-                    return Err(ModelError::InvalidConstraint(format!("gurobi_if writer {reason}"))
-                        .into());
+                    return Err(ModelError::InvalidConstraint(format!(
+                        "gurobi_if writer {reason}"
+                    ))
+                    .into());
                 }
 
                 outcomes.push(NativeWriteOutcome::Native(NativeWriteRecord::new(
@@ -6076,10 +6209,12 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIfWriter {
                 )));
                 continue;
             };
-            outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(format!(
-                "if `{}` {label} column is missing from the solve model",
-                plan.name
-            ))));
+            outcomes.push(NativeWriteOutcome::Fallback(FallbackReason::Rejected(
+                format!(
+                    "if `{}` {label} column is missing from the solve model",
+                    plan.name
+                ),
+            )));
         }
 
         Ok(Some(outcomes))
@@ -6089,11 +6224,11 @@ impl NativeFunctionWriter<GurobiNativeContainer, f64> for GurobiIfWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ospf_rust_core::{LinearConstraint, LinearInequality};
     use ospf_rust_core::model::flatten::{Linear, LinearMonomial};
     use ospf_rust_core::symbol::function::{
-        AbsFunction, CosFunction, Point2, LogisticFunction, SinFunction,
+        AbsFunction, CosFunction, LogisticFunction, Point2, SinFunction,
     };
+    use ospf_rust_core::{LinearConstraint, LinearInequality};
     use std::sync::Arc;
 
     fn abs_structure(
@@ -6161,7 +6296,8 @@ mod tests {
             .downcast_ref::<MaxStructure<f64>>()
             .expect("structure should be a MAX structure");
 
-        let plan = plan_max_native(max_structure).expect("column candidates with a shared constant");
+        let plan =
+            plan_max_native(max_structure).expect("column candidates with a shared constant");
         assert_eq!(plan.name, "max_native_plan");
         assert_eq!(plan.operand_indices, vec![3, 7]);
         assert_eq!(plan.constant, Some(2.0));
@@ -6199,10 +6335,7 @@ mod tests {
             false,
             VariableId::standalone(8_110),
         );
-        let affine = affine
-            .as_any()
-            .downcast_ref::<MaxStructure<f64>>()
-            .unwrap();
+        let affine = affine.as_any().downcast_ref::<MaxStructure<f64>>().unwrap();
         assert!(plan_max_native(affine).is_err());
 
         // 系数不为 1 的单项式同样无法直接写成原生操作数。
@@ -6214,10 +6347,7 @@ mod tests {
             false,
             VariableId::standalone(8_111),
         );
-        let scaled = scaled
-            .as_any()
-            .downcast_ref::<MaxStructure<f64>>()
-            .unwrap();
+        let scaled = scaled.as_any().downcast_ref::<MaxStructure<f64>>().unwrap();
         assert!(plan_max_native(scaled).is_err());
 
         // 各候选常数不同时，单一共享常数无法表达。
@@ -6232,10 +6362,7 @@ mod tests {
             false,
             VariableId::standalone(8_112),
         );
-        let mixed = mixed
-            .as_any()
-            .downcast_ref::<MaxStructure<f64>>()
-            .unwrap();
+        let mixed = mixed.as_any().downcast_ref::<MaxStructure<f64>>().unwrap();
         assert!(plan_max_native(mixed).is_err());
     }
 
@@ -6294,10 +6421,7 @@ mod tests {
         // More than one monomial: a bridge column `p = a·x + b·z + c` would be required.
         let multi = abs_structure(
             Linear::new(
-                vec![
-                    LinearMonomial::new(1.0, 0),
-                    LinearMonomial::new(1.0, 1),
-                ],
+                vec![LinearMonomial::new(1.0, 0), LinearMonomial::new(1.0, 1)],
                 0.0,
             ),
             result.clone(),
@@ -6353,19 +6477,11 @@ mod tests {
         assert!(writer.supports(&structure));
     }
 
-    fn sin_native_structure(
-        id: u64,
-        name: &str,
-        input: Linear<f64>,
-    ) -> SinStructure<f64> {
+    fn sin_native_structure(id: u64, name: &str, input: Linear<f64>) -> SinStructure<f64> {
         SinStructure::new(name, Arc::new(SinFunction::<f64>::new(id, name, input)))
     }
 
-    fn cos_native_structure(
-        id: u64,
-        name: &str,
-        input: Linear<f64>,
-    ) -> CosStructure<f64> {
+    fn cos_native_structure(id: u64, name: &str, input: Linear<f64>) -> CosStructure<f64> {
         CosStructure::new(name, Arc::new(CosFunction::<f64>::new(id, name, input)))
     }
 
@@ -6377,7 +6493,9 @@ mod tests {
     ) -> LogisticStructure<f64> {
         LogisticStructure::new(
             name,
-            Arc::new(LogisticFunction::<f64>::with_points(id, name, input, points)),
+            Arc::new(LogisticFunction::<f64>::with_points(
+                id, name, input, points,
+            )),
         )
     }
 
@@ -6432,7 +6550,10 @@ mod tests {
         assert_eq!(sigmoid_plan.shape, "sigmoid");
         assert_eq!(sigmoid_plan.result, *sigmoid.result());
         assert_eq!(sigmoid_plan.argument_index, 3);
-        assert_eq!(sigmoid_plan.points, vec![(0.0, 0.0), (1.0, 0.5), (3.0, 1.0)]);
+        assert_eq!(
+            sigmoid_plan.points,
+            vec![(0.0, 0.0), (1.0, 0.5), (3.0, 1.0)]
+        );
     }
 
     #[test]
@@ -6443,10 +6564,7 @@ mod tests {
         // 多个单项式：需要桥接列 `p = a·x + b·z + c`。
         // More than one monomial: a bridge column `p = a·x + b·z + c` would be required.
         let multi = Linear::new(
-            vec![
-                LinearMonomial::new(1.0, 0),
-                LinearMonomial::new(1.0, 1),
-            ],
+            vec![LinearMonomial::new(1.0, 0), LinearMonomial::new(1.0, 1)],
             0.0,
         );
         assert!(plan_pwl_native("sin", "pwl_multi", &result, &multi, points.clone()).is_err());
@@ -6477,9 +6595,7 @@ mod tests {
         assert!(
             plan_pwl_native("sin", "pwl_one_point", &result, &input, vec![(0.0, 0.0)]).is_err()
         );
-        assert!(
-            plan_pwl_native("sin", "pwl_no_point", &result, &input, Vec::new()).is_err()
-        );
+        assert!(plan_pwl_native("sin", "pwl_no_point", &result, &input, Vec::new()).is_err());
 
         // x 非严格递增（含相等与逆序）：点表无法作为分段线性函数的定义。
         // x not strictly increasing (equal or reversed): the table cannot define the PWL function.
@@ -6535,13 +6651,12 @@ mod tests {
                 input.clone(),
                 vec![Point2::new(0.0, 0.0), Point2::new(1.0, 1.0)],
             ));
-        let abs: std::sync::Arc<dyn DeferredFunctionStructure<f64>> = std::sync::Arc::new(
-            abs_structure(
+        let abs: std::sync::Arc<dyn DeferredFunctionStructure<f64>> =
+            std::sync::Arc::new(abs_structure(
                 input,
                 VariableId::standalone(8_220),
                 VariableId::standalone(8_221),
-            ),
-        );
+            ));
 
         assert!(writer.supports(sin.as_ref()));
         assert!(writer.supports(cos.as_ref()));
@@ -6558,14 +6673,16 @@ mod tests {
         big_m: f64,
         right: f64,
     ) -> InequalityStructure<f64> {
-        let symbol = Arc::new(ospf_rust_core::symbol::function::InequalityFunction::<f64>::new(
-            7_000,
-            "ineq_native_plan",
-            Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
-            right,
-            kind,
-            big_m,
-        ));
+        let symbol = Arc::new(
+            ospf_rust_core::symbol::function::InequalityFunction::<f64>::new(
+                7_000,
+                "ineq_native_plan",
+                Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
+                right,
+                kind,
+                big_m,
+            ),
+        );
         InequalityStructure::new("ineq_native_plan", symbol, big_m)
     }
 
@@ -6621,7 +6738,8 @@ mod tests {
             // The strictness ε must be the eager path's very constant, never a value picked here.
             assert_eq!(plan.tolerance, INDICATOR_TOLERANCE);
 
-            let core = indicator_core_relations(kind).expect("admitted kinds expose core relations");
+            let core =
+                indicator_core_relations(kind).expect("admitted kinds expose core relations");
             assert_eq!(plan.when_true, core.when_true);
             assert_eq!(plan.when_false, core.when_false);
             assert_eq!(plan.relaxed_lower_rhs, core.relaxed_lower_rhs);
@@ -6655,14 +6773,16 @@ mod tests {
             // Both structures must wrap the **same symbol**: the indicator column's `VariableId` is
             // decided when the symbol is created, and a different symbol means a different set of
             // column IDs that `symbol_to_index` would not match.
-            let symbol = Arc::new(ospf_rust_core::symbol::function::InequalityFunction::<f64>::new(
-                7_000,
-                "ineq_native_plan",
-                Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
-                0.5,
-                kind,
-                8.0,
-            ));
+            let symbol = Arc::new(
+                ospf_rust_core::symbol::function::InequalityFunction::<f64>::new(
+                    7_000,
+                    "ineq_native_plan",
+                    Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
+                    0.5,
+                    kind,
+                    8.0,
+                ),
+            );
             let small = InequalityStructure::new("ineq_native_plan", symbol.clone(), 8.0);
             let large = InequalityStructure::new("ineq_native_plan", symbol, 16.0);
             let symbol_to_index =
@@ -6675,8 +6795,7 @@ mod tests {
                 .expect("the large big-M structure should materialize");
             let plan = plan_indicator_native(&small).expect("the structure should be admitted");
 
-            for (indicator_value, expected) in
-                [(1.0f64, plan.when_true), (0.0f64, plan.when_false)]
+            for (indicator_value, expected) in [(1.0f64, plan.when_true), (0.0f64, plan.when_false)]
             {
                 // 核心行（不含 Big-M）的投影不随 M 变化，松弛行的投影按 M 线性变化；原生计划只写
                 // 核心行，因此它必须逐位复现「M-不变」的那一条（含严格性 ε）。
@@ -6703,7 +6822,10 @@ mod tests {
                     1,
                     "exactly one eager row per indicator value must be free of the big-M"
                 );
-                assert_eq!(cores[0].0, expected.0, "{kind:?} at indicator {indicator_value}");
+                assert_eq!(
+                    cores[0].0, expected.0,
+                    "{kind:?} at indicator {indicator_value}"
+                );
                 assert!(
                     (cores[0].1 - expected.1).abs() <= projection_tolerance,
                     "{kind:?} at indicator {indicator_value}: eager {} vs plan {}",
@@ -6724,15 +6846,19 @@ mod tests {
         // `=` / `!=` 的取假侧是析取，需要 side 辅助列做情形分裂，两条 indicator 表达不了。
         // The false side of `=` / `!=` is a disjunction split by the side helper column, which two
         // indicator constraints cannot express.
-        assert!(plan_indicator_native(&indicator_structure(InequalityKind::Equal, 8.0, 0.5)).is_err());
         assert!(
-            plan_indicator_native(&indicator_structure(InequalityKind::NotEqual, 8.0, 0.5)).is_err()
+            plan_indicator_native(&indicator_structure(InequalityKind::Equal, 8.0, 0.5)).is_err()
+        );
+        assert!(
+            plan_indicator_native(&indicator_structure(InequalityKind::NotEqual, 8.0, 0.5))
+                .is_err()
         );
 
         // 非正 Big-M 无法给出任何松弛界。
         // A non-positive big-M cannot provide any relaxation bound.
         assert!(
-            plan_indicator_native(&indicator_structure(InequalityKind::LessEqual, 0.0, 0.5)).is_err()
+            plan_indicator_native(&indicator_structure(InequalityKind::LessEqual, 0.0, 0.5))
+                .is_err()
         );
 
         // 条件里没有任何变量项：在 SDK 里会退化成一条没有变量的空表达式一般约束。
@@ -6803,32 +6929,33 @@ mod tests {
         let indicator = indicator_structure(InequalityKind::LessEqual, 8.0, 0.5);
         assert!(writer.supports(&indicator));
 
-        let abs: std::sync::Arc<dyn DeferredFunctionStructure<f64>> = std::sync::Arc::new(
-            abs_structure(
+        let abs: std::sync::Arc<dyn DeferredFunctionStructure<f64>> =
+            std::sync::Arc::new(abs_structure(
                 Linear::new(vec![LinearMonomial::new(1.0, 0)], 0.0),
                 VariableId::standalone(8_400),
                 VariableId::standalone(8_401),
-            ),
-        );
+            ));
         assert!(!writer.supports(abs.as_ref()));
     }
 
     /// 构造一个 InValues 结构：`input = 2x + 1`（x 在列 0）。
     /// Build an InValues structure: `input = 2x + 1` with x on column 0.
     fn if_in_structure(values: Vec<f64>, big_m: f64) -> InValuesStructure<f64> {
-        let symbol = Arc::new(ospf_rust_core::symbol::function::InValuesFunction::<f64>::new(
-            8_000,
-            "ifin_native_plan",
-            Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
-            values,
-            big_m,
-        ));
+        let symbol = Arc::new(
+            ospf_rust_core::symbol::function::InValuesFunction::<f64>::new(
+                8_000,
+                "ifin_native_plan",
+                Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
+                values,
+                big_m,
+            ),
+        );
         InValuesStructure::new("ifin_native_plan", symbol, big_m)
     }
 
     #[test]
     fn if_in_plan_admits_a_value_set_and_reuses_the_eager_tolerances() {
-        use ospf_rust_core::symbol::function::{STRICT_BOUNDARY, STEP_EPSILON};
+        use ospf_rust_core::symbol::function::{STEP_EPSILON, STRICT_BOUNDARY};
 
         let structure = if_in_structure(vec![3.0, 5.0], 8.0);
         let plan = plan_in_values_native(&structure).expect("a two-value set should be admitted");
@@ -6866,13 +6993,15 @@ mod tests {
         // 两个结构包着同一个符号，只是固定的 Big-M 不同；这样两次物化给出同一组即时行、不同的 M。
         // Both structures wrap the same symbol and differ only in the fixed Big-M, so the two
         // materializations give the same eager rows with different M values.
-        let symbol = Arc::new(ospf_rust_core::symbol::function::InValuesFunction::<f64>::new(
-            8_010,
-            "ifin_native_plan",
-            Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
-            vec![3.0, 5.0],
-            8.0,
-        ));
+        let symbol = Arc::new(
+            ospf_rust_core::symbol::function::InValuesFunction::<f64>::new(
+                8_010,
+                "ifin_native_plan",
+                Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
+                vec![3.0, 5.0],
+                8.0,
+            ),
+        );
         let small = InValuesStructure::new("ifin_native_plan", symbol.clone(), 8.0);
         let large = InValuesStructure::new("ifin_native_plan", symbol, 16.0);
 
@@ -6884,7 +7013,10 @@ mod tests {
             symbol_to_index.insert(column.unique_id() as usize, 2 + index);
         }
         for (index, column) in side_columns.iter().enumerate() {
-            symbol_to_index.insert(column.unique_id() as usize, 2 + indicator_columns.len() + index);
+            symbol_to_index.insert(
+                column.unique_id() as usize,
+                2 + indicator_columns.len() + index,
+            );
         }
 
         let small_rows = small
@@ -6936,7 +7068,11 @@ mod tests {
                 (0.0, _) => vec![(ConstraintRelation::GreaterEqual, plan.strict_boundary)],
                 _ => unreachable!(),
             };
-            assert_eq!(core.len(), expected.len(), "unexpected core row count at ({indicator_value}, {side_value})");
+            assert_eq!(
+                core.len(),
+                expected.len(),
+                "unexpected core row count at ({indicator_value}, {side_value})"
+            );
             for (relation, rhs) in &expected {
                 assert!(
                     core.iter().any(|(core_relation, core_rhs)| {
@@ -7017,12 +7153,8 @@ mod tests {
         // pass — it is exactly what a real model produces — and the tolerance only absorbs
         // floating-point rounding along the inference chain.
         assert!(
-            plan.prove_big_m_relaxation(
-                0,
-                plan.strict_boundary - 8.0,
-                8.0 - plan.strict_boundary
-            )
-            .is_ok()
+            plan.prove_big_m_relaxation(0, plan.strict_boundary - 8.0, 8.0 - plan.strict_boundary)
+                .is_ok()
         );
         // 真正不够的 M 必须拒绝，否则原生路径会失去即时展开的松弛约束。
         // A genuinely short big-M must be rejected, otherwise the native path would lose the eager
@@ -7031,7 +7163,10 @@ mod tests {
         assert!(plan.prove_big_m_relaxation(0, 0.0, 9.0).is_err());
         // 非有限域无法证明。
         // A non-finite domain cannot be proven.
-        assert!(plan.prove_big_m_relaxation(0, f64::NEG_INFINITY, 1.0).is_err());
+        assert!(
+            plan.prove_big_m_relaxation(0, f64::NEG_INFINITY, 1.0)
+                .is_err()
+        );
         // 候选值下标越界会被当作无法证明（`shifted_bounds` 依赖同一索引）。
         // An out-of-range candidate index cannot be proven either (`shifted_bounds` uses the same
         // index).
@@ -7136,10 +7271,7 @@ mod tests {
         // 多个单项式：不是单一列。
         // More than one monomial is not a single column.
         let multi = and_structure(vec![Linear::new(
-            vec![
-                LinearMonomial::new(1.0, 0),
-                LinearMonomial::new(1.0, 1),
-            ],
+            vec![LinearMonomial::new(1.0, 0), LinearMonomial::new(1.0, 1)],
             0.0,
         )]);
         assert!(plan_and_native(&multi).is_err());
@@ -7177,14 +7309,16 @@ mod tests {
         big_m: f64,
         input: Linear<f64>,
     ) -> BinaryzationStructure<f64> {
-        let symbol = Arc::new(ospf_rust_core::symbol::function::BinaryzationFunction::<f64>::new(
-            9_100,
-            "bin_native_plan",
-            input,
-            threshold,
-            big_m,
-            method,
-        ));
+        let symbol = Arc::new(
+            ospf_rust_core::symbol::function::BinaryzationFunction::<f64>::new(
+                9_100,
+                "bin_native_plan",
+                input,
+                threshold,
+                big_m,
+                method,
+            ),
+        );
         BinaryzationStructure::new("bin_native_plan", symbol, big_m)
     }
 
@@ -7228,10 +7362,7 @@ mod tests {
                     assert_eq!(plan.when_true, (ConstraintRelation::GreaterEqual, 0.0));
                     assert_eq!(
                         plan.when_false,
-                        (
-                            ConstraintRelation::LessEqual,
-                            -BINARYZATION_STRICT_EPSILON
-                        )
+                        (ConstraintRelation::LessEqual, -BINARYZATION_STRICT_EPSILON)
                     );
                     assert_eq!(plan.relaxed_lower_rhs, 0.0);
                     assert_eq!(plan.relaxed_upper_rhs, BINARYZATION_STRICT_EPSILON);
@@ -7268,14 +7399,16 @@ mod tests {
             // 两个结构包着同一个符号，只有固定的 Big-M 不同；这样两次物化给出同一组即时行、不同的 M。
             // Both structures wrap the same symbol and differ only in the fixed Big-M, so the two
             // materializations give the same eager rows with different M values.
-            let symbol = Arc::new(ospf_rust_core::symbol::function::BinaryzationFunction::<f64>::new(
-                9_110,
-                "bin_native_plan",
-                Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
-                3.0,
-                8.0,
-                method,
-            ));
+            let symbol = Arc::new(
+                ospf_rust_core::symbol::function::BinaryzationFunction::<f64>::new(
+                    9_110,
+                    "bin_native_plan",
+                    Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0),
+                    3.0,
+                    8.0,
+                    method,
+                ),
+            );
             let small = BinaryzationStructure::new("bin_native_plan", symbol.clone(), 8.0);
             let large = BinaryzationStructure::new("bin_native_plan", symbol, 16.0);
             let symbol_to_index =
@@ -7289,8 +7422,7 @@ mod tests {
                 .expect("the large big-M structure should materialize");
             let plan = plan_binaryzation_native(&small).expect("the structure should be admitted");
 
-            for (indicator_value, expected) in
-                [(1.0f64, plan.when_true), (0.0f64, plan.when_false)]
+            for (indicator_value, expected) in [(1.0f64, plan.when_true), (0.0f64, plan.when_false)]
             {
                 // 核心行的投影不随 M 变化，松弛行按 M 线性变化；原生计划只写核心行，因此它必须逐位
                 // 复现「M-不变」的那一条（含严格性 ε）。
@@ -7318,7 +7450,10 @@ mod tests {
                     1,
                     "exactly one eager row per indicator value must be free of the big-M ({method:?})"
                 );
-                assert_eq!(cores[0].0, expected.0, "{method:?} at y = {indicator_value}");
+                assert_eq!(
+                    cores[0].0, expected.0,
+                    "{method:?} at y = {indicator_value}"
+                );
                 assert!(
                     (cores[0].1 - expected.1).abs() <= projection_tolerance,
                     "{method:?} at y = {indicator_value}: eager {} vs plan {}",
@@ -7402,7 +7537,11 @@ mod tests {
         );
         assert!(threshold.prove_big_m_relaxation(0.0, 8.5).is_err());
         assert!(threshold.prove_big_m_relaxation(-8.5, 0.0).is_err());
-        assert!(threshold.prove_big_m_relaxation(f64::NEG_INFINITY, 1.0).is_err());
+        assert!(
+            threshold
+                .prove_big_m_relaxation(f64::NEG_INFINITY, 1.0)
+                .is_err()
+        );
 
         // Big-M 编码需要下侧 `s >= ε - M`（ε_low = ε）与上侧 `s <= M`（ε_up = 0）。
         // The Big-M encoding needs the lower relaxation `s >= ε - M` (ε_low = ε) and the upper one
@@ -7464,7 +7603,9 @@ mod tests {
 
     #[test]
     fn conditional_value_plan_admits_the_linearisation_and_rejects_the_folded_case() {
-        use ospf_rust_core::symbol::function::{ConditionBounds, ConditionRelation, ConditionalThenFunction};
+        use ospf_rust_core::symbol::function::{
+            ConditionBounds, ConditionRelation, ConditionalThenFunction,
+        };
 
         let build = |condition_bounds: (f64, f64)| {
             let function = ConditionalThenFunction::from_parts_with_bounds(
@@ -7496,8 +7637,8 @@ mod tests {
         // The regular case is admitted and its core relations come from the symbol file's table.
         let structure = build((-2.0, 2.0));
         assert!(writer.supports(&structure));
-        let plan = plan_conditional_value_native(&structure)
-            .expect("the regular case should be admitted");
+        let plan =
+            plan_conditional_value_native(&structure).expect("the regular case should be admitted");
         assert_eq!(plan.name, "conditional_value_plan");
         assert_eq!(
             plan.when_true,
@@ -7519,7 +7660,8 @@ mod tests {
         // The folded case: the condition range makes the "holds" branch cover everything, eager expansion
         // collapses to fixed-value rows and must be rejected as a whole.
         let folded = build((0.5, 2.0));
-        let reason = plan_conditional_value_native(&folded).expect_err("the folded case is rejected");
+        let reason =
+            plan_conditional_value_native(&folded).expect_err("the folded case is rejected");
         match reason {
             FallbackReason::Rejected(message) => assert!(
                 message.contains("folded case"),
@@ -7584,17 +7726,11 @@ mod tests {
         // column is its indicator column).
         assert_eq!(
             plan.premise.result,
-            structure
-                .premise_indicator()
-                .result_variable()
-                .id()
+            structure.premise_indicator().result_variable().id()
         );
         assert_eq!(
             plan.consequence.result,
-            structure
-                .consequence_indicator()
-                .result_variable()
-                .id()
+            structure.consequence_indicator().result_variable().id()
         );
         assert_ne!(plan.premise.result, plan.result);
         assert_ne!(plan.consequence.result, plan.result);
@@ -7667,7 +7803,13 @@ mod tests {
             symbol.premise_indicator_variable().id(),
             symbol.consequence_indicator_variable().id(),
         ];
-        let small = ImplyStructure::new("imply_native_plan", symbol.clone(), helpers.clone(), 8.0, 8.0);
+        let small = ImplyStructure::new(
+            "imply_native_plan",
+            symbol.clone(),
+            helpers.clone(),
+            8.0,
+            8.0,
+        );
         let large = ImplyStructure::new("imply_native_plan", symbol, helpers, 16.0, 16.0);
 
         let plan = plan_imply_native(&small).expect("the implication should be admitted");
@@ -7760,8 +7902,7 @@ mod tests {
         );
         assert!(writer.supports(&binaryzation));
 
-        let inequality =
-            indicator_structure(InequalityKind::LessEqual, 8.0, 0.5);
+        let inequality = indicator_structure(InequalityKind::LessEqual, 8.0, 0.5);
         assert!(!writer.supports(&inequality));
     }
 }

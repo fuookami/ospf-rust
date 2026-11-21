@@ -1,8 +1,8 @@
 //! 莱维稳定分布 / Lévy stable distribution
 
 use super::{
-    Distribution, DistributionError, DistributionResult, Entropy, UNIT_EPSILON,
-    standard_gaussian, uniform_unit,
+    Distribution, DistributionError, DistributionResult, Entropy, UNIT_EPSILON, standard_gaussian,
+    uniform_unit,
 };
 
 /// 对称莱维稳定分布 / Symmetric Lévy stable distribution

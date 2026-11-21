@@ -13,8 +13,8 @@ use ospf_rust_framework_bpp2d::domain::item::model::{
     ActualItem, ItemId, Layer, SheetType, SheetTypeId,
 };
 use ospf_rust_framework_bpp2d::domain::layer_assignment::{
-    Bpp2dAssignmentDemandEntry, Bpp2dDemandShadowPriceKey, LayerAssignmentContext,
-    LayerAssignmentObjectiveConfig, LayerAggregation, LayerAssignmentContext as Context,
+    Bpp2dAssignmentDemandEntry, Bpp2dDemandShadowPriceKey, LayerAggregation,
+    LayerAssignmentContext, LayerAssignmentContext as Context, LayerAssignmentObjectiveConfig,
     SheetCapacityConstraint, demand_cap, filter_improving_columns, is_improving_column,
     layer_demand_coefficient, layer_reduced_cost, layer_waste_area, layer_waste_ratio,
     max_copies_per_column, select_columns_by_copies, sheet_amount_terms, sheet_area_terms,
@@ -31,22 +31,24 @@ fn meters(value: f64) -> Quantity<f64, Meter> {
 }
 
 fn sheet_type(code: &str) -> SheetType<f64, Meter> {
-    SheetType::new(meters(10.0), meters(8.0), meters(100.0), SheetTypeId::new(code))
+    SheetType::new(
+        meters(10.0),
+        meters(8.0),
+        meters(100.0),
+        SheetTypeId::new(code),
+    )
 }
 
 /// 构造一层：在板材上放 amount 个 width×height 的矩形。
 /// Build a layer holding `amount` rectangles of width×height on the sheet.
 fn layer(code: &str, width: f64, height: f64, amount: usize, item: &str) -> Layer<f64, Meter> {
-    let shape = PackingShape2::Rectangle(rectangle_shape2(meters(width), meters(height)).expect("rect"));
+    let shape =
+        PackingShape2::Rectangle(rectangle_shape2(meters(width), meters(height)).expect("rect"));
     let mut units = Vec::new();
     for index in 0..amount {
         let x = meters((index as f64) * width);
         units.push(
-            Placement2::new(shape.clone(), QuantityPoint2 {
-                x,
-                y: meters(0.0),
-            })
-            .with_item_id(item),
+            Placement2::new(shape.clone(), QuantityPoint2 { x, y: meters(0.0) }).with_item_id(item),
         );
     }
     Layer::new(
@@ -163,10 +165,7 @@ fn dual_makes_column_improving() {
     let l = layer("S1", 2.0, 2.0, 3, "a");
     let entries = vec![Bpp2dAssignmentDemandEntry::item_amount("a", 10)];
     let mut prices = BTreeMap::new();
-    prices.insert(
-        Bpp2dDemandShadowPriceKey::new(entries[0].mode, "a"),
-        30.0,
-    );
+    prices.insert(Bpp2dDemandShadowPriceKey::new(entries[0].mode, "a"), 30.0);
 
     // 板材面积 80 − 对偶 30×3 = −10。 / Sheet area 80 minus dual 30×3 equals −10.
     let cost = layer_reduced_cost(&l, &entries, &prices, 1.0);
@@ -184,16 +183,11 @@ fn small_dual_is_not_improving() {
     let l = layer("S1", 2.0, 2.0, 3, "a");
     let entries = vec![Bpp2dAssignmentDemandEntry::item_amount("a", 10)];
     let mut prices = BTreeMap::new();
-    prices.insert(
-        Bpp2dDemandShadowPriceKey::new(entries[0].mode, "a"),
-        1.0,
-    );
+    prices.insert(Bpp2dDemandShadowPriceKey::new(entries[0].mode, "a"), 1.0);
 
     // 板材面积 80 − 对偶 1×3 = 77。 / Sheet area 80 minus dual 1×3 equals 77.
     assert!(!is_improving_column(&l, &entries, &prices, 1.0, 1e-6));
-    assert!(
-        filter_improving_columns(vec![l], &entries, &prices, 1.0, 1e-6).is_empty()
-    );
+    assert!(filter_improving_columns(vec![l], &entries, &prices, 1.0, 1e-6).is_empty());
 }
 
 /// 检验数恰好等于零时不算改进 / A zero reduced cost does not count as improving
@@ -202,10 +196,7 @@ fn zero_reduced_cost_is_not_improving() {
     let l = layer("S1", 2.0, 2.0, 4, "a");
     let entries = vec![Bpp2dAssignmentDemandEntry::item_amount("a", 10)];
     let mut prices = BTreeMap::new();
-    prices.insert(
-        Bpp2dDemandShadowPriceKey::new(entries[0].mode, "a"),
-        20.0,
-    );
+    prices.insert(Bpp2dDemandShadowPriceKey::new(entries[0].mode, "a"), 20.0);
 
     // 板材面积 80 − 对偶 20×4 = 0。 / Sheet area 80 minus dual 20×4 equals 0.
     assert_eq!(layer_reduced_cost(&l, &entries, &prices, 1.0), 0.0);
@@ -292,12 +283,7 @@ fn waste_statistics_follow_sheet() {
 /// 未绑定板材的列余料为零 / A column without a sheet reports zero waste
 #[test]
 fn waste_without_sheet_is_zero() {
-    let l = Layer::<f64, Meter>::new(
-        0,
-        "free",
-        None,
-        Sheet2Shape::new(meters(4.0), meters(4.0)),
-    );
+    let l = Layer::<f64, Meter>::new(0, "free", None, Sheet2Shape::new(meters(4.0), meters(4.0)));
     assert_eq!(layer_waste_area(&l), 0.0);
     assert_eq!(layer_waste_ratio(&l), 0.0);
 }
@@ -310,7 +296,8 @@ fn waste_without_sheet_is_zero() {
 #[test]
 fn max_copies_use_covered_pieces() {
     let three = layer("S1", 2.0, 2.0, 3, "a");
-    let empty = Layer::<f64, Meter>::new(0, "empty", None, Sheet2Shape::new(meters(1.0), meters(1.0)));
+    let empty =
+        Layer::<f64, Meter>::new(0, "empty", None, Sheet2Shape::new(meters(1.0), meters(1.0)));
 
     // 需求 10、每列 3 件 → 4（向上取整）；空列退化为 1。
     assert_eq!(max_copies_per_column(&[three, empty], 10), vec![4, 1]);
@@ -337,8 +324,8 @@ fn capacity_rejects_oversized_column() {
 #[test]
 fn capacity_rejects_overloaded_column() {
     let l = layer("S1", 2.0, 2.0, 3, "a");
-    let constraint = SheetCapacityConstraint::from_layers(&[l], 80.0, 5.0)
-        .with_layer_loads(vec![9.0]);
+    let constraint =
+        SheetCapacityConstraint::from_layers(&[l], 80.0, 5.0).with_layer_loads(vec![9.0]);
 
     assert!(constraint.validate().is_err());
 }
@@ -413,8 +400,7 @@ fn final_requires_layers() {
 /// 上下文完成注册、加列、影子价格与最终注册五阶段 / The context covers all five stages
 #[test]
 fn context_covers_five_stages() {
-    let mut context =
-        LayerAssignmentContext::new(LayerAssignmentObjectiveConfig::default());
+    let mut context = LayerAssignmentContext::new(LayerAssignmentObjectiveConfig::default());
     let entries = vec![Bpp2dAssignmentDemandEntry::item_amount("a", 10)];
     let initial = layer("S1", 2.0, 2.0, 3, "a");
 
@@ -434,11 +420,19 @@ fn context_covers_five_stages() {
     assert!(prices.is_empty());
 
     let prices = context.refresh_shadow_prices(&entries, &[7.0]);
-    assert!((context.shadow_prices()[&Bpp2dDemandShadowPriceKey::new(entries[0].mode, "a")] - 7.0).abs() < 1e-9);
+    assert!(
+        (context.shadow_prices()[&Bpp2dDemandShadowPriceKey::new(entries[0].mode, "a")] - 7.0)
+            .abs()
+            < 1e-9
+    );
     assert_eq!(prices.len(), 1);
 
     let final_artifacts = context
-        .register_final(artifacts.aggregation.layers().to_vec(), entries.clone(), true)
+        .register_final(
+            artifacts.aggregation.layers().to_vec(),
+            entries.clone(),
+            true,
+        )
         .expect("final");
     assert_eq!(final_artifacts.layers.len(), 2);
     assert_eq!(final_artifacts.max_copies.len(), 2);
@@ -450,8 +444,7 @@ fn context_covers_five_stages() {
 /// 退役列从聚合中移除 / Retiring columns removes them from the aggregation
 #[test]
 fn retire_columns_removes_from_aggregation() {
-    let mut context =
-        LayerAssignmentContext::new(LayerAssignmentObjectiveConfig::default());
+    let mut context = LayerAssignmentContext::new(LayerAssignmentObjectiveConfig::default());
     let entries = vec![Bpp2dAssignmentDemandEntry::item_amount("a", 10)];
     let mut artifacts = context
         .register_rmp(vec![layer("S1", 2.0, 2.0, 3, "a")], entries, false)

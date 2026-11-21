@@ -73,7 +73,10 @@ impl QTable {
     /// 时序差分更新 / Temporal-difference update
     ///
     /// `Q(s, a) ← Q(s, a) + α · (r + γ · max_a' Q(s', a') − Q(s, a))`
-    #[expect(clippy::too_many_arguments, reason = "保留既有公开 Q 学习转移接口 / Preserve the existing public Q-learning transition interface")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "保留既有公开 Q 学习转移接口 / Preserve the existing public Q-learning transition interface"
+    )]
     pub fn update(
         &mut self,
         state: usize,
@@ -139,7 +142,11 @@ impl QTable {
                     .fold(f64::NEG_INFINITY, f64::max),
             }
         };
-        let next_best = if next_best.is_finite() { next_best } else { 0.0 };
+        let next_best = if next_best.is_finite() {
+            next_best
+        } else {
+            0.0
+        };
 
         let target = reward + gamma * next_best;
         let current = self.entries[state][action];
@@ -161,9 +168,9 @@ impl QTable {
     /// 校验后原子恢复 Q 表 / Validate then restore the Q table atomically
     pub fn restore(&mut self, values: &[Vec<f64>]) -> Result<()> {
         if values.len() != self.state_amount
-            || values
-                .iter()
-                .any(|row| row.len() != self.action_amount || row.iter().any(|value| !value.is_finite()))
+            || values.iter().any(|row| {
+                row.len() != self.action_amount || row.iter().any(|value| !value.is_finite())
+            })
         {
             return Err(HeuristicError::InvalidArgument(
                 "invalid Q table shape or values / Q 表形状或数值无效".to_string(),
@@ -213,7 +220,11 @@ mod tests {
         assert!(table.update(0, 2, 0.0, 0, 0.5, 0.9, false, None).is_err());
         assert!(table.update(0, 0, 0.0, 2, 0.5, 0.9, false, None).is_err());
         assert!(table.update(0, 0, 0.0, 0, 1.5, 0.9, false, None).is_err());
-        assert!(table.update(0, 0, f64::NAN, 0, 0.5, 0.9, false, None).is_err());
+        assert!(
+            table
+                .update(0, 0, f64::NAN, 0, 0.5, 0.9, false, None)
+                .is_err()
+        );
     }
 
     #[test]

@@ -1,6 +1,11 @@
 //! Gantt 活动调度单 MILP 原生执行，保留原报告并独立复验方案。 / Native single-MILP Gantt activity execution retaining the original report and revalidating placements independently.
 
-use std::time::{Duration, Instant};
+use crate::NativeEngine;
+use ospf_rust_bridge::{
+    BridgeError, GanttActivityExecutionReport, GanttActivityOptions, JobView, ModelArtifact,
+    Result, SolveRequest, decode_gantt_activity_problem, encode_gantt_activity_execution_report,
+    gantt_activity_schedule,
+};
 use ospf_rust_core::solver::{ProblemStatus, TerminationReason};
 use ospf_rust_framework::solver::FrameworkSolveOptions;
 use ospf_rust_framework_gantt_scheduling::{
@@ -9,20 +14,22 @@ use ospf_rust_framework_gantt_scheduling::{
     domain::common::TaskId,
     domain::task::F64SolverValueAdapter,
 };
-use ospf_rust_bridge::{
-    BridgeError, GanttActivityExecutionReport, GanttActivityOptions, JobView, ModelArtifact, Result, SolveRequest,
-    decode_gantt_activity_problem, encode_gantt_activity_execution_report, gantt_activity_schedule,
-};
-use crate::NativeEngine;
+use std::time::{Duration, Instant};
 
 /// 报告状态文本，直接取自原枚举而不是自造描述。 / Report status text taken from the original enum rather than invented descriptions.
 fn status_text(status: ProblemStatus) -> String {
-    serde_json::to_value(status).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+    serde_json::to_value(status)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// 终止原因文本，直接取自原枚举。 / Termination text taken from the original enum.
 fn reason_text(reason: TerminationReason) -> String {
-    serde_json::to_value(reason).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+    serde_json::to_value(reason)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// 逐后端构造原框架求解器，不在求解器选择上做隐式回退。 / Construct the original framework solver per backend without implicit solver fallback.
@@ -69,30 +76,55 @@ macro_rules! execute_with {
     }};
 }
 
-fn execute(source: &ModelArtifact, configuration: GanttActivityOptions, options: &ospf_rust_core::solver::SolveOptions<'_>) -> Result<String> {
+fn execute(
+    source: &ModelArtifact,
+    configuration: GanttActivityOptions,
+    options: &ospf_rust_core::solver::SolveOptions<'_>,
+) -> Result<String> {
     match configuration.backend {
         #[cfg(feature = "scip")]
         ospf_rust_bridge::NativeBackend::Scip => {
-            use ospf_rust_core_plugin_scip::{SCIPConfig, SCIPSolver};
             use ospf_rust_core_plugin_scip::extension::ScipColumnGenerationSolver;
-            execute_with!(ScipColumnGenerationSolver::with_solver(SCIPSolver::with_config(SCIPConfig::default().with_output(false))), source, configuration, options)
+            use ospf_rust_core_plugin_scip::{SCIPConfig, SCIPSolver};
+            execute_with!(
+                ScipColumnGenerationSolver::with_solver(SCIPSolver::with_config(
+                    SCIPConfig::default().with_output(false)
+                )),
+                source,
+                configuration,
+                options
+            )
         }
         #[cfg(any(feature = "gurobi10", feature = "gurobi11", feature = "gurobi12"))]
         ospf_rust_bridge::NativeBackend::Gurobi => {
-            use ospf_rust_core_plugin_gurobi::{GurobiConfig, GurobiSolver};
             use ospf_rust_core_plugin_gurobi::extension::GurobiColumnGenerationSolver;
-            execute_with!(GurobiColumnGenerationSolver::with_solver(GurobiSolver::with_config(GurobiConfig::new().with_output(false))), source, configuration, options)
+            use ospf_rust_core_plugin_gurobi::{GurobiConfig, GurobiSolver};
+            execute_with!(
+                GurobiColumnGenerationSolver::with_solver(GurobiSolver::with_config(
+                    GurobiConfig::new().with_output(false)
+                )),
+                source,
+                configuration,
+                options
+            )
         }
-        backend => Err(BridgeError::new("BackendNotCompiled", &format!("{} is not compiled into the native host", backend.id()))),
+        backend => Err(BridgeError::new(
+            "BackendNotCompiled",
+            &format!("{} is not compiled into the native host", backend.id()),
+        )),
     }
 }
 
 impl NativeEngine {
     pub(crate) fn start_gantt_activity(&self, request: SolveRequest) -> Result<JobView> {
-        let configuration = request.gantt_activity_options.clone().ok_or_else(|| BridgeError::new("InvalidInput", "missing Gantt activity configuration"))?;
+        let configuration = request.gantt_activity_options.clone().ok_or_else(|| {
+            BridgeError::new("InvalidInput", "missing Gantt activity configuration")
+        })?;
         decode_gantt_activity_problem(&request.model)?;
         let source = request.model.clone();
-        self.start_encoded(request, move |options| execute(&source, configuration, options))
+        self.start_encoded(request, move |options| {
+            execute(&source, configuration, options)
+        })
     }
 }
 

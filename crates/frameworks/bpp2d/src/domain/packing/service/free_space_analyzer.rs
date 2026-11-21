@@ -95,7 +95,9 @@ impl FreeSpaceAnalyzer {
 
         let mut sweep = if width.is_finite() && height.is_finite() {
             slice_sweep::SliceSweep::new(placements, width)
-        } else { None };
+        } else {
+            None
+        };
         let mut remnants = Vec::new();
         let mut used = Vec::new();
         for window in cuts.windows(2) {
@@ -110,19 +112,21 @@ impl FreeSpaceAnalyzer {
             if let Some(sweep) = &mut sweep {
                 sweep.write_used(bottom, top, &mut used);
             } else {
-                used.extend(placements
-                    .iter()
-                    .filter_map(|placement| {
-                        let place_bottom = placement.y().value.to_f64()?;
-                        let place_top = placement.max_y().ok()?.value.to_f64()?;
-                        if place_top <= bottom + 1e-9 || place_bottom >= top - 1e-9 {
-                            return None;
-                        }
-                        let left = placement.x().value.to_f64()?;
-                        let right = placement.max_x().ok()?.value.to_f64()?;
-                        Some((left.clamp(0.0, width), right.clamp(0.0, width)))
-                    }));
-                used.sort_by(|lhs, rhs| lhs.0.partial_cmp(&rhs.0).unwrap_or(std::cmp::Ordering::Equal));
+                used.extend(placements.iter().filter_map(|placement| {
+                    let place_bottom = placement.y().value.to_f64()?;
+                    let place_top = placement.max_y().ok()?.value.to_f64()?;
+                    if place_top <= bottom + 1e-9 || place_bottom >= top - 1e-9 {
+                        return None;
+                    }
+                    let left = placement.x().value.to_f64()?;
+                    let right = placement.max_x().ok()?.value.to_f64()?;
+                    Some((left.clamp(0.0, width), right.clamp(0.0, width)))
+                }));
+                used.sort_by(|lhs, rhs| {
+                    lhs.0
+                        .partial_cmp(&rhs.0)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
             }
 
             let mut cursor = 0.0f64;
@@ -143,10 +147,22 @@ impl FreeSpaceAnalyzer {
                     continue;
                 }
                 let rectangle = Box2Geometry::of_rectangle(
-                    Quantity::new(V::from(left).unwrap_or_else(V::zero), sheet.width.unit.clone()),
-                    Quantity::new(V::from(bottom).unwrap_or_else(V::zero), sheet.height.unit.clone()),
-                    Quantity::new(V::from(free_width).unwrap_or_else(V::zero), sheet.width.unit.clone()),
-                    Quantity::new(V::from(top - bottom).unwrap_or_else(V::zero), sheet.height.unit.clone()),
+                    Quantity::new(
+                        V::from(left).unwrap_or_else(V::zero),
+                        sheet.width.unit.clone(),
+                    ),
+                    Quantity::new(
+                        V::from(bottom).unwrap_or_else(V::zero),
+                        sheet.height.unit.clone(),
+                    ),
+                    Quantity::new(
+                        V::from(free_width).unwrap_or_else(V::zero),
+                        sheet.width.unit.clone(),
+                    ),
+                    Quantity::new(
+                        V::from(top - bottom).unwrap_or_else(V::zero),
+                        sheet.height.unit.clone(),
+                    ),
                 );
                 remnants.push(Remnant2 {
                     sheet_name: name.to_string(),

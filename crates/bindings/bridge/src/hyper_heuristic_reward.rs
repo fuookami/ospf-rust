@@ -21,7 +21,8 @@
 
 use ospf_rust_core_plugin_heuristic::hyper_heuristic::components::RecoverableComponent;
 use ospf_rust_core_plugin_heuristic::hyper_heuristic::reward::{
-    ExtremeValueReward, HypervolumeConfig, HypervolumeDeltaReward, HypervolumeMode, TimeNormalizedReward,
+    ExtremeValueReward, HypervolumeConfig, HypervolumeDeltaReward, HypervolumeMode,
+    TimeNormalizedReward,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -66,9 +67,13 @@ pub struct HypervolumeConfigInput {
 }
 
 /// 默认模式。 / The default mode.
-fn default_mode() -> String { "exact".to_owned() }
+fn default_mode() -> String {
+    "exact".to_owned()
+}
 /// 默认种子。 / The default seed.
-fn default_seed() -> i64 { 1 }
+fn default_seed() -> i64 {
+    1
+}
 
 /// 奖励策略校验请求：三个策略都可省略，但至少要给一个。 / The request; every policy is optional but at least one is required.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -135,9 +140,14 @@ pub struct RewardPolicyReport {
 /// Validate reward-policy constructor parameters. An illegal input is an **error** carrying the reason verbatim (and
 /// naming the policy).
 pub fn verify_reward_policy(request: &RewardPolicyRequest) -> Result<RewardPolicyReport> {
-    if request.time_normalized.is_none() && request.extreme_value.is_none() && request.hypervolume.is_none() {
-        return Err(BridgeError::new("InvalidInput",
-            "reward verification requires at least one reward policy"));
+    if request.time_normalized.is_none()
+        && request.extreme_value.is_none()
+        && request.hypervolume.is_none()
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "reward verification requires at least one reward policy",
+        ));
     }
     let mut validated = 0u32;
     let mut epsilon = None;
@@ -145,17 +155,27 @@ pub fn verify_reward_policy(request: &RewardPolicyRequest) -> Result<RewardPolic
         // 领域的构造器：只在 `epsilon` 有限且为正时成功。
         // The domain constructor: it only succeeds for a finite positive `epsilon`.
         TimeNormalizedReward::new(input.epsilon_seconds).map_err(|error| {
-            BridgeError::new("InvalidInput", &format!("time-normalized reward failed validation: {error}"))
+            BridgeError::new(
+                "InvalidInput",
+                &format!("time-normalized reward failed validation: {error}"),
+            )
         })?;
         epsilon = Some(input.epsilon_seconds);
         validated += 1;
     }
     let mut size = None;
     if let Some(input) = request.extreme_value.as_ref() {
-        let window = usize::try_from(input.size).map_err(|_| BridgeError::new("InvalidInput",
-            "extreme-value window failed validation: window exceeds the platform index range"))?;
+        let window = usize::try_from(input.size).map_err(|_| {
+            BridgeError::new(
+                "InvalidInput",
+                "extreme-value window failed validation: window exceeds the platform index range",
+            )
+        })?;
         ExtremeValueReward::new(window).map_err(|error| {
-            BridgeError::new("InvalidInput", &format!("extreme-value reward failed validation: {error}"))
+            BridgeError::new(
+                "InvalidInput",
+                &format!("extreme-value reward failed validation: {error}"),
+            )
         })?;
         size = Some(input.size);
         validated += 1;
@@ -165,8 +185,14 @@ pub fn verify_reward_policy(request: &RewardPolicyRequest) -> Result<RewardPolic
         let mode = match input.mode.as_str() {
             "exact" => HypervolumeMode::Exact,
             "sampled" => HypervolumeMode::Sampled,
-            other => return Err(BridgeError::new("InvalidInput", &format!(
-                "hypervolume reward failed validation: unsupported mode `{other}` (expected exact or sampled)"))),
+            other => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    &format!(
+                        "hypervolume reward failed validation: unsupported mode `{other}` (expected exact or sampled)"
+                    ),
+                ));
+            }
         };
         let config = HypervolumeConfig {
             reference: input.reference.clone(),
@@ -177,13 +203,19 @@ pub fn verify_reward_policy(request: &RewardPolicyRequest) -> Result<RewardPolic
             calibration_observations: input.calibration_observations,
         };
         let reward = HypervolumeDeltaReward::new(config).map_err(|error| {
-            BridgeError::new("InvalidInput", &format!("hypervolume reward failed validation: {error}"))
+            BridgeError::new(
+                "InvalidInput",
+                &format!("hypervolume reward failed validation: {error}"),
+            )
         })?;
         // `save()` 是可恢复状态的真实形状：参考点、自动校准区间与 `definition` 指纹都在里面。
         // `save()` is the real restorable state shape: the reference, the auto-calibrated envelope and the `definition`
         // fingerprint all live in it.
         let state_json = reward.save().map_err(|error| {
-            BridgeError::new("CodecFailure", &format!("hypervolume state could not be encoded: {error}"))
+            BridgeError::new(
+                "CodecFailure",
+                &format!("hypervolume state could not be encoded: {error}"),
+            )
         })?;
         hypervolume = Some(HypervolumeRow {
             reference: input.reference.clone(),
@@ -193,7 +225,10 @@ pub fn verify_reward_policy(request: &RewardPolicyRequest) -> Result<RewardPolic
             seed: input.seed,
             calibration_observations: input.calibration_observations,
             state_json: serde_json::to_string(&state_json).map_err(|error| {
-                BridgeError::new("CodecFailure", &format!("hypervolume state text could not be encoded: {error}"))
+                BridgeError::new(
+                    "CodecFailure",
+                    &format!("hypervolume state text could not be encoded: {error}"),
+                )
             })?,
             has_measurement: reward.last_measurement().is_some(),
         });
@@ -220,19 +255,30 @@ mod tests {
     use super::*;
 
     fn request() -> RewardPolicyRequest {
-        RewardPolicyRequest { time_normalized: None, extreme_value: None, hypervolume: None }
+        RewardPolicyRequest {
+            time_normalized: None,
+            extreme_value: None,
+            hypervolume: None,
+        }
     }
 
     #[test]
     fn all_three_policies_validate_and_echo_their_parameters() {
         let report = verify_reward_policy(&RewardPolicyRequest {
-            time_normalized: Some(TimeNormalizedInput { epsilon_seconds: 0.001 }),
+            time_normalized: Some(TimeNormalizedInput {
+                epsilon_seconds: 0.001,
+            }),
             extreme_value: Some(ExtremeValueInput { size: 32 }),
             hypervolume: Some(HypervolumeConfigInput {
-                reference: vec![10.0, 10.0], mode: "sampled".to_owned(), max_work: 1_000_000,
-                samples: 16384, seed: 7, calibration_observations: 32,
+                reference: vec![10.0, 10.0],
+                mode: "sampled".to_owned(),
+                max_work: 1_000_000,
+                samples: 16384,
+                seed: 7,
+                calibration_observations: 32,
             }),
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(report.validated_count, 3);
         assert_eq!(report.time_normalized_epsilon_seconds, Some(0.001));
         assert_eq!(report.extreme_value_size, Some(32));
@@ -262,68 +308,169 @@ mod tests {
         // 最短计费时长：零、负数、非有限都拒绝。 / The minimum duration: zero, negative and non-finite are refused.
         for epsilon in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             let error = verify_reward_policy(&RewardPolicyRequest {
-                time_normalized: Some(TimeNormalizedInput { epsilon_seconds: epsilon }),
-                extreme_value: None, hypervolume: None,
-            }).unwrap_err();
+                time_normalized: Some(TimeNormalizedInput {
+                    epsilon_seconds: epsilon,
+                }),
+                extreme_value: None,
+                hypervolume: None,
+            })
+            .unwrap_err();
             assert_eq!(error.code, "InvalidInput");
-            assert!(error.message.contains("time-normalized reward failed validation"), "{}", error.message);
+            assert!(
+                error
+                    .message
+                    .contains("time-normalized reward failed validation"),
+                "{}",
+                error.message
+            );
             // 领域原文是 `invalid minimum reward duration`。 / The domain message is `invalid minimum reward duration`.
-            assert!(error.message.contains("minimum reward duration"), "{}", error.message);
+            assert!(
+                error.message.contains("minimum reward duration"),
+                "{}",
+                error.message
+            );
         }
 
         // 极值窗口：零与超过 `i32::MAX` 都拒绝。 / The window: zero and above `i32::MAX` are refused.
         for size in [0u64, i32::MAX as u64 + 1] {
             let error = verify_reward_policy(&RewardPolicyRequest {
-                time_normalized: None, extreme_value: Some(ExtremeValueInput { size }), hypervolume: None,
-            }).unwrap_err();
-            assert!(error.message.contains("extreme-value reward failed validation"), "{}", error.message);
-            assert!(error.message.contains("extreme-value window"), "{}", error.message);
+                time_normalized: None,
+                extreme_value: Some(ExtremeValueInput { size }),
+                hypervolume: None,
+            })
+            .unwrap_err();
+            assert!(
+                error
+                    .message
+                    .contains("extreme-value reward failed validation"),
+                "{}",
+                error.message
+            );
+            assert!(
+                error.message.contains("extreme-value window"),
+                "{}",
+                error.message
+            );
         }
         // 边界值 `i32::MAX` 本身合法。 / The boundary value `i32::MAX` itself is legal.
-        assert_eq!(verify_reward_policy(&RewardPolicyRequest {
-            time_normalized: None, extreme_value: Some(ExtremeValueInput { size: i32::MAX as u64 }),
-            hypervolume: None,
-        }).unwrap().extreme_value_size, Some(i32::MAX as u64));
+        assert_eq!(
+            verify_reward_policy(&RewardPolicyRequest {
+                time_normalized: None,
+                extreme_value: Some(ExtremeValueInput {
+                    size: i32::MAX as u64
+                }),
+                hypervolume: None,
+            })
+            .unwrap()
+            .extreme_value_size,
+            Some(i32::MAX as u64)
+        );
 
         // 超体积：参考点非有限、额度为零、样本为零、校准观测为零都拒绝。
         // Hypervolume: a non-finite reference, a zero allowance, zero samples and zero calibration candidates are refused.
         let legal = HypervolumeConfigInput {
-            reference: vec![1.0], mode: "exact".to_owned(), max_work: 100,
-            samples: 1, seed: 1, calibration_observations: 1,
+            reference: vec![1.0],
+            mode: "exact".to_owned(),
+            max_work: 100,
+            samples: 1,
+            seed: 1,
+            calibration_observations: 1,
         };
         let cases = [
-            (HypervolumeConfigInput { reference: vec![f64::INFINITY], ..legal.clone() }, "hypervolume"),
-            (HypervolumeConfigInput { reference: vec![f64::NAN], ..legal.clone() }, "hypervolume"),
-            (HypervolumeConfigInput { max_work: 0, ..legal.clone() }, "hypervolume"),
-            (HypervolumeConfigInput { samples: 0, ..legal.clone() }, "hypervolume"),
-            (HypervolumeConfigInput { calibration_observations: 0, ..legal.clone() }, "hypervolume"),
+            (
+                HypervolumeConfigInput {
+                    reference: vec![f64::INFINITY],
+                    ..legal.clone()
+                },
+                "hypervolume",
+            ),
+            (
+                HypervolumeConfigInput {
+                    reference: vec![f64::NAN],
+                    ..legal.clone()
+                },
+                "hypervolume",
+            ),
+            (
+                HypervolumeConfigInput {
+                    max_work: 0,
+                    ..legal.clone()
+                },
+                "hypervolume",
+            ),
+            (
+                HypervolumeConfigInput {
+                    samples: 0,
+                    ..legal.clone()
+                },
+                "hypervolume",
+            ),
+            (
+                HypervolumeConfigInput {
+                    calibration_observations: 0,
+                    ..legal.clone()
+                },
+                "hypervolume",
+            ),
         ];
         for (input, label) in cases {
             let error = verify_reward_policy(&RewardPolicyRequest {
-                time_normalized: None, extreme_value: None, hypervolume: Some(input),
-            }).unwrap_err();
+                time_normalized: None,
+                extreme_value: None,
+                hypervolume: Some(input),
+            })
+            .unwrap_err();
             assert_eq!(error.code, "InvalidInput");
-            assert!(error.message.contains("hypervolume reward failed validation"), "{label}: {}", error.message);
-            assert!(error.message.contains("invalid hypervolume parameters"), "{label}: {}", error.message);
+            assert!(
+                error
+                    .message
+                    .contains("hypervolume reward failed validation"),
+                "{label}: {}",
+                error.message
+            );
+            assert!(
+                error.message.contains("invalid hypervolume parameters"),
+                "{label}: {}",
+                error.message
+            );
         }
         // 未知模式 / 一个策略都没给。 / An unknown mode and no policy at all.
         let error = verify_reward_policy(&RewardPolicyRequest {
-            time_normalized: None, extreme_value: None,
-            hypervolume: Some(HypervolumeConfigInput { mode: "approximate".to_owned(), ..legal.clone() }),
-        }).unwrap_err();
-        assert!(error.message.contains("unsupported mode"), "{}", error.message);
+            time_normalized: None,
+            extreme_value: None,
+            hypervolume: Some(HypervolumeConfigInput {
+                mode: "approximate".to_owned(),
+                ..legal.clone()
+            }),
+        })
+        .unwrap_err();
+        assert!(
+            error.message.contains("unsupported mode"),
+            "{}",
+            error.message
+        );
         let error = verify_reward_policy(&request()).unwrap_err();
-        assert!(error.message.contains("at least one reward policy"), "{}", error.message);
+        assert!(
+            error.message.contains("at least one reward policy"),
+            "{}",
+            error.message
+        );
 
         // 只有超体积时 `mode` 省略走默认 `exact`，`seed` 省略走默认 `1`。
         // With hypervolume only, an omitted `mode` defaults to `exact` and an omitted `seed` to `1`.
         let report = verify_reward_policy(&RewardPolicyRequest {
-            time_normalized: None, extreme_value: None,
+            time_normalized: None,
+            extreme_value: None,
             hypervolume: Some(HypervolumeConfigInput {
-                reference: Vec::new(), mode: default_mode(), max_work: 10, samples: 2,
-                seed: default_seed(), calibration_observations: 4,
+                reference: Vec::new(),
+                mode: default_mode(),
+                max_work: 10,
+                samples: 2,
+                seed: default_seed(),
+                calibration_observations: 4,
             }),
-        }).unwrap();
+        })
+        .unwrap();
         let hypervolume = report.hypervolume.unwrap();
         assert_eq!(hypervolume.mode, "Exact");
         assert_eq!(hypervolume.seed, 1);

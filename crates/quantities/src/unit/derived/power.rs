@@ -54,10 +54,22 @@ mod tests {
         assert_symbol_and_name::<Kilowatt>("kW", "kilowatt", "千瓦 / kilowatt");
         assert_symbol_and_name::<Megawatt>("MW", "megawatt", "兆瓦 / megawatt");
         assert_symbol_and_name::<Milliwatt>("mW", "milliwatt", "毫瓦 / milliwatt");
-        assert_symbol_and_name::<JoulePerSecond>("J/s", "joule per second", "焦耳每秒 / joule per second");
-        assert_symbol_and_name::<NewtonMeterPerSecond>("N.m/s", "newton meter per second", "牛顿米每秒 / newton meter per second");
+        assert_symbol_and_name::<JoulePerSecond>(
+            "J/s",
+            "joule per second",
+            "焦耳每秒 / joule per second",
+        );
+        assert_symbol_and_name::<NewtonMeterPerSecond>(
+            "N.m/s",
+            "newton meter per second",
+            "牛顿米每秒 / newton meter per second",
+        );
         assert_symbol_and_name::<Horsepower>("ps", "horsepower", "公制马力 / horsepower");
-        assert_symbol_and_name::<UKHorsepower>("uk.ps", "uk horsepower", "英制马力 / uk horsepower");
+        assert_symbol_and_name::<UKHorsepower>(
+            "uk.ps",
+            "uk horsepower",
+            "英制马力 / uk horsepower",
+        );
     }
 
     #[test]
@@ -84,8 +96,14 @@ mod tests {
     #[test]
     fn test_joule_per_second_equals_watt() {
         // 1 焦耳每秒等于 1 瓦特 / One joule per second equals one watt
-        assert_factor_exact::<JoulePerSecond, Watt>("1", "焦耳每秒到瓦特 / joule per second to watt");
-        assert_factor_exact::<NewtonMeterPerSecond, Watt>("1", "牛顿米每秒到瓦特 / newton meter per second to watt");
+        assert_factor_exact::<JoulePerSecond, Watt>(
+            "1",
+            "焦耳每秒到瓦特 / joule per second to watt",
+        );
+        assert_factor_exact::<NewtonMeterPerSecond, Watt>(
+            "1",
+            "牛顿米每秒到瓦特 / newton meter per second to watt",
+        );
     }
 
     #[test]
@@ -100,7 +118,9 @@ mod tests {
     fn test_power_is_joule_per_second() {
         // 瓦特应为焦耳除以秒，比例尺一致 / Watt should equal joule divided by second, with a matching scale
         use crate::unit::CTUnitDiv;
-        assert_scale_equals::<Watt, CTUnitDiv<Joule, super::super::time::Second>>("瓦特分解 / watt decomposition");
+        assert_scale_equals::<Watt, CTUnitDiv<Joule, super::super::time::Second>>(
+            "瓦特分解 / watt decomposition",
+        );
     }
 
     #[test]
@@ -115,13 +135,23 @@ mod tests {
         assert_same_dimension::<Watt, Horsepower>("瓦特与公制马力 / watt vs horsepower");
         assert_same_dimension::<Watt, Milliwatt>("瓦特与毫瓦 / watt vs milliwatt");
         assert_different_dimension::<Watt, Joule>("功率与能量 / power vs energy");
-        assert_different_dimension::<Watt, super::super::force::Newton>("功率与力 / power vs force");
+        assert_different_dimension::<Watt, super::super::force::Newton>(
+            "功率与力 / power vs force",
+        );
     }
 
     #[test]
     fn test_power_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<Megawatt>("MW", "megawatt", "兆瓦实例 / megawatt instance");
-        assert_instance_symbol_and_name::<Milliwatt>("mW", "milliwatt", "毫瓦实例 / milliwatt instance");
+        assert_instance_symbol_and_name::<Megawatt>(
+            "MW",
+            "megawatt",
+            "兆瓦实例 / megawatt instance",
+        );
+        assert_instance_symbol_and_name::<Milliwatt>(
+            "mW",
+            "milliwatt",
+            "毫瓦实例 / milliwatt instance",
+        );
     }
 }

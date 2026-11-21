@@ -115,32 +115,51 @@ impl DiagnosticPersistenceFieldResolver<String> for RequestResolver {
             };
         }
         if self.candidates.len() > 1 {
-            return PersistenceFieldResolution::Ambiguous { path: path.value().to_owned(),
-                candidates: self.candidates.clone() };
+            return PersistenceFieldResolution::Ambiguous {
+                path: path.value().to_owned(),
+                candidates: self.candidates.clone(),
+            };
         }
         if !self.backend.trim().is_empty() {
             return PersistenceFieldResolution::Resolved(self.backend.clone());
         }
-        PersistenceFieldResolution::Missing { path: path.value().to_owned() }
+        PersistenceFieldResolution::Missing {
+            path: path.value().to_owned(),
+        }
     }
 }
 
 /// 走一遍字段解析。非法输入是**错误**。 / Walk the field resolution.
 pub fn verify_field_resolution(request: &FieldResolutionRequest) -> Result<FieldResolutionReport> {
     if request.path.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "field resolution failed validation: the path must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "field resolution failed validation: the path must not be blank",
+        ));
     }
     if request.candidates.len() > MAX_CANDIDATES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "field resolution failed validation: at most {MAX_CANDIDATES} candidates are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "field resolution failed validation: at most {MAX_CANDIDATES} candidates are accepted"
+            ),
+        ));
     }
-    if request.candidates.iter().any(|candidate| candidate.trim().is_empty()) {
-        return Err(BridgeError::new("InvalidInput",
-            "field resolution failed validation: a candidate must not be blank"));
+    if request
+        .candidates
+        .iter()
+        .any(|candidate| candidate.trim().is_empty())
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "field resolution failed validation: a candidate must not be blank",
+        ));
     }
-    let resolver = RequestResolver { backend: request.backend.clone(),
-        candidates: request.candidates.clone(), invalid_reason: request.invalid_reason.clone() };
+    let resolver = RequestResolver {
+        backend: request.backend.clone(),
+        candidates: request.candidates.clone(),
+        invalid_reason: request.invalid_reason.clone(),
+    };
     let path = PropertyPath::parse(&request.path);
     let detailed = resolver.resolve_detailed(&path);
     // 可空兼容接口的答案。 / What the nullable compatibility interface says.
@@ -165,9 +184,12 @@ pub fn verify_field_resolution(request: &FieldResolutionRequest) -> Result<Field
         PersistenceFieldResolution::Ambiguous { candidates, .. } => {
             ("ambiguous", None, candidates.clone(), None)
         }
-        PersistenceFieldResolution::InvalidConfiguration { reason } => {
-            ("invalidConfiguration", None, Vec::new(), Some(reason.clone()))
-        }
+        PersistenceFieldResolution::InvalidConfiguration { reason } => (
+            "invalidConfiguration",
+            None,
+            Vec::new(),
+            Some(reason.clone()),
+        ),
     };
     let findings = canonical_findings();
     Ok(FieldResolutionReport {
@@ -204,16 +226,30 @@ struct Findings {
 fn canonical_findings() -> Findings {
     let path = PropertyPath::parse("probe.field");
     let probe = |backend: &str, candidates: Vec<String>, invalid: &str| RequestResolver {
-        backend: backend.to_owned(), candidates, invalid_reason: invalid.to_owned() };
+        backend: backend.to_owned(),
+        candidates,
+        invalid_reason: invalid.to_owned(),
+    };
     // 四态齐全：逐个构造，读回枚举名。 / All four states exist: build each and read its name back.
     let states = [
-        format!("{:?}", probe("backend", Vec::new(), "").resolve_detailed(&path)),
+        format!(
+            "{:?}",
+            probe("backend", Vec::new(), "").resolve_detailed(&path)
+        ),
         format!("{:?}", probe("", Vec::new(), "").resolve_detailed(&path)),
-        format!("{:?}", probe("", vec!["a".to_owned(), "b".to_owned()], "").resolve_detailed(&path)),
-        format!("{:?}", probe("", Vec::new(), "broken").resolve_detailed(&path)),
+        format!(
+            "{:?}",
+            probe("", vec!["a".to_owned(), "b".to_owned()], "").resolve_detailed(&path)
+        ),
+        format!(
+            "{:?}",
+            probe("", Vec::new(), "broken").resolve_detailed(&path)
+        ),
     ];
-    let four_states_exist = states[0].starts_with("Resolved") && states[1].starts_with("Missing")
-        && states[2].starts_with("Ambiguous") && states[3].starts_with("InvalidConfiguration");
+    let four_states_exist = states[0].starts_with("Resolved")
+        && states[1].starts_with("Missing")
+        && states[2].starts_with("Ambiguous")
+        && states[3].starts_with("InvalidConfiguration");
     // 三种失败都在可空接口上变 `None`，而且彼此不可区分。
     // All three failures are `None` through the nullable interface and cannot be told apart.
     let missing = probe("", Vec::new(), "").resolve_field(&path);
@@ -236,9 +272,15 @@ fn canonical_findings() -> Findings {
     };
     let _ = resolve_field_name(&recorder, "user.name");
     let closure_sees_path_value = *seen.borrow() == PropertyPath::parse("user.name").value();
-    Findings { four_states_exist, missing_collapses, ambiguous_collapses,
-        invalid_configuration_collapses, failures_are_indistinguishable, closure_is_two_state,
-        closure_sees_path_value }
+    Findings {
+        four_states_exist,
+        missing_collapses,
+        ambiguous_collapses,
+        invalid_configuration_collapses,
+        failures_are_indistinguishable,
+        closure_is_two_state,
+        closure_sees_path_value,
+    }
 }
 
 #[cfg(test)]
@@ -246,8 +288,12 @@ mod tests {
     use super::*;
 
     fn request(path: &str) -> FieldResolutionRequest {
-        FieldResolutionRequest { path: path.to_owned(), backend: String::new(),
-            candidates: Vec::new(), invalid_reason: String::new() }
+        FieldResolutionRequest {
+            path: path.to_owned(),
+            backend: String::new(),
+            candidates: Vec::new(),
+            invalid_reason: String::new(),
+        }
     }
 
     #[test]
@@ -297,9 +343,12 @@ mod tests {
         let mut resolved = request("user.name");
         resolved.backend = "name".to_owned();
         let report = verify_field_resolution(&resolved).unwrap();
-        // 闭包命中：它拿到的是 `path.value()`（去前缀的路径本体）。 
+        // 闭包命中：它拿到的是 `path.value()`（去前缀的路径本体）。
         // The closure hit: it received `path.value()` (the prefix-free path body).
-        assert_eq!(report.closure_sees, PropertyPath::parse("user.name").value());
+        assert_eq!(
+            report.closure_sees,
+            PropertyPath::parse("user.name").value()
+        );
         assert!(report.closure_sees_path_value);
         assert_eq!(report.closure.as_deref(), Some("name"));
         assert!(report.closure_is_two_state);
@@ -325,15 +374,28 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_field_resolution(&request("  ")).unwrap_err().message
-            .contains("path must not be blank"));
+        assert!(
+            verify_field_resolution(&request("  "))
+                .unwrap_err()
+                .message
+                .contains("path must not be blank")
+        );
         let mut blank_candidate = request("a.b");
         blank_candidate.candidates = vec!["  ".to_owned(), "x".to_owned()];
-        assert!(verify_field_resolution(&blank_candidate).unwrap_err().message
-            .contains("candidate must not be blank"));
+        assert!(
+            verify_field_resolution(&blank_candidate)
+                .unwrap_err()
+                .message
+                .contains("candidate must not be blank")
+        );
         let mut many = request("a.b");
         many.candidates = vec!["x".to_owned(); MAX_CANDIDATES + 1];
-        assert!(verify_field_resolution(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_field_resolution(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

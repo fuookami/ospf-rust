@@ -9,6 +9,7 @@
 //! exact-pricing nor complete-candidate proofs.
 
 pub mod bottom_left;
+pub mod bottom_left_protocol;
 pub(crate) mod catalog;
 pub mod costar_filler;
 pub mod request;

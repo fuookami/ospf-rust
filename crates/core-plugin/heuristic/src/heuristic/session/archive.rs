@@ -116,7 +116,8 @@ where
         let previous_best = self.entries.first().cloned();
         self.entries.extend(candidates);
         // 历史档案稳定排序，不消费用于种群选择的随机约束流 / Historical archives sort stably without consuming the population's stochastic constraint stream.
-        self.entries.sort_by(|lhs, rhs| problem.compare_individuals(lhs, rhs));
+        self.entries
+            .sort_by(|lhs, rhs| problem.compare_individuals(lhs, rhs));
         if !self.preserve_equivalent {
             self.entries.dedup_by(|lhs, rhs| {
                 problem.constraint_tier(&lhs.solution) == problem.constraint_tier(&rhs.solution)
@@ -127,7 +128,9 @@ where
 
         match (previous_best, self.entries.first()) {
             (None, Some(_)) => true,
-            (Some(previous), Some(current)) => problem.compare_individuals(current, &previous) == std::cmp::Ordering::Less,
+            (Some(previous), Some(current)) => {
+                problem.compare_individuals(current, &previous) == std::cmp::Ordering::Less
+            }
             _ => false,
         }
     }
@@ -156,27 +159,31 @@ where
             }
             // 目标相同的重复解：保留已有的一份。
             // Duplicate with an identical objective vector: keep the existing one.
-            if self
-                .entries
-                .iter()
-                .any(|entry| problem.constraint_tier(&entry.solution) == problem.constraint_tier(&candidate.solution)
-                    && same_objective(&entry.fitness, &candidate.fitness))
-            {
+            if self.entries.iter().any(|entry| {
+                problem.constraint_tier(&entry.solution)
+                    == problem.constraint_tier(&candidate.solution)
+                    && same_objective(&entry.fitness, &candidate.fitness)
+            }) {
                 continue;
             }
 
             // 新解支配档案成员：淘汰它们。
             // The newcomer dominates some members: evict them.
-            self.entries
-                .retain(|entry| problem.compare_individuals(&candidate, entry) != std::cmp::Ordering::Less);
+            self.entries.retain(|entry| {
+                problem.compare_individuals(&candidate, entry) != std::cmp::Ordering::Less
+            });
             self.entries.push(candidate);
         }
 
         self.trim_entries();
-        self.entries.iter().any(|candidate| previous.iter().all(|entry|
-            !(problem.constraint_tier(&entry.solution) == problem.constraint_tier(&candidate.solution)
-                && same_objective(&entry.fitness, &candidate.fitness))
-                && problem.compare_individuals(entry, candidate) != std::cmp::Ordering::Less))
+        self.entries.iter().any(|candidate| {
+            previous.iter().all(|entry| {
+                !(problem.constraint_tier(&entry.solution)
+                    == problem.constraint_tier(&candidate.solution)
+                    && same_objective(&entry.fitness, &candidate.fitness))
+                    && problem.compare_individuals(entry, candidate) != std::cmp::Ordering::Less
+            })
+        })
     }
 
     /// 按容量裁剪：多目标按拥挤距离从大到小，单目标按目标值顺序 / Trim to capacity: crowding distance for multi-objective, objective order for single-objective
@@ -340,7 +347,10 @@ mod tests {
         let problem = Scalar { x };
         let mut archive = SessionArchive::new(2);
 
-        assert!(archive.update(&problem, vec![individual(x, 3.0, 3.0), individual(x, 1.0, 1.0)]));
+        assert!(archive.update(
+            &problem,
+            vec![individual(x, 3.0, 3.0), individual(x, 1.0, 1.0)]
+        ));
         assert_eq!(archive.len(), 2);
         assert_eq!(archive.items()[0].fitness, 1.0);
 
@@ -422,13 +432,15 @@ mod tests {
         let x = new_standalone_id();
         let problem = TradeOff { x };
         let mut archive = SessionArchive::new(2);
-        let trade_off = |value: f64| {
-            Individual::new(Solution::from([(x, value)]), vec![value, 1.0 - value])
-        };
+        let trade_off =
+            |value: f64| Individual::new(Solution::from([(x, value)]), vec![value, 1.0 - value]);
 
         // 目标 (x, 1-x)：任意两点互不支配，容量 2 触发按拥挤距离裁剪。
         // Objectives (x, 1-x): any two points are mutually non-dominated, so capacity 2 trims by crowding distance.
-        assert!(archive.update(&problem, vec![trade_off(1.0), trade_off(2.0), trade_off(3.0)]));
+        assert!(archive.update(
+            &problem,
+            vec![trade_off(1.0), trade_off(2.0), trade_off(3.0)]
+        ));
         assert_eq!(archive.len(), 2);
         // 边界解拥挤距离为正无穷，必须被保留 / Boundary solutions have infinite crowding distance and must survive
         let values: Vec<f64> = archive

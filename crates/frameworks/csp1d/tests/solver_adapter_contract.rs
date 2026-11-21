@@ -13,7 +13,12 @@ use ospf_rust_framework_csp1d::application::solver_adapter::{
 /// 不可行终态被正确识别 / An infeasible terminal state is recognised
 #[test]
 fn classifies_infeasible() {
-    for raw in ["INFEASIBLE", "infeasible_or_unbounded", "No_Solution", "no solution"] {
+    for raw in [
+        "INFEASIBLE",
+        "infeasible_or_unbounded",
+        "No_Solution",
+        "no solution",
+    ] {
         assert_eq!(
             classify_terminal_status(raw),
             LpTerminalStatus::Infeasible,

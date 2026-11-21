@@ -78,7 +78,10 @@ mod tests {
     #[test]
     fn greedy_always_picks_the_argmax() {
         let mut entropy = SeededEntropy::new(1);
-        assert_eq!(GreedyActionSelector.select(&[1.0, 3.0, 2.0], &mut entropy), 1);
+        assert_eq!(
+            GreedyActionSelector.select(&[1.0, 3.0, 2.0], &mut entropy),
+            1
+        );
     }
 
     #[test]

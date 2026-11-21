@@ -111,10 +111,17 @@ pub struct LinearTermRow {
 
 /// 系数文本。 / Coefficient text.
 fn number_text(value: f64) -> String {
-    if value.is_nan() { "nan".to_owned() }
-    else if value.is_infinite() {
-        if value.is_sign_negative() { "-inf".to_owned() } else { "inf".to_owned() }
-    } else { format!("{value}") }
+    if value.is_nan() {
+        "nan".to_owned()
+    } else if value.is_infinite() {
+        if value.is_sign_negative() {
+            "-inf".to_owned()
+        } else {
+            "inf".to_owned()
+        }
+    } else {
+        format!("{value}")
+    }
 }
 
 /// kind 名。 / The kind name.
@@ -128,61 +135,102 @@ fn kind_name(kind: QuadraticMonomialKind) -> String {
 /// 走一遍多项式探针。非法输入是**错误**。 / Walk the polynomial probe.
 pub fn verify_polynomial_probe(request: &PolynomialProbeRequest) -> Result<PolynomialProbeReport> {
     if request.terms.len() > 32 {
-        return Err(BridgeError::new("InvalidInput",
-            "polynomial probe failed validation: at most 32 terms are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "polynomial probe failed validation: at most 32 terms are accepted",
+        ));
     }
     for term in &request.terms {
         if !term.coefficient.is_finite() {
-            return Err(BridgeError::new("InvalidInput",
-                "polynomial probe failed validation: coefficients must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polynomial probe failed validation: coefficients must be finite",
+            ));
         }
         if term.var_index > 4096 {
-            return Err(BridgeError::new("InvalidInput",
-                "polynomial probe failed validation: variable indices must be at most 4096"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polynomial probe failed validation: variable indices must be at most 4096",
+            ));
         }
     }
     let constant = request.constant.unwrap_or(0.0);
-    let mut polynomial = Linear::<f64>::new(request.terms.iter()
-        .map(|term| LinearMonomial::new(term.coefficient, term.var_index as usize))
-        .collect(), constant);
+    let mut polynomial = Linear::<f64>::new(
+        request
+            .terms
+            .iter()
+            .map(|term| LinearMonomial::new(term.coefficient, term.var_index as usize))
+            .collect(),
+        constant,
+    );
     if request.overwrite_constant {
         polynomial.set_constant_term(constant + 1.0);
     }
     if let Some(coefficient) = request.rewrite_first_coefficient {
-        // `Linear` 只暴露 `&inner()`，所以"改第一个系数"要靠重建单项式列表。 
+        // `Linear` 只暴露 `&inner()`，所以"改第一个系数"要靠重建单项式列表。
         // `Linear` exposes only `&inner()`, so rewriting the first coefficient means rebuilding the list.
-        let mut rebuilt = Linear::<f64>::new(polynomial.monomials().iter().enumerate()
-            .map(|(position, monomial)| LinearMonomial::new(
-                if position == 0 { coefficient } else { *monomial.coefficient() },
-                monomial.var_index())).collect(),
-            *polynomial.constant_term());
+        let mut rebuilt = Linear::<f64>::new(
+            polynomial
+                .monomials()
+                .iter()
+                .enumerate()
+                .map(|(position, monomial)| {
+                    LinearMonomial::new(
+                        if position == 0 {
+                            coefficient
+                        } else {
+                            *monomial.coefficient()
+                        },
+                        monomial.var_index(),
+                    )
+                })
+                .collect(),
+            *polynomial.constant_term(),
+        );
         rebuilt.set_constant_term(*polynomial.constant_term());
         polynomial = rebuilt;
     }
-    let monomials = polynomial.monomials().iter().map(|monomial| LinearTermRow {
-        coefficient: number_text(*monomial.coefficient()),
-        var_index: monomial.var_index() as u64 }).collect::<Vec<_>>();
-    let lifted = Quadratic::<f64>::from_linear(&polynomial);
-    let lifted_kinds = lifted.monomials().iter().map(|monomial| kind_name(monomial.kind()))
+    let monomials = polynomial
+        .monomials()
+        .iter()
+        .map(|monomial| LinearTermRow {
+            coefficient: number_text(*monomial.coefficient()),
+            var_index: monomial.var_index() as u64,
+        })
         .collect::<Vec<_>>();
-    let lifted_coefficients = lifted.monomials().iter()
-        .map(|monomial| number_text(*monomial.coefficient())).collect::<Vec<_>>();
+    let lifted = Quadratic::<f64>::from_linear(&polynomial);
+    let lifted_kinds = lifted
+        .monomials()
+        .iter()
+        .map(|monomial| kind_name(monomial.kind()))
+        .collect::<Vec<_>>();
+    let lifted_coefficients = lifted
+        .monomials()
+        .iter()
+        .map(|monomial| number_text(*monomial.coefficient()))
+        .collect::<Vec<_>>();
     let findings = canonical_findings();
-    Ok(PolynomialProbeReport { monomial_count: polynomial.len() as u64, monomials,
+    Ok(PolynomialProbeReport {
+        monomial_count: polynomial.len() as u64,
+        monomials,
         constant_term: number_text(*polynomial.constant_term()),
-        is_constant_only: polynomial.is_constant_only(), is_empty: polynomial.is_empty(),
+        is_constant_only: polynomial.is_constant_only(),
+        is_empty: polynomial.is_empty(),
         zero_constant: number_text(*Linear::<f64>::zero(constant).constant_term()),
-        constant_polynomial_constant:
-            number_text(*Linear::<f64>::constant(constant).constant_term()),
-        lifted_kinds, lifted_coefficients,
+        constant_polynomial_constant: number_text(
+            *Linear::<f64>::constant(constant).constant_term(),
+        ),
+        lifted_kinds,
+        lifted_coefficients,
         add_monomial_is_pure_append: findings.add_monomial_is_pure_append,
         zero_and_constant_are_the_same_shape: findings.zero_and_constant_are_the_same_shape,
         is_constant_only_equals_is_empty: findings.is_constant_only_equals_is_empty,
         set_constant_term_overwrites: findings.set_constant_term_overwrites,
         set_coefficient_mutates_in_place: findings.set_coefficient_mutates_in_place,
-        from_linear_preserves_order_and_coefficients:
-            findings.from_linear_preserves_order_and_coefficients,
-        from_linear_yields_linear_kind: findings.from_linear_yields_linear_kind })
+        from_linear_preserves_order_and_coefficients: findings
+            .from_linear_preserves_order_and_coefficients,
+        from_linear_yields_linear_kind: findings.from_linear_yields_linear_kind,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -204,23 +252,29 @@ fn canonical_findings() -> Findings {
         let mut polynomial = Linear::<f64>::new(Vec::new(), 0.0);
         polynomial.add_monomial(LinearMonomial::new(1.0, 7));
         polynomial.add_monomial(LinearMonomial::new(2.0, 7));
-        polynomial.len() == 2 && polynomial.monomials().iter()
-            .all(|monomial| monomial.var_index() == 7)
+        polynomial.len() == 2
+            && polynomial
+                .monomials()
+                .iter()
+                .all(|monomial| monomial.var_index() == 7)
             && polynomial.monomials()[0].coefficient() == &1.0
             && polynomial.monomials()[1].coefficient() == &2.0
     };
-    // 2) `zero` 与 `constant` 同形：常数项就是传入值。 
+    // 2) `zero` 与 `constant` 同形：常数项就是传入值。
     // 2) `zero` and `constant` share a shape: the constant is the given value.
     let zero_and_constant_are_the_same_shape = {
         let zero = Linear::<f64>::zero(5.0);
         let constant = Linear::<f64>::constant(5.0);
-        zero.constant_term() == &5.0 && constant.constant_term() == &5.0
-            && zero.len() == 0 && constant.len() == 0
-            && zero.is_constant_only() && constant.is_constant_only()
+        zero.constant_term() == &5.0
+            && constant.constant_term() == &5.0
+            && zero.len() == 0
+            && constant.len() == 0
+            && zero.is_constant_only()
+            && constant.is_constant_only()
             && Quadratic::<f64>::zero(5.0).constant() == &5.0
             && Quadratic::<f64>::from_constant(5.0).constant() == &5.0
     };
-    // 3) `is_constant_only` 与 `is_empty` 同义，且都只看单项式列表。 
+    // 3) `is_constant_only` 与 `is_empty` 同义，且都只看单项式列表。
     // 3) `is_constant_only` equals `is_empty`, and both only look at the monomial list.
     let is_constant_only_equals_is_empty = {
         let with_terms = Linear::<f64>::new(vec![LinearMonomial::new(0.0, 3)], 7.0);
@@ -235,14 +289,13 @@ fn canonical_findings() -> Findings {
     let set_constant_term_overwrites = {
         let mut polynomial = Linear::<f64>::constant(1.0);
         polynomial.set_constant_term(9.0);
-        polynomial.constant_term() == &9.0
-            && {
-                let mut quadratic = Quadratic::<f64>::from_constant(1.0);
-                quadratic.set_constant(9.0);
-                quadratic.constant() == &9.0
-            }
+        polynomial.constant_term() == &9.0 && {
+            let mut quadratic = Quadratic::<f64>::from_constant(1.0);
+            quadratic.set_constant(9.0);
+            quadratic.constant() == &9.0
+        }
     };
-    // 5) `set_coefficient` 就地改系数，`var_index` 不变。 
+    // 5) `set_coefficient` 就地改系数，`var_index` 不变。
     // 5) `set_coefficient` mutates the coefficient in place and keeps `var_index`.
     let set_coefficient_mutates_in_place = {
         let mut monomial = LinearMonomial::new(1.0, 11);
@@ -251,30 +304,51 @@ fn canonical_findings() -> Findings {
     };
     // 6) `from_linear` 保留顺序与系数。 / `from_linear` keeps order and coefficients.
     let from_linear_preserves_order_and_coefficients = {
-        let linear = Linear::<f64>::new(vec![LinearMonomial::new(1.5, 9),
-            LinearMonomial::new(-2.5, 2), LinearMonomial::new(0.0, 5)], 3.5);
+        let linear = Linear::<f64>::new(
+            vec![
+                LinearMonomial::new(1.5, 9),
+                LinearMonomial::new(-2.5, 2),
+                LinearMonomial::new(0.0, 5),
+            ],
+            3.5,
+        );
         let quadratic = Quadratic::<f64>::from_linear(&linear);
-        quadratic.len() == 3 && quadratic.constant() == &3.5
-            && quadratic.monomials().iter().map(|monomial| *monomial.coefficient())
-                .collect::<Vec<_>>() == vec![1.5, -2.5, 0.0]
-            && quadratic.monomials().iter().map(|monomial| monomial.var_index1())
-                .collect::<Vec<_>>() == vec![9, 2, 5]
+        quadratic.len() == 3
+            && quadratic.constant() == &3.5
+            && quadratic
+                .monomials()
+                .iter()
+                .map(|monomial| *monomial.coefficient())
+                .collect::<Vec<_>>()
+                == vec![1.5, -2.5, 0.0]
+            && quadratic
+                .monomials()
+                .iter()
+                .map(|monomial| monomial.var_index1())
+                .collect::<Vec<_>>()
+                == vec![9, 2, 5]
     };
-    // 7) `from_linear` 只产出线性 kind（`var_index2` 全 `None`）。 
+    // 7) `from_linear` 只产出线性 kind（`var_index2` 全 `None`）。
     // 7) `from_linear` yields linear kinds only (`var_index2` all `None`).
     let from_linear_yields_linear_kind = {
-        let quadratic = Quadratic::<f64>::from_linear(&Linear::<f64>::new(vec![
-            LinearMonomial::new(1.0, 4), LinearMonomial::new(2.0, 4)], 0.0));
-        quadratic.monomials().iter().all(|monomial| monomial.var_index2().is_none()
-            && monomial.kind() == QuadraticMonomialKind::Linear)
-            && QuadraticMonomial::new_quadratic(1.0, 3, 3).kind()
-                == QuadraticMonomialKind::Quadratic
+        let quadratic = Quadratic::<f64>::from_linear(&Linear::<f64>::new(
+            vec![LinearMonomial::new(1.0, 4), LinearMonomial::new(2.0, 4)],
+            0.0,
+        ));
+        quadratic.monomials().iter().all(|monomial| {
+            monomial.var_index2().is_none() && monomial.kind() == QuadraticMonomialKind::Linear
+        }) && QuadraticMonomial::new_quadratic(1.0, 3, 3).kind() == QuadraticMonomialKind::Quadratic
             && QuadraticMonomial::new_linear(1.0, 3).kind() == QuadraticMonomialKind::Linear
     };
-    Findings { add_monomial_is_pure_append, zero_and_constant_are_the_same_shape,
-        is_constant_only_equals_is_empty, set_constant_term_overwrites,
-        set_coefficient_mutates_in_place, from_linear_preserves_order_and_coefficients,
-        from_linear_yields_linear_kind }
+    Findings {
+        add_monomial_is_pure_append,
+        zero_and_constant_are_the_same_shape,
+        is_constant_only_equals_is_empty,
+        set_constant_term_overwrites,
+        set_coefficient_mutates_in_place,
+        from_linear_preserves_order_and_coefficients,
+        from_linear_yields_linear_kind,
+    }
 }
 
 #[cfg(test)]
@@ -282,29 +356,58 @@ mod tests {
     use super::*;
 
     fn request() -> PolynomialProbeRequest {
-        PolynomialProbeRequest { terms: vec![
-            PolynomialTermSpec { coefficient: 1.5, var_index: 9 },
-            PolynomialTermSpec { coefficient: -2.5, var_index: 2 },
-            PolynomialTermSpec { coefficient: 0.0, var_index: 5 }],
-            constant: Some(3.5), overwrite_constant: false, rewrite_first_coefficient: None }
+        PolynomialProbeRequest {
+            terms: vec![
+                PolynomialTermSpec {
+                    coefficient: 1.5,
+                    var_index: 9,
+                },
+                PolynomialTermSpec {
+                    coefficient: -2.5,
+                    var_index: 2,
+                },
+                PolynomialTermSpec {
+                    coefficient: 0.0,
+                    var_index: 5,
+                },
+            ],
+            constant: Some(3.5),
+            overwrite_constant: false,
+            rewrite_first_coefficient: None,
+        }
     }
 
     #[test]
     fn the_polynomial_mirrors_its_terms() {
         let report = verify_polynomial_probe(&request()).unwrap();
         assert_eq!(report.monomial_count, 3);
-        assert_eq!(report.monomials, vec![
-            LinearTermRow { coefficient: "1.5".to_owned(), var_index: 9 },
-            LinearTermRow { coefficient: "-2.5".to_owned(), var_index: 2 },
-            LinearTermRow { coefficient: "0".to_owned(), var_index: 5 }]);
+        assert_eq!(
+            report.monomials,
+            vec![
+                LinearTermRow {
+                    coefficient: "1.5".to_owned(),
+                    var_index: 9
+                },
+                LinearTermRow {
+                    coefficient: "-2.5".to_owned(),
+                    var_index: 2
+                },
+                LinearTermRow {
+                    coefficient: "0".to_owned(),
+                    var_index: 5
+                }
+            ]
+        );
         assert_eq!(report.constant_term, "3.5");
         assert!(!report.is_constant_only);
         assert!(!report.is_empty);
         assert_eq!(report.zero_constant, "3.5");
         assert_eq!(report.constant_polynomial_constant, "3.5");
         assert_eq!(report.lifted_kinds, vec!["Linear".to_owned(); 3]);
-        assert_eq!(report.lifted_coefficients, vec!["1.5".to_owned(), "-2.5".to_owned(),
-            "0".to_owned()]);
+        assert_eq!(
+            report.lifted_coefficients,
+            vec!["1.5".to_owned(), "-2.5".to_owned(), "0".to_owned()]
+        );
         assert!(report.add_monomial_is_pure_append);
         assert!(report.zero_and_constant_are_the_same_shape);
         assert!(report.is_constant_only_equals_is_empty);
@@ -316,8 +419,12 @@ mod tests {
 
     #[test]
     fn an_empty_polynomial_is_constant_only() {
-        let report = verify_polynomial_probe(&PolynomialProbeRequest { terms: Vec::new(),
-            constant: Some(7.0), ..request() }).unwrap();
+        let report = verify_polynomial_probe(&PolynomialProbeRequest {
+            terms: Vec::new(),
+            constant: Some(7.0),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.monomial_count, 0);
         assert!(report.is_constant_only);
         assert!(report.is_empty);
@@ -327,11 +434,17 @@ mod tests {
 
     #[test]
     fn overwriting_the_constant_term_and_the_first_coefficient() {
-        let report = verify_polynomial_probe(&PolynomialProbeRequest { overwrite_constant: true,
-            ..request() }).unwrap();
+        let report = verify_polynomial_probe(&PolynomialProbeRequest {
+            overwrite_constant: true,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.constant_term, "4.5");
         let report = verify_polynomial_probe(&PolynomialProbeRequest {
-            rewrite_first_coefficient: Some(9.5), ..request() }).unwrap();
+            rewrite_first_coefficient: Some(9.5),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.monomials[0].coefficient, "9.5");
         assert_eq!(report.monomials[0].var_index, 9);
         assert_eq!(report.lifted_coefficients[0], "9.5");
@@ -340,16 +453,44 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         let too_many = PolynomialProbeRequest {
-            terms: (0..33).map(|index| PolynomialTermSpec { coefficient: 1.0,
-                var_index: index }).collect(), ..request() };
-        assert!(verify_polynomial_probe(&too_many).unwrap_err().message
-            .contains("at most 32 terms"));
-        assert!(verify_polynomial_probe(&PolynomialProbeRequest {
-            terms: vec![PolynomialTermSpec { coefficient: f64::NAN, var_index: 0 }],
-            ..request() }).unwrap_err().message.contains("coefficients must be finite"));
-        assert!(verify_polynomial_probe(&PolynomialProbeRequest {
-            terms: vec![PolynomialTermSpec { coefficient: 1.0, var_index: 4097 }],
-            ..request() }).unwrap_err().message.contains("at most 4096"));
+            terms: (0..33)
+                .map(|index| PolynomialTermSpec {
+                    coefficient: 1.0,
+                    var_index: index,
+                })
+                .collect(),
+            ..request()
+        };
+        assert!(
+            verify_polynomial_probe(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 32 terms")
+        );
+        assert!(
+            verify_polynomial_probe(&PolynomialProbeRequest {
+                terms: vec![PolynomialTermSpec {
+                    coefficient: f64::NAN,
+                    var_index: 0
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("coefficients must be finite")
+        );
+        assert!(
+            verify_polynomial_probe(&PolynomialProbeRequest {
+                terms: vec![PolynomialTermSpec {
+                    coefficient: 1.0,
+                    var_index: 4097
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 4096")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

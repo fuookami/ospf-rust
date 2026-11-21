@@ -11,7 +11,9 @@ pub struct RuleContext {
 }
 
 impl Default for RuleContext {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl RuleContext {

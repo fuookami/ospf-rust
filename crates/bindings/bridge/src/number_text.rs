@@ -27,14 +27,14 @@
 //! Finally **`RawNumberMatrixCodec` is deliberately asymmetric**: it emits **JSON numbers** but decodes **both numbers and
 //! strings** ("tolerate older snapshots"), so its decoder is wider than its encoder — not a bug.
 
-use ospf_rust_core_plugin_heuristic::heuristic::session::codecs::{
-    format_number, parse_number, NumberMatrixCodec, NumberVectorCodec, RawNumberMatrixCodec,
-    TextNumberCodec,
-};
-use ospf_rust_core_plugin_heuristic::heuristic::session::json::numbers as json_numbers;
+use ospf_rust_core_plugin_heuristic::heuristic::HeuristicError;
 use ospf_rust_core_plugin_heuristic::heuristic::session::JsonValue;
 use ospf_rust_core_plugin_heuristic::heuristic::session::SearchCodec;
-use ospf_rust_core_plugin_heuristic::heuristic::HeuristicError;
+use ospf_rust_core_plugin_heuristic::heuristic::session::codecs::{
+    NumberMatrixCodec, NumberVectorCodec, RawNumberMatrixCodec, TextNumberCodec, format_number,
+    parse_number,
+};
+use ospf_rust_core_plugin_heuristic::heuristic::session::json::numbers as json_numbers;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -131,26 +131,44 @@ pub fn verify_number_text(request: &NumberTextRequest) -> Result<NumberTextRepor
         + request.matrix.iter().map(Vec::len).sum::<usize>()
         + request.raw_matrix.iter().map(Vec::len).sum::<usize>();
     if total > MAX_ENTRIES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "number text failed validation: at most {MAX_ENTRIES} components are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "number text failed validation: at most {MAX_ENTRIES} components are accepted"
+            ),
+        ));
     }
     let mut floats = Vec::with_capacity(request.floats.len());
     for spec in &request.floats {
         floats.push(observe(spec)?);
     }
-    let vector = request.vector.iter().map(literal).collect::<Result<Vec<f64>>>()?;
+    let vector = request
+        .vector
+        .iter()
+        .map(literal)
+        .collect::<Result<Vec<f64>>>()?;
     let vector_encoded = NumberVectorCodec.encode(&vector).map_err(codec_error)?;
-    let vector_back = NumberVectorCodec.decode(&vector_encoded).map_err(codec_error)?;
-    let matrix = request.matrix.iter()
+    let vector_back = NumberVectorCodec
+        .decode(&vector_encoded)
+        .map_err(codec_error)?;
+    let matrix = request
+        .matrix
+        .iter()
         .map(|row| row.iter().map(literal).collect::<Result<Vec<f64>>>())
         .collect::<Result<Vec<Vec<f64>>>>()?;
     let matrix_encoded = NumberMatrixCodec.encode(&matrix).map_err(codec_error)?;
-    let matrix_back = NumberMatrixCodec.decode(&matrix_encoded).map_err(codec_error)?;
-    let raw = request.raw_matrix.iter()
+    let matrix_back = NumberMatrixCodec
+        .decode(&matrix_encoded)
+        .map_err(codec_error)?;
+    let raw = request
+        .raw_matrix
+        .iter()
         .map(|row| row.iter().map(literal).collect::<Result<Vec<f64>>>())
         .collect::<Result<Vec<Vec<f64>>>>()?;
     let raw_encoded = RawNumberMatrixCodec.encode(&raw).map_err(codec_error)?;
-    let raw_back = RawNumberMatrixCodec.decode(&raw_encoded).map_err(codec_error)?;
+    let raw_back = RawNumberMatrixCodec
+        .decode(&raw_encoded)
+        .map_err(codec_error)?;
     // 历史快照只有字符串：把原生矩阵的编码结果整体转成字符串数组，看解码器是否仍接受。
     // A legacy snapshot is strings only: stringify the whole raw encoding and see whether the decoder still takes it.
     let legacy = stringify(&raw_encoded);
@@ -160,7 +178,8 @@ pub fn verify_number_text(request: &NumberTextRequest) -> Result<NumberTextRepor
     // 用 `as_f64` 比较：整型数与浮点数在 `serde_json::Number` 里不相等，但数字值相等。
     // Compare through `as_f64`: integer and float numbers are unequal as `serde_json::Number` but equal as values.
     let degraded = json_numbers([f64::NAN, f64::INFINITY, 1.0]);
-    let numbers_degrades_non_finite = degraded.as_array()
+    let numbers_degrades_non_finite = degraded
+        .as_array()
         .map(|items| items.iter().map(|item| item.as_f64()).collect::<Vec<_>>())
         == Some(vec![Some(0.0), Some(0.0), Some(1.0)]);
     let nan_text = format_number(f64::NAN);
@@ -203,10 +222,19 @@ fn literal(spec: &TextFloatSpec) -> Result<f64> {
         "nan" => Ok(f64::NAN),
         "inf" => Ok(f64::INFINITY),
         "negInf" => Ok(f64::NEG_INFINITY),
-        "number" => spec.text.trim().parse::<f64>().map_err(|_| BridgeError::new("InvalidInput",
-            &format!("number text failed validation: `{}` is not a float", spec.text))),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "number text failed validation: unknown float kind `{other}`"))),
+        "number" => spec.text.trim().parse::<f64>().map_err(|_| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "number text failed validation: `{}` is not a float",
+                    spec.text
+                ),
+            )
+        }),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("number text failed validation: unknown float kind `{other}`"),
+        )),
     }
 }
 
@@ -240,7 +268,10 @@ fn stringify(value: &JsonValue) -> JsonValue {
 
 /// 编解码错误。 / A codec error.
 fn codec_error(error: HeuristicError) -> BridgeError {
-    BridgeError::new("InvalidInput", &format!("number text failed validation: {error}"))
+    BridgeError::new(
+        "InvalidInput",
+        &format!("number text failed validation: {error}"),
+    )
 }
 
 #[cfg(test)]
@@ -248,16 +279,26 @@ mod tests {
     use super::*;
 
     fn number(text: &str) -> TextFloatSpec {
-        TextFloatSpec { kind: "number".to_owned(), text: text.to_owned() }
+        TextFloatSpec {
+            kind: "number".to_owned(),
+            text: text.to_owned(),
+        }
     }
 
     fn special(kind: &str) -> TextFloatSpec {
-        TextFloatSpec { kind: kind.to_owned(), text: String::new() }
+        TextFloatSpec {
+            kind: kind.to_owned(),
+            text: String::new(),
+        }
     }
 
     fn request(floats: Vec<TextFloatSpec>) -> NumberTextRequest {
-        NumberTextRequest { floats, vector: Vec::new(), matrix: Vec::new(),
-            raw_matrix: Vec::new() }
+        NumberTextRequest {
+            floats,
+            vector: Vec::new(),
+            matrix: Vec::new(),
+            raw_matrix: Vec::new(),
+        }
     }
 
     #[test]
@@ -277,8 +318,16 @@ mod tests {
         assert_eq!(format_number(9999999.0), "9999999.0");
         assert_eq!(format_number(0.0), "0.0");
         // 有限值往返。 / Finite values round-trip.
-        let report = verify_number_text(&request(vec![number("0"), number("-0"), number("1"),
-            number("0.1"), number("-3.25"), number("1e300"), number("1e-4")])).unwrap();
+        let report = verify_number_text(&request(vec![
+            number("0"),
+            number("-0"),
+            number("1"),
+            number("0.1"),
+            number("-3.25"),
+            number("1e300"),
+            number("1e-4"),
+        ]))
+        .unwrap();
         for row in &report.floats {
             assert!(row.reparsed, "{}", row.input);
             assert!(row.round_trips, "{}", row.input);
@@ -291,10 +340,14 @@ mod tests {
 
     #[test]
     fn non_finite_values_format_but_do_not_parse() {
-        // `format_number` 对非有限值给文本，但 `parse_number` 拒收 —— 这不是往返函数。 
+        // `format_number` 对非有限值给文本，但 `parse_number` 拒收 —— 这不是往返函数。
         // `format_number` emits text for non-finite values while `parse_number` rejects it.
-        let report = verify_number_text(&request(vec![special("nan"), special("inf"),
-            special("negInf")])).unwrap();
+        let report = verify_number_text(&request(vec![
+            special("nan"),
+            special("inf"),
+            special("negInf"),
+        ]))
+        .unwrap();
         assert_eq!(report.nan_text, "NaN");
         assert!(!report.nan_round_trips);
         for row in &report.floats {
@@ -342,20 +395,43 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_number_text(&request(vec![number("one")])).unwrap_err().message
-            .contains("is not a float"));
-        assert!(verify_number_text(&request(vec![special("zero")])).unwrap_err().message
-            .contains("unknown float kind"));
+        assert!(
+            verify_number_text(&request(vec![number("one")]))
+                .unwrap_err()
+                .message
+                .contains("is not a float")
+        );
+        assert!(
+            verify_number_text(&request(vec![special("zero")]))
+                .unwrap_err()
+                .message
+                .contains("unknown float kind")
+        );
         // 非有限值放进向量 / 矩阵里 → 编解码器报错，整次失败。 / A non-finite component fails the codec.
         let mut document = request(Vec::new());
         document.vector = vec![special("nan")];
-        assert!(verify_number_text(&document).unwrap_err().message.contains("non-finite"));
+        assert!(
+            verify_number_text(&document)
+                .unwrap_err()
+                .message
+                .contains("non-finite")
+        );
         let mut document = request(Vec::new());
         document.raw_matrix = vec![vec![special("inf")]];
-        assert!(verify_number_text(&document).unwrap_err().message.contains("non-finite"));
+        assert!(
+            verify_number_text(&document)
+                .unwrap_err()
+                .message
+                .contains("non-finite")
+        );
         // 上限。 / The cap.
         let many = request(vec![number("1"); MAX_ENTRIES + 1]);
-        assert!(verify_number_text(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_number_text(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。漏掉 `deny_unknown_fields` 会让读侧防护变成静默空操作

@@ -14,6 +14,7 @@ pub mod infrastructure;
 
 pub use infrastructure::{
     Bpp2dCapabilityError, Bpp2dInternalError, Bpp2dResult, Bpp2dSolvingError, Bpp2dValidationError,
-    RenderLayerDto, RenderLoadingPlanDto, RenderPlacementDto, RenderShape2Type, RenderSheetDto,
-    capability_error, internal_error, solving_error, validation_error,
+    Bpp2dValidationKind, RenderLayerDto, RenderLoadingPlanDto, RenderPlacementDto,
+    RenderShape2Type, RenderSheetDto, capability_error, internal_error, solving_error,
+    typed_validation_error, validation_error,
 };

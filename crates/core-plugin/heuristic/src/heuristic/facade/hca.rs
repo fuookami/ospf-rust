@@ -1,7 +1,7 @@
 //! 爬山算法入口 / Hill climbing entry
 
-use crate::heuristic::composition::hill_climbing as compose;
 use crate::heuristic::composition::TrajectorySolver;
+use crate::heuristic::composition::hill_climbing as compose;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::model::HeuristicValue;
 use crate::heuristic::operator::neighborhood::RandomPerturbation;
@@ -19,9 +19,5 @@ pub fn hill_climbing<V>(
 where
     V: HeuristicValue,
 {
-    compose(
-        stopping,
-        entropy,
-        Box::new(RandomPerturbation::default()),
-    )
+    compose(stopping, entropy, Box::new(RandomPerturbation::default()))
 }

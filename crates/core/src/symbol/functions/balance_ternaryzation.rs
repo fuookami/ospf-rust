@@ -785,7 +785,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),

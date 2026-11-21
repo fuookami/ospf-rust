@@ -20,7 +20,7 @@ use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::concept::UnitTrait;
 use ospf_rust_quantities::unit::physical_unit::CTUnit;
 
-use crate::infrastructure::validation_error;
+use crate::infrastructure::{Bpp2dValidationKind, typed_validation_error};
 
 mod overlap_sweep;
 
@@ -147,47 +147,56 @@ impl PackingGeometryGuard {
             let placement_box =
                 Box2Geometry::new(placement.x(), placement.y(), placement.shape.clone());
             if !inside_sheet(&placement_box, &sheet_box) {
-                return Err(validation_error(format!(
-                    "{} 在 {} 的第 {} 个放置越出板材（{}）/ placement {} falls outside sheet {} ({}); {}",
-                    source,
-                    sheet_name,
-                    index,
-                    mixed_diagnostic,
-                    index,
-                    sheet_name,
-                    placement_shape_diagnostic(placement),
-                    mixed_diagnostic
-                )));
+                return Err(typed_validation_error(
+                    Bpp2dValidationKind::BoundaryViolated,
+                    format!(
+                        "{} 在 {} 的第 {} 个放置越出板材（{}）/ placement {} falls outside sheet {} ({}); {}",
+                        source,
+                        sheet_name,
+                        index,
+                        mixed_diagnostic,
+                        index,
+                        sheet_name,
+                        placement_shape_diagnostic(placement),
+                        mixed_diagnostic
+                    ),
+                ));
             }
             if !rotation_rule.allow(placement) {
-                return Err(validation_error(format!(
-                    "{} 在 {} 的第 {} 个放置使用了未允许的旋转（{}）/ placement {} in sheet {} uses a rotation the item does not allow ({})",
-                    source,
-                    sheet_name,
-                    index,
-                    placement_shape_diagnostic(placement),
-                    index,
-                    sheet_name,
-                    placement_shape_diagnostic(placement)
-                )));
+                return Err(typed_validation_error(
+                    Bpp2dValidationKind::RotationNotAllowed,
+                    format!(
+                        "{} 在 {} 的第 {} 个放置使用了未允许的旋转（{}）/ placement {} in sheet {} uses a rotation the item does not allow ({})",
+                        source,
+                        sheet_name,
+                        index,
+                        placement_shape_diagnostic(placement),
+                        index,
+                        sheet_name,
+                        placement_shape_diagnostic(placement)
+                    ),
+                ));
             }
         }
 
         if let Some((lhs_index, rhs_index)) = Self::first_overlap(placements, kerf) {
-            return Err(validation_error(format!(
-                "{} 在 {} 的第 {} 与第 {} 个放置重叠（{}；{}）/ placements {} and {} in sheet {} overlap ({}; {})",
-                source,
-                sheet_name,
-                lhs_index,
-                rhs_index,
-                placement_shape_diagnostic(&placements[lhs_index]),
-                placement_shape_diagnostic(&placements[rhs_index]),
-                lhs_index,
-                rhs_index,
-                sheet_name,
-                placement_shape_diagnostic(&placements[lhs_index]),
-                placement_shape_diagnostic(&placements[rhs_index])
-            )));
+            return Err(typed_validation_error(
+                Bpp2dValidationKind::OverlapDetected,
+                format!(
+                    "{} 在 {} 的第 {} 与第 {} 个放置重叠（{}；{}）/ placements {} and {} in sheet {} overlap ({}; {})",
+                    source,
+                    sheet_name,
+                    lhs_index,
+                    rhs_index,
+                    placement_shape_diagnostic(&placements[lhs_index]),
+                    placement_shape_diagnostic(&placements[rhs_index]),
+                    lhs_index,
+                    rhs_index,
+                    sheet_name,
+                    placement_shape_diagnostic(&placements[lhs_index]),
+                    placement_shape_diagnostic(&placements[rhs_index])
+                ),
+            ));
         }
         Ok(())
     }
@@ -207,9 +216,11 @@ impl PackingGeometryGuard {
                 // 先把左侧膨胀再比较；仍不重叠时再把右侧膨胀比较。
                 // Inflate the left side first; if that does not intersect, inflate the right side instead.
                 let forward = Self::box_of(lhs, Some(kerf))
-                    .map(|left| left.overlapped(&Self::box_of(rhs, None).unwrap_or_else(|| {
-                        Box2Geometry::new(rhs.x(), rhs.y(), rhs.shape.clone())
-                    })))
+                    .map(|left| {
+                        left.overlapped(&Self::box_of(rhs, None).unwrap_or_else(|| {
+                            Box2Geometry::new(rhs.x(), rhs.y(), rhs.shape.clone())
+                        }))
+                    })
                     .unwrap_or(false);
                 if forward {
                     return true;

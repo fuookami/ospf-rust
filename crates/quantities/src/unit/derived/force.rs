@@ -111,7 +111,10 @@ mod tests {
     fn test_meganewton_equals_one_million_newton() {
         // 1 兆牛等于 1e6 牛顿 / One meganewton equals 1e6 newtons
         assert_factor_exact::<Meganewton, Newton>("1000000", "兆牛到牛顿 / meganewton to newton");
-        assert_factor_exact::<Meganewton, Kilonewton>("1000", "兆牛到千牛 / meganewton to kilonewton");
+        assert_factor_exact::<Meganewton, Kilonewton>(
+            "1000",
+            "兆牛到千牛 / meganewton to kilonewton",
+        );
     }
 
     #[test]
@@ -132,15 +135,27 @@ mod tests {
     #[test]
     fn test_metric_force_conversion_to_newton() {
         // 公制力单位到牛顿的换算系数 / Conversion factors of metric force units to newton
-        assert_factor_relative::<KilogramForce, Newton>("9.80665", FUZZ, "千克力到牛顿 / kilogram force to newton");
-        assert_factor_relative::<GramForce, Newton>("0.00980665", FUZZ, "克力到牛顿 / gram force to newton");
+        assert_factor_relative::<KilogramForce, Newton>(
+            "9.80665",
+            FUZZ,
+            "千克力到牛顿 / kilogram force to newton",
+        );
+        assert_factor_relative::<GramForce, Newton>(
+            "0.00980665",
+            FUZZ,
+            "克力到牛顿 / gram force to newton",
+        );
         assert_factor_relative::<Dyne, Newton>("0.00001", FUZZ, "达因到牛顿 / dyne to newton");
     }
 
     #[test]
     fn test_gram_force_is_one_thousandth_kilogram_force() {
         // 1 克力等于 0.001 千克力 / One gram force equals 0.001 kilogram force
-        assert_factor_relative::<GramForce, KilogramForce>("0.001", FUZZ, "克力到千克力 / gram force to kilogram force");
+        assert_factor_relative::<GramForce, KilogramForce>(
+            "0.001",
+            FUZZ,
+            "克力到千克力 / gram force to kilogram force",
+        );
     }
 
     #[test]
@@ -154,26 +169,42 @@ mod tests {
     #[test]
     fn test_dyne_is_gram_centimeter_per_second_squared() {
         // 1 达因等于 1e-5 牛顿 / One dyne equals 1e-5 newtons
-        assert_factor_relative::<Dyne, Kilonewton>("0.00000001", FUZZ, "达因到千牛 / dyne to kilonewton");
+        assert_factor_relative::<Dyne, Kilonewton>(
+            "0.00000001",
+            FUZZ,
+            "达因到千牛 / dyne to kilonewton",
+        );
     }
 
     #[test]
     fn test_imperial_force_symbols_and_names() {
         // 英制力单位的符号与名称 / Symbols and names of imperial force units
         assert_symbol_and_name::<PoundForce>("lbf", "pound force", "磅力 / pound force");
-        assert_symbol_and_name::<KilopoundForce>("klbf", "kilopound force", "千磅力 / kilopound force");
+        assert_symbol_and_name::<KilopoundForce>(
+            "klbf",
+            "kilopound force",
+            "千磅力 / kilopound force",
+        );
     }
 
     #[test]
     fn test_pound_force_equals_4_4482216152605_newton() {
         // 1 磅力等于 4.4482216152605 牛顿 / One pound force equals 4.4482216152605 newtons
-        assert_factor_relative::<PoundForce, Newton>("4.4482216152605", FUZZ, "磅力到牛顿 / pound force to newton");
+        assert_factor_relative::<PoundForce, Newton>(
+            "4.4482216152605",
+            FUZZ,
+            "磅力到牛顿 / pound force to newton",
+        );
     }
 
     #[test]
     fn test_kilopound_force_equals_one_thousand_pound_force() {
         // 1 千磅力等于 1000 磅力 / One kilopound force equals 1000 pound force
-        assert_factor_relative::<KilopoundForce, PoundForce>("1000", FUZZ, "千磅力到磅力 / kilopound force to pound force");
+        assert_factor_relative::<KilopoundForce, PoundForce>(
+            "1000",
+            FUZZ,
+            "千磅力到磅力 / kilopound force to pound force",
+        );
     }
 
     #[test]
@@ -189,7 +220,9 @@ mod tests {
             crate::dimension::derived_quantity::QuantityDomain::Continuous,
             "牛顿取值域 / newton domain",
         );
-        assert_different_dimension::<Newton, crate::unit::derived::Kilogram>("力与质量 / force vs mass");
+        assert_different_dimension::<Newton, crate::unit::derived::Kilogram>(
+            "力与质量 / force vs mass",
+        );
         assert_different_dimension::<Newton, super::super::acceleration::MeterPerSecondSquared>(
             "力与加速度 / force vs acceleration",
         );
@@ -206,7 +239,15 @@ mod tests {
     #[test]
     fn test_force_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<Kilonewton>("kN", "kilonewton", "千牛实例 / kilonewton instance");
-        assert_instance_symbol_and_name::<PoundForce>("lbf", "pound force", "磅力实例 / pound force instance");
+        assert_instance_symbol_and_name::<Kilonewton>(
+            "kN",
+            "kilonewton",
+            "千牛实例 / kilonewton instance",
+        );
+        assert_instance_symbol_and_name::<PoundForce>(
+            "lbf",
+            "pound force",
+            "磅力实例 / pound force instance",
+        );
     }
 }

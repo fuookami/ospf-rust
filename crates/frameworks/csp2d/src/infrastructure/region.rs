@@ -59,7 +59,12 @@ where
         width: Quantity<V, U>,
         height: Quantity<V, U>,
     ) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     /// 面积 / Area

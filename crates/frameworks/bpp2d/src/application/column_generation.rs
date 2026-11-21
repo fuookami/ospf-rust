@@ -1,14 +1,23 @@
 //! 报告驱动的原生列生成，不提升受限模型证明。 / Report-driven native column generation without promoting restricted-model proofs.
 
-use std::sync::Arc;
-use ospf_rust_quantities::unit::derived::Meter;
+use crate::application::report_solver::{
+    Bpp2dExecutionOptions, Bpp2dMasterResult, Bpp2dNativeBackend,
+};
+use crate::domain::item::model::Layer;
+use crate::domain::layer_assignment::{
+    Bpp2dAssignmentDemandEntry, LayerAssignmentContext, LayerAssignmentModelInput,
+    LayerAssignmentObjectiveConfig, LayerAssignmentStage, layer_reduced_cost,
+};
+use crate::domain::layer_generation::catalog::{
+    ColumnCatalog, generation_demands, generation_prices, invalid,
+};
+use crate::domain::layer_generation::{
+    Bpp2dLayerGenerationRequest, Bpp2dLayerGenerator, LayerGenerationContext,
+};
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::solver::{LinearSolver, ProblemStatus, TerminationReason};
-use crate::application::report_solver::{Bpp2dExecutionOptions, Bpp2dMasterResult, Bpp2dNativeBackend};
-use crate::domain::item::model::Layer;
-use crate::domain::layer_assignment::{Bpp2dAssignmentDemandEntry, LayerAssignmentContext, LayerAssignmentModelInput, LayerAssignmentObjectiveConfig, LayerAssignmentStage, layer_reduced_cost};
-use crate::domain::layer_generation::{Bpp2dLayerGenerationRequest, Bpp2dLayerGenerator, LayerGenerationContext};
-use crate::domain::layer_generation::catalog::{ColumnCatalog, generation_demands, generation_prices, invalid};
+use ospf_rust_quantities::unit::derived::Meter;
+use std::sync::Arc;
 
 /// 列池及启发式生成预算；唯一时间预算来自 execution options。 / Column-pool and heuristic generation budgets; the sole time budget comes from execution options.
 #[derive(Debug, Clone)]
@@ -27,7 +36,13 @@ pub struct Bpp2dColumnGenerationConfig {
 
 impl Default for Bpp2dColumnGenerationConfig {
     fn default() -> Self {
-        Self { iteration_limit: 50, max_candidates_per_iteration: 256, column_limit: 10_000, final_milp_enabled: true, reduced_cost_tolerance: 1e-6 }
+        Self {
+            iteration_limit: 50,
+            max_candidates_per_iteration: 256,
+            column_limit: 10_000,
+            final_milp_enabled: true,
+            reduced_cost_tolerance: 1e-6,
+        }
     }
 }
 
@@ -105,9 +120,13 @@ pub struct Bpp2dColumnGenerationResult {
 }
 
 fn halted(backend: &Bpp2dNativeBackend) -> Option<Bpp2dColumnGenerationStop> {
-    if backend.is_cancelled() { Some(Bpp2dColumnGenerationStop::Cancelled) }
-    else if backend.remaining_time().is_zero() { Some(Bpp2dColumnGenerationStop::TimeLimit) }
-    else { None }
+    if backend.is_cancelled() {
+        Some(Bpp2dColumnGenerationStop::Cancelled)
+    } else if backend.remaining_time().is_zero() {
+        Some(Bpp2dColumnGenerationStop::TimeLimit)
+    } else {
+        None
+    }
 }
 
 fn terminal(result: &Bpp2dMasterResult) -> Option<Bpp2dColumnGenerationStop> {
@@ -127,7 +146,14 @@ fn solve_stage(
     stage: LayerAssignmentStage,
 ) -> ospf_rust_core::Result<Bpp2dMasterResult> {
     let mut model = MetaModel::new("bpp2d-column-generation");
-    let assignment = context.register_model(&mut model, LayerAssignmentModelInput { layers: columns, demands: &input.demands, stage })?;
+    let assignment = context.register_model(
+        &mut model,
+        LayerAssignmentModelInput {
+            layers: columns,
+            demands: &input.demands,
+            stage,
+        },
+    )?;
     backend.solve_master(&model, &assignment)
 }
 
@@ -147,32 +173,62 @@ pub fn solve_bpp2d_column_generation(
     let report_limit = execution.report_limit;
     let backend = Bpp2dNativeBackend::new(solver, execution)?;
     let config = &input.config;
-    if config.iteration_limit > 100_000 || config.max_candidates_per_iteration == 0 || config.max_candidates_per_iteration > 100_000
-        || config.column_limit == 0 || config.column_limit > 100_000 || input.request.existing_layers.len() > config.column_limit
-        || !config.reduced_cost_tolerance.is_finite() || config.reduced_cost_tolerance < 0.0 {
-        return Err(invalid("invalid BPP2D column-generation limits or reduced-cost tolerance"));
+    if config.iteration_limit > 100_000
+        || config.max_candidates_per_iteration == 0
+        || config.max_candidates_per_iteration > 100_000
+        || config.column_limit == 0
+        || config.column_limit > 100_000
+        || input.request.existing_layers.len() > config.column_limit
+        || !config.reduced_cost_tolerance.is_finite()
+        || config.reduced_cost_tolerance < 0.0
+    {
+        return Err(invalid(
+            "invalid BPP2D column-generation limits or reduced-cost tolerance",
+        ));
     }
     let catalog = ColumnCatalog::new(&input.request)?;
     catalog.require_demands(&input.demands)?;
     let mut keys = catalog.keys(&input.request.existing_layers)?;
     let context = LayerAssignmentContext::new(input.objective.clone());
     // 即使预取消，也先拒绝非法需求与目标配置。 / Reject invalid demands/objective options even when precancelled.
-    context.register_model(&mut MetaModel::new("bpp2d-preflight"), LayerAssignmentModelInput {
-        layers: &input.request.existing_layers, demands: &input.demands, stage: LayerAssignmentStage::FeasibilityLp,
-    })?;
+    context.register_model(
+        &mut MetaModel::new("bpp2d-preflight"),
+        LayerAssignmentModelInput {
+            layers: &input.request.existing_layers,
+            demands: &input.demands,
+            stage: LayerAssignmentStage::FeasibilityLp,
+        },
+    )?;
     let mut output = Bpp2dColumnGenerationResult {
-        columns: input.request.existing_layers.clone(), stages: Vec::new(), iterations: Vec::new(),
-        stop: Bpp2dColumnGenerationStop::MasterStopped, final_stage: None, candidate_complete: false,
+        columns: input.request.existing_layers.clone(),
+        stages: Vec::new(),
+        iterations: Vec::new(),
+        stop: Bpp2dColumnGenerationStop::MasterStopped,
+        final_stage: None,
+        candidate_complete: false,
     };
-    let mut stage = if output.columns.is_empty() { LayerAssignmentStage::FeasibilityLp } else { LayerAssignmentStage::Rmp };
+    let mut stage = if output.columns.is_empty() {
+        LayerAssignmentStage::FeasibilityLp
+    } else {
+        LayerAssignmentStage::Rmp
+    };
     let mut recovered_pool = None;
     output.stop = loop {
-        if let Some(stop) = halted(&backend) { break stop; }
-        if output.stages.len() >= report_limit { break Bpp2dColumnGenerationStop::ReportLimit; }
+        if let Some(stop) = halted(&backend) {
+            break stop;
+        }
+        if output.stages.len() >= report_limit {
+            break Bpp2dColumnGenerationStop::ReportLimit;
+        }
         let result = solve_stage(&backend, &context, input, &output.columns, stage)?;
         let stage_index = output.stages.len();
-        output.stages.push(Bpp2dColumnGenerationStage { pool_size: output.columns.len(), result: result.clone() });
-        if let Some(stop) = terminal(&result).or_else(|| halted(&backend)) { break stop; }
+        output.stages.push(Bpp2dColumnGenerationStage {
+            pool_size: output.columns.len(),
+            result: result.clone(),
+        });
+        if let Some(stop) = terminal(&result).or_else(|| halted(&backend)) {
+            break stop;
+        }
         if result.stage_report.report.problem_status == ProblemStatus::Infeasible {
             if stage == LayerAssignmentStage::Rmp && recovered_pool != Some(output.columns.len()) {
                 stage = LayerAssignmentStage::FeasibilityLp;
@@ -180,38 +236,73 @@ pub fn solve_bpp2d_column_generation(
             }
             break Bpp2dColumnGenerationStop::MasterStopped;
         }
-        let Some(prices) = result.shadow_prices.as_ref() else { break Bpp2dColumnGenerationStop::MasterStopped; };
-        if stage == LayerAssignmentStage::FeasibilityLp && result.objective.is_some_and(|value| value <= backend.tolerance()) {
+        let Some(prices) = result.shadow_prices.as_ref() else {
+            break Bpp2dColumnGenerationStop::MasterStopped;
+        };
+        if stage == LayerAssignmentStage::FeasibilityLp
+            && result
+                .objective
+                .is_some_and(|value| value <= backend.tolerance())
+        {
             recovered_pool = Some(output.columns.len());
             stage = LayerAssignmentStage::Rmp;
             continue;
         }
-        if output.iterations.len() >= config.iteration_limit { break Bpp2dColumnGenerationStop::IterationLimit; }
-        if output.columns.len() >= config.column_limit { break Bpp2dColumnGenerationStop::ColumnLimit; }
+        if output.iterations.len() >= config.iteration_limit {
+            break Bpp2dColumnGenerationStop::IterationLimit;
+        }
+        if output.columns.len() >= config.column_limit {
+            break Bpp2dColumnGenerationStop::ColumnLimit;
+        }
         let request = Bpp2dLayerGenerationRequest {
-            iteration: output.iterations.len() as i64, existing_layers: output.columns.clone(),
-            demand_entries: generation_demands(&input.demands), shadow_prices: generation_prices(prices),
-            max_candidates: config.max_candidates_per_iteration, ..input.request.clone()
+            iteration: output.iterations.len() as i64,
+            existing_layers: output.columns.clone(),
+            demand_entries: generation_demands(&input.demands),
+            shadow_prices: generation_prices(prices),
+            max_candidates: config.max_candidates_per_iteration,
+            ..input.request.clone()
         };
-        if let Some(stop) = halted(&backend) { break stop; }
+        if let Some(stop) = halted(&backend) {
+            break stop;
+        }
         let candidates = LayerGenerationContext::new().generate_explicit(&request, generators);
-        if let Some(stop) = halted(&backend) { break stop; }
+        if let Some(stop) = halted(&backend) {
+            break stop;
+        }
         let mut improving = Vec::new();
         for candidate in &candidates {
             let key = catalog.validate(&candidate.layer)?;
-            let cost = layer_reduced_cost(&candidate.layer, &input.demands, prices,
-                if stage == LayerAssignmentStage::FeasibilityLp { 0.0 } else { input.objective.rmp_area_coefficient });
-            if !cost.is_finite() { return Err(invalid("BPP2D candidate reduced cost overflows")); }
-            if cost < -config.reduced_cost_tolerance && !keys.contains(&key) { improving.push((cost, key, candidate.layer.clone())); }
+            let cost = layer_reduced_cost(
+                &candidate.layer,
+                &input.demands,
+                prices,
+                if stage == LayerAssignmentStage::FeasibilityLp {
+                    0.0
+                } else {
+                    input.objective.rmp_area_coefficient
+                },
+            );
+            if !cost.is_finite() {
+                return Err(invalid("BPP2D candidate reduced cost overflows"));
+            }
+            if cost < -config.reduced_cost_tolerance && !keys.contains(&key) {
+                improving.push((cost, key, candidate.layer.clone()));
+            }
         }
         improving.sort_by(|lhs, rhs| lhs.0.total_cmp(&rhs.0));
-        if let Some(stop) = halted(&backend) { break stop; }
+        if let Some(stop) = halted(&backend) {
+            break stop;
+        }
         let mut iteration = Bpp2dPricingIteration {
-            stage_index, candidates_evaluated: candidates.len(), candidate_limit_reached: candidates.len() == config.max_candidates_per_iteration,
+            stage_index,
+            candidates_evaluated: candidates.len(),
+            candidate_limit_reached: candidates.len() == config.max_candidates_per_iteration,
             added_columns: Vec::new(),
         };
         for (cost, key, layer) in improving {
-            if output.columns.len() >= config.column_limit { break; }
+            if output.columns.len() >= config.column_limit {
+                break;
+            }
             if keys.insert(key) {
                 iteration.added_columns.push((output.columns.len(), cost));
                 output.columns.push(layer);
@@ -219,18 +310,45 @@ pub fn solve_bpp2d_column_generation(
         }
         let added = !iteration.added_columns.is_empty();
         output.iterations.push(iteration);
-        if !added { break Bpp2dColumnGenerationStop::NoImprovingColumns; }
+        if !added {
+            break Bpp2dColumnGenerationStop::NoImprovingColumns;
+        }
     };
-    if config.final_milp_enabled && !matches!(output.stop, Bpp2dColumnGenerationStop::MasterStopped | Bpp2dColumnGenerationStop::TimeLimit | Bpp2dColumnGenerationStop::Cancelled | Bpp2dColumnGenerationStop::ReportLimit) {
-        if let Some(stop) = halted(&backend) { output.stop = stop; }
-        else if output.stages.len() >= report_limit { output.stop = Bpp2dColumnGenerationStop::ReportLimit; }
-        else {
-            let result = solve_stage(&backend, &context, input, &output.columns, LayerAssignmentStage::Integer)?;
-            if result.copies.as_ref().is_some_and(|copies| copies.iter().any(|value| *value > 9_007_199_254_740_991.0)) {
-                return Err(invalid("BPP2D final copies exceed the exact solver-integer range"));
+    if config.final_milp_enabled
+        && !matches!(
+            output.stop,
+            Bpp2dColumnGenerationStop::MasterStopped
+                | Bpp2dColumnGenerationStop::TimeLimit
+                | Bpp2dColumnGenerationStop::Cancelled
+                | Bpp2dColumnGenerationStop::ReportLimit
+        )
+    {
+        if let Some(stop) = halted(&backend) {
+            output.stop = stop;
+        } else if output.stages.len() >= report_limit {
+            output.stop = Bpp2dColumnGenerationStop::ReportLimit;
+        } else {
+            let result = solve_stage(
+                &backend,
+                &context,
+                input,
+                &output.columns,
+                LayerAssignmentStage::Integer,
+            )?;
+            if result
+                .copies
+                .as_ref()
+                .is_some_and(|copies| copies.iter().any(|value| *value > 9_007_199_254_740_991.0))
+            {
+                return Err(invalid(
+                    "BPP2D final copies exceed the exact solver-integer range",
+                ));
             }
             output.final_stage = Some(output.stages.len());
-            output.stages.push(Bpp2dColumnGenerationStage { pool_size: output.columns.len(), result });
+            output.stages.push(Bpp2dColumnGenerationStage {
+                pool_size: output.columns.len(),
+                result,
+            });
         }
     }
     Ok(output)

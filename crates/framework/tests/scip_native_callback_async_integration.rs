@@ -11,14 +11,14 @@ use ospf_rust_core::model::{
     BasicMechanismModel, Linear, LinearConstraint, LinearInequality, LinearMonomial,
     MechanismModel, ObjectiveCategory,
 };
+use ospf_rust_core::token::Token;
+use ospf_rust_core::variable::{
+    BinaryVariableItem, ContinuousVariableItem, VariableId, VariableType,
+};
 use ospf_rust_core_plugin_scip::{
     SCIPConfig, SCIPNativeCallback, SCIPNativeControl, SCIPNativeObserver, SCIPNativeWhere,
     ScipColumnGenerationSolver, ScipLinearBendersDecompositionSolver,
     ScipQuadraticBendersDecompositionSolver,
-};
-use ospf_rust_core::token::Token;
-use ospf_rust_core::variable::{
-    BinaryVariableItem, ContinuousVariableItem, VariableId, VariableType,
 };
 use ospf_rust_framework::{
     ColumnGenerationSolver, LinearBendersDecompositionSolver, QuadraticBendersDecompositionSolver,

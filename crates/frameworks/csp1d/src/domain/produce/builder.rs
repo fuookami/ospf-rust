@@ -208,10 +208,10 @@ impl<V: SolveValue> Csp1dProduceContextBuilder<V> {
             length_config: self.length_config.clone(),
         };
         for extension in &self.extensions {
-            if extension.mode.matches(self.mode, self.is_final_milp) {
-                if let Some(pipeline) = extension.resolve_pipeline(Some(&context)) {
-                    context.extra_pipelines.push(pipeline);
-                }
+            if extension.mode.matches(self.mode, self.is_final_milp)
+                && let Some(pipeline) = extension.resolve_pipeline(Some(&context))
+            {
+                context.extra_pipelines.push(pipeline);
             }
         }
         Ok(context)

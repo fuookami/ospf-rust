@@ -1,7 +1,7 @@
 //! 基于实际恢复记录的只读转移策略。 / Read-only transition policies over actual recovery records.
 
-use time::Duration;
 use crate::framework::demo4::domain::task::model::{Aircraft, FlightTaskRecovery, RecoveryError};
+use time::Duration;
 
 /// 无模型状态且确定性的业务策略；生成和生产复核必须使用同一实例及口径。 / Deterministic model-free business policy, shared by generation and production validation.
 pub trait RecoveryTransitionPolicy: Send + Sync {
@@ -13,7 +13,12 @@ pub trait RecoveryTransitionPolicy: Send + Sync {
         activity: &FlightTaskRecovery,
     ) -> Result<Duration, RecoveryError> {
         let _ = previous;
-        Ok(aircraft.minor_type.connection_time.get(&activity.route().dep).copied().unwrap_or(Duration::ZERO))
+        Ok(aircraft
+            .minor_type
+            .connection_time
+            .get(&activity.route().dep)
+            .copied()
+            .unwrap_or(Duration::ZERO))
     }
 
     /// 检查实际任务转移，首个任务的前序可为空；返回 false 表示不可行而不是输入错误。 / Check an actual transition, allowing no predecessor for the first task; false denotes infeasibility, not invalid input.

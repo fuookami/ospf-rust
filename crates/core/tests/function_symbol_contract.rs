@@ -1,6 +1,3 @@
-use std::collections::HashMap;
-use std::fmt::Debug;
-use std::ops::{Add, Mul};
 use bigdecimal::BigDecimal;
 use num_traits::{FromPrimitive, ToPrimitive, Zero};
 use ospf_rust_core::model::ConstraintRelation;
@@ -11,6 +8,9 @@ use ospf_rust_core::symbol::function::{
 use ospf_rust_core::symbol::{IntermediateSymbol, LinearIntermediateSymbol};
 use ospf_rust_core::token::{IntoValue, MutableTokenList, Token, TokenList, VecTokenList};
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId};
+use std::collections::HashMap;
+use std::fmt::Debug;
+use std::ops::{Add, Mul};
 
 fn indicator() -> ConditionalIndicatorFunction<f64> {
     ConditionalIndicatorFunction::new(
@@ -106,10 +106,12 @@ where
                 .unwrap(),
             Some(value(0.0))
         );
-        assert!(function
-            .evaluate_difference(&value(undefined_difference))
-            .unwrap()
-            .is_none());
+        assert!(
+            function
+                .evaluate_difference(&value(undefined_difference))
+                .unwrap()
+                .is_none()
+        );
 
         let mut helpers = Vec::new();
         function
@@ -172,18 +174,22 @@ where
         );
         for constraint in &constraints {
             assert!(constraint.inequality.rhs.to_f64().is_some());
-            assert!(constraint
-                .inequality
-                .polynomial
-                .constant_term()
-                .to_f64()
-                .is_some());
-            assert!(constraint
-                .inequality
-                .polynomial
-                .monomials()
-                .iter()
-                .all(|monomial| monomial.coefficient().to_f64().is_some()));
+            assert!(
+                constraint
+                    .inequality
+                    .polynomial
+                    .constant_term()
+                    .to_f64()
+                    .is_some()
+            );
+            assert!(
+                constraint
+                    .inequality
+                    .polynomial
+                    .monomials()
+                    .iter()
+                    .all(|monomial| monomial.coefficient().to_f64().is_some())
+            );
         }
 
         let result = function.to_linear_polynomial();

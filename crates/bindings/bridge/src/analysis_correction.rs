@@ -15,10 +15,11 @@
 
 use std::collections::BTreeMap;
 
-use ospf_rust_core::analysis::correction::{
-    AlternativeImprovementPlan, RelaxabilityPolicy, RelaxationCost, relaxation_recommendations_from_conflict,
-};
 use ospf_rust_core::analysis::ConflictExplanation;
+use ospf_rust_core::analysis::correction::{
+    AlternativeImprovementPlan, RelaxabilityPolicy, RelaxationCost,
+    relaxation_recommendations_from_conflict,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -117,17 +118,29 @@ pub struct RelaxationReport {
 /// 从一份已验证冲突生成带权松弛建议。请求本身非法才是**错误**；冲突未通过证明门槛只是返回 0 条建议。
 /// Generate weighted relaxation recommendations from a verified conflict. Only an invalid *request* is an **error**; a
 /// conflict that fails the proof gates simply yields zero recommendations.
-pub fn generate_relaxation_recommendations(request: &RelaxationRequest) -> Result<RelaxationReport> {
+pub fn generate_relaxation_recommendations(
+    request: &RelaxationRequest,
+) -> Result<RelaxationReport> {
     if request.conflict.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the conflict explanation exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the conflict explanation exceeds 8 MiB",
+        ));
     }
-    let conflict: ConflictExplanation = serde_json::from_str(&request.conflict).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("conflict explanation is not decodable: {error}"))
-    })?;
+    let conflict: ConflictExplanation =
+        serde_json::from_str(&request.conflict).map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("conflict explanation is not decodable: {error}"),
+            )
+        })?;
     // 冲突本身也必须自洽——否则"已验证"这个前提就是空的。
     // The conflict itself must be self-consistent, otherwise "verified" is an empty premise.
     conflict.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("conflict explanation failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("conflict explanation failed validation: {error}"),
+        )
     })?;
     let policy = match request.policy {
         None => RelaxabilityPolicy::default(),
@@ -141,15 +154,25 @@ pub fn generate_relaxation_recommendations(request: &RelaxationRequest) -> Resul
         .costs
         .iter()
         .map(|(source, cost)| {
-            (source.clone(), RelaxationCost { weight: cost.weight, relaxation: cost.relaxation })
+            (
+                source.clone(),
+                RelaxationCost {
+                    weight: cost.weight,
+                    relaxation: cost.relaxation,
+                },
+            )
         })
         .collect();
     // 领域自己的入口：内部先判证明门槛，再按成本升序排序并按 `max_plans` 截断。
     // The domain's own entry point: it checks the proof gates first, then sorts by ascending cost and truncates to
     // `max_plans`.
-    let plans = relaxation_recommendations_from_conflict(&conflict, &costs, &policy).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("relaxation recommendations were refused: {error}"))
-    })?;
+    let plans =
+        relaxation_recommendations_from_conflict(&conflict, &costs, &policy).map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("relaxation recommendations were refused: {error}"),
+            )
+        })?;
     let conflict_proven = !plans.is_empty() || conflict_proven_directly(&conflict);
     Ok(RelaxationReport {
         plan_count: u32::try_from(plans.len()).unwrap_or(u32::MAX),
@@ -183,11 +206,16 @@ fn plan(plan: &AlternativeImprovementPlan) -> RelaxationPlan {
         target_objective_id: plan.target.objective_id().as_str().to_owned(),
         target_relation: format!("{:?}", plan.target.relation()),
         target_value: plan.target.value(),
-        members: plan.correction_set.members.iter().map(|member| RelaxationMember {
-            source: member.source.stable_id(),
-            weight: member.weight,
-            relaxation: member.relaxation,
-        }).collect(),
+        members: plan
+            .correction_set
+            .members
+            .iter()
+            .map(|member| RelaxationMember {
+                source: member.source.stable_id(),
+                weight: member.weight,
+                relaxation: member.relaxation,
+            })
+            .collect(),
     }
 }
 
@@ -207,22 +235,35 @@ mod tests {
     fn conflict_with(members: &[&str], minimality: ConflictMinimality) -> ConflictExplanation {
         let target = target();
         ConflictExplanation {
-            schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION.to_owned(),
+            schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION
+                .to_owned(),
             target: target.clone(),
             target_feasibility: TargetFeasibilityReport {
-                schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION.to_owned(),
+                schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION
+                    .to_owned(),
                 target: target.clone(),
                 effective_integer_bound: None,
-                source: DiagnosticSource::ObjectiveTarget { target: target.clone() },
-                status: AnalysisStatus::Unreachable, solution: None, exact_objective: None,
-                objective_value: None, proof_status: ProofStatus::Verified, termination_reason: None,
-                solve_time: None, target_fixed: true, message: None,
+                source: DiagnosticSource::ObjectiveTarget {
+                    target: target.clone(),
+                },
+                status: AnalysisStatus::Unreachable,
+                solution: None,
+                exact_objective: None,
+                objective_value: None,
+                proof_status: ProofStatus::Verified,
+                termination_reason: None,
+                solve_time: None,
+                target_fixed: true,
+                message: None,
             },
             status: AnalysisStatus::Unreachable,
             available_evidence: Vec::new(),
             fixed_background: Vec::new(),
-            members: members.iter()
-                .map(|id| DiagnosticSource::Constraint { id: StableConstraintId((*id).to_owned()) })
+            members: members
+                .iter()
+                .map(|id| DiagnosticSource::Constraint {
+                    id: StableConstraintId((*id).to_owned()),
+                })
                 .collect(),
             target_source: DiagnosticSource::ObjectiveTarget { target },
             validity: ConflictValidity::Verified,
@@ -231,9 +272,13 @@ mod tests {
             group_summaries: if members.is_empty() {
                 Vec::new()
             } else {
-                vec![ConflictGroupSummary { group: Some("g".to_owned()), count: members.len() }]
+                vec![ConflictGroupSummary {
+                    group: Some("g".to_owned()),
+                    count: members.len(),
+                }]
             },
-            resolve_count: 2, memoized_checks: 0,
+            resolve_count: 2,
+            memoized_checks: 0,
             extraction_tier: ConflictExtractionTier::AssumptionExtraction,
             unavailable_reason: None,
             background_blocking: false,
@@ -245,27 +290,46 @@ mod tests {
     }
 
     fn request(conflict: &ConflictExplanation) -> RelaxationRequest {
-        RelaxationRequest { conflict: encode(conflict), costs: BTreeMap::new(), policy: None }
+        RelaxationRequest {
+            conflict: encode(conflict),
+            costs: BTreeMap::new(),
+            policy: None,
+        }
     }
 
     #[test]
     fn irreducible_conflict_yields_one_minimal_plan_per_member() {
         let report = generate_relaxation_recommendations(&request(&conflict_with(
-            &["capacity", "shift"], ConflictMinimality::Irreducible))).unwrap();
+            &["capacity", "shift"],
+            ConflictMinimality::Irreducible,
+        )))
+        .unwrap();
         assert_eq!(report.plan_count, 2);
         assert!(report.conflict_proven);
         // 默认策略下每个成员一个 singleton 建议，成本都是 1.0，因此按来源稳定 ID 升序打破平局。
         // Under the default policy each member gets one singleton plan, all at cost 1.0, so ties break on the source ID.
-        assert_eq!(report.plans.iter().map(|plan| plan.members[0].source.as_str()).collect::<Vec<_>>(),
-            vec!["constraint:capacity", "constraint:shift"]);
+        assert_eq!(
+            report
+                .plans
+                .iter()
+                .map(|plan| plan.members[0].source.as_str())
+                .collect::<Vec<_>>(),
+            vec!["constraint:capacity", "constraint:shift"]
+        );
         for (position, plan) in report.plans.iter().enumerate() {
             assert_eq!(plan.rank, position as u32);
             assert_eq!(plan.total_cost, 1.0);
             assert!(plan.minimal);
             // 两条保守结论以字段形式暴露，调用方无法误读成"已解决"。
             // The two conservative properties are exposed as fields so a caller cannot read them as "solved".
-            assert!(!plan.is_complete_mcs, "a single-conflict plan is never a model-wide MCS");
-            assert!(plan.requires_revalidation, "numeric relaxation always needs revalidation");
+            assert!(
+                !plan.is_complete_mcs,
+                "a single-conflict plan is never a model-wide MCS"
+            );
+            assert!(
+                plan.requires_revalidation,
+                "numeric relaxation always needs revalidation"
+            );
             assert_eq!(plan.members[0].weight, 1.0);
             assert_eq!(plan.members[0].relaxation, 1.0);
             assert_eq!(plan.target_objective_id, "objective");
@@ -276,32 +340,67 @@ mod tests {
 
     #[test]
     fn caller_costs_rank_the_plans_and_policy_truncates_them() {
-        let conflict = conflict_with(&["capacity", "shift", "budget"], ConflictMinimality::Irreducible);
+        let conflict = conflict_with(
+            &["capacity", "shift", "budget"],
+            ConflictMinimality::Irreducible,
+        );
         let mut with_costs = request(&conflict);
-        with_costs.costs.insert("constraint:capacity".to_owned(),
-            RelaxationCostInput { weight: 5.0, relaxation: 2.0 });
-        with_costs.costs.insert("constraint:shift".to_owned(),
-            RelaxationCostInput { weight: 1.0, relaxation: 1.0 });
+        with_costs.costs.insert(
+            "constraint:capacity".to_owned(),
+            RelaxationCostInput {
+                weight: 5.0,
+                relaxation: 2.0,
+            },
+        );
+        with_costs.costs.insert(
+            "constraint:shift".to_owned(),
+            RelaxationCostInput {
+                weight: 1.0,
+                relaxation: 1.0,
+            },
+        );
         // `budget` 不在成本表里 → 领域默认 1.0/1.0，和 `shift` 同价同权重。
         // `budget` is absent from the cost map → the domain default 1.0/1.0, equal to `shift`.
         let report = generate_relaxation_recommendations(&with_costs).unwrap();
-        assert_eq!(report.plans.iter().map(|plan| plan.members[0].source.as_str()).collect::<Vec<_>>(),
-            vec!["constraint:budget", "constraint:shift", "constraint:capacity"]);
+        assert_eq!(
+            report
+                .plans
+                .iter()
+                .map(|plan| plan.members[0].source.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "constraint:budget",
+                "constraint:shift",
+                "constraint:capacity"
+            ]
+        );
         assert_eq!(report.plans[2].total_cost, 10.0);
 
         // `maxPlans = 2`：按成本升序截断，最贵的那条被丢掉。
         // `maxPlans = 2`: truncate by ascending cost, dropping the priciest.
         with_costs.policy = Some(RelaxationPolicyInput {
-            max_candidates: 32, max_plans: 2, require_positive_weight: true });
+            max_candidates: 32,
+            max_plans: 2,
+            require_positive_weight: true,
+        });
         let report = generate_relaxation_recommendations(&with_costs).unwrap();
         assert_eq!(report.plan_count, 2);
-        assert_eq!(report.plans.iter().map(|plan| plan.members[0].source.as_str()).collect::<Vec<_>>(),
-            vec!["constraint:budget", "constraint:shift"]);
+        assert_eq!(
+            report
+                .plans
+                .iter()
+                .map(|plan| plan.members[0].source.as_str())
+                .collect::<Vec<_>>(),
+            vec!["constraint:budget", "constraint:shift"]
+        );
 
         // `maxPlans = 1`：只剩最便宜的一条，名次仍是 0。
         // `maxPlans = 1`: only the cheapest survives, still ranked 0.
         with_costs.policy = Some(RelaxationPolicyInput {
-            max_candidates: 32, max_plans: 1, require_positive_weight: true });
+            max_candidates: 32,
+            max_plans: 1,
+            require_positive_weight: true,
+        });
         let report = generate_relaxation_recommendations(&with_costs).unwrap();
         assert_eq!(report.plan_count, 1);
         assert_eq!(report.plans[0].rank, 0);
@@ -313,7 +412,10 @@ mod tests {
         // No deletion verification → the proof gate fails → zero recommendations, as `Ok`. Treating "unproven" as an
         // error would push callers to retry or swallow the conclusion.
         let report = generate_relaxation_recommendations(&request(&conflict_with(
-            &["capacity"], ConflictMinimality::NotChecked))).unwrap();
+            &["capacity"],
+            ConflictMinimality::NotChecked,
+        )))
+        .unwrap();
         assert_eq!(report.plan_count, 0);
         assert!(!report.conflict_proven);
         assert!(report.plans.is_empty());
@@ -322,9 +424,16 @@ mod tests {
         // An irreducible conflict with no members is itself invalid, so it is refused as an **error** rather than
         // silently yielding zero.
         let error = generate_relaxation_recommendations(&request(&conflict_with(
-            &[], ConflictMinimality::Irreducible))).unwrap_err();
+            &[],
+            ConflictMinimality::Irreducible,
+        )))
+        .unwrap_err();
         assert_eq!(error.code, "InvalidInput");
-        assert!(error.message.contains("at least one blocking"), "{}", error.message);
+        assert!(
+            error.message.contains("at least one blocking"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -334,35 +443,64 @@ mod tests {
         // 策略上限为 0：领域拒绝。 / A policy limit of zero: refused by the domain.
         let mut zero_policy = request(&conflict);
         zero_policy.policy = Some(RelaxationPolicyInput {
-            max_candidates: 0, max_plans: 8, require_positive_weight: true });
+            max_candidates: 0,
+            max_plans: 8,
+            require_positive_weight: true,
+        });
         let error = generate_relaxation_recommendations(&zero_policy).unwrap_err();
-        assert!(error.message.contains("must be positive"), "{}", error.message);
+        assert!(
+            error.message.contains("must be positive"),
+            "{}",
+            error.message
+        );
 
         // 非正松弛幅度：领域拒绝。 / A non-positive relaxation amount: refused by the domain.
         let mut zero_relaxation = request(&conflict);
-        zero_relaxation.costs.insert("constraint:capacity".to_owned(),
-            RelaxationCostInput { weight: 1.0, relaxation: 0.0 });
+        zero_relaxation.costs.insert(
+            "constraint:capacity".to_owned(),
+            RelaxationCostInput {
+                weight: 1.0,
+                relaxation: 0.0,
+            },
+        );
         let error = generate_relaxation_recommendations(&zero_relaxation).unwrap_err();
-        assert!(error.message.contains("finite and positive"), "{}", error.message);
+        assert!(
+            error.message.contains("finite and positive"),
+            "{}",
+            error.message
+        );
 
         // 要求正权重却给了 0：领域拒绝。 / A zero weight while positive weights are required: refused.
         let mut zero_weight = request(&conflict);
-        zero_weight.costs.insert("constraint:capacity".to_owned(),
-            RelaxationCostInput { weight: 0.0, relaxation: 1.0 });
+        zero_weight.costs.insert(
+            "constraint:capacity".to_owned(),
+            RelaxationCostInput {
+                weight: 0.0,
+                relaxation: 1.0,
+            },
+        );
         let error = generate_relaxation_recommendations(&zero_weight).unwrap_err();
-        assert!(error.message.contains("weight must be positive"), "{}", error.message);
+        assert!(
+            error.message.contains("weight must be positive"),
+            "{}",
+            error.message
+        );
 
         // 放开正权重要求后，0 权重是合法的（成本为 0，排在最前）。
         // With the positive-weight requirement relaxed, a zero weight is legal (cost 0, ranked first).
         let mut free_weight = zero_weight;
         free_weight.policy = Some(RelaxationPolicyInput {
-            max_candidates: 32, max_plans: 8, require_positive_weight: false });
+            max_candidates: 32,
+            max_plans: 8,
+            require_positive_weight: false,
+        });
         let report = generate_relaxation_recommendations(&free_weight).unwrap();
         assert_eq!(report.plan_count, 1);
         assert_eq!(report.plans[0].total_cost, 0.0);
 
         // 冲突本身非法（重复成员）：先被冲突校验挡住。 / An invalid conflict (duplicate members) is caught first.
-        let mut duplicate = conflict_with(&["capacity", "capacity"], ConflictMinimality::Irreducible);
+        let mut duplicate =
+            conflict_with(&["capacity", "capacity"], ConflictMinimality::Irreducible);
         duplicate.group_summaries = Vec::new();
         let error = generate_relaxation_recommendations(&request(&duplicate)).unwrap_err();
         assert!(error.message.contains("duplicate"), "{}", error.message);
@@ -370,8 +508,14 @@ mod tests {
         // 非 JSON / 超限。 / Non-JSON and over the limit.
         let mut bad = request(&conflict);
         bad.conflict = "not json".to_owned();
-        assert_eq!(generate_relaxation_recommendations(&bad).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            generate_relaxation_recommendations(&bad).unwrap_err().code,
+            "InvalidInput"
+        );
         bad.conflict = "x".repeat(9 * 1024 * 1024);
-        assert_eq!(generate_relaxation_recommendations(&bad).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            generate_relaxation_recommendations(&bad).unwrap_err().code,
+            "InvalidInput"
+        );
     }
 }

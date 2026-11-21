@@ -12,12 +12,11 @@ use ospf_rust_framework_csp2d::domain::material::{
 };
 use ospf_rust_framework_csp2d::domain::produce::{
     Csp2dMasterDemand, Csp2dPatternAssignment, Csp2dPricingConfig, DEFAULT_REDUCED_COST_TOLERANCE,
-    estimate_reduced_cost, estimated_shadow_prices, improving_columns, reduced_cost_of, reduced_costs,
+    estimate_reduced_cost, estimated_shadow_prices, improving_columns, reduced_cost_of,
+    reduced_costs,
 };
 use ospf_rust_framework_csp2d::infrastructure::{CuttingProcess2, region2_of};
-use ospf_rust_framework_geometry2d::{
-    PackingShape2, Placement2, QuantityPoint2, rectangle_shape2,
-};
+use ospf_rust_framework_geometry2d::{PackingShape2, Placement2, QuantityPoint2, rectangle_shape2};
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::derived::Meter;
 
@@ -26,7 +25,13 @@ fn meters(value: f64) -> Quantity<f64, Meter> {
 }
 
 fn sheet_material(width: f64, height: f64) -> Material2<f64, Meter> {
-    Material2::sheet(material_id2("m1"), "sheet", meters(width), meters(height), 100)
+    Material2::sheet(
+        material_id2("m1"),
+        "sheet",
+        meters(width),
+        meters(height),
+        100,
+    )
 }
 
 fn plan(
@@ -37,7 +42,8 @@ fn plan(
     amount: usize,
     product_id: &str,
 ) -> CuttingPlan2<f64, Meter> {
-    let shape = PackingShape2::Rectangle(rectangle_shape2(meters(part), meters(part)).expect("rect"));
+    let shape =
+        PackingShape2::Rectangle(rectangle_shape2(meters(part), meters(part)).expect("rect"));
     let placements = (0..amount)
         .map(|index| {
             Placement2::new(
@@ -78,7 +84,13 @@ fn reduced_cost_without_revenue() {
     // 料域 10×8 = 80，单价 1，无影子价格 → rc = 80。
     let assignment = assignment(vec![plan("p1", 10.0, 8.0, 2.0, 5, "a")]);
     let config = Csp2dPricingConfig::default();
-    let entry = reduced_cost_of(&assignment, 0, &[demand("a", 20)], &BTreeMap::new(), &config);
+    let entry = reduced_cost_of(
+        &assignment,
+        0,
+        &[demand("a", 20)],
+        &BTreeMap::new(),
+        &config,
+    );
 
     assert!((entry.consumption - 80.0).abs() < 1e-9);
     assert!((entry.revenue - 0.0).abs() < 1e-9);
@@ -109,7 +121,13 @@ fn consumption_price_scales_reduced_cost() {
         consumption_price: 2.0,
         ..Csp2dPricingConfig::default()
     };
-    let entry = reduced_cost_of(&assignment, 0, &[demand("a", 20)], &BTreeMap::new(), &config);
+    let entry = reduced_cost_of(
+        &assignment,
+        0,
+        &[demand("a", 20)],
+        &BTreeMap::new(),
+        &config,
+    );
 
     assert!((entry.reduced_cost - 160.0).abs() < 1e-9);
 }
@@ -153,8 +171,14 @@ fn height_pricing_uses_segment_height() {
         coil,
         region,
         vec![
-            Placement2::new(shape, QuantityPoint2 { x: meters(0.0), y: meters(0.0) })
-                .with_item_id("a"),
+            Placement2::new(
+                shape,
+                QuantityPoint2 {
+                    x: meters(0.0),
+                    y: meters(0.0),
+                },
+            )
+            .with_item_id("a"),
         ],
         CuttingProcess2::Freeform,
     );
@@ -163,7 +187,13 @@ fn height_pricing_uses_segment_height() {
         price_by_height: true,
         ..Csp2dPricingConfig::default()
     };
-    let entry = reduced_cost_of(&assignment, 0, &[demand("a", 10)], &BTreeMap::new(), &config);
+    let entry = reduced_cost_of(
+        &assignment,
+        0,
+        &[demand("a", 10)],
+        &BTreeMap::new(),
+        &config,
+    );
 
     // 段高 4（而非面积 40）。
     assert!((entry.consumption - 4.0).abs() < 1e-9);

@@ -1,21 +1,24 @@
 //! Gantt 活动调度有限候选源协议，只接受可序列化数据，不加载任意策略回调。
 //! Gantt activity-scheduling finite-candidate source protocol accepting only serializable data, without arbitrary policy callbacks.
 
-use std::collections::BTreeSet;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
-use ospf_rust_quantities::unit::Unit;
+use crate::{
+    BridgeError, ModelArtifact, NativeBackend, PhysicalQuantity, QuantityUnit, Result, invalid,
+};
 use ospf_rust_framework_gantt_scheduling::{
     domain::activity::{
-        Activity, ActivityCapacity, ActivityDependency, ActivityDependencyPresence, ActivityEndpoint, ActivityMode,
-        ActivityChoiceKey, ActivityPreparation, ActivityResource, ActivityResourceUse, ActivitySchedule, ActivitySchedulingProblem,
+        Activity, ActivityCapacity, ActivityChoiceKey, ActivityDependency,
+        ActivityDependencyPresence, ActivityEndpoint, ActivityMode, ActivityPreparation,
+        ActivityResource, ActivityResourceUse, ActivitySchedule, ActivitySchedulingProblem,
     },
     domain::common::{ExecutorId, TaskId},
     domain::task::F64SolverValueAdapter,
     infrastructure::TimeRange,
 };
-use crate::{BridgeError, ModelArtifact, NativeBackend, PhysicalQuantity, QuantityUnit, Result, invalid};
+use ospf_rust_quantities::unit::Unit;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
+use ts_rs::TS;
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ACTIVITIES: usize = 512;
@@ -198,13 +201,16 @@ pub struct GanttActivitySourceSummary {
 
 /// 解析 RFC 3339 文本，保留原时区偏移。 / Parse RFC 3339 text while retaining the original offset.
 fn instant(text: &str) -> Result<OffsetDateTime> {
-    OffsetDateTime::parse(text, &Rfc3339).map_err(|_| invalid("Gantt times must be RFC 3339 instants"))
+    OffsetDateTime::parse(text, &Rfc3339)
+        .map_err(|_| invalid("Gantt times must be RFC 3339 instants"))
 }
 
 /// 解析并复验半开区间。 / Parse and revalidate a half-open interval.
 fn range(value: &GanttTimeRange) -> Result<TimeRange> {
     let (start, end) = (instant(&value.start)?, instant(&value.end)?);
-    if start >= end { return Err(invalid("Gantt time ranges must be nonempty")); }
+    if start >= end {
+        return Err(invalid("Gantt time ranges must be nonempty"));
+    }
     Ok(TimeRange::new(start, end))
 }
 
@@ -221,38 +227,76 @@ impl GanttActivityProblem {
             return Err(invalid("Gantt activity horizon must not exceed 366 days"));
         }
         if self.resources.len() > MAX_RESOURCES || self.dependencies.len() > MAX_DEPENDENCIES {
-            return Err(BridgeError::new("PayloadTooLarge", "Gantt activity source exceeds its declaration limits"));
+            return Err(BridgeError::new(
+                "PayloadTooLarge",
+                "Gantt activity source exceeds its declaration limits",
+            ));
         }
         if self.activities.is_empty() || self.activities.len() > MAX_ACTIVITIES {
-            return Err(invalid("Gantt activity source must declare 1..=512 activities"));
+            return Err(invalid(
+                "Gantt activity source must declare 1..=512 activities",
+            ));
         }
         let mut resource_ids = BTreeSet::new();
         let mut resources = Vec::with_capacity(self.resources.len());
         for resource in &self.resources {
-            if resource.id.trim().is_empty() || resource.id.len() > 256 || !resource_ids.insert(resource.id.clone()) {
-                return Err(invalid("Gantt activity resources must have 1..=256 unique non-blank identities"));
+            if resource.id.trim().is_empty()
+                || resource.id.len() > 256
+                || !resource_ids.insert(resource.id.clone())
+            {
+                return Err(invalid(
+                    "Gantt activity resources must have 1..=256 unique non-blank identities",
+                ));
             }
-            if resource.unavailable_times.len() > MAX_INTERVALS || resource.capacities.len() > MAX_INTERVALS {
-                return Err(BridgeError::new("PayloadTooLarge", "Gantt activity resource exceeds its calendar limits"));
+            if resource.unavailable_times.len() > MAX_INTERVALS
+                || resource.capacities.len() > MAX_INTERVALS
+            {
+                return Err(BridgeError::new(
+                    "PayloadTooLarge",
+                    "Gantt activity resource exceeds its calendar limits",
+                ));
             }
             let capacity = resource.capacity.quantity()?;
-            if capacity.value < 0.0 { return Err(invalid("Gantt activity resource capacity must be non-negative")); }
+            if capacity.value < 0.0 {
+                return Err(invalid(
+                    "Gantt activity resource capacity must be non-negative",
+                ));
+            }
             let mut unavailable = Vec::with_capacity(resource.unavailable_times.len());
-            for time in &resource.unavailable_times { unavailable.push(range(time)?); }
+            for time in &resource.unavailable_times {
+                unavailable.push(range(time)?);
+            }
             let mut capacities = Vec::with_capacity(resource.capacities.len());
             for override_entry in &resource.capacities {
                 let capacity = override_entry.capacity.quantity()?;
-                if capacity.value < 0.0 { return Err(invalid("Gantt activity capacity overrides must be non-negative")); }
-                capacities.push(ActivityCapacity { time: range(&override_entry.time)?, capacity });
+                if capacity.value < 0.0 {
+                    return Err(invalid(
+                        "Gantt activity capacity overrides must be non-negative",
+                    ));
+                }
+                capacities.push(ActivityCapacity {
+                    time: range(&override_entry.time)?,
+                    capacity,
+                });
             }
-            resources.push(ActivityResource { id: ExecutorId::from(resource.id.clone()), capacity, unavailable_times: unavailable, capacities });
+            resources.push(ActivityResource {
+                id: ExecutorId::from(resource.id.clone()),
+                capacity,
+                unavailable_times: unavailable,
+                capacities,
+            });
         }
         let mut task_ids = BTreeSet::new();
         let mut total_starts = 0usize;
         let mut activities = Vec::with_capacity(self.activities.len());
         for activity in &self.activities {
-            if activity.id.trim().is_empty() || activity.id.len() > 256 || !task_ids.insert(activity.id.clone()) {
-                return Err(invalid("Gantt activities must have 1..=256 unique non-blank identities"));
+            if activity.id.trim().is_empty()
+                || activity.id.len() > 256
+                || !task_ids.insert(activity.id.clone())
+            {
+                return Err(invalid(
+                    "Gantt activities must have 1..=256 unique non-blank identities",
+                ));
             }
             if activity.modes.is_empty() || activity.modes.len() > MAX_MODES {
                 return Err(invalid("Gantt activities must declare 1..=16 modes"));
@@ -260,7 +304,9 @@ impl GanttActivityProblem {
             let cancellation_cost = match &activity.cancellation_cost {
                 Some(value) => {
                     let quantity = value.quantity()?;
-                    if quantity.value < 0.0 { return Err(invalid("Gantt cancellation costs must be non-negative")); }
+                    if quantity.value < 0.0 {
+                        return Err(invalid("Gantt cancellation costs must be non-negative"));
+                    }
                     Some(quantity)
                 }
                 None => None,
@@ -268,88 +314,173 @@ impl GanttActivityProblem {
             let mut mode_ids = BTreeSet::new();
             let mut modes = Vec::with_capacity(activity.modes.len());
             for mode in &activity.modes {
-                if mode.id.trim().is_empty() || mode.id.len() > 256 || !mode_ids.insert(mode.id.clone()) {
-                    return Err(invalid("Gantt activity modes must have unique non-blank identities within their activity"));
+                if mode.id.trim().is_empty()
+                    || mode.id.len() > 256
+                    || !mode_ids.insert(mode.id.clone())
+                {
+                    return Err(invalid(
+                        "Gantt activity modes must have unique non-blank identities within their activity",
+                    ));
                 }
                 if !(0..=MAX_HORIZON_DAYS * 86_400).contains(&mode.duration_seconds) {
-                    return Err(invalid("Gantt activity mode durations must be 0..=366 days"));
+                    return Err(invalid(
+                        "Gantt activity mode durations must be 0..=366 days",
+                    ));
                 }
                 if mode.starts.is_empty() || mode.starts.len() > MAX_STARTS {
-                    return Err(invalid("Gantt activity modes must declare 1..=4096 candidate starts"));
+                    return Err(invalid(
+                        "Gantt activity modes must declare 1..=4096 candidate starts",
+                    ));
                 }
                 total_starts += mode.starts.len();
                 if total_starts > MAX_TOTAL_STARTS {
-                    return Err(BridgeError::new("PayloadTooLarge", "Gantt activity source exceeds 20000 candidate starts"));
+                    return Err(BridgeError::new(
+                        "PayloadTooLarge",
+                        "Gantt activity source exceeds 20000 candidate starts",
+                    ));
                 }
                 if mode.resources.len() > MAX_RESOURCE_USES {
-                    return Err(invalid("Gantt activity modes must declare at most 32 resource uses"));
+                    return Err(invalid(
+                        "Gantt activity modes must declare at most 32 resource uses",
+                    ));
                 }
                 let mut starts = Vec::with_capacity(mode.starts.len());
                 let duration = Duration::seconds(mode.duration_seconds);
                 for start in &mode.starts {
                     let start = instant(start)?;
                     if start < horizon.start || start > horizon.end {
-                        return Err(invalid("Gantt candidate starts must lie inside the optimization horizon"));
+                        return Err(invalid(
+                            "Gantt candidate starts must lie inside the optimization horizon",
+                        ));
                     }
                     if starts.last().is_some_and(|previous| previous >= &start) {
-                        return Err(invalid("Gantt candidate starts must be unique and strictly ascending"));
+                        return Err(invalid(
+                            "Gantt candidate starts must be unique and strictly ascending",
+                        ));
                     }
                     starts.push(start);
                 }
                 let mut uses = Vec::with_capacity(mode.resources.len());
                 for use_entry in &mode.resources {
                     if !resource_ids.contains(&use_entry.resource) {
-                        return Err(invalid("Gantt resource uses must reference declared resources"));
+                        return Err(invalid(
+                            "Gantt resource uses must reference declared resources",
+                        ));
                     }
                     let quantity = use_entry.quantity.quantity()?;
-                    if quantity.value < 0.0 { return Err(invalid("Gantt resource usage must be non-negative")); }
-                    if use_entry.from_seconds < 0 || use_entry.from_seconds > mode.duration_seconds {
-                        return Err(invalid("Gantt resource phases must start inside their mode"));
+                    if quantity.value < 0.0 {
+                        return Err(invalid("Gantt resource usage must be non-negative"));
+                    }
+                    if use_entry.from_seconds < 0 || use_entry.from_seconds > mode.duration_seconds
+                    {
+                        return Err(invalid(
+                            "Gantt resource phases must start inside their mode",
+                        ));
                     }
                     let until = match use_entry.until_seconds {
-                        Some(value) if value < use_entry.from_seconds || value > mode.duration_seconds => {
-                            return Err(invalid("Gantt resource phases must end inside their mode and after their start"));
+                        Some(value)
+                            if value < use_entry.from_seconds || value > mode.duration_seconds =>
+                        {
+                            return Err(invalid(
+                                "Gantt resource phases must end inside their mode and after their start",
+                            ));
                         }
                         Some(value) => Some(Duration::seconds(value)),
                         None => None,
                     };
-                    uses.push(ActivityResourceUse { resource: ExecutorId::from(use_entry.resource.clone()), quantity,
-                        from: Duration::seconds(use_entry.from_seconds), until });
+                    uses.push(ActivityResourceUse {
+                        resource: ExecutorId::from(use_entry.resource.clone()),
+                        quantity,
+                        from: Duration::seconds(use_entry.from_seconds),
+                        until,
+                    });
                 }
-                modes.push(ActivityMode { id: mode.id.clone(), duration, starts, resources: uses, cost: mode.cost.quantity()?, material_flows: Vec::new() });
+                modes.push(ActivityMode {
+                    id: mode.id.clone(),
+                    duration,
+                    starts,
+                    resources: uses,
+                    cost: mode.cost.quantity()?,
+                    material_flows: Vec::new(),
+                });
             }
-            activities.push(Activity { id: TaskId::from(activity.id.clone()), modes, cancellation_cost });
+            activities.push(Activity {
+                id: TaskId::from(activity.id.clone()),
+                modes,
+                cancellation_cost,
+            });
         }
         let mut seen = BTreeSet::new();
         let mut dependencies = Vec::with_capacity(self.dependencies.len());
         for dependency in &self.dependencies {
-            if !task_ids.contains(&dependency.predecessor) || !task_ids.contains(&dependency.successor) {
-                return Err(invalid("Gantt dependencies must reference declared activities"));
+            if !task_ids.contains(&dependency.predecessor)
+                || !task_ids.contains(&dependency.successor)
+            {
+                return Err(invalid(
+                    "Gantt dependencies must reference declared activities",
+                ));
             }
-            for lag in [Some(dependency.minimum_seconds), dependency.maximum_seconds].into_iter().flatten() {
+            for lag in [Some(dependency.minimum_seconds), dependency.maximum_seconds]
+                .into_iter()
+                .flatten()
+            {
                 if !(-MAX_HORIZON_DAYS * 86_400..=MAX_HORIZON_DAYS * 86_400).contains(&lag) {
                     return Err(invalid("Gantt dependency lags must stay within 366 days"));
                 }
             }
-            if dependency.maximum_seconds.is_some_and(|maximum| maximum < dependency.minimum_seconds) {
-                return Err(invalid("Gantt dependency maximum lags must not be smaller than their minimums"));
+            if dependency
+                .maximum_seconds
+                .is_some_and(|maximum| maximum < dependency.minimum_seconds)
+            {
+                return Err(invalid(
+                    "Gantt dependency maximum lags must not be smaller than their minimums",
+                ));
             }
-            let (predecessor, successor) = (TaskId::from(dependency.predecessor.clone()), TaskId::from(dependency.successor.clone()));
-            if !seen.insert((predecessor.clone(), successor.clone(), dependency.from, dependency.to)) {
-                return Err(invalid("Gantt dependencies must not be duplicated between the same endpoints"));
+            let (predecessor, successor) = (
+                TaskId::from(dependency.predecessor.clone()),
+                TaskId::from(dependency.successor.clone()),
+            );
+            if !seen.insert((
+                predecessor.clone(),
+                successor.clone(),
+                dependency.from,
+                dependency.to,
+            )) {
+                return Err(invalid(
+                    "Gantt dependencies must not be duplicated between the same endpoints",
+                ));
             }
-            dependencies.push(ActivityDependency { predecessor, successor, from: endpoint(dependency.from), to: endpoint(dependency.to),
-                minimum: Duration::seconds(dependency.minimum_seconds), maximum: dependency.maximum_seconds.map(Duration::seconds),
-                presence: presence(dependency.presence) });
+            dependencies.push(ActivityDependency {
+                predecessor,
+                successor,
+                from: endpoint(dependency.from),
+                to: endpoint(dependency.to),
+                minimum: Duration::seconds(dependency.minimum_seconds),
+                maximum: dependency.maximum_seconds.map(Duration::seconds),
+                presence: presence(dependency.presence),
+            });
         }
-        Ok(ActivitySchedulingProblem { horizon, activities, resources, dependencies, baselines: Vec::new(), executions: Vec::new(),
-            rows: Vec::new(), cost_unit: self.cost_unit.unit(), materials: Vec::new(), material_events: Vec::new() })
+        Ok(ActivitySchedulingProblem {
+            horizon,
+            activities,
+            resources,
+            dependencies,
+            baselines: Vec::new(),
+            executions: Vec::new(),
+            rows: Vec::new(),
+            cost_unit: self.cost_unit.unit(),
+            materials: Vec::new(),
+            material_events: Vec::new(),
+        })
     }
 }
 
 /// 映射到原领域端点枚举。 / Map into the original endpoint enum.
 fn endpoint(value: GanttActivityEndpoint) -> ActivityEndpoint {
-    match value { GanttActivityEndpoint::Start => ActivityEndpoint::Start, GanttActivityEndpoint::Finish => ActivityEndpoint::Finish }
+    match value {
+        GanttActivityEndpoint::Start => ActivityEndpoint::Start,
+        GanttActivityEndpoint::Finish => ActivityEndpoint::Finish,
+    }
 }
 
 /// 映射到原领域存在性枚举。 / Map into the original presence enum.
@@ -469,32 +600,70 @@ struct ProblemEnvelope {
 /// 编码源并计算领域分离指纹，不声称求解结果。 / Encode the source and compute a domain-separated fingerprint without claiming a solve result.
 pub fn encode_gantt_activity_problem(problem: GanttActivityProblem) -> Result<ModelArtifact> {
     problem.domain()?;
-    let model_json = serde_json::to_string(&ProblemEnvelope { schema_version: "1.0".into(), problem }).map_err(invalid)?;
-    if model_json.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "Gantt activity source exceeds 8 MiB")); }
-    let fingerprint = ospf_rust_core::solver::sha256_fingerprint("ospf.gantt.activity.problem.v1", model_json.as_bytes()).value;
-    Ok(ModelArtifact { model_json, fingerprint })
+    let model_json = serde_json::to_string(&ProblemEnvelope {
+        schema_version: "1.0".into(),
+        problem,
+    })
+    .map_err(invalid)?;
+    if model_json.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "Gantt activity source exceeds 8 MiB",
+        ));
+    }
+    let fingerprint = ospf_rust_core::solver::sha256_fingerprint(
+        "ospf.gantt.activity.problem.v1",
+        model_json.as_bytes(),
+    )
+    .value;
+    Ok(ModelArtifact {
+        model_json,
+        fingerprint,
+    })
 }
 
 /// 复验版本、canonical 文本、指纹与领域声明。 / Revalidate version, canonical text, fingerprint and domain declarations.
-pub fn decode_gantt_activity_problem(artifact: &ModelArtifact) -> Result<(GanttActivityProblem, ActivitySchedulingProblem<f64>)> {
-    if artifact.model_json.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "Gantt activity source exceeds 8 MiB")); }
+pub fn decode_gantt_activity_problem(
+    artifact: &ModelArtifact,
+) -> Result<(GanttActivityProblem, ActivitySchedulingProblem<f64>)> {
+    if artifact.model_json.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "Gantt activity source exceeds 8 MiB",
+        ));
+    }
     let envelope: ProblemEnvelope = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
-    if envelope.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported Gantt activity source schema")); }
+    if envelope.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported Gantt activity source schema",
+        ));
+    }
     let encoded = encode_gantt_activity_problem(envelope.problem.clone())?;
     if encoded.model_json != artifact.model_json || encoded.fingerprint != artifact.fingerprint {
-        return Err(BridgeError::new("FingerprintMismatch", "Gantt activity canonical source or fingerprint mismatch"));
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "Gantt activity canonical source or fingerprint mismatch",
+        ));
     }
     let problem = envelope.problem.domain()?;
     Ok((envelope.problem, problem))
 }
 
 /// 展开有限候选并返回摘要，不建模型也不求解。 / Expand finite candidates and return a summary without building a model or solving.
-pub fn prepare_gantt_activity_source(artifact: &ModelArtifact) -> Result<GanttActivitySourceSummary> {
+pub fn prepare_gantt_activity_source(
+    artifact: &ModelArtifact,
+) -> Result<GanttActivitySourceSummary> {
     let (source, problem) = decode_gantt_activity_problem(artifact)?;
     let horizon = problem.horizon;
     let preparation = ActivityPreparation::new(problem, &F64SolverValueAdapter, None)
         .map_err(|error| invalid(format!("invalid Gantt activity source: {error}")))?;
-    let mode_count = preparation.problem().activities.iter().map(|activity| activity.modes.len() as u32).sum();
+    let mode_count = preparation
+        .problem()
+        .activities
+        .iter()
+        .map(|activity| activity.modes.len() as u32)
+        .sum();
     let choices = preparation.choices().len();
     Ok(GanttActivitySourceSummary {
         source_fingerprint: artifact.fingerprint.clone(),
@@ -502,18 +671,29 @@ pub fn prepare_gantt_activity_source(artifact: &ModelArtifact) -> Result<GanttAc
         horizon_end: canonical(horizon.end),
         activity_count: u32::try_from(source.activities.len()).map_err(invalid)?,
         mode_count,
-        choice_count: u32::try_from(choices).map_err(|_| BridgeError::new("PayloadTooLarge", "Gantt activity source expands too many choices"))?,
+        choice_count: u32::try_from(choices).map_err(|_| {
+            BridgeError::new(
+                "PayloadTooLarge",
+                "Gantt activity source expands too many choices",
+            )
+        })?,
         resource_count: u32::try_from(preparation.problem().resources.len()).map_err(invalid)?,
-        dependency_count: u32::try_from(preparation.problem().dependencies.len()).map_err(invalid)?,
+        dependency_count: u32::try_from(preparation.problem().dependencies.len())
+            .map_err(invalid)?,
     })
 }
 
 /// 复验显式方案的完整候选、原域规则与库存轨迹，返回绝对时间分配；不调用求解器。
 /// Revalidate an explicit plan's complete choices, native rules and inventory trails, returning absolute-time placements without invoking a solver.
-pub fn replay_gantt_activity_plan(artifact: &ModelArtifact, plan: &GanttActivityPlan) -> Result<GanttActivityReplayReport> {
+pub fn replay_gantt_activity_plan(
+    artifact: &ModelArtifact,
+    plan: &GanttActivityPlan,
+) -> Result<GanttActivityReplayReport> {
     let (source, problem) = decode_gantt_activity_problem(artifact)?;
     if plan.selections.len() > MAX_ACTIVITIES {
-        return Err(invalid("Gantt activity plans must not exceed the declared activity count"));
+        return Err(invalid(
+            "Gantt activity plans must not exceed the declared activity count",
+        ));
     }
     let preparation = ActivityPreparation::new(problem, &F64SolverValueAdapter, None)
         .map_err(|error| invalid(format!("invalid Gantt activity source: {error}")))?;
@@ -521,83 +701,191 @@ pub fn replay_gantt_activity_plan(artifact: &ModelArtifact, plan: &GanttActivity
     let mut seen = BTreeSet::new();
     for selection in &plan.selections {
         let start = instant(&selection.start)?;
-        let key = ActivityChoiceKey { task: TaskId::from(selection.task.clone()), mode: selection.mode.clone(), start };
+        let key = ActivityChoiceKey {
+            task: TaskId::from(selection.task.clone()),
+            mode: selection.mode.clone(),
+            start,
+        };
         if !preparation.choices().contains_key(&key) {
-            return Err(invalid("Gantt plan selections must be complete declared candidates"));
+            return Err(invalid(
+                "Gantt plan selections must be complete declared candidates",
+            ));
         }
         if !seen.insert((key.task.clone(), key.mode.clone())) {
-            return Err(invalid("Gantt plans must not select the same task and mode twice"));
+            return Err(invalid(
+                "Gantt plans must not select the same task and mode twice",
+            ));
         }
         keys.push(key);
     }
-    let selected = keys.iter().map(|key| key.task.clone()).collect::<BTreeSet<_>>();
-    let cancelled = source.activities.iter().filter(|activity| activity.cancellation_cost.is_some()
-        && !selected.contains(&TaskId::from(activity.id.clone()))).map(|activity| activity.id.clone()).collect::<Vec<_>>();
-    let validation = preparation.validate(&keys).map_err(|error| invalid(format!("invalid Gantt activity plan: {error}")))?;
-    if !validation.feasible() {
-        return Err(invalid(format!("Gantt activity plan violates native rules: {:?}", validation.violations)));
-    }
-    let schedule = preparation.schedule(&keys, &cancelled.iter().map(|id| TaskId::from(id.clone())).collect())
+    let selected = keys
+        .iter()
+        .map(|key| key.task.clone())
+        .collect::<BTreeSet<_>>();
+    let cancelled = source
+        .activities
+        .iter()
+        .filter(|activity| {
+            activity.cancellation_cost.is_some()
+                && !selected.contains(&TaskId::from(activity.id.clone()))
+        })
+        .map(|activity| activity.id.clone())
+        .collect::<Vec<_>>();
+    let validation = preparation
+        .validate(&keys)
         .map_err(|error| invalid(format!("invalid Gantt activity plan: {error}")))?;
-    Ok(GanttActivityReplayReport { source_fingerprint: artifact.fingerprint.clone(), schedule: gantt_activity_schedule(&source, &schedule)? })
+    if !validation.feasible() {
+        return Err(invalid(format!(
+            "Gantt activity plan violates native rules: {:?}",
+            validation.violations
+        )));
+    }
+    let schedule = preparation
+        .schedule(
+            &keys,
+            &cancelled
+                .iter()
+                .map(|id| TaskId::from(id.clone()))
+                .collect(),
+        )
+        .map_err(|error| invalid(format!("invalid Gantt activity plan: {error}")))?;
+    Ok(GanttActivityReplayReport {
+        source_fingerprint: artifact.fingerprint.clone(),
+        schedule: gantt_activity_schedule(&source, &schedule)?,
+    })
 }
 
 /// 把原领域分配转成协议快照，单位取自源声明，不重新求解。 / Convert native placements into a protocol snapshot using source-declared units, without re-solving.
-pub fn gantt_activity_schedule(source: &GanttActivityProblem, schedule: &ActivitySchedule<f64>) -> Result<GanttActivitySchedule> {
-    let units = source.resources.iter().map(|resource| (resource.id.as_str(), resource.capacity.unit)).collect::<std::collections::BTreeMap<_, _>>();
+pub fn gantt_activity_schedule(
+    source: &GanttActivityProblem,
+    schedule: &ActivitySchedule<f64>,
+) -> Result<GanttActivitySchedule> {
+    let units = source
+        .resources
+        .iter()
+        .map(|resource| (resource.id.as_str(), resource.capacity.unit))
+        .collect::<std::collections::BTreeMap<_, _>>();
     let mut placements = Vec::with_capacity(schedule.placements.len());
     for placement in &schedule.placements {
         let mut reservations = Vec::with_capacity(placement.reservations.len());
         for reservation in &placement.reservations {
             let id = reservation.resource.as_str();
-            let unit = *units.get(id).ok_or_else(|| invalid("Gantt placements must only reference declared resources"))?;
-            reservations.push(GanttActivityReservation { resource: id.to_owned(), start: canonical(reservation.time.start),
-                end: canonical(reservation.time.end), quantity: PhysicalQuantity { value: reservation.quantity.value, unit } });
+            let unit = *units.get(id).ok_or_else(|| {
+                invalid("Gantt placements must only reference declared resources")
+            })?;
+            reservations.push(GanttActivityReservation {
+                resource: id.to_owned(),
+                start: canonical(reservation.time.start),
+                end: canonical(reservation.time.end),
+                quantity: PhysicalQuantity {
+                    value: reservation.quantity.value,
+                    unit,
+                },
+            });
         }
-        placements.push(GanttActivityPlacement { task: placement.key.task.as_str().to_owned(), mode: placement.key.mode.clone(),
-            start: canonical(placement.key.start), end: canonical(placement.time.end), reservations });
+        placements.push(GanttActivityPlacement {
+            task: placement.key.task.as_str().to_owned(),
+            mode: placement.key.mode.clone(),
+            start: canonical(placement.key.start),
+            end: canonical(placement.time.end),
+            reservations,
+        });
     }
-    let cost = PhysicalQuantity { value: schedule.cost.value, unit: source.cost_unit };
-    if !cost.value.is_finite() { return Err(invalid("Gantt activity schedules must have finite cost")); }
-    Ok(GanttActivitySchedule { placements,
-        cancelled: schedule.cancelled.iter().map(|task| task.as_str().to_owned()).collect(),
-        cost, candidate_count: u32::try_from(schedule.candidate_scope.len())
-            .map_err(|_| BridgeError::new("PayloadTooLarge", "Gantt activity source expands too many choices"))? })
+    let cost = PhysicalQuantity {
+        value: schedule.cost.value,
+        unit: source.cost_unit,
+    };
+    if !cost.value.is_finite() {
+        return Err(invalid("Gantt activity schedules must have finite cost"));
+    }
+    Ok(GanttActivitySchedule {
+        placements,
+        cancelled: schedule
+            .cancelled
+            .iter()
+            .map(|task| task.as_str().to_owned())
+            .collect(),
+        cost,
+        candidate_count: u32::try_from(schedule.candidate_scope.len()).map_err(|_| {
+            BridgeError::new(
+                "PayloadTooLarge",
+                "Gantt activity source expands too many choices",
+            )
+        })?,
+    })
 }
 
 /// 编码原生执行报告；报告本身不是最优性或来源证明。 / Encode a native execution report, which is neither an optimality nor a provenance proof.
-pub fn encode_gantt_activity_execution_report(report: &GanttActivityExecutionReport) -> Result<String> {
+pub fn encode_gantt_activity_execution_report(
+    report: &GanttActivityExecutionReport,
+) -> Result<String> {
     let text = serde_json::to_string(report).map_err(invalid)?;
-    if text.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "Gantt activity execution report exceeds 8 MiB")); }
+    if text.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "Gantt activity execution report exceeds 8 MiB",
+        ));
+    }
     Ok(text)
 }
 
 /// 解码执行报告并复验源绑定、字段范围与状态文本。 / Decode an execution report, revalidating source binding, field ranges and status text.
-pub fn decode_gantt_activity_execution_report(text: &str, artifact: &ModelArtifact) -> Result<GanttActivityExecutionReport> {
-    if text.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "Gantt activity execution report exceeds 8 MiB")); }
+pub fn decode_gantt_activity_execution_report(
+    text: &str,
+    artifact: &ModelArtifact,
+) -> Result<GanttActivityExecutionReport> {
+    if text.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "Gantt activity execution report exceeds 8 MiB",
+        ));
+    }
     let report: GanttActivityExecutionReport = serde_json::from_str(text).map_err(invalid)?;
     if report.source_fingerprint != artifact.fingerprint {
-        return Err(BridgeError::new("FingerprintMismatch", "Gantt activity execution report belongs to a different source"));
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "Gantt activity execution report belongs to a different source",
+        ));
     }
     if report.problem_status.trim().is_empty() || report.termination_reason.trim().is_empty() {
-        return Err(invalid("Gantt activity execution report must declare its problem status and termination reason"));
+        return Err(invalid(
+            "Gantt activity execution report must declare its problem status and termination reason",
+        ));
     }
-    if report.objective_value.is_some_and(|value| !value.is_finite()) {
+    if report
+        .objective_value
+        .is_some_and(|value| !value.is_finite())
+    {
         return Err(invalid("Gantt activity execution objective must be finite"));
     }
-    if report.schedule.is_some() && (report.failure.is_some() || report.problem_status.eq_ignore_ascii_case("infeasible")) {
-        return Err(invalid("Gantt activity execution report cannot carry placements alongside a failure or infeasibility"));
+    if report.schedule.is_some()
+        && (report.failure.is_some() || report.problem_status.eq_ignore_ascii_case("infeasible"))
+    {
+        return Err(invalid(
+            "Gantt activity execution report cannot carry placements alongside a failure or infeasibility",
+        ));
     }
     if let Some(schedule) = &report.schedule {
-        if !schedule.cost.value.is_finite() || schedule.placements.len() > MAX_ACTIVITIES
-            || schedule.cancelled.len() > MAX_ACTIVITIES || schedule.candidate_count as usize > MAX_TOTAL_STARTS {
-            return Err(invalid("Gantt activity execution schedule exceeds the declared source limits"));
+        if !schedule.cost.value.is_finite()
+            || schedule.placements.len() > MAX_ACTIVITIES
+            || schedule.cancelled.len() > MAX_ACTIVITIES
+            || schedule.candidate_count as usize > MAX_TOTAL_STARTS
+        {
+            return Err(invalid(
+                "Gantt activity execution schedule exceeds the declared source limits",
+            ));
         }
         for placement in &schedule.placements {
-            instant(&placement.start)?; instant(&placement.end)?;
-            if placement.reservations.len() > MAX_RESOURCE_USES { return Err(invalid("Gantt activity placement declares too many resource phases")); }
+            instant(&placement.start)?;
+            instant(&placement.end)?;
+            if placement.reservations.len() > MAX_RESOURCE_USES {
+                return Err(invalid(
+                    "Gantt activity placement declares too many resource phases",
+                ));
+            }
             for reservation in &placement.reservations {
-                instant(&reservation.start)?; instant(&reservation.end)?;
+                instant(&reservation.start)?;
+                instant(&reservation.end)?;
                 reservation.quantity.quantity()?;
             }
         }
@@ -631,102 +919,229 @@ mod tests {
         assert_eq!(domain.activities.len(), 1);
         assert_eq!(domain.activities[0].modes[0].starts.len(), 2);
         let summary = prepare_gantt_activity_source(&artifact).unwrap();
-        assert_eq!((summary.activity_count, summary.mode_count, summary.choice_count), (1, 1, 2));
+        assert_eq!(
+            (
+                summary.activity_count,
+                summary.mode_count,
+                summary.choice_count
+            ),
+            (1, 1, 2)
+        );
         assert_eq!((summary.resource_count, summary.dependency_count), (1, 0));
         assert_eq!(summary.source_fingerprint, artifact.fingerprint);
         assert_eq!(summary.horizon_start, "2026-01-01T00:00:00Z");
         let mut foreign = artifact.clone();
         foreign.fingerprint = "foreign".into();
-        assert_eq!(decode_gantt_activity_problem(&foreign).unwrap_err().code, "FingerprintMismatch");
+        assert_eq!(
+            decode_gantt_activity_problem(&foreign).unwrap_err().code,
+            "FingerprintMismatch"
+        );
     }
 
     #[test]
     fn source_rejects_undeclared_references_unsorted_starts_and_duplicate_dependencies() {
         let mut unknown_resource = problem();
         unknown_resource.activities[0].modes[0].resources[0].resource = "ghost".into();
-        assert_eq!(encode_gantt_activity_problem(unknown_resource).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(unknown_resource)
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
         let mut unsorted = problem();
         unsorted.activities[0].modes[0].starts.reverse();
-        assert_eq!(encode_gantt_activity_problem(unsorted).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(unsorted).unwrap_err().code,
+            "InvalidInput"
+        );
         let mut outside = problem();
         outside.activities[0].modes[0].starts = vec!["2026-01-05T00:00:00Z".into()];
-        assert_eq!(encode_gantt_activity_problem(outside).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(outside).unwrap_err().code,
+            "InvalidInput"
+        );
         let mut negative = problem();
         negative.activities[0].modes[0].resources[0].quantity.value = -1.0;
-        assert_eq!(encode_gantt_activity_problem(negative).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(negative).unwrap_err().code,
+            "InvalidInput"
+        );
         let mut phase = problem();
         phase.activities[0].modes[0].resources[0].until_seconds = Some(7200);
-        assert_eq!(encode_gantt_activity_problem(phase).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(phase).unwrap_err().code,
+            "InvalidInput"
+        );
         let mut duplicate = problem();
         duplicate.activities[0].modes[0].duration_seconds = u32::MAX as i64;
-        assert_eq!(encode_gantt_activity_problem(duplicate).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(duplicate).unwrap_err().code,
+            "InvalidInput"
+        );
     }
 
     /// 两台同能力机器争用同一时段，用于验证原域容量规则。 / Two equally capable machines contending for the same interval, used to exercise native capacity rules.
     fn two_jobs() -> GanttActivityProblem {
         let mut source = problem();
         source.activities[0].modes[0].resources[0].quantity.value = 1.0;
-        source.activities.push(GanttActivity { id: "job-2".into(), modes: source.activities[0].modes.clone(), cancellation_cost: None });
+        source.activities.push(GanttActivity {
+            id: "job-2".into(),
+            modes: source.activities[0].modes.clone(),
+            cancellation_cost: None,
+        });
         source
     }
 
     fn selection(task: &str, start: &str) -> GanttActivitySelection {
-        GanttActivitySelection { task: task.into(), mode: "run".into(), start: start.into() }
+        GanttActivitySelection {
+            task: task.into(),
+            mode: "run".into(),
+            start: start.into(),
+        }
     }
 
     #[test]
     fn plan_replay_revalidates_native_rules_and_returns_absolute_placements() {
         let artifact = encode_gantt_activity_problem(two_jobs()).unwrap();
-        let report = replay_gantt_activity_plan(&artifact, &GanttActivityPlan { selections: vec![
-            selection("job", "2026-01-01T01:00:00Z"), selection("job-2", "2026-01-01T02:00:00Z")] }).unwrap();
+        let report = replay_gantt_activity_plan(
+            &artifact,
+            &GanttActivityPlan {
+                selections: vec![
+                    selection("job", "2026-01-01T01:00:00Z"),
+                    selection("job-2", "2026-01-01T02:00:00Z"),
+                ],
+            },
+        )
+        .unwrap();
         assert_eq!(report.source_fingerprint, artifact.fingerprint);
         assert_eq!(report.schedule.placements.len(), 2);
         assert_eq!(report.schedule.cancelled.len(), 0);
         assert_eq!(report.schedule.candidate_count, 4);
-        assert_eq!(report.schedule.cost, PhysicalQuantity { value: 4.0, unit: QuantityUnit::Kilogram });
+        assert_eq!(
+            report.schedule.cost,
+            PhysicalQuantity {
+                value: 4.0,
+                unit: QuantityUnit::Kilogram
+            }
+        );
         let first = &report.schedule.placements[0];
         assert_eq!((first.task.as_str(), first.mode.as_str()), ("job", "run"));
-        assert_eq!(first.start, "2026-01-01T01:00:00Z"); assert_eq!(first.end, "2026-01-01T02:00:00Z");
+        assert_eq!(first.start, "2026-01-01T01:00:00Z");
+        assert_eq!(first.end, "2026-01-01T02:00:00Z");
         assert_eq!(first.reservations.len(), 1);
         assert_eq!(first.reservations[0].resource, "machine");
-        assert_eq!(first.reservations[0].quantity, PhysicalQuantity { value: 1.0, unit: QuantityUnit::Kilogram });
+        assert_eq!(
+            first.reservations[0].quantity,
+            PhysicalQuantity {
+                value: 1.0,
+                unit: QuantityUnit::Kilogram
+            }
+        );
         // 重叠时段争用同一容量只能作为原域违反被拒绝。 / Overlapping demand on the same capacity may only be rejected as a native rule violation.
-        let overlapping = GanttActivityPlan { selections: vec![selection("job", "2026-01-01T01:00:00Z"), selection("job-2", "2026-01-01T01:30:00Z")] };
-        assert_eq!(replay_gantt_activity_plan(&artifact, &overlapping).unwrap_err().code, "InvalidInput");
+        let overlapping = GanttActivityPlan {
+            selections: vec![
+                selection("job", "2026-01-01T01:00:00Z"),
+                selection("job-2", "2026-01-01T01:30:00Z"),
+            ],
+        };
+        assert_eq!(
+            replay_gantt_activity_plan(&artifact, &overlapping)
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
         // 必做活动缺项与未声明候选都不是可接受方案。 / Omitting a mandatory activity and selecting an undeclared candidate are both rejected.
-        let missing = GanttActivityPlan { selections: vec![selection("job", "2026-01-01T01:00:00Z")] };
-        assert_eq!(replay_gantt_activity_plan(&artifact, &missing).unwrap_err().code, "InvalidInput");
-        let undeclared = GanttActivityPlan { selections: vec![selection("job-2", "2026-01-01T03:00:00Z")] };
-        assert_eq!(replay_gantt_activity_plan(&artifact, &undeclared).unwrap_err().code, "InvalidInput");
-        let duplicated = GanttActivityPlan { selections: vec![selection("job", "2026-01-01T01:00:00Z"), selection("job", "2026-01-01T02:00:00Z")] };
-        assert_eq!(replay_gantt_activity_plan(&artifact, &duplicated).unwrap_err().code, "InvalidInput");
+        let missing = GanttActivityPlan {
+            selections: vec![selection("job", "2026-01-01T01:00:00Z")],
+        };
+        assert_eq!(
+            replay_gantt_activity_plan(&artifact, &missing)
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
+        let undeclared = GanttActivityPlan {
+            selections: vec![selection("job-2", "2026-01-01T03:00:00Z")],
+        };
+        assert_eq!(
+            replay_gantt_activity_plan(&artifact, &undeclared)
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
+        let duplicated = GanttActivityPlan {
+            selections: vec![
+                selection("job", "2026-01-01T01:00:00Z"),
+                selection("job", "2026-01-01T02:00:00Z"),
+            ],
+        };
+        assert_eq!(
+            replay_gantt_activity_plan(&artifact, &duplicated)
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 
     #[test]
     fn plan_replay_reports_explicit_cancellations_without_charging_them() {
         let mut source = problem();
-        source.activities[0].cancellation_cost = Some(PhysicalQuantity { value: 1.0, unit: QuantityUnit::Kilogram });
+        source.activities[0].cancellation_cost = Some(PhysicalQuantity {
+            value: 1.0,
+            unit: QuantityUnit::Kilogram,
+        });
         let artifact = encode_gantt_activity_problem(source).unwrap();
-        let report = replay_gantt_activity_plan(&artifact, &GanttActivityPlan { selections: Vec::new() }).unwrap();
+        let report = replay_gantt_activity_plan(
+            &artifact,
+            &GanttActivityPlan {
+                selections: Vec::new(),
+            },
+        )
+        .unwrap();
         assert_eq!(report.schedule.cancelled, vec!["job".to_string()]);
         assert!(report.schedule.placements.is_empty());
-        assert_eq!(report.schedule.cost, PhysicalQuantity { value: 1.0, unit: QuantityUnit::Kilogram });
+        assert_eq!(
+            report.schedule.cost,
+            PhysicalQuantity {
+                value: 1.0,
+                unit: QuantityUnit::Kilogram
+            }
+        );
     }
 
     #[test]
     fn source_reports_duplicate_dependency_endpoints_and_blank_identities() {
         let mut duplicated = problem();
-        duplicated.activities.push(GanttActivity { id: "next".into(), modes: duplicated.activities[0].modes.clone(), cancellation_cost: None });
-        let dependency = GanttActivityDependency { predecessor: "job".into(), successor: "next".into(),
-            from: GanttActivityEndpoint::Finish, to: GanttActivityEndpoint::Start, minimum_seconds: 0, maximum_seconds: None,
-            presence: GanttActivityPresence::RequireBoth };
+        duplicated.activities.push(GanttActivity {
+            id: "next".into(),
+            modes: duplicated.activities[0].modes.clone(),
+            cancellation_cost: None,
+        });
+        let dependency = GanttActivityDependency {
+            predecessor: "job".into(),
+            successor: "next".into(),
+            from: GanttActivityEndpoint::Finish,
+            to: GanttActivityEndpoint::Start,
+            minimum_seconds: 0,
+            maximum_seconds: None,
+            presence: GanttActivityPresence::RequireBoth,
+        };
         duplicated.dependencies = vec![dependency.clone(), dependency];
-        assert_eq!(encode_gantt_activity_problem(duplicated).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(duplicated).unwrap_err().code,
+            "InvalidInput"
+        );
         let mut blank = problem();
         blank.activities[0].id = "  ".into();
-        assert_eq!(encode_gantt_activity_problem(blank).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(blank).unwrap_err().code,
+            "InvalidInput"
+        );
         let mut no_starts = problem();
         no_starts.activities[0].modes[0].starts.clear();
-        assert_eq!(encode_gantt_activity_problem(no_starts).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            encode_gantt_activity_problem(no_starts).unwrap_err().code,
+            "InvalidInput"
+        );
     }
 }

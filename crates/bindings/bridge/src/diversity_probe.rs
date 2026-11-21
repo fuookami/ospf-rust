@@ -35,10 +35,10 @@
 //! degenerate population to zero**, where `unwrap_or(0.0)` makes a computation failure indistinguishable from a real zero.
 
 use ospf_rust_core::model::callback::Solution;
+use ospf_rust_core::variable::VariableId;
 use ospf_rust_core_plugin_heuristic::heuristic::operator::diversity::{
     DiversityMetric, FractalDimensionDiversity, MeanPairwiseDistance,
 };
-use ospf_rust_core::variable::VariableId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -84,69 +84,102 @@ pub struct DiversityReport {
 }
 
 /// 按请求铺出 `order` 与解集。 / Lay out `order` and the solution set from the request.
-fn layout(solutions: &[Vec<Option<f64>>], order_len: usize) -> (Vec<VariableId>, Vec<Solution<f64>>) {
+fn layout(
+    solutions: &[Vec<Option<f64>>],
+    order_len: usize,
+) -> (Vec<VariableId>, Vec<Solution<f64>>) {
     let order: Vec<VariableId> = (0..order_len)
-        .map(|index| VariableId::new(1, index)).collect();
-    let built = solutions.iter().map(|values| {
-        let mut solution = Solution::new();
-        for (index, value) in values.iter().enumerate() {
-            if let (Some(value), Some(id)) = (value, order.get(index)) {
-                solution.insert(*id, *value);
+        .map(|index| VariableId::new(1, index))
+        .collect();
+    let built = solutions
+        .iter()
+        .map(|values| {
+            let mut solution = Solution::new();
+            for (index, value) in values.iter().enumerate() {
+                if let (Some(value), Some(id)) = (value, order.get(index)) {
+                    solution.insert(*id, *value);
+                }
             }
-        }
-        solution
-    }).collect();
+            solution
+        })
+        .collect();
     (order, built)
 }
 
 /// 走一遍多样性探针。非法输入是**错误**。 / Walk the diversity probe.
 pub fn verify_diversity(request: &DiversityRequest) -> Result<DiversityReport> {
     if request.solutions.len() > 8 {
-        return Err(BridgeError::new("InvalidInput",
-            "diversity probe failed validation: at most eight solutions are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "diversity probe failed validation: at most eight solutions are accepted",
+        ));
     }
     if request.solutions.iter().any(|values| values.len() > 8) {
-        return Err(BridgeError::new("InvalidInput",
-            "diversity probe failed validation: at most eight entries per solution"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "diversity probe failed validation: at most eight entries per solution",
+        ));
     }
-    let candidates: Vec<f64> = request.solutions.iter().flatten().flatten().copied().collect();
+    let candidates: Vec<f64> = request
+        .solutions
+        .iter()
+        .flatten()
+        .flatten()
+        .copied()
+        .collect();
     if candidates.iter().any(|value| !value.is_finite()) {
-        return Err(BridgeError::new("InvalidInput", "diversity probe failed validation: \
-            non-finite values cannot cross the boundary"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "diversity probe failed validation: \
+            non-finite values cannot cross the boundary",
+        ));
     }
-    let order_len = usize::try_from(request.order_len.unwrap_or_else(|| {
-        request.solutions.iter().map(Vec::len).max().unwrap_or(0) as u32
-    })).map_err(|_| BridgeError::new("InvalidInput",
-        "diversity probe failed validation: the order length overflowed"))?;
+    let order_len = usize::try_from(
+        request
+            .order_len
+            .unwrap_or_else(|| request.solutions.iter().map(Vec::len).max().unwrap_or(0) as u32),
+    )
+    .map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "diversity probe failed validation: the order length overflowed",
+        )
+    })?;
     if order_len > 8 {
-        return Err(BridgeError::new("InvalidInput",
-            "diversity probe failed validation: the order holds at most eight ids"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "diversity probe failed validation: the order holds at most eight ids",
+        ));
     }
     let findings = canonical_findings();
     let (order, built) = layout(&request.solutions, order_len);
     let raw_mean = MeanPairwiseDistance.measure(&built, &order);
     let fractal = FractalDimensionDiversity.measure(&built, &order);
     Ok(DiversityReport {
-        mean: if raw_mean.is_nan() { None } else { Some(raw_mean) },
+        mean: if raw_mean.is_nan() {
+            None
+        } else {
+            Some(raw_mean)
+        },
         mean_nan: raw_mean.is_nan(),
         fractal,
         first_entry_count: u32::try_from(built.first().map(Solution::len).unwrap_or(0))
             .unwrap_or(u32::MAX),
         order_len: u32::try_from(order.len()).unwrap_or(u32::MAX),
-        the_mean_returns_zero_below_two_solutions:
-            findings.the_mean_returns_zero_below_two_solutions,
-        the_mean_takes_its_dimension_from_the_first_solution:
-            findings.the_mean_takes_its_dimension_from_the_first_solution,
+        the_mean_returns_zero_below_two_solutions: findings
+            .the_mean_returns_zero_below_two_solutions,
+        the_mean_takes_its_dimension_from_the_first_solution: findings
+            .the_mean_takes_its_dimension_from_the_first_solution,
         a_missing_value_poisons_the_mean: findings.a_missing_value_poisons_the_mean,
         the_mean_of_identical_solutions_is_zero: findings.the_mean_of_identical_solutions_is_zero,
-        the_mean_averages_distances_not_their_squares:
-            findings.the_mean_averages_distances_not_their_squares,
-        the_fractal_metric_reads_a_missing_value_as_zero:
-            findings.the_fractal_metric_reads_a_missing_value_as_zero,
-        the_fractal_metric_sees_every_order_position:
-            findings.the_fractal_metric_sees_every_order_position,
-        both_metrics_collapse_a_degenerate_population_to_zero:
-            findings.both_metrics_collapse_a_degenerate_population_to_zero,
+        the_mean_averages_distances_not_their_squares: findings
+            .the_mean_averages_distances_not_their_squares,
+        the_fractal_metric_reads_a_missing_value_as_zero: findings
+            .the_fractal_metric_reads_a_missing_value_as_zero,
+        the_fractal_metric_sees_every_order_position: findings
+            .the_fractal_metric_sees_every_order_position,
+        both_metrics_collapse_a_degenerate_population_to_zero: findings
+            .both_metrics_collapse_a_degenerate_population_to_zero,
     })
 }
 
@@ -168,8 +201,10 @@ struct Findings {
 /// 一次探针：给解集与 `order` 长度，读回两个度量。 / One probe: solutions plus an order length, read both metrics.
 fn probe(solutions: &[Vec<Option<f64>>], order_len: usize) -> (f64, f64) {
     let (order, built) = layout(solutions, order_len);
-    (MeanPairwiseDistance.measure(&built, &order),
-        FractalDimensionDiversity.measure(&built, &order))
+    (
+        MeanPairwiseDistance.measure(&built, &order),
+        FractalDimensionDiversity.measure(&built, &order),
+    )
 }
 
 /// 值数组（全有值）。 / A value array with every key present.
@@ -183,7 +218,7 @@ fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         // 1) 不到两个解就返回 0。 / Fewer than two solutions returns zero.
         let the_mean_returns_zero_below_two_solutions = {
-            // 0 个解、1 个解都是 0；两个解才有正值。 
+            // 0 个解、1 个解都是 0；两个解才有正值。
             // Zero and one solution both give zero while two solutions give a positive value.
             probe(&[], 1).0 == 0.0
                 && probe(&[values(&[4.0])], 1).0 == 0.0
@@ -191,18 +226,22 @@ fn canonical_findings() -> &'static Findings {
         };
         // 2) 均值度量的维度取的是第一个解的条目数。 / The mean's dimension is the first solution's entry count.
         let the_mean_takes_its_dimension_from_the_first_solution = {
-            // **同一份几何**，只是键装在不同的解上：第一个解只装 1 个键 → 循环只走 `k = 0`，第二维上的 100 看不见。 
+            // **同一份几何**，只是键装在不同的解上：第一个解只装 1 个键 → 循环只走 `k = 0`，第二维上的 100 看不见。
             // The **same geometry** with the keys placed differently: the first solution holds one key, so the loop runs
             // `k = 0` only and the gap of 100 in the second coordinate stays invisible.
-            let shallow = probe(&[vec![Some(0.0), None, None], values(&[0.0, 100.0, 0.0])], 3).0;
-            // 把键放到第一个解上 → 三个维度都参与，结果变成 100。 
+            let shallow = probe(
+                &[vec![Some(0.0), None, None], values(&[0.0, 100.0, 0.0])],
+                3,
+            )
+            .0;
+            // 把键放到第一个解上 → 三个维度都参与，结果变成 100。
             // Moving the keys onto the first solution makes all three coordinates count, so the reading becomes 100.
             let deep = probe(&[values(&[0.0, 0.0, 0.0]), values(&[0.0, 100.0, 0.0])], 3).0;
             shallow == 0.0 && deep == 100.0
         };
         // 3) 一个缺值就把均值度量的结果变成 NaN。 / One missing value turns the mean into NaN.
         let a_missing_value_poisons_the_mean = {
-            // 第一个解两个键、第二个解只有一个键 → `k = 1` 处缺值 → `NaN`。 
+            // 第一个解两个键、第二个解只有一个键 → `k = 1` 处缺值 → `NaN`。
             // The first solution has two keys and the second only one, so the second coordinate is missing and yields NaN.
             let (mean, _) = probe(&[values(&[1.0, 2.0]), vec![Some(1.0), None]], 2);
             mean.is_nan()
@@ -211,18 +250,26 @@ fn canonical_findings() -> &'static Findings {
         };
         // 4) 完全相同的解读成 0。 / Identical solutions read as zero.
         let the_mean_of_identical_solutions_is_zero = {
-            probe(&[values(&[3.0, 1.0]), values(&[3.0, 1.0]), values(&[3.0, 1.0])], 2).0 == 0.0
+            probe(
+                &[
+                    values(&[3.0, 1.0]),
+                    values(&[3.0, 1.0]),
+                    values(&[3.0, 1.0]),
+                ],
+                2,
+            )
+            .0 == 0.0
         };
         // 5) 均值是"距离的均值"不是"平方距离的均值"。 / The mean averages distances rather than their squares.
         let the_mean_averages_distances_not_their_squares = {
-            // 一条直线上的 `0 / 3 / 4`：三对距离是 4、1、3 → 均值 `8/3`；平方均值会是 `26/3`。 
+            // 一条直线上的 `0 / 3 / 4`：三对距离是 4、1、3 → 均值 `8/3`；平方均值会是 `26/3`。
             // On a line, `0 / 3 / 4` gives the distances 4, 1 and 3, so the mean is `8/3` where the squared mean is `26/3`.
             let mean = probe(&[values(&[0.0]), values(&[3.0]), values(&[4.0])], 1).0;
             (mean - 8.0 / 3.0).abs() < 1e-12 && (mean - 26.0 / 3.0).abs() > 1.0
         };
         // 6) 分形度量把缺值当成 0。 / The fractal metric treats a missing value as zero.
         let the_fractal_metric_reads_a_missing_value_as_zero = {
-            // 第一个解两个键、第二个只一个键：均值是 NaN，而分形度量**照样给出有限值**。 
+            // 第一个解两个键、第二个只一个键：均值是 NaN，而分形度量**照样给出有限值**。
             // The first solution has two keys and the second one, so the mean is NaN while the fractal metric still returns a
             // finite value.
             let (mean, fractal) = probe(&[values(&[1.0, 2.0]), vec![Some(1.0), None]], 2);
@@ -234,16 +281,17 @@ fn canonical_findings() -> &'static Findings {
         // 7) 分形度量看的是 `order` 的每一个位置。 / The fractal metric sees every order position.
         let the_fractal_metric_sees_every_order_position = {
             // 第一个解只装了 1 个键（均值度量的维度是 1），而 `order` 有 3 个 → 分形度量看全三个坐标，
-            // 于是它的读数与"把缺的键显式补 0"完全一致。 
+            // 于是它的读数与"把缺的键显式补 0"完全一致。
             // The first solution holds one key (the mean's dimension is one) against an order of three, so the fractal metric
             // sees all three coordinates and matches the population where the missing keys are explicitly zero.
             let short = [vec![Some(0.0), None, None], values(&[0.0, 100.0, 0.0])];
             let padded = [values(&[0.0, 0.0, 0.0]), values(&[0.0, 100.0, 0.0])];
             let (short_mean, short_fractal) = probe(&short, 3);
             let (padded_mean, padded_fractal) = probe(&padded, 3);
-            // 同一个种群：均值一个是 0、一个是 100，分形读数却一样。 
+            // 同一个种群：均值一个是 0、一个是 100，分形读数却一样。
             // For one and the same population the means are 0 and 100 while the fractal readings agree.
-            short_mean == 0.0 && padded_mean == 100.0
+            short_mean == 0.0
+                && padded_mean == 100.0
                 && (short_fractal - padded_fractal).abs() < 1e-12
                 && short_fractal.is_finite()
         };
@@ -251,7 +299,7 @@ fn canonical_findings() -> &'static Findings {
         let both_metrics_collapse_a_degenerate_population_to_zero = {
             // 单点：两个都是 0。 / A single solution: both give zero.
             let single = probe(&[values(&[7.0, 3.0])], 2);
-            // 全同点：均值 0，分形也被压到 0（算不出来就 `unwrap_or(0.0)`）。 
+            // 全同点：均值 0，分形也被压到 0（算不出来就 `unwrap_or(0.0)`）。
             // Identical solutions: the mean is zero and the fractal is clamped to zero through `unwrap_or(0.0)`.
             let identical = probe(&[values(&[1.0, 1.0]), values(&[1.0, 1.0])], 2);
             single.0 == 0.0 && single.1 == 0.0 && identical.0 == 0.0 && identical.1 == 0.0
@@ -274,8 +322,10 @@ mod tests {
     use super::*;
 
     fn request() -> DiversityRequest {
-        DiversityRequest { solutions: vec![values(&[0.0]), values(&[3.0]), values(&[4.0])],
-            order_len: Some(1) }
+        DiversityRequest {
+            solutions: vec![values(&[0.0]), values(&[3.0]), values(&[4.0])],
+            order_len: Some(1),
+        }
     }
 
     #[test]
@@ -300,8 +350,11 @@ mod tests {
     #[test]
     fn fewer_than_two_solutions_reads_zero() {
         for solutions in [Vec::new(), vec![values(&[4.0])]] {
-            let report = verify_diversity(&DiversityRequest { solutions,
-                order_len: Some(1) }).unwrap();
+            let report = verify_diversity(&DiversityRequest {
+                solutions,
+                order_len: Some(1),
+            })
+            .unwrap();
             assert_eq!(report.mean, Some(0.0));
             assert_eq!(report.fractal, 0.0);
         }
@@ -309,9 +362,12 @@ mod tests {
 
     #[test]
     fn a_missing_key_turns_the_mean_into_nan_but_not_the_fractal() {
-        let report = verify_diversity(&DiversityRequest { solutions: vec![values(&[1.0, 2.0]),
-            vec![Some(1.0), None]], order_len: Some(2) }).unwrap();
-        // 均值：`NaN`（键缺失），分形：有限值（补 0）。 
+        let report = verify_diversity(&DiversityRequest {
+            solutions: vec![values(&[1.0, 2.0]), vec![Some(1.0), None]],
+            order_len: Some(2),
+        })
+        .unwrap();
+        // 均值：`NaN`（键缺失），分形：有限值（补 0）。
         // The mean is NaN for the missing key while the fractal stays finite through zero padding.
         assert!(report.mean_nan);
         assert_eq!(report.mean, None);
@@ -321,14 +377,19 @@ mod tests {
 
     #[test]
     fn the_mean_dimension_follows_the_first_solution() {
-        // 同一份几何，键装在第一个解上 → 100；装在第二个解上 → 0。 
+        // 同一份几何，键装在第一个解上 → 100；装在第二个解上 → 0。
         // One geometry: keys on the first solution read 100, keys on the second read 0.
-        let deep = verify_diversity(&DiversityRequest { solutions: vec![values(&[0.0, 0.0, 0.0]),
-            values(&[0.0, 100.0, 0.0])], order_len: Some(3) }).unwrap();
+        let deep = verify_diversity(&DiversityRequest {
+            solutions: vec![values(&[0.0, 0.0, 0.0]), values(&[0.0, 100.0, 0.0])],
+            order_len: Some(3),
+        })
+        .unwrap();
         assert_eq!(deep.mean, Some(100.0));
-        let shallow = verify_diversity(&DiversityRequest { solutions: vec![
-            vec![Some(0.0), None, None], values(&[0.0, 100.0, 0.0])], order_len: Some(3) })
-            .unwrap();
+        let shallow = verify_diversity(&DiversityRequest {
+            solutions: vec![vec![Some(0.0), None, None], values(&[0.0, 100.0, 0.0])],
+            order_len: Some(3),
+        })
+        .unwrap();
         assert_eq!(shallow.mean, Some(0.0));
         assert_eq!(shallow.first_entry_count, 1);
         assert_eq!(shallow.order_len, 3);
@@ -336,22 +397,57 @@ mod tests {
 
     #[test]
     fn identical_solutions_read_zero_on_both() {
-        let report = verify_diversity(&DiversityRequest { solutions: vec![values(&[3.0, 1.0]),
-            values(&[3.0, 1.0]), values(&[3.0, 1.0])], order_len: Some(2) }).unwrap();
+        let report = verify_diversity(&DiversityRequest {
+            solutions: vec![
+                values(&[3.0, 1.0]),
+                values(&[3.0, 1.0]),
+                values(&[3.0, 1.0]),
+            ],
+            order_len: Some(2),
+        })
+        .unwrap();
         assert_eq!(report.mean, Some(0.0));
         assert_eq!(report.fractal, 0.0);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_diversity(&DiversityRequest { solutions: vec![values(&[1.0]); 9],
-            order_len: Some(1) }).unwrap_err().message.contains("at most eight solutions"));
-        assert!(verify_diversity(&DiversityRequest { solutions: vec![values(&[1.0; 9])],
-            order_len: Some(1) }).unwrap_err().message.contains("at most eight entries"));
-        assert!(verify_diversity(&DiversityRequest { solutions: vec![values(&[f64::NAN])],
-            order_len: Some(1) }).unwrap_err().message.contains("non-finite values"));
-        assert!(verify_diversity(&DiversityRequest { solutions: vec![values(&[1.0])],
-            order_len: Some(9) }).unwrap_err().message.contains("at most eight ids"));
+        assert!(
+            verify_diversity(&DiversityRequest {
+                solutions: vec![values(&[1.0]); 9],
+                order_len: Some(1)
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight solutions")
+        );
+        assert!(
+            verify_diversity(&DiversityRequest {
+                solutions: vec![values(&[1.0; 9])],
+                order_len: Some(1)
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight entries")
+        );
+        assert!(
+            verify_diversity(&DiversityRequest {
+                solutions: vec![values(&[f64::NAN])],
+                order_len: Some(1)
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite values")
+        );
+        assert!(
+            verify_diversity(&DiversityRequest {
+                solutions: vec![values(&[1.0])],
+                order_len: Some(9)
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight ids")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

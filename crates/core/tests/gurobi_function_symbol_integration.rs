@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use ospf_rust_core::flatten::{Linear, LinearMonomial};
 use ospf_rust_core::model::{ConstraintRelation, LinearConstraint, LinearInequality, MetaModel};
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
 use ospf_rust_core::symbol::function::{CosFunction, ModFunction, RoundingFunction, SinFunction};
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableRange};
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
 
 fn equality_constraint(index: usize, rhs: f64, name: &str) -> LinearConstraint<f64> {
     LinearConstraint::new(

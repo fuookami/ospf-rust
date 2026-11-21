@@ -27,9 +27,7 @@
 //! **`get_row` is bounds checked** (`get_row_is_bounds_checked()`). And **`clone_constraints` is a deep copy**
 //! (`clone_constraints_is_deep()`).
 
-use ospf_rust_core::model::intermediate::{
-    BasicLinearTriadModel, SparseMatrix, SparseVector,
-};
+use ospf_rust_core::model::intermediate::{BasicLinearTriadModel, SparseMatrix, SparseVector};
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId};
 use serde::{Deserialize, Serialize};
@@ -59,7 +57,7 @@ pub struct MatrixRowSpec {
 pub struct MatrixRowsRequest {
     #[serde(default)]
     pub rows: Vec<MatrixRowSpec>,
-    /// 是否走 `add_constraint_with_metadata`（否则直接用 `A.add_row`）。 
+    /// 是否走 `add_constraint_with_metadata`（否则直接用 `A.add_row`）。
     /// Whether to go through `add_constraint_with_metadata` (otherwise `A.add_row` directly).
     #[serde(default = "default_true")]
     pub with_metadata: bool,
@@ -102,14 +100,20 @@ pub struct MatrixRowsReport {
 
 /// 造一个变量 token。 / Build one variable token.
 fn token_of(id: &str, group: usize) -> Token<f64> {
-    Token::from_generic(ContinuousVariableItem::create(VariableId::standalone(group), id), group)
+    Token::from_generic(
+        ContinuousVariableItem::create(VariableId::standalone(group), id),
+        group,
+    )
 }
 
 /// 造一行。 / Build one row.
 fn row_of(entries: &[MatrixEntrySpec]) -> SparseVector<f64> {
     let mut row = SparseVector::<f64>::new();
     for entry in entries {
-        row.add(usize::try_from(entry.index).unwrap_or(usize::MAX), entry.value);
+        row.add(
+            usize::try_from(entry.index).unwrap_or(usize::MAX),
+            entry.value,
+        );
     }
     row
 }
@@ -117,18 +121,24 @@ fn row_of(entries: &[MatrixEntrySpec]) -> SparseVector<f64> {
 /// 走一遍行与元数据。非法输入是**错误**。 / Walk the rows and their metadata.
 pub fn verify_matrix_rows(request: &MatrixRowsRequest) -> Result<MatrixRowsReport> {
     if request.rows.len() > 16 {
-        return Err(BridgeError::new("InvalidInput",
-            "matrix rows failed validation: at most 16 rows are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "matrix rows failed validation: at most 16 rows are accepted",
+        ));
     }
     for row in &request.rows {
         if row.entries.len() > 64 {
-            return Err(BridgeError::new("InvalidInput",
-                "matrix rows failed validation: at most 64 entries per row are accepted"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "matrix rows failed validation: at most 64 entries per row are accepted",
+            ));
         }
         for entry in &row.entries {
             if !entry.value.is_finite() {
-                return Err(BridgeError::new("InvalidInput",
-                    "matrix rows failed validation: entry values must be finite"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "matrix rows failed validation: entry values must be finite",
+                ));
             }
         }
     }
@@ -136,25 +146,49 @@ pub fn verify_matrix_rows(request: &MatrixRowsRequest) -> Result<MatrixRowsRepor
     model.add_variable(token_of("x", 0));
     for (position, row) in request.rows.iter().enumerate() {
         if request.with_metadata {
-            let _ = model.add_constraint_with_metadata(row_of(&row.entries),
-                position as f64, format!("row{position}"), Some(position as u64), false,
-                position as u32, Some(format!("arg{position}")), Some(position as u64));
+            let _ = model.add_constraint_with_metadata(
+                row_of(&row.entries),
+                position as f64,
+                format!("row{position}"),
+                Some(position as u64),
+                false,
+                position as u32,
+                Some(format!("arg{position}")),
+                Some(position as u64),
+            );
         } else {
             model.A.add_row(row_of(&row.entries));
         }
     }
     let matrix_rows = model.A.rows() as u64;
     let num_constraints = model.num_constraints() as u64;
-    let parallel_lengths = vec![model.A.rows() as u64, model.b.len() as u64,
-        model.constraint_names.len() as u64, model.constraint_group_ids.len() as u64,
-        model.constraint_lazy_flags.len() as u64, model.constraint_priorities.len() as u64,
-        model.constraint_args.len() as u64, model.constraint_source_symbol_ids.len() as u64];
-    let first_row_indices = model.A.get_row(0)
-        .map(|row| row.entries.iter().map(|(index, _)| *index as u64).collect::<Vec<_>>())
+    let parallel_lengths = vec![
+        model.A.rows() as u64,
+        model.b.len() as u64,
+        model.constraint_names.len() as u64,
+        model.constraint_group_ids.len() as u64,
+        model.constraint_lazy_flags.len() as u64,
+        model.constraint_priorities.len() as u64,
+        model.constraint_args.len() as u64,
+        model.constraint_source_symbol_ids.len() as u64,
+    ];
+    let first_row_indices = model
+        .A
+        .get_row(0)
+        .map(|row| {
+            row.entries
+                .iter()
+                .map(|(index, _)| *index as u64)
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     let get_row_out_of_range_is_none = model.A.get_row(999).is_none();
     let findings = canonical_findings();
-    Ok(MatrixRowsReport { matrix_rows, num_constraints, parallel_lengths, first_row_indices,
+    Ok(MatrixRowsReport {
+        matrix_rows,
+        num_constraints,
+        parallel_lengths,
+        first_row_indices,
         get_row_out_of_range_is_none,
         add_row_validates_nothing: findings.add_row_validates_nothing,
         the_eight_vectors_move_together: findings.the_eight_vectors_move_together,
@@ -162,7 +196,8 @@ pub fn verify_matrix_rows(request: &MatrixRowsRequest) -> Result<MatrixRowsRepor
         add_constraint_only_fills_the_name: findings.add_constraint_only_fills_the_name,
         the_row_keeps_its_entry_order: findings.the_row_keeps_its_entry_order,
         get_row_is_bounds_checked: findings.get_row_is_bounds_checked,
-        clone_constraints_is_deep: findings.clone_constraints_is_deep })
+        clone_constraints_is_deep: findings.clone_constraints_is_deep,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -188,7 +223,7 @@ fn probe_row(entries: &[(usize, f64)]) -> SparseVector<f64> {
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
-    // 1) `add_row` 不做任何校验：不同宽度、重复索引、空行都收。 
+    // 1) `add_row` 不做任何校验：不同宽度、重复索引、空行都收。
     // 1) `add_row` validates nothing: differing widths, duplicate indices and empty rows are accepted.
     let add_row_validates_nothing = {
         let mut matrix = SparseMatrix::<f64>::new();
@@ -202,48 +237,71 @@ fn canonical_findings() -> Findings {
         let mut model = BasicLinearTriadModel::new("lockstep");
         model.add_variable(token_of("x", 0));
         for position in 0..3 {
-            let _ = model.add_constraint_with_metadata(probe_row(&[(0, 1.0)]),
-                position as f64, format!("row{position}"), Some(position as u64), false,
-                position as u32, Some(format!("arg{position}")), Some(position as u64));
+            let _ = model.add_constraint_with_metadata(
+                probe_row(&[(0, 1.0)]),
+                position as f64,
+                format!("row{position}"),
+                Some(position as u64),
+                false,
+                position as u32,
+                Some(format!("arg{position}")),
+                Some(position as u64),
+            );
         }
-        model.A.rows() == 3 && model.b.len() == 3 && model.constraint_names.len() == 3
-            && model.constraint_group_ids.len() == 3 && model.constraint_lazy_flags.len() == 3
-            && model.constraint_priorities.len() == 3 && model.constraint_args.len() == 3
+        model.A.rows() == 3
+            && model.b.len() == 3
+            && model.constraint_names.len() == 3
+            && model.constraint_group_ids.len() == 3
+            && model.constraint_lazy_flags.len() == 3
+            && model.constraint_priorities.len() == 3
+            && model.constraint_args.len() == 3
             && model.constraint_source_symbol_ids.len() == 3
     };
-    // 3) `num_constraints` 只读 `b`：直接加行会让两者不一致且不报错。 
+    // 3) `num_constraints` 只读 `b`：直接加行会让两者不一致且不报错。
     // 3) `num_constraints` reads only `b`: a raw row push leaves them inconsistent without an error.
     let num_constraints_reads_only_b = {
         let mut model = BasicLinearTriadModel::new("b-only");
         model.add_variable(token_of("x", 0));
         model.A.add_row(probe_row(&[(0, 1.0)]));
         model.A.add_row(probe_row(&[(0, 2.0)]));
-        model.num_constraints() == 0 && model.A.rows() == 2
-            && model.b.is_empty() && model.constraint_names.is_empty()
+        model.num_constraints() == 0
+            && model.A.rows() == 2
+            && model.b.is_empty()
+            && model.constraint_names.is_empty()
     };
     // 4) `add_constraint` 只填行名。 / `add_constraint` fills only the row name.
     let add_constraint_only_fills_the_name = {
         let mut model = BasicLinearTriadModel::new("name-only");
         model.add_variable(token_of("x", 0));
         let index = model.add_constraint(probe_row(&[(0, 1.0)]), 2.5);
-        index == 0 && model.constraint_names == vec!["c0".to_owned()]
-            && model.b == vec![2.5] && model.constraint_group_ids == vec![None]
+        index == 0
+            && model.constraint_names == vec!["c0".to_owned()]
+            && model.b == vec![2.5]
+            && model.constraint_group_ids == vec![None]
             && model.constraint_lazy_flags == vec![false]
-            && model.constraint_priorities == vec![0] && model.constraint_args == vec![None]
+            && model.constraint_priorities == vec![0]
+            && model.constraint_args == vec![None]
             && model.constraint_source_symbol_ids == vec![None]
     };
     // 5) 行 entries 保持输入顺序。 / A row keeps its entry order.
     let the_row_keeps_its_entry_order = {
         let row = probe_row(&[(5, 1.0), (1, 2.0), (3, 3.0), (1, 4.0)]);
-        row.entries == vec![(5usize, 1.0f64), (1usize, 2.0f64), (3usize, 3.0f64),
-            (1usize, 4.0f64)]
+        row.entries
+            == vec![
+                (5usize, 1.0f64),
+                (1usize, 2.0f64),
+                (3usize, 3.0f64),
+                (1usize, 4.0f64),
+            ]
     };
     // 6) `get_row` 有界检查。 / `get_row` is bounds checked.
     let get_row_is_bounds_checked = {
         let empty = SparseMatrix::<f64>::new();
         let mut matrix = SparseMatrix::<f64>::new();
         matrix.add_row(probe_row(&[(0, 1.0)]));
-        empty.rows() == 0 && empty.get_row(0).is_none() && matrix.get_row(0).is_some()
+        empty.rows() == 0
+            && empty.get_row(0).is_none()
+            && matrix.get_row(0).is_some()
             && matrix.get_row(1).is_none()
     };
     // 7) `clone_constraints` 是深拷贝。 / `clone_constraints` is deep.
@@ -256,12 +314,21 @@ fn canonical_findings() -> Findings {
             row.add(9, 2.0);
         }
         let source_untouched = model.A.get_row(0).is_some_and(|row| row.entries.len() == 1);
-        let cloned_changed = cloned.rows.first().is_some_and(|row| row.entries.len() == 2);
+        let cloned_changed = cloned
+            .rows
+            .first()
+            .is_some_and(|row| row.entries.len() == 2);
         cloned_b == model.b && source_untouched && cloned_changed
     };
-    Findings { add_row_validates_nothing, the_eight_vectors_move_together,
-        num_constraints_reads_only_b, add_constraint_only_fills_the_name,
-        the_row_keeps_its_entry_order, get_row_is_bounds_checked, clone_constraints_is_deep }
+    Findings {
+        add_row_validates_nothing,
+        the_eight_vectors_move_together,
+        num_constraints_reads_only_b,
+        add_constraint_only_fills_the_name,
+        the_row_keeps_its_entry_order,
+        get_row_is_bounds_checked,
+        clone_constraints_is_deep,
+    }
 }
 
 #[cfg(test)]
@@ -269,13 +336,26 @@ mod tests {
     use super::*;
 
     fn row(entries: &[(u64, f64)]) -> MatrixRowSpec {
-        MatrixRowSpec { entries: entries.iter().map(|(index, value)| MatrixEntrySpec {
-            index: *index, value: *value }).collect() }
+        MatrixRowSpec {
+            entries: entries
+                .iter()
+                .map(|(index, value)| MatrixEntrySpec {
+                    index: *index,
+                    value: *value,
+                })
+                .collect(),
+        }
     }
 
     fn request() -> MatrixRowsRequest {
-        MatrixRowsRequest { rows: vec![row(&[(5, 1.0), (1, 2.0), (3, 3.0)]),
-            row(&[(0, 4.0), (0, 5.0)]), row(&[])], with_metadata: true }
+        MatrixRowsRequest {
+            rows: vec![
+                row(&[(5, 1.0), (1, 2.0), (3, 3.0)]),
+                row(&[(0, 4.0), (0, 5.0)]),
+                row(&[]),
+            ],
+            with_metadata: true,
+        }
     }
 
     #[test]
@@ -297,8 +377,11 @@ mod tests {
 
     #[test]
     fn a_raw_row_push_leaves_the_counts_inconsistent() {
-        let report = verify_matrix_rows(&MatrixRowsRequest { with_metadata: false,
-            ..request() }).unwrap();
+        let report = verify_matrix_rows(&MatrixRowsRequest {
+            with_metadata: false,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.matrix_rows, 3);
         // `num_constraints()` 只读 `b`，所以是 0。 / `num_constraints()` reads only `b`, so it is 0.
         assert_eq!(report.num_constraints, 0);
@@ -308,17 +391,26 @@ mod tests {
 
     #[test]
     fn differing_widths_and_empty_rows_are_accepted() {
-        let report = verify_matrix_rows(&MatrixRowsRequest { rows: vec![row(&[(0, 1.0)]),
-            row(&[(0, 1.0), (1, 2.0), (2, 3.0)]), row(&[])], with_metadata: true })
-            .unwrap();
+        let report = verify_matrix_rows(&MatrixRowsRequest {
+            rows: vec![
+                row(&[(0, 1.0)]),
+                row(&[(0, 1.0), (1, 2.0), (2, 3.0)]),
+                row(&[]),
+            ],
+            with_metadata: true,
+        })
+        .unwrap();
         assert_eq!(report.matrix_rows, 3);
         assert_eq!(report.first_row_indices, vec![0]);
     }
 
     #[test]
     fn no_rows_at_all_is_fine() {
-        let report = verify_matrix_rows(&MatrixRowsRequest { rows: Vec::new(),
-            with_metadata: true }).unwrap();
+        let report = verify_matrix_rows(&MatrixRowsRequest {
+            rows: Vec::new(),
+            with_metadata: true,
+        })
+        .unwrap();
         assert_eq!(report.matrix_rows, 0);
         assert_eq!(report.num_constraints, 0);
         assert!(report.first_row_indices.is_empty());
@@ -326,16 +418,37 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_matrix_rows(&MatrixRowsRequest {
-            rows: (0..17).map(|_| row(&[(0, 1.0)])).collect(), with_metadata: true })
-            .unwrap_err().message.contains("at most 16 rows"));
-        assert!(verify_matrix_rows(&MatrixRowsRequest {
-            rows: vec![MatrixRowSpec { entries: (0..65).map(|index| MatrixEntrySpec { index,
-                value: 1.0 }).collect() }], with_metadata: true }).unwrap_err().message
-            .contains("at most 64 entries"));
-        assert!(verify_matrix_rows(&MatrixRowsRequest {
-            rows: vec![row(&[(0, f64::NAN)])], with_metadata: true }).unwrap_err().message
-            .contains("must be finite"));
+        assert!(
+            verify_matrix_rows(&MatrixRowsRequest {
+                rows: (0..17).map(|_| row(&[(0, 1.0)])).collect(),
+                with_metadata: true
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 rows")
+        );
+        assert!(
+            verify_matrix_rows(&MatrixRowsRequest {
+                rows: vec![MatrixRowSpec {
+                    entries: (0..65)
+                        .map(|index| MatrixEntrySpec { index, value: 1.0 })
+                        .collect()
+                }],
+                with_metadata: true
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 64 entries")
+        );
+        assert!(
+            verify_matrix_rows(&MatrixRowsRequest {
+                rows: vec![row(&[(0, f64::NAN)])],
+                with_metadata: true
+            })
+            .unwrap_err()
+            .message
+            .contains("must be finite")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

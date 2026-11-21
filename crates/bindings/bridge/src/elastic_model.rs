@@ -28,10 +28,10 @@
 //! `Ternary`/`UInteger → UContinuous`, `BalancedTernary`/`Integer → Continuous`, everything else unchanged — note `Binary`
 //! relaxes to the bounded `Percentage` rather than `Continuous`, so the bounds survive.
 
+use ospf_rust_core::model::ObjectiveCategory;
 use ospf_rust_core::model::intermediate::{
     BasicLinearTriadModel, LinearElasticBuilder, LinearTriadModel, SparseVector,
 };
-use ospf_rust_core::model::ObjectiveCategory;
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
 use serde::{Deserialize, Serialize};
@@ -168,33 +168,50 @@ const MAX_ROWS: usize = 2_048;
 /// Build the model, then walk the three pure transforms.
 pub fn verify_elastic_model(request: &ElasticModelRequest) -> Result<ElasticModelReport> {
     if request.variables.len() > MAX_VARIABLES || request.rows.len() > MAX_ROWS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "elastic model failed validation: at most {MAX_VARIABLES} variables and {MAX_ROWS} rows are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "elastic model failed validation: at most {MAX_VARIABLES} variables and {MAX_ROWS} rows are accepted"
+            ),
+        ));
     }
     let category = match request.category.as_str() {
         "min" => ObjectiveCategory::Minimum,
         "max" => ObjectiveCategory::Maximum,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "elastic model failed validation: unknown objective direction `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("elastic model failed validation: unknown objective direction `{other}`"),
+            ));
+        }
     };
     let mut basic = BasicLinearTriadModel::new(&request.name);
     let mut objective = Vec::with_capacity(request.variables.len());
     for spec in &request.variables {
         if spec.name.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "elastic model failed validation: variable names must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "elastic model failed validation: variable names must not be blank",
+            ));
         }
         if spec.lower > spec.upper {
-            return Err(BridgeError::new("InvalidInput",
-                "elastic model failed validation: variable lower bounds must not exceed the upper bound"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "elastic model failed validation: variable lower bounds must not exceed the upper bound",
+            ));
         }
         let id = VariableId::new(usize::try_from(spec.group).unwrap_or(usize::MAX), 0);
         // 一律用 `add_variable_with_bounds`：`add_variable` 的类型来自 token，这里要显式指定。
         // Always `add_variable_with_bounds`: `add_variable` derives the kind from the token.
         basic.add_variable_with_bounds(
-            Token::from_generic(ContinuousVariableItem::create(id, &spec.name),
-                basic.num_variables()),
-            spec.lower, spec.upper, kind_of(&spec.kind)?);
+            Token::from_generic(
+                ContinuousVariableItem::create(id, &spec.name),
+                basic.num_variables(),
+            ),
+            spec.lower,
+            spec.upper,
+            kind_of(&spec.kind)?,
+        );
         objective.push(spec.cost);
     }
     for row in &request.rows {
@@ -203,23 +220,36 @@ pub fn verify_elastic_model(request: &ElasticModelRequest) -> Result<ElasticMode
             match pair.as_slice() {
                 [index, value] => {
                     if *index < 0.0 || index.fract() != 0.0 {
-                        return Err(BridgeError::new("InvalidInput",
-                            "elastic model failed validation: column indices must be non-negative integers"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "elastic model failed validation: column indices must be non-negative integers",
+                        ));
                     }
                     let index = usize::try_from(*index as u64).unwrap_or(usize::MAX);
                     if index >= request.variables.len() {
-                        return Err(BridgeError::new("InvalidInput",
-                            "elastic model failed validation: a row references a column that does not exist"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "elastic model failed validation: a row references a column that does not exist",
+                        ));
                     }
                     vector.add(index, *value);
                 }
-                _ => return Err(BridgeError::new("InvalidInput",
-                    "elastic model failed validation: coefficients are [column, value] pairs")),
+                _ => {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "elastic model failed validation: coefficients are [column, value] pairs",
+                    ));
+                }
             }
         }
         basic.add_constraint(vector, row.rhs);
     }
-    let model = LinearTriadModel { basic, c: objective, objective_category: category };
+    let model = LinearTriadModel {
+        basic,
+        c: objective,
+        objective_constant: 0.0,
+        objective_category: category,
+    };
     let base = describe("base", &model);
     // 走构建器而不是直接调 `elastic`：这条路径就是领域给调用方的入口。
     // Go through the builder rather than `elastic` directly: that is the domain's caller-facing entry.
@@ -240,17 +270,35 @@ pub fn verify_elastic_model(request: &ElasticModelRequest) -> Result<ElasticMode
     for index in baseline..elastic_row.variables {
         let column = usize::try_from(index).unwrap_or(usize::MAX);
         let constraint_index = usize::try_from(index - baseline).unwrap_or(usize::MAX);
-        let row_coefficient = elastic.basic.A.rows.get(constraint_index)
+        let row_coefficient = elastic
+            .basic
+            .A
+            .rows
+            .get(constraint_index)
             .and_then(|row| row.entries.iter().find(|(position, _)| *position == column))
             .map(|(_, value)| *value);
         slacks.push(SlackRow {
             index,
-            name: elastic.basic.variables.get(column)
-                .map(|token| token.variable.name().to_owned()).unwrap_or_default(),
+            name: elastic
+                .basic
+                .variables
+                .get(column)
+                .map(|token| token.variable.name().to_owned())
+                .unwrap_or_default(),
             lower: elastic.basic.lb.get(column).copied().unwrap_or(f64::NAN),
-            upper_is_infinite: elastic.basic.ub.get(column)
-                .map(|upper| upper.is_infinite() && *upper > 0.0).unwrap_or(false),
-            kind: kind_name(*elastic.basic.var_types.get(column).unwrap_or(&VariableType::Continuous)),
+            upper_is_infinite: elastic
+                .basic
+                .ub
+                .get(column)
+                .map(|upper| upper.is_infinite() && *upper > 0.0)
+                .unwrap_or(false),
+            kind: kind_name(
+                *elastic
+                    .basic
+                    .var_types
+                    .get(column)
+                    .unwrap_or(&VariableType::Continuous),
+            ),
             row_coefficient,
             objective_coefficient: elastic.c.get(column).copied().unwrap_or(f64::NAN),
         });
@@ -259,10 +307,16 @@ pub fn verify_elastic_model(request: &ElasticModelRequest) -> Result<ElasticMode
     let negative_penalty_refused = build_with_penalty(&model, -1.0).is_err();
     let zero_penalty_refused = build_with_penalty(&model, 0.0).is_err();
     Ok(ElasticModelReport {
-        transforms: vec![base, elastic_row, describe("feasibility", &feasibility),
-            describe("linearRelaxed", &relaxed)],
+        transforms: vec![
+            base,
+            elastic_row,
+            describe("feasibility", &feasibility),
+            describe("linearRelaxed", &relaxed),
+        ],
         slacks,
-        slacks_per_constraint: if rows == 0 { 0 } else {
+        slacks_per_constraint: if rows == 0 {
+            0
+        } else {
             // 每条约束新增的松弛变量数。 / The slacks added per constraint.
             u32::try_from(elastic_variables.saturating_sub(baseline) as usize / rows as usize)
                 .unwrap_or(u32::MAX)
@@ -291,18 +345,34 @@ fn describe(transform: &str, model: &LinearTriadModel) -> TransformRow {
         category: match model.objective_category {
             ObjectiveCategory::Minimum => "min",
             ObjectiveCategory::Maximum => "max",
-        }.to_owned(),
+        }
+        .to_owned(),
         objective_is_zero: model.c.iter().all(|coefficient| *coefficient == 0.0),
-        kinds: model.basic.var_types.iter().map(|kind| kind_name(*kind)).collect(),
+        kinds: model
+            .basic
+            .var_types
+            .iter()
+            .map(|kind| kind_name(*kind))
+            .collect(),
     }
 }
 
 /// 松弛前后的类型对。 / The before/after kind pairs.
 fn relaxed_kinds(before: &LinearTriadModel, after: &LinearTriadModel) -> Vec<KindPair> {
     let mut pairs = Vec::new();
-    for (left, right) in before.basic.var_types.iter().zip(after.basic.var_types.iter()) {
-        let pair = KindPair { before: kind_name(*left), after: kind_name(*right) };
-        if !pairs.contains(&pair) { pairs.push(pair); }
+    for (left, right) in before
+        .basic
+        .var_types
+        .iter()
+        .zip(after.basic.var_types.iter())
+    {
+        let pair = KindPair {
+            before: kind_name(*left),
+            after: kind_name(*right),
+        };
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
+        }
     }
     pairs
 }
@@ -314,8 +384,12 @@ fn kind_of(kind: &str) -> Result<VariableType> {
         "binary" => VariableType::Binary,
         "integer" => VariableType::Integer,
         "percentage" => VariableType::Percentage,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "elastic model failed validation: unknown variable kind `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("elastic model failed validation: unknown variable kind `{other}`"),
+            ));
+        }
     })
 }
 
@@ -330,7 +404,8 @@ fn kind_name(kind: VariableType) -> String {
         VariableType::BalancedTernary => "balancedTernary",
         VariableType::UInteger => "uinteger",
         VariableType::UContinuous => "ucontinuous",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 #[cfg(test)]
@@ -338,8 +413,14 @@ mod tests {
     use super::*;
 
     fn variable(name: &str, group: u64, kind: &str, cost: f64) -> ModelVariableSpec {
-        ModelVariableSpec { name: name.to_owned(), group, kind: kind.to_owned(), lower: 0.0,
-            upper: 10.0, cost }
+        ModelVariableSpec {
+            name: name.to_owned(),
+            group,
+            kind: kind.to_owned(),
+            lower: 0.0,
+            upper: 10.0,
+            cost,
+        }
     }
 
     fn row(coefficients: Vec<Vec<f64>>, rhs: f64) -> ModelRowSpec {
@@ -347,12 +428,19 @@ mod tests {
     }
 
     fn request(category: &str, penalty: Option<f64>) -> ElasticModelRequest {
-        ElasticModelRequest { name: "m".to_owned(),
-            variables: vec![variable("x", 0, "continuous", 1.0),
-                variable("y", 1, "binary", 2.0)],
-            rows: vec![row(vec![vec![0.0, 1.0], vec![1.0, 1.0]], 4.0),
-                row(vec![vec![0.0, 2.0]], 3.0)],
-            category: category.to_owned(), penalty }
+        ElasticModelRequest {
+            name: "m".to_owned(),
+            variables: vec![
+                variable("x", 0, "continuous", 1.0),
+                variable("y", 1, "binary", 2.0),
+            ],
+            rows: vec![
+                row(vec![vec![0.0, 1.0], vec![1.0, 1.0]], 4.0),
+                row(vec![vec![0.0, 2.0]], 3.0),
+            ],
+            category: category.to_owned(),
+            penalty,
+        }
     }
 
     #[test]
@@ -372,7 +460,7 @@ mod tests {
         assert_eq!(report.slacks.len(), 2);
         assert!(report.category_forced_to_minimum);
         assert_eq!(elastic.category, "min");
-        // 松弛变量：`[0, +∞)`、连续、行系数 -1、目标系数默认 1_000。 
+        // 松弛变量：`[0, +∞)`、连续、行系数 -1、目标系数默认 1_000。
         // The slack: `[0, +∞)`, continuous, row coefficient -1, default penalty in the objective.
         for slack in &report.slacks {
             assert_eq!(slack.lower, 0.0);
@@ -409,24 +497,46 @@ mod tests {
     #[test]
     fn relaxation_is_a_fixed_map_that_keeps_the_bounds() {
         let mut document = request("min", None);
-        document.variables = vec![variable("a", 0, "continuous", 0.0),
-            variable("b", 1, "binary", 0.0), variable("c", 2, "integer", 0.0),
-            variable("d", 3, "percentage", 0.0)];
+        document.variables = vec![
+            variable("a", 0, "continuous", 0.0),
+            variable("b", 1, "binary", 0.0),
+            variable("c", 2, "integer", 0.0),
+            variable("d", 3, "percentage", 0.0),
+        ];
         let report = verify_elastic_model(&document).unwrap();
         assert_eq!(report.transforms[3].transform, "linearRelaxed");
         // 固定映射：`binary → percentage`（界没丢）、`integer → continuous`，其余不变。
         // The fixed map: `binary → percentage` (bounds survive), `integer → continuous`, the rest unchanged.
-        let map = |before: &str| report.relaxation_map.iter()
-            .find(|pair| pair.before == before).map(|pair| pair.after.clone())
-            .unwrap_or_else(|| panic!("kind {before}"));
+        let map = |before: &str| {
+            report
+                .relaxation_map
+                .iter()
+                .find(|pair| pair.before == before)
+                .map(|pair| pair.after.clone())
+                .unwrap_or_else(|| panic!("kind {before}"))
+        };
         assert_eq!(map("continuous"), "continuous");
         assert_eq!(map("binary"), "percentage");
         assert_eq!(map("integer"), "continuous");
         assert_eq!(map("percentage"), "percentage");
-        assert_eq!(report.transforms[0].kinds, vec!["continuous".to_owned(), "binary".to_owned(),
-            "integer".to_owned(), "percentage".to_owned()]);
-        assert_eq!(report.transforms[3].kinds, vec!["continuous".to_owned(),
-            "percentage".to_owned(), "continuous".to_owned(), "percentage".to_owned()]);
+        assert_eq!(
+            report.transforms[0].kinds,
+            vec![
+                "continuous".to_owned(),
+                "binary".to_owned(),
+                "integer".to_owned(),
+                "percentage".to_owned()
+            ]
+        );
+        assert_eq!(
+            report.transforms[3].kinds,
+            vec![
+                "continuous".to_owned(),
+                "percentage".to_owned(),
+                "continuous".to_owned(),
+                "percentage".to_owned()
+            ]
+        );
     }
 
     #[test]
@@ -453,38 +563,72 @@ mod tests {
     fn bad_input_is_refused() {
         // 未知方向 / 未知类型 / 空白变量名 / 界颠倒。 / Unknown direction, kind, blank name, reversed bounds.
         let mut document = request("both", None);
-        assert!(verify_elastic_model(&document).unwrap_err().message
-            .contains("unknown objective direction"));
+        assert!(
+            verify_elastic_model(&document)
+                .unwrap_err()
+                .message
+                .contains("unknown objective direction")
+        );
         document.category = "min".to_owned();
         document.variables[0].kind = "semi".to_owned();
-        assert!(verify_elastic_model(&document).unwrap_err().message.contains("unknown variable kind"));
+        assert!(
+            verify_elastic_model(&document)
+                .unwrap_err()
+                .message
+                .contains("unknown variable kind")
+        );
         let mut document = request("min", None);
         document.variables[0].name = "  ".to_owned();
-        assert!(verify_elastic_model(&document).unwrap_err().message
-            .contains("names must not be blank"));
+        assert!(
+            verify_elastic_model(&document)
+                .unwrap_err()
+                .message
+                .contains("names must not be blank")
+        );
         let mut document = request("min", None);
         document.variables[0].lower = 5.0;
         document.variables[0].upper = 1.0;
-        assert!(verify_elastic_model(&document).unwrap_err().message
-            .contains("lower bounds must not exceed"));
+        assert!(
+            verify_elastic_model(&document)
+                .unwrap_err()
+                .message
+                .contains("lower bounds must not exceed")
+        );
         // 行系数：不是对 / 列索引不是非负整数 / 列越界。 / Row coefficients: not pairs, bad index, out of range.
         let mut document = request("min", None);
         document.rows[0].coefficients = vec![vec![0.0, 1.0, 2.0]];
-        assert!(verify_elastic_model(&document).unwrap_err().message
-            .contains("coefficients are [column, value] pairs"));
+        assert!(
+            verify_elastic_model(&document)
+                .unwrap_err()
+                .message
+                .contains("coefficients are [column, value] pairs")
+        );
         let mut document = request("min", None);
         document.rows[0].coefficients = vec![vec![-1.0, 1.0]];
-        assert!(verify_elastic_model(&document).unwrap_err().message
-            .contains("non-negative integers"));
+        assert!(
+            verify_elastic_model(&document)
+                .unwrap_err()
+                .message
+                .contains("non-negative integers")
+        );
         let mut document = request("min", None);
         document.rows[0].coefficients = vec![vec![9.0, 1.0]];
-        assert!(verify_elastic_model(&document).unwrap_err().message
-            .contains("column that does not exist"));
+        assert!(
+            verify_elastic_model(&document)
+                .unwrap_err()
+                .message
+                .contains("column that does not exist")
+        );
         // 上限。 / The cap.
         let mut document = request("min", None);
         document.variables = (0..=MAX_VARIABLES)
             .map(|index| variable(&format!("v{index}"), index as u64, "continuous", 0.0))
             .collect();
-        assert!(verify_elastic_model(&document).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_elastic_model(&document)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 }

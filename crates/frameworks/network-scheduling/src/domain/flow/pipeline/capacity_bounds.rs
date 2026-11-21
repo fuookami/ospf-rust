@@ -79,9 +79,14 @@ where
                 (ConstraintRelation::GreaterEqual, lower, "lower"),
                 (ConstraintRelation::LessEqual, upper, "upper"),
             ] {
-                model.add_linear_constraint(
-                    &coefficients, relation, bound, &format!("{}_resource_{}_{}", self.name, resource.id, suffix),
-                ).map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
+                model
+                    .add_linear_constraint(
+                        &coefficients,
+                        relation,
+                        bound,
+                        &format!("{}_resource_{}_{}", self.name, resource.id, suffix),
+                    )
+                    .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
             }
         }
         Ok(())

@@ -57,8 +57,10 @@ impl<V: SolveValue> Pipeline<MetaModel<f64>> for DemandConstraintPipeline<V> {
             return;
         };
         for (demand_index, demand) in self.produce.demands.iter().enumerate() {
-            let mut terms = symbols.demand_terms(&demand.product.id, &demand.quantity.unit.symbol());
-            if let Some(Some(variable)) = self.deficits.get(demand_index) { terms.push((*variable, 1.0)); }
+            let mut terms = symbols.demand_terms(&demand.product.id, demand.quantity.unit.symbol());
+            if let Some(Some(variable)) = self.deficits.get(demand_index) {
+                terms.push((*variable, 1.0));
+            }
             let Some(rhs) = to_f64(&demand.quantity.value) else {
                 log::warn!(
                     "Skip demand constraint {} due to non-convertible rhs",

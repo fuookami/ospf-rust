@@ -45,12 +45,19 @@ where
 
     /// 放入面积 / Placed area
     pub fn placed_area(&self) -> Quantity<V, ospf_rust_quantities::unit::Unit> {
-        let areas: Vec<_> = self.placements.iter().map(|placement| placement.area()).collect();
+        let areas: Vec<_> = self
+            .placements
+            .iter()
+            .map(|placement| placement.area())
+            .collect();
         match quantity_sum(areas) {
             Some(total) => total,
             // 空集合时以零面积表示；调用方不应依赖其单位做进一步运算。
             // An empty set reports zero area; callers must not rely on its unit for further arithmetic.
-            None => Quantity::new(V::zero(), ospf_rust_quantities::unit::derived::SquareMeter::INSTANT.clone()),
+            None => Quantity::new(
+                V::zero(),
+                ospf_rust_quantities::unit::derived::SquareMeter::INSTANT.clone(),
+            ),
         }
     }
 }
@@ -95,8 +102,10 @@ impl CostarFiller {
         // Largest first: descending area.
         let mut ordered: Vec<&Costar2<V, U>> = costars.iter().collect();
         ordered.sort_by(|lhs, rhs| {
-            let left = lhs.width.value.to_f64().unwrap_or(0.0) * lhs.height.value.to_f64().unwrap_or(0.0);
-            let right = rhs.width.value.to_f64().unwrap_or(0.0) * rhs.height.value.to_f64().unwrap_or(0.0);
+            let left =
+                lhs.width.value.to_f64().unwrap_or(0.0) * lhs.height.value.to_f64().unwrap_or(0.0);
+            let right =
+                rhs.width.value.to_f64().unwrap_or(0.0) * rhs.height.value.to_f64().unwrap_or(0.0);
             right
                 .partial_cmp(&left)
                 .unwrap_or(std::cmp::Ordering::Equal)
@@ -193,12 +202,14 @@ impl CostarFiller {
                 .then_with(|| {
                     let left = lhs.0.to_f64().unwrap_or(0.0);
                     let right = rhs.0.to_f64().unwrap_or(0.0);
-                    left.partial_cmp(&right).unwrap_or(std::cmp::Ordering::Equal)
+                    left.partial_cmp(&right)
+                        .unwrap_or(std::cmp::Ordering::Equal)
                 })
         });
         points.dedup_by(|lhs, rhs| {
             (lhs.0.to_f64().unwrap_or(f64::NAN) - rhs.0.to_f64().unwrap_or(f64::MAX)).abs() < 1e-9
-                && (lhs.1.to_f64().unwrap_or(f64::NAN) - rhs.1.to_f64().unwrap_or(f64::MAX)).abs() < 1e-9
+                && (lhs.1.to_f64().unwrap_or(f64::NAN) - rhs.1.to_f64().unwrap_or(f64::MAX)).abs()
+                    < 1e-9
         });
         points
     }
@@ -212,8 +223,18 @@ where
 {
     let left = placement.position.x.value.to_f64().unwrap_or(f64::NAN);
     let top = placement.position.y.value.to_f64().unwrap_or(f64::NAN);
-    let width = placement.shape.bounding_width().value.to_f64().unwrap_or(f64::NAN);
-    let height = placement.shape.bounding_height().value.to_f64().unwrap_or(f64::NAN);
+    let width = placement
+        .shape
+        .bounding_width()
+        .value
+        .to_f64()
+        .unwrap_or(f64::NAN);
+    let height = placement
+        .shape
+        .bounding_height()
+        .value
+        .to_f64()
+        .unwrap_or(f64::NAN);
     let region_left = region.x.value.to_f64().unwrap_or(f64::NAN);
     let region_top = region.y.value.to_f64().unwrap_or(f64::NAN);
     let region_right = region_left + region.width.value.to_f64().unwrap_or(f64::NAN);
@@ -240,17 +261,39 @@ where
     let kerf_value = kerf.value.to_f64().unwrap_or(0.0);
     let candidate_left = candidate.position.x.value.to_f64().unwrap_or(f64::NAN);
     let candidate_top = candidate.position.y.value.to_f64().unwrap_or(f64::NAN);
-    let candidate_right = candidate_left + candidate.shape.bounding_width().value.to_f64().unwrap_or(f64::NAN);
-    let candidate_bottom = candidate_top + candidate.shape.bounding_height().value.to_f64().unwrap_or(f64::NAN);
+    let candidate_right = candidate_left
+        + candidate
+            .shape
+            .bounding_width()
+            .value
+            .to_f64()
+            .unwrap_or(f64::NAN);
+    let candidate_bottom = candidate_top
+        + candidate
+            .shape
+            .bounding_height()
+            .value
+            .to_f64()
+            .unwrap_or(f64::NAN);
 
     for other in others {
         let left = other.position.x.value.to_f64().unwrap_or(f64::NAN) - kerf_value / 2.0;
         let top = other.position.y.value.to_f64().unwrap_or(f64::NAN) - kerf_value / 2.0;
         let right = other.position.x.value.to_f64().unwrap_or(f64::NAN)
-            + other.shape.bounding_width().value.to_f64().unwrap_or(f64::NAN)
+            + other
+                .shape
+                .bounding_width()
+                .value
+                .to_f64()
+                .unwrap_or(f64::NAN)
             + kerf_value / 2.0;
         let bottom = other.position.y.value.to_f64().unwrap_or(f64::NAN)
-            + other.shape.bounding_height().value.to_f64().unwrap_or(f64::NAN)
+            + other
+                .shape
+                .bounding_height()
+                .value
+                .to_f64()
+                .unwrap_or(f64::NAN)
             + kerf_value / 2.0;
         // 严格相交才算重叠：相切（仅接触边界）不算。
         // Only strict intersection counts as overlap; tangency (merely touching the boundary) does not.

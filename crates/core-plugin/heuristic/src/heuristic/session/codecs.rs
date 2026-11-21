@@ -103,7 +103,10 @@ impl SearchCodec<Vec<f64>> for NumberVectorCodec {
         let array = value
             .as_array()
             .ok_or_else(|| invalid_state("expected number array / 期望数值数组"))?;
-        array.iter().map(|item| TextNumberCodec.decode(item)).collect()
+        array
+            .iter()
+            .map(|item| TextNumberCodec.decode(item))
+            .collect()
     }
 }
 
@@ -231,7 +234,9 @@ impl NativeState {
 
     /// 从 JSON 对象解码 / Decode from a JSON object
     pub fn decode(value: &JsonValue) -> Result<Self> {
-        let individuals = field(value, "individuals").cloned().unwrap_or(JsonValue::Null);
+        let individuals = field(value, "individuals")
+            .cloned()
+            .unwrap_or(JsonValue::Null);
         let vectors = match field(value, "vectors") {
             Some(vectors) => RawNumberMatrixCodec.decode(vectors)?,
             None => Vec::new(),
@@ -249,7 +254,9 @@ impl NativeState {
                 .collect::<Result<Vec<i64>>>()?,
             None => Vec::new(),
         };
-        let solutions = field(value, "solutions").cloned().unwrap_or(JsonValue::Null);
+        let solutions = field(value, "solutions")
+            .cloned()
+            .unwrap_or(JsonValue::Null);
         let children = match field(value, "children") {
             Some(children) => children
                 .as_array()
@@ -471,7 +478,9 @@ impl SearchCodec<Vec<ParticleState<f64>>> for ParticleStateCodec {
             .enumerate()
             .map(|(index, velocity)| {
                 if velocity.len() != values[index * 2].solution.len() {
-                    return Err(invalid_state("invalid particle velocity / 粒子速度维度不匹配"));
+                    return Err(invalid_state(
+                        "invalid particle velocity / 粒子速度维度不匹配",
+                    ));
                 }
                 Ok(ParticleState {
                     individual: values[index * 2].clone(),
@@ -540,9 +549,9 @@ impl SearchCodec<Vec<ClpsoParticle<f64>>> for ClpsoStateCodec {
                 let counters = &saved.children[index].counters;
                 if counters.len() != values[index * 2].solution.len() + 1
                     || counters[0] < 0
-                    || counters[1..].iter().any(|exemplar| {
-                        *exemplar < 0 || *exemplar as usize >= saved.vectors.len()
-                    })
+                    || counters[1..]
+                        .iter()
+                        .any(|exemplar| *exemplar < 0 || *exemplar as usize >= saved.vectors.len())
                     || velocity.len() != values[index * 2].solution.len()
                 {
                     return Err(invalid_state("invalid CLPSO counters / CLPSO 计数非法"));
@@ -589,7 +598,10 @@ impl SearchCodec<ShadeState<f64>> for ShadeStateCodec {
             .collect();
         Ok(NativeState {
             individuals: self.individual.list().encode(&value.population)?,
-            vectors: vec![value.memory.memory_f.clone(), value.memory.memory_cr.clone()],
+            vectors: vec![
+                value.memory.memory_f.clone(),
+                value.memory.memory_cr.clone(),
+            ],
             counters: vec![value.memory.cursor as i64],
             solutions: self.solution_list().encode(&solutions)?,
             children: Vec::new(),
@@ -616,12 +628,18 @@ impl SearchCodec<ShadeState<f64>> for ShadeStateCodec {
         let population = self.individual.list().decode(&saved.individuals)?;
         // 空外部档案在 NativeState 中省略，初始化检查点必须仍可恢复。
         // NativeState omits empty external archives; initialization checkpoints must remain restorable.
-        let solutions = if saved.solutions.is_null() { Vec::new() } else { self.solution_list().decode(&saved.solutions)? };
+        let solutions = if saved.solutions.is_null() {
+            Vec::new()
+        } else {
+            self.solution_list().decode(&saved.solutions)?
+        };
         let archive = solutions
             .iter()
             .map(|values| {
                 if values.len() != self.individual.order().len() {
-                    Err(invalid_state("invalid SHADE archive dimensions / SHADE 档案维度非法"))
+                    Err(invalid_state(
+                        "invalid SHADE archive dimensions / SHADE 档案维度非法",
+                    ))
                 } else {
                     Ok(solution_of(self.individual.order(), values))
                 }
@@ -658,9 +676,7 @@ impl CmaEsStateCodec {
     }
 }
 
-impl SearchCodec<crate::heuristic::runner::cmaes_runner::CmaEsState<f64>>
-    for CmaEsStateCodec
-{
+impl SearchCodec<crate::heuristic::runner::cmaes_runner::CmaEsState<f64>> for CmaEsStateCodec {
     fn encode(
         &self,
         value: &crate::heuristic::runner::cmaes_runner::CmaEsState<f64>,
@@ -699,7 +715,9 @@ impl SearchCodec<crate::heuristic::runner::cmaes_runner::CmaEsState<f64>>
             || vectors.len() - 4 != vectors[0].len()
             || vectors[4..].iter().any(|row| row.len() != vectors[0].len())
         {
-            return Err(invalid_state("invalid CMA-ES distribution / CMA-ES 分布非法"));
+            return Err(invalid_state(
+                "invalid CMA-ES distribution / CMA-ES 分布非法",
+            ));
         }
 
         let best = TrajectoryStateCodec::new(self.individual.order().to_vec())
@@ -773,7 +791,10 @@ impl SearchCodec<Individual<Vec<f64>, f64>> for MultiObjectiveIndividualCodec {
         let fitness = field(value, "fitness")
             .ok_or_else(|| invalid_state("missing fitness / 缺少 fitness 字段"))
             .and_then(|fitness| NumberVectorCodec.decode(fitness))?;
-        Ok(Individual::new(solution_of(&self.order, &solution), fitness))
+        Ok(Individual::new(
+            solution_of(&self.order, &solution),
+            fitness,
+        ))
     }
 }
 
@@ -845,9 +866,11 @@ mod tests {
             vec![0.0, 1.5, -2.0]
         );
         assert!(codec.encode(&vec![f64::NAN]).is_err());
-        assert!(codec
-            .decode(&JsonValue::Array(vec![JsonValue::from("x")]))
-            .is_err());
+        assert!(
+            codec
+                .decode(&JsonValue::Array(vec![JsonValue::from("x")]))
+                .is_err()
+        );
     }
 
     #[test]
@@ -883,10 +906,7 @@ mod tests {
             encoded.get("counters"),
             Some(&JsonValue::Array(vec![JsonValue::from(2)]))
         );
-        assert_eq!(
-            encoded.get("vectors"),
-            Some(&serde_json::json!([[1.0]]))
-        );
+        assert_eq!(encoded.get("vectors"), Some(&serde_json::json!([[1.0]])));
         assert_eq!(NativeState::decode(&encoded).expect("decodable"), state);
     }
 }

@@ -123,42 +123,59 @@ pub struct ConstraintRankingReport {
 /// 造评估表。 / Build the assessment table.
 fn assessments(request: &ConstraintRankingRequest) -> Result<Vec<ConstraintAssessment<u32>>> {
     if request.entries.len() > 32 {
-        return Err(BridgeError::new("InvalidInput",
-            "constraint ranking failed validation: at most 32 assessments are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "constraint ranking failed validation: at most 32 assessments are accepted",
+        ));
     }
     if request.step.unwrap_or(0) > 1_000_000 || request.horizon.unwrap_or(1000) > 1_000_000 {
-        return Err(BridgeError::new("InvalidInput",
-            "constraint ranking failed validation: step and horizon must stay below one million"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "constraint ranking failed validation: step and horizon must stay below one million",
+        ));
     }
     let mut entries = Vec::with_capacity(request.entries.len());
     for spec in &request.entries {
         if !spec.objective.is_finite() || !spec.violation.is_finite() {
-            return Err(BridgeError::new("InvalidInput", "constraint ranking failed validation: \
-                non-finite assessment values cannot cross the boundary"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "constraint ranking failed validation: \
+                non-finite assessment values cannot cross the boundary",
+            ));
         }
-        entries.push(ConstraintAssessment { value: spec.value, objective: spec.objective,
-            violation: spec.violation });
+        entries.push(ConstraintAssessment {
+            value: spec.value,
+            objective: spec.objective,
+            violation: spec.violation,
+        });
     }
     Ok(entries)
 }
 
 /// 把条目转成读面。 / Turn entries into the readable face.
-fn views<T: Clone>(entries: Vec<ConstraintAssessment<T>>,
-    value_of: impl Fn(&T) -> u32) -> Vec<RankingEntryView> {
-    entries.into_iter().map(|entry| RankingEntryView { value: value_of(&entry.value),
-        objective: entry.objective, violation: entry.violation }).collect()
+fn views<T: Clone>(
+    entries: Vec<ConstraintAssessment<T>>,
+    value_of: impl Fn(&T) -> u32,
+) -> Vec<RankingEntryView> {
+    entries
+        .into_iter()
+        .map(|entry| RankingEntryView {
+            value: value_of(&entry.value),
+            objective: entry.objective,
+            violation: entry.violation,
+        })
+        .collect()
 }
 
 /// 一个评估表的业务值序列。 / The sequence of domain values.
-fn values<T: Clone>(entries: &[ConstraintAssessment<T>], value_of: impl Fn(&T) -> u32)
-    -> Vec<u32> {
+fn values<T: Clone>(entries: &[ConstraintAssessment<T>], value_of: impl Fn(&T) -> u32) -> Vec<u32> {
     entries.iter().map(|entry| value_of(&entry.value)).collect()
 }
 
 /// 走一遍排序探针。非法输入是**错误**。 / Walk the ranking probe.
-pub fn verify_constraint_ranking(request: &ConstraintRankingRequest)
-    -> Result<ConstraintRankingReport>
-{
+pub fn verify_constraint_ranking(
+    request: &ConstraintRankingRequest,
+) -> Result<ConstraintRankingReport> {
     let entries = assessments(request)?;
     let findings = canonical_findings();
     let identity = |value: &u32| *value;
@@ -169,42 +186,55 @@ pub fn verify_constraint_ranking(request: &ConstraintRankingRequest)
                 horizon: request.horizon.unwrap_or(1000),
                 exponent: request.exponent.unwrap_or(2.0),
             };
-            let ranked = evaluator.rank(&entries, request.step.unwrap_or(0))
-                .map_err(|error| BridgeError::new("InvalidInput", &format!(
-                    "constraint ranking failed validation: {error}")))?;
+            let ranked = evaluator
+                .rank(&entries, request.step.unwrap_or(0))
+                .map_err(|error| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        &format!("constraint ranking failed validation: {error}"),
+                    )
+                })?;
             (views(ranked, identity), None)
         }
         "stochastic" => {
             let ranker = StochasticRanking {
-                objective_probability: request.objective_probability.unwrap_or(0.45) };
+                objective_probability: request.objective_probability.unwrap_or(0.45),
+            };
             let mut random = SearchRandom::new(request.seed.unwrap_or(0));
-            let ranked = ranker.rank(&entries, &mut random)
-                .map_err(|error| BridgeError::new("InvalidInput", &format!(
-                    "constraint ranking failed validation: {error}")))?;
+            let ranked = ranker.rank(&entries, &mut random).map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("constraint ranking failed validation: {error}"),
+                )
+            })?;
             (views(ranked, identity), Some(random.state()))
         }
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "constraint ranking failed validation: unknown mode `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("constraint ranking failed validation: unknown mode `{other}`"),
+            ));
+        }
     };
     Ok(ConstraintRankingReport {
         mode: request.mode.clone(),
         ranked,
         random_state,
-        within_the_tolerance_the_objective_decides:
-            findings.within_the_tolerance_the_objective_decides,
-        tightening_to_zero_restores_a_violation_first_ranking:
-            findings.tightening_to_zero_restores_a_violation_first_ranking,
-        beyond_the_horizon_behaves_like_the_horizon:
-            findings.beyond_the_horizon_behaves_like_the_horizon,
-        an_equal_violation_falls_back_to_the_objective:
-            findings.an_equal_violation_falls_back_to_the_objective,
-        the_sort_is_stable_so_ties_keep_the_input_order:
-            findings.the_sort_is_stable_so_ties_keep_the_input_order,
+        within_the_tolerance_the_objective_decides: findings
+            .within_the_tolerance_the_objective_decides,
+        tightening_to_zero_restores_a_violation_first_ranking: findings
+            .tightening_to_zero_restores_a_violation_first_ranking,
+        beyond_the_horizon_behaves_like_the_horizon: findings
+            .beyond_the_horizon_behaves_like_the_horizon,
+        an_equal_violation_falls_back_to_the_objective: findings
+            .an_equal_violation_falls_back_to_the_objective,
+        the_sort_is_stable_so_ties_keep_the_input_order: findings
+            .the_sort_is_stable_so_ties_keep_the_input_order,
         an_invalid_assessment_is_refused: findings.an_invalid_assessment_is_refused,
-        the_stochastic_ranker_is_reproducible_for_a_fixed_seed:
-            findings.the_stochastic_ranker_is_reproducible_for_a_fixed_seed,
-        the_stochastic_ranker_compares_feasible_pairs_by_objective:
-            findings.the_stochastic_ranker_compares_feasible_pairs_by_objective,
+        the_stochastic_ranker_is_reproducible_for_a_fixed_seed: findings
+            .the_stochastic_ranker_is_reproducible_for_a_fixed_seed,
+        the_stochastic_ranker_compares_feasible_pairs_by_objective: findings
+            .the_stochastic_ranker_compares_feasible_pairs_by_objective,
     })
 }
 
@@ -222,27 +252,35 @@ struct Findings {
 
 /// 造一条评估。 / Build one assessment.
 fn entry(value: u32, objective: f64, violation: f64) -> ConstraintAssessment<u32> {
-    ConstraintAssessment { value, objective, violation }
+    ConstraintAssessment {
+        value,
+        objective,
+        violation,
+    }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
     let identity = |value: &u32| *value;
-    let evaluator = EpsilonConstraintEvaluator { initial_epsilon: 2.0, horizon: 2, exponent: 2.0 };
-    // 1) 容差内目标说了算：违约 2.0 但目标 1.0 的条目排在违约 0 但目标 3.0 的条目之前。 
+    let evaluator = EpsilonConstraintEvaluator {
+        initial_epsilon: 2.0,
+        horizon: 2,
+        exponent: 2.0,
+    };
+    // 1) 容差内目标说了算：违约 2.0 但目标 1.0 的条目排在违约 0 但目标 3.0 的条目之前。
     // Inside the tolerance the objective decides: a violation-2.0 entry with objective 1.0 precedes a feasible entry with
     // objective 3.0.
     let within_the_tolerance_the_objective_decides = {
         let entries = vec![entry(0, 3.0, 0.0), entry(1, 1.0, 2.0)];
-        // `step = 0` → `epsilon = 2.0`，两条都在容差内 → 比目标。 
+        // `step = 0` → `epsilon = 2.0`，两条都在容差内 → 比目标。
         // At step 0 the epsilon is 2.0, both sit inside it and the objective decides.
         values(&evaluator.rank(&entries, 0).expect("rank"), identity) == vec![1, 0]
     };
     // 2) 收紧到零才回到违约优先。 / Only tightening to zero returns to violation first.
     let tightening_to_zero_restores_a_violation_first_ranking = {
         let entries = vec![entry(0, 3.0, 0.0), entry(1, 1.0, 2.0)];
-        // `step = horizon = 2` → `epsilon == 0`，只有违约 0 的那条算"可行"，于是违约优先。 
+        // `step = horizon = 2` → `epsilon == 0`，只有违约 0 的那条算"可行"，于是违约优先。
         // With step == horizon == 2 the epsilon is zero, only the zero-violation entry counts as feasible, and the
         // violation decides.
         values(&evaluator.rank(&entries, 2).expect("rank"), identity) == vec![0, 1]
@@ -255,10 +293,10 @@ fn canonical_findings() -> Findings {
         let far = values(&evaluator.rank(&entries, 99).expect("rank"), identity);
         at == beyond && at == far
     };
-    // 4) 违约相等时回落到目标比较，即使都在容差外。 
+    // 4) 违约相等时回落到目标比较，即使都在容差外。
     // An equal violation falls back to the objective even outside the tolerance.
     let an_equal_violation_falls_back_to_the_objective = {
-        // `epsilon == 0`：两条违约都是 1.5（都 > 容差），但数值相等 → 比目标。 
+        // `epsilon == 0`：两条违约都是 1.5（都 > 容差），但数值相等 → 比目标。
         // With epsilon 0 both violations are 1.5, outside the tolerance, yet equal, so the objective decides.
         let entries = vec![entry(0, 5.0, 1.5), entry(1, 2.0, 1.5)];
         values(&evaluator.rank(&entries, 2).expect("rank"), identity) == vec![1, 0]
@@ -274,10 +312,12 @@ fn canonical_findings() -> Findings {
     };
     // 6) 非法评估在排序前就被拒。 / An invalid assessment is refused before ranking.
     let an_invalid_assessment_is_refused = {
-        // 违约度为负、目标非有限、违约非有限——三种都拒。 
+        // 违约度为负、目标非有限、违约非有限——三种都拒。
         // A negative violation, a non-finite objective and a non-finite violation are all refused.
         let negative = evaluator.rank(&vec![entry(0, 1.0, -1.0)], 0).is_err();
-        let infinite = evaluator.rank(&vec![entry(0, f64::INFINITY, 0.0)], 0).is_err();
+        let infinite = evaluator
+            .rank(&vec![entry(0, f64::INFINITY, 0.0)], 0)
+            .is_err();
         let nan = evaluator.rank(&vec![entry(0, f64::NAN, 0.0)], 0).is_err();
         let nan_violation = evaluator.rank(&vec![entry(0, 1.0, f64::NAN)], 0).is_err();
         negative && infinite && nan && nan_violation
@@ -286,13 +326,15 @@ fn canonical_findings() -> Findings {
     };
     // 7) 随机排序对同一 seed 可复现。 / The stochastic ranker is reproducible for a fixed seed.
     let the_stochastic_ranker_is_reproducible_for_a_fixed_seed = {
-        let ranker = StochasticRanking { objective_probability: 0.45 };
+        let ranker = StochasticRanking {
+            objective_probability: 0.45,
+        };
         let entries = vec![entry(0, 1.0, 2.0), entry(1, 3.0, 0.0), entry(2, 2.0, 1.0)];
         let mut first = SearchRandom::new(42);
         let mut second = SearchRandom::new(42);
         let left = ranker.rank(&entries, &mut first).expect("rank");
         let right = ranker.rank(&entries, &mut second).expect("rank");
-        // 同一 seed 两趟完全相同，且消耗后的流状态相同。 
+        // 同一 seed 两趟完全相同，且消耗后的流状态相同。
         // Two runs from one seed agree exactly and consume the stream to the same state.
         left == right && first.state() == second.state()
             // 不同 seed 会消耗到不同状态（流确实被用到了）。 
@@ -303,9 +345,11 @@ fn canonical_findings() -> Findings {
     };
     // 8) 可行对必按目标比。 / Feasible pairs are always compared by objective.
     let the_stochastic_ranker_compares_feasible_pairs_by_objective = {
-        // `objective_probability = 0.0`：概率门永不挑目标，但可行对**绕过**门。 
+        // `objective_probability = 0.0`：概率门永不挑目标，但可行对**绕过**门。
         // With a zero probability the gate never picks the objective, yet feasible pairs **bypass** it.
-        let ranker = StochasticRanking { objective_probability: 0.0 };
+        let ranker = StochasticRanking {
+            objective_probability: 0.0,
+        };
         let entries = vec![entry(0, 3.0, 0.0), entry(1, 1.0, 0.0), entry(2, 2.0, 0.0)];
         let mut random = SearchRandom::new(7);
         values(&ranker.rank(&entries, &mut random).expect("rank"), identity) == vec![1, 2, 0]
@@ -332,13 +376,24 @@ mod tests {
     use super::*;
 
     fn request() -> ConstraintRankingRequest {
-        ConstraintRankingRequest { mode: "epsilon".to_owned(), initial_epsilon: Some(0.0),
-            horizon: Some(1000), exponent: Some(2.0), step: Some(0), objective_probability: None,
-            seed: None, entries: Vec::new() }
+        ConstraintRankingRequest {
+            mode: "epsilon".to_owned(),
+            initial_epsilon: Some(0.0),
+            horizon: Some(1000),
+            exponent: Some(2.0),
+            step: Some(0),
+            objective_probability: None,
+            seed: None,
+            entries: Vec::new(),
+        }
     }
 
     fn spec(value: u32, objective: f64, violation: f64) -> RankingAssessmentSpec {
-        RankingAssessmentSpec { value, objective, violation }
+        RankingAssessmentSpec {
+            value,
+            objective,
+            violation,
+        }
     }
 
     #[test]
@@ -359,7 +414,7 @@ mod tests {
 
     #[test]
     fn the_tolerance_lets_the_objective_win() {
-        // 容差 2、`step = 0`：违约 2.0 目标 1.0 的条目排到违约 0 目标 3.0 的条目之前。 
+        // 容差 2、`step = 0`：违约 2.0 目标 1.0 的条目排到违约 0 目标 3.0 的条目之前。
         // With a tolerance of 2 at step 0 the violation-2.0 entry with objective 1.0 precedes the feasible entry with
         // objective 3.0.
         let mut probe = request();
@@ -367,12 +422,25 @@ mod tests {
         probe.horizon = Some(2);
         probe.entries = vec![spec(0, 3.0, 0.0), spec(1, 1.0, 2.0)];
         let report = verify_constraint_ranking(&probe).unwrap();
-        assert_eq!(report.ranked.iter().map(|entry| entry.value).collect::<Vec<_>>(), vec![1, 0]);
+        assert_eq!(
+            report
+                .ranked
+                .iter()
+                .map(|entry| entry.value)
+                .collect::<Vec<_>>(),
+            vec![1, 0]
+        );
         // `step = horizon`：容差归零，违约优先。 / At step == horizon the tolerance is zero and the violation decides.
         probe.step = Some(2);
         let tightened = verify_constraint_ranking(&probe).unwrap();
-        assert_eq!(tightened.ranked.iter().map(|entry| entry.value).collect::<Vec<_>>(),
-            vec![0, 1]);
+        assert_eq!(
+            tightened
+                .ranked
+                .iter()
+                .map(|entry| entry.value)
+                .collect::<Vec<_>>(),
+            vec![0, 1]
+        );
         // 超过 horizon 与等于 horizon 相同。 / Beyond the horizon is the same as at the horizon.
         probe.step = Some(5);
         assert_eq!(verify_constraint_ranking(&probe).unwrap(), tightened);
@@ -384,7 +452,14 @@ mod tests {
         probe.initial_epsilon = Some(0.0);
         probe.entries = vec![spec(0, 5.0, 1.5), spec(1, 2.0, 1.5)];
         let report = verify_constraint_ranking(&probe).unwrap();
-        assert_eq!(report.ranked.iter().map(|entry| entry.value).collect::<Vec<_>>(), vec![1, 0]);
+        assert_eq!(
+            report
+                .ranked
+                .iter()
+                .map(|entry| entry.value)
+                .collect::<Vec<_>>(),
+            vec![1, 0]
+        );
     }
 
     #[test]
@@ -392,8 +467,14 @@ mod tests {
         let mut probe = request();
         probe.entries = vec![spec(7, 1.0, 1.0), spec(8, 1.0, 1.0), spec(9, 1.0, 1.0)];
         let report = verify_constraint_ranking(&probe).unwrap();
-        assert_eq!(report.ranked.iter().map(|entry| entry.value).collect::<Vec<_>>(),
-            vec![7, 8, 9]);
+        assert_eq!(
+            report
+                .ranked
+                .iter()
+                .map(|entry| entry.value)
+                .collect::<Vec<_>>(),
+            vec![7, 8, 9]
+        );
     }
 
     #[test]
@@ -421,16 +502,26 @@ mod tests {
         probe.seed = Some(7);
         probe.entries = vec![spec(0, 3.0, 0.0), spec(1, 1.0, 0.0), spec(2, 2.0, 0.0)];
         let report = verify_constraint_ranking(&probe).unwrap();
-        assert_eq!(report.ranked.iter().map(|entry| entry.value).collect::<Vec<_>>(),
-            vec![1, 2, 0]);
+        assert_eq!(
+            report
+                .ranked
+                .iter()
+                .map(|entry| entry.value)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 0]
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
         let mut probe = request();
         probe.entries = vec![spec(0, 1.0, -1.0)];
-        assert!(verify_constraint_ranking(&probe).unwrap_err().message
-            .contains("constraint ranking failed validation"));
+        assert!(
+            verify_constraint_ranking(&probe)
+                .unwrap_err()
+                .message
+                .contains("constraint ranking failed validation")
+        );
         // 指数 <= 0 被配置闸门拒。 / A non-positive exponent is refused by the configuration gate.
         let mut probe = request();
         probe.exponent = Some(0.0);
@@ -441,19 +532,51 @@ mod tests {
         probe.objective_probability = Some(-1.0);
         assert!(verify_constraint_ranking(&probe).is_err());
         // 边界自身的前置校验。 / The boundary's own pre-checks.
-        assert!(verify_constraint_ranking(&ConstraintRankingRequest { mode: "nope".to_owned(),
-            ..request() }).unwrap_err().message.contains("unknown mode"));
-        assert!(verify_constraint_ranking(&ConstraintRankingRequest {
-            entries: (0..33).map(|index| spec(index, 1.0, 0.0)).collect(), ..request() })
-            .unwrap_err().message.contains("at most 32 assessments"));
-        assert!(verify_constraint_ranking(&ConstraintRankingRequest { step: Some(2_000_000),
-            ..request() }).unwrap_err().message.contains("below one million"));
-        assert!(verify_constraint_ranking(&ConstraintRankingRequest {
-            entries: vec![spec(0, f64::INFINITY, 0.0)], ..request() }).unwrap_err()
-            .message.contains("non-finite assessment values"));
-        assert!(verify_constraint_ranking(&ConstraintRankingRequest {
-            entries: vec![spec(0, 1.0, f64::NAN)], ..request() }).unwrap_err()
-            .message.contains("non-finite assessment values"));
+        assert!(
+            verify_constraint_ranking(&ConstraintRankingRequest {
+                mode: "nope".to_owned(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown mode")
+        );
+        assert!(
+            verify_constraint_ranking(&ConstraintRankingRequest {
+                entries: (0..33).map(|index| spec(index, 1.0, 0.0)).collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 32 assessments")
+        );
+        assert!(
+            verify_constraint_ranking(&ConstraintRankingRequest {
+                step: Some(2_000_000),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("below one million")
+        );
+        assert!(
+            verify_constraint_ranking(&ConstraintRankingRequest {
+                entries: vec![spec(0, f64::INFINITY, 0.0)],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite assessment values")
+        );
+        assert!(
+            verify_constraint_ranking(&ConstraintRankingRequest {
+                entries: vec![spec(0, 1.0, f64::NAN)],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite assessment values")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -462,8 +585,14 @@ mod tests {
         let report = verify_constraint_ranking(&request()).unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"randomState\""), "{json}");
-        assert!(json.contains("\"withinTheToleranceTheObjectiveDecides\""), "{json}");
-        assert!(json.contains("\"theStochasticRankerIsReproducibleForAFixedSeed\""), "{json}");
+        assert!(
+            json.contains("\"withinTheToleranceTheObjectiveDecides\""),
+            "{json}"
+        );
+        assert!(
+            json.contains("\"theStochasticRankerIsReproducibleForAFixedSeed\""),
+            "{json}"
+        );
         assert!(!json.contains("random_state"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

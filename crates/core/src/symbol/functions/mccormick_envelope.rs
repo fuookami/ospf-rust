@@ -338,7 +338,14 @@ fn build_envelope_row<V>(
 where
     V: Clone + Debug + Send + Sync + 'static + FromPrimitive + ToPrimitive,
 {
-    let EnvelopeRow { suffix, result_coefficient, right_scale, left_scale, relation, rhs } = row;
+    let EnvelopeRow {
+        suffix,
+        result_coefficient,
+        right_scale,
+        left_scale,
+        relation,
+        rhs,
+    } = row;
     let mut monomials = vec![LinearMonomial::new(
         from_f64(result_coefficient, "result coefficient")?,
         result_index,

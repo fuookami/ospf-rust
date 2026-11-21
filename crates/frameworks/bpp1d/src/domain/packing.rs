@@ -1,12 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Div;
+use super::model::{ExactPackingValue, checked, invalid};
+use super::{PackingContext, PackingPattern};
 use num_traits::One;
+use ospf_rust_core::error::CoreError;
 use ospf_rust_core::error::Result;
 use ospf_rust_core::model::LinearModelValue;
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::UnitTrait;
-use super::model::{checked, invalid};
-use super::{PackingContext, PackingPattern};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Div;
 
 /// 箱内单件放置，坐标统一至问题长度单位。 / One piece in a bin, in the problem's normalized length unit.
 #[derive(Debug, Clone)]
@@ -82,48 +83,169 @@ where
     L: UnitTrait + Clone,
     W: UnitTrait + Clone,
 {
+    /// Lay out one pattern in deterministic orders until every published coordinate is lossless.
+    /// 按确定顺序尝试同一组合，直到所有发布坐标均可无损表示。
+    fn layout_pattern(&self, pattern: &PackingPattern) -> Result<Vec<Placement<V, L>>> {
+        let bin = self
+            .problem
+            .bin_types
+            .iter()
+            .find(|bin| bin.id == pattern.bin_type_id)
+            .ok_or_else(|| invalid("unknown BPP1D pattern bin"))?;
+        let mut pieces = Vec::new();
+        for (id, amount) in &pattern.amounts {
+            let item = self
+                .problem
+                .items
+                .iter()
+                .find(|item| item.id == *id)
+                .ok_or_else(|| invalid("unknown BPP1D item"))?;
+            for _ in 0..*amount {
+                pieces.push(item);
+            }
+        }
+        if pieces.is_empty() {
+            return Err(invalid("empty BPP1D pattern"));
+        }
+
+        let mut orders = vec![pieces.clone()];
+        let mut by_length = pieces.clone();
+        by_length.sort_by(|left, right| {
+            left.length
+                .value
+                .partial_cmp(&right.length.value)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(left.id.cmp(&right.id))
+        });
+        orders.push(by_length.clone());
+        by_length.reverse();
+        orders.push(by_length);
+        orders.dedup_by(|left, right| {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| left.id == right.id)
+        });
+
+        let mut first_error: Option<CoreError> = None;
+        for order in orders {
+            match self.layout_pieces(bin, &order) {
+                Ok(placements) => return Ok(placements),
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
+            }
+        }
+        Err(first_error.unwrap_or_else(|| invalid("BPP1D layout failed")))
+    }
+
+    /// Lay out an explicit piece order and require every prefix coordinate to be lossless.
+    /// 按显式件序放置，并要求每个前缀坐标均可无损表示。
+    fn layout_pieces(
+        &self,
+        bin: &super::BinType<V, L, W>,
+        pieces: &[&super::Item<V, L, W>],
+    ) -> Result<Vec<Placement<V, L>>> {
+        let mut cursor = ExactPackingValue::zero();
+        let mut placements = Vec::with_capacity(pieces.len());
+        for (index, item) in pieces.iter().enumerate() {
+            if index != 0 {
+                cursor =
+                    cursor.add(&ExactPackingValue::new(self.problem.spacing.value.clone())?)?;
+            }
+            cursor.ensure_lossless()?;
+            placements.push(Placement {
+                item_id: item.id.clone(),
+                start: Quantity::new(cursor.native().clone(), self.problem.length_unit.clone()),
+                length: item.length.clone(),
+            });
+            cursor = cursor.add(&ExactPackingValue::new(item.length.value.clone())?)?;
+            if cursor.greater(&ExactPackingValue::new(bin.length.value.clone())?)? {
+                return Err(invalid("BPP1D pattern exceeds bin length"));
+            }
+        }
+        Ok(placements)
+    }
+
     /// 不展开方案，使用受检整数运算复核精确需求和有限库存。 / Verify exact demands and finite stock using checked integer arithmetic, without expanding plans.
     pub fn verify_usages(&self, usages: &BTreeMap<PackingPattern, u64>) -> Result<()> {
-        let mut totals = self.problem.items.iter().map(|item| (item.id.clone(), 0u64)).collect::<BTreeMap<_, _>>();
-        let mut stock = self.problem.bin_types.iter().map(|bin| (bin.id.clone(), 0u64)).collect::<BTreeMap<_, _>>();
+        let mut totals = self
+            .problem
+            .items
+            .iter()
+            .map(|item| (item.id.clone(), 0u64))
+            .collect::<BTreeMap<_, _>>();
+        let mut stock = self
+            .problem
+            .bin_types
+            .iter()
+            .map(|bin| (bin.id.clone(), 0u64))
+            .collect::<BTreeMap<_, _>>();
         for (pattern, count) in usages {
-            if *count == 0 { return Err(invalid("zero BPP1D usage")); }
+            if *count == 0 {
+                return Err(invalid("zero BPP1D usage"));
+            }
             self.validate_pattern(pattern)?;
             for (id, amount) in &pattern.amounts {
-                let total = totals.get_mut(id).ok_or_else(|| invalid("unknown BPP1D usage item"))?;
-                *total = amount.checked_mul(*count).and_then(|value| total.checked_add(value))
+                let total = totals
+                    .get_mut(id)
+                    .ok_or_else(|| invalid("unknown BPP1D usage item"))?;
+                *total = amount
+                    .checked_mul(*count)
+                    .and_then(|value| total.checked_add(value))
                     .ok_or_else(|| invalid("BPP1D demand overflow"))?;
             }
-            let used = stock.get_mut(&pattern.bin_type_id).ok_or_else(|| invalid("unknown BPP1D usage bin"))?;
-            *used = used.checked_add(*count).ok_or_else(|| invalid("BPP1D inventory overflow"))?;
+            let used = stock
+                .get_mut(&pattern.bin_type_id)
+                .ok_or_else(|| invalid("unknown BPP1D usage bin"))?;
+            *used = used
+                .checked_add(*count)
+                .ok_or_else(|| invalid("BPP1D inventory overflow"))?;
         }
-        if self.problem.items.iter().any(|item| totals[&item.id] != item.amount)
-            || self.problem.bin_types.iter().any(|bin| bin.inventory.is_some_and(|available| stock[&bin.id] > available))
-        { return Err(invalid("BPP1D demand or inventory verification failed")); }
+        if self
+            .problem
+            .items
+            .iter()
+            .any(|item| totals[&item.id] != item.amount)
+            || self.problem.bin_types.iter().any(|bin| {
+                bin.inventory
+                    .is_some_and(|available| stock[&bin.id] > available)
+            })
+        {
+            return Err(invalid("BPP1D demand or inventory verification failed"));
+        }
         Ok(())
     }
 
     /// 有界展开并生成无尾间距的放置，再独立复核完整方案。
     /// Expand within budget, generate placements without trailing gaps, then independently validate the full plan.
-    pub fn pack(&self, usages: &BTreeMap<PackingPattern, u64>, expansion_limit: u64) -> Result<PackingResult<V, L>> {
+    pub fn pack(
+        &self,
+        usages: &BTreeMap<PackingPattern, u64>,
+        expansion_limit: u64,
+    ) -> Result<PackingResult<V, L>> {
         self.verify_usages(usages)?;
-        let pieces = self.problem.items.iter().try_fold(0u64, |sum, item| sum.checked_add(item.amount))
+        let pieces = self
+            .problem
+            .items
+            .iter()
+            .try_fold(0u64, |sum, item| sum.checked_add(item.amount))
             .ok_or_else(|| invalid("BPP1D output expansion overflow"))?;
-        if pieces > expansion_limit { return Err(invalid("BPP1D output expansion budget exceeded")); }
+        if pieces > expansion_limit {
+            return Err(invalid("BPP1D output expansion budget exceeded"));
+        }
         let mut plans = Vec::new();
         for (pattern, count) in usages {
+            let placements = self.layout_pattern(pattern)?;
             for _ in 0..*count {
-                let mut cursor = V::zero();
-                let mut placements = Vec::new();
-                for (id, amount) in &pattern.amounts {
-                    let item = self.problem.items.iter().find(|item| item.id == *id).ok_or_else(|| invalid("unknown BPP1D item"))?;
-                    for _ in 0..*amount {
-                        if !placements.is_empty() { cursor = checked(cursor + self.problem.spacing.value.clone())?; }
-                        placements.push(Placement { item_id: id.clone(), start: Quantity::new(cursor.clone(), self.problem.length_unit.clone()), length: item.length.clone() });
-                        cursor = checked(cursor + item.length.value.clone())?;
-                    }
-                }
-                plans.push(PackingPlan { bin_id: format!("bin_{}", plans.len()), bin_type_id: pattern.bin_type_id.clone(), placements });
+                plans.push(PackingPlan {
+                    bin_id: format!("bin_{}", plans.len()),
+                    bin_type_id: pattern.bin_type_id.clone(),
+                    placements: placements.clone(),
+                });
             }
         }
         self.verify_plans(plans)
@@ -136,57 +258,139 @@ where
         let mut usages = BTreeMap::new();
         let mut free_intervals = Vec::new();
         let mut materials = BTreeMap::<String, u64>::new();
-        let mut total_length = V::zero();
-        let mut packed_length = V::zero();
-        let mut objective = V::zero();
+        let mut total_length = ExactPackingValue::zero();
+        let mut packed_length = ExactPackingValue::zero();
+        let mut objective = ExactPackingValue::zero();
         for plan in &mut plans {
-            if plan.bin_id.trim().is_empty() || !ids.insert(plan.bin_id.clone()) || plan.placements.is_empty() {
+            if plan.bin_id.trim().is_empty()
+                || !ids.insert(plan.bin_id.clone())
+                || plan.placements.is_empty()
+            {
                 return Err(invalid("invalid BPP1D bin instance"));
             }
-            let bin = self.problem.bin_types.iter().find(|bin| bin.id == plan.bin_type_id).ok_or_else(|| invalid("unknown BPP1D plan bin"))?;
+            let bin = self
+                .problem
+                .bin_types
+                .iter()
+                .find(|bin| bin.id == plan.bin_type_id)
+                .ok_or_else(|| invalid("unknown BPP1D plan bin"))?;
             let mut amounts = BTreeMap::<String, u64>::new();
             for placement in &plan.placements {
-                let same_unit = |unit: &L| unit.dimension_symbol() == self.problem.length_unit.dimension_symbol()
-                    && unit.scale_value() == self.problem.length_unit.scale_value();
-                if !same_unit(&placement.start.unit) || !same_unit(&placement.length.unit)
-                    || !placement.start.value.is_finite_value() || !placement.length.value.is_finite_value()
-                { return Err(invalid("invalid BPP1D placement unit or coordinate")); }
-            }
-            plan.placements.sort_by(|a, b| a.start.value.partial_cmp(&b.start.value).unwrap_or(std::cmp::Ordering::Equal));
-            let mut cursor = V::zero();
-            for (index, placement) in plan.placements.iter().enumerate() {
-                let item = self.problem.items.iter().find(|item| item.id == placement.item_id).ok_or_else(|| invalid("unknown BPP1D placement item"))?;
-                if placement.length.value != item.length.value || placement.start.value < cursor
-                    || (index > 0 && placement.start.value < checked(cursor.clone() + self.problem.spacing.value.clone())?)
-                { return Err(invalid("BPP1D overlap, spacing or piece dimension violation")); }
-                if placement.start.value > cursor {
-                    free_intervals.push(FreeInterval { bin_id: plan.bin_id.clone(), start: Quantity::new(cursor.clone(), self.problem.length_unit.clone()),
-                        length: Quantity::new(placement.start.value.clone() - cursor, self.problem.length_unit.clone()) });
+                let same_unit = |unit: &L| {
+                    unit.dimension_symbol() == self.problem.length_unit.dimension_symbol()
+                        && unit.scale_value() == self.problem.length_unit.scale_value()
+                };
+                if !same_unit(&placement.start.unit)
+                    || !same_unit(&placement.length.unit)
+                    || !placement.start.value.is_finite_value()
+                    || !placement.length.value.is_finite_value()
+                {
+                    return Err(invalid("invalid BPP1D placement unit or coordinate"));
                 }
-                cursor = checked(placement.start.value.clone() + placement.length.value.clone())?;
-                if cursor > bin.length.value { return Err(invalid("BPP1D placement exceeds bin length")); }
+            }
+            plan.placements.sort_by(|a, b| {
+                a.start
+                    .value
+                    .partial_cmp(&b.start.value)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let mut cursor = ExactPackingValue::zero();
+            for (index, placement) in plan.placements.iter().enumerate() {
+                let item = self
+                    .problem
+                    .items
+                    .iter()
+                    .find(|item| item.id == placement.item_id)
+                    .ok_or_else(|| invalid("unknown BPP1D placement item"))?;
+                let item_length = ExactPackingValue::new(item.length.value.clone())?;
+                let placement_length = ExactPackingValue::new(placement.length.value.clone())?;
+                let placement_start = ExactPackingValue::new(placement.start.value.clone())?;
+                let spacing = ExactPackingValue::new(self.problem.spacing.value.clone())?;
+                let spacing_start = cursor.add(&spacing)?;
+                if !placement_length.equal(&item_length)?
+                    || placement_start.less(&cursor)?
+                    || (index > 0 && placement_start.less(&spacing_start)?)
+                {
+                    return Err(invalid(
+                        "BPP1D overlap, spacing or piece dimension violation",
+                    ));
+                }
+                if placement_start.greater(&cursor)? {
+                    cursor.ensure_lossless()?;
+                    let interval = placement_start.sub(&cursor)?;
+                    interval.ensure_lossless()?;
+                    free_intervals.push(FreeInterval {
+                        bin_id: plan.bin_id.clone(),
+                        start: Quantity::new(
+                            cursor.native().clone(),
+                            self.problem.length_unit.clone(),
+                        ),
+                        length: Quantity::new(
+                            interval.native().clone(),
+                            self.problem.length_unit.clone(),
+                        ),
+                    });
+                }
+                cursor = placement_start.add(&placement_length)?;
+                if cursor.greater(&ExactPackingValue::new(bin.length.value.clone())?)? {
+                    return Err(invalid("BPP1D placement exceeds bin length"));
+                }
                 let amount = amounts.entry(item.id.clone()).or_default();
-                *amount = amount.checked_add(1).ok_or_else(|| invalid("BPP1D placement count overflow"))?;
-                packed_length = checked(packed_length + item.length.value.clone())?;
+                *amount = amount
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("BPP1D placement count overflow"))?;
+                packed_length = packed_length.add(&item_length)?;
                 for (material, contribution) in &item.materials {
                     let total = materials.entry(material.clone()).or_default();
-                    *total = total.checked_add(*contribution).ok_or_else(|| invalid("BPP1D material overflow"))?;
+                    *total = total
+                        .checked_add(*contribution)
+                        .ok_or_else(|| invalid("BPP1D material overflow"))?;
                 }
             }
-            if cursor < bin.length.value {
-                free_intervals.push(FreeInterval { bin_id: plan.bin_id.clone(), start: Quantity::new(cursor.clone(), self.problem.length_unit.clone()),
-                    length: Quantity::new(bin.length.value.clone() - cursor, self.problem.length_unit.clone()) });
+            let bin_length = ExactPackingValue::new(bin.length.value.clone())?;
+            if cursor.less(&bin_length)? {
+                cursor.ensure_lossless()?;
+                let interval = bin_length.sub(&cursor)?;
+                interval.ensure_lossless()?;
+                free_intervals.push(FreeInterval {
+                    bin_id: plan.bin_id.clone(),
+                    start: Quantity::new(cursor.native().clone(), self.problem.length_unit.clone()),
+                    length: Quantity::new(
+                        interval.native().clone(),
+                        self.problem.length_unit.clone(),
+                    ),
+                });
             }
-            let pattern = PackingPattern { bin_type_id: plan.bin_type_id.clone(), amounts };
+            let pattern = PackingPattern {
+                bin_type_id: plan.bin_type_id.clone(),
+                amounts,
+            };
             self.validate_pattern(&pattern)?;
             let count = usages.entry(pattern.clone()).or_insert(0u64);
-            *count = count.checked_add(1).ok_or_else(|| invalid("BPP1D bin count overflow"))?;
-            total_length = checked(total_length + bin.length.value.clone())?;
-            objective = checked(objective + self.pattern_cost(&pattern)?)?;
+            *count = count
+                .checked_add(1)
+                .ok_or_else(|| invalid("BPP1D bin count overflow"))?;
+            total_length = total_length.add(&ExactPackingValue::new(bin.length.value.clone())?)?;
+            objective = objective.add(&ExactPackingValue::new(self.pattern_cost(&pattern)?)?)?;
         }
         self.verify_usages(&usages)?;
-        Ok(PackingResult { plans, free_intervals, materials, total_length: Quantity::new(total_length, self.problem.length_unit.clone()),
-            packed_length: Quantity::new(packed_length, self.problem.length_unit.clone()), objective })
+        total_length.ensure_lossless()?;
+        packed_length.ensure_lossless()?;
+        objective.ensure_lossless()?;
+        Ok(PackingResult {
+            plans,
+            free_intervals,
+            materials,
+            total_length: Quantity::new(
+                total_length.native().clone(),
+                self.problem.length_unit.clone(),
+            ),
+            packed_length: Quantity::new(
+                packed_length.native().clone(),
+                self.problem.length_unit.clone(),
+            ),
+            objective: objective.native().clone(),
+        })
     }
 
     /// 保留前缀及坐标，只将剩余需求和扣减库存交给尾箱求解；全局业务规则复核完整候选。
@@ -202,39 +406,69 @@ where
         F: FnOnce(&Self) -> Result<Vec<PackingPlan<V, L>>>,
         A: Fn(&PackingResult<V, L>) -> Result<()>,
     {
-        if window == 0 { return Err(invalid("BPP1D tail window must be positive")); }
+        if window == 0 {
+            return Err(invalid("BPP1D tail window must be positive"));
+        }
         let current = self.verify_plans(current.plans.clone())?;
         accept(&current)?;
-        if current.plans.is_empty() { return Ok(current); }
+        if current.plans.is_empty() {
+            return Ok(current);
+        }
         let prefix = &current.plans[..current.plans.len().saturating_sub(window)];
         let mut local = self.problem.clone();
         for plan in prefix {
             for placement in &plan.placements {
-                let item = local.items.iter_mut().find(|item| item.id == placement.item_id).ok_or_else(|| invalid("unknown tail item"))?;
-                item.amount = item.amount.checked_sub(1).ok_or_else(|| invalid("tail prefix exceeds demand"))?;
+                let item = local
+                    .items
+                    .iter_mut()
+                    .find(|item| item.id == placement.item_id)
+                    .ok_or_else(|| invalid("unknown tail item"))?;
+                item.amount = item
+                    .amount
+                    .checked_sub(1)
+                    .ok_or_else(|| invalid("tail prefix exceeds demand"))?;
             }
-            let bin = local.bin_types.iter_mut().find(|bin| bin.id == plan.bin_type_id).ok_or_else(|| invalid("unknown tail bin"))?;
-            if let Some(stock) = &mut bin.inventory { *stock = stock.checked_sub(1).ok_or_else(|| invalid("tail prefix exceeds inventory"))?; }
+            let bin = local
+                .bin_types
+                .iter_mut()
+                .find(|bin| bin.id == plan.bin_type_id)
+                .ok_or_else(|| invalid("unknown tail bin"))?;
+            if let Some(stock) = &mut bin.inventory {
+                *stock = stock
+                    .checked_sub(1)
+                    .ok_or_else(|| invalid("tail prefix exceeds inventory"))?;
+            }
         }
         let local = Self { problem: local };
         let tail = local.verify_plans(solve(&local)?)?;
         let mut plans = prefix.to_vec();
         // 保留前缀身份；局部求解器通常从 bin_0 重新命名。 / Preserve prefix identities; local solvers commonly restart names at bin_0.
-        let mut used = plans.iter().map(|plan| plan.bin_id.clone()).collect::<BTreeSet<_>>();
+        let mut used = plans
+            .iter()
+            .map(|plan| plan.bin_id.clone())
+            .collect::<BTreeSet<_>>();
         let mut sequence = 0usize;
         for mut plan in tail.plans {
             if used.contains(&plan.bin_id) {
                 loop {
                     plan.bin_id = format!("tail_{sequence}");
-                    sequence = sequence.checked_add(1).ok_or_else(|| invalid("tail identity overflow"))?;
-                    if !used.contains(&plan.bin_id) { break; }
+                    sequence = sequence
+                        .checked_add(1)
+                        .ok_or_else(|| invalid("tail identity overflow"))?;
+                    if !used.contains(&plan.bin_id) {
+                        break;
+                    }
                 }
             }
             used.insert(plan.bin_id.clone());
             plans.push(plan);
         }
         let candidate = self.verify_plans(plans)?;
-        if candidate.objective > current.objective { return Ok(current); }
+        if ExactPackingValue::new(candidate.objective.clone())?
+            .greater(&ExactPackingValue::new(current.objective.clone())?)?
+        {
+            return Ok(current);
+        }
         accept(&candidate)?;
         Ok(candidate)
     }
@@ -247,23 +481,56 @@ where
     {
         let result = self.verify_plans(result.plans.clone())?;
         let mut item_count = 0u64;
-        let mut cost = V::zero();
-        let mut remnant = V::zero();
+        let mut cost = ExactPackingValue::zero();
+        let mut remnant = ExactPackingValue::zero();
         for plan in &result.plans {
-            item_count = item_count.checked_add(u64::try_from(plan.placements.len()).map_err(|_| invalid("KPI piece count overflow"))?)
+            item_count = item_count
+                .checked_add(
+                    u64::try_from(plan.placements.len())
+                        .map_err(|_| invalid("KPI piece count overflow"))?,
+                )
                 .ok_or_else(|| invalid("KPI piece count overflow"))?;
-            let bin = self.problem.bin_types.iter().find(|bin| bin.id == plan.bin_type_id).ok_or_else(|| invalid("unknown KPI bin"))?;
-            cost = checked(cost + bin.cost.clone())?;
-            for interval in result.free_intervals.iter().filter(|interval| interval.bin_id == plan.bin_id) {
-                if checked(interval.start.value.clone() + interval.length.value.clone())? == bin.length.value {
-                    remnant = checked(remnant + interval.length.value.clone())?;
+            let bin = self
+                .problem
+                .bin_types
+                .iter()
+                .find(|bin| bin.id == plan.bin_type_id)
+                .ok_or_else(|| invalid("unknown KPI bin"))?;
+            cost = cost.add(&ExactPackingValue::new(bin.cost.clone())?)?;
+            for interval in result
+                .free_intervals
+                .iter()
+                .filter(|interval| interval.bin_id == plan.bin_id)
+            {
+                if ExactPackingValue::new(interval.start.value.clone())?
+                    .add(&ExactPackingValue::new(interval.length.value.clone())?)?
+                    .equal(&ExactPackingValue::new(bin.length.value.clone())?)?
+                {
+                    remnant =
+                        remnant.add(&ExactPackingValue::new(interval.length.value.clone())?)?;
                 }
             }
         }
-        let utilization = if result.total_length.value.is_zero() { V::zero() } else {
-            checked(result.packed_length.value / result.total_length.value.clone())?
+        // Utilization is a presentation ratio in the requested output domain.
+        // 利用率属于请求输出域的展示比例，不参与候选或可行性证明。
+        let utilization = if result.total_length.value.is_zero() {
+            V::zero()
+        } else {
+            checked(result.packed_length.value.clone() / result.total_length.value.clone())?
         };
-        Ok(PackingKpi { bin_count: u64::try_from(result.plans.len()).map_err(|_| invalid("KPI bin count overflow"))?,
-            item_count, consumed_length: result.total_length, remnant_length: Quantity::new(remnant, self.problem.length_unit.clone()), utilization, cost })
+        cost.ensure_lossless()?;
+        remnant.ensure_lossless()?;
+        Ok(PackingKpi {
+            bin_count: u64::try_from(result.plans.len())
+                .map_err(|_| invalid("KPI bin count overflow"))?,
+            item_count,
+            consumed_length: result.total_length,
+            remnant_length: Quantity::new(
+                remnant.native().clone(),
+                self.problem.length_unit.clone(),
+            ),
+            utilization,
+            cost: cost.native().clone(),
+        })
     }
 }

@@ -418,7 +418,10 @@ mod tests {
         let symbol_reference =
             ScalarExpression::<ExpressionValue>::symbol_reference(path_owned_symbol("order.price"));
 
-        assert_eq!(constant, ScalarExpression::Constant(ExpressionValue::Number(1.0)));
+        assert_eq!(
+            constant,
+            ScalarExpression::Constant(ExpressionValue::Number(1.0))
+        );
         assert_eq!(
             reference,
             ScalarExpression::Reference(PropertyPath::parse("user.age"))
@@ -458,7 +461,10 @@ mod tests {
             panic!("expected unary expression");
         };
         assert_eq!(operator, UnaryOperator::Negate);
-        assert_eq!(*operand, ScalarExpression::constant(ExpressionValue::Number(2.0)));
+        assert_eq!(
+            *operand,
+            ScalarExpression::constant(ExpressionValue::Number(2.0))
+        );
 
         let ScalarExpression::Binary {
             operator,
@@ -470,7 +476,10 @@ mod tests {
         };
         assert_eq!(operator, BinaryOperator::Divide);
         assert_eq!(*left, ScalarExpression::reference("total"));
-        assert_eq!(*right, ScalarExpression::constant(ExpressionValue::Number(4.0)));
+        assert_eq!(
+            *right,
+            ScalarExpression::constant(ExpressionValue::Number(4.0))
+        );
 
         let ScalarExpression::Function { name, arguments } = function else {
             panic!("expected function expression");
@@ -624,7 +633,9 @@ mod tests {
         assert!(!reference.is_constant());
         assert!(!ScalarExpression::unary(UnaryOperator::Abs, reference.clone()).is_constant());
         assert!(!ScalarExpression::add_expr(constant(), reference.clone()).is_constant());
-        assert!(!ScalarExpression::<ExpressionValue>::function("abs", vec![reference]).is_constant());
+        assert!(
+            !ScalarExpression::<ExpressionValue>::function("abs", vec![reference]).is_constant()
+        );
     }
 
     #[test]
@@ -640,9 +651,9 @@ mod tests {
 
     #[test]
     fn is_constant_for_boolean_wrapper_follows_wrapped_expression() {
-        let constant_wrapper = ScalarExpression::boolean_expr(BooleanExpression::<
-            ExpressionValue,
-        >::constant(Trivalent::True));
+        let constant_wrapper = ScalarExpression::boolean_expr(
+            BooleanExpression::<ExpressionValue>::constant(Trivalent::True),
+        );
         let reference_wrapper = ScalarExpression::boolean_expr(leaf_condition());
 
         assert!(constant_wrapper.is_constant());
@@ -673,11 +684,7 @@ mod tests {
         let reference = ScalarExpression::<ExpressionValue>::reference("a");
         let constant = || ScalarExpression::constant(ExpressionValue::Number(1.0));
 
-        let conditional = ScalarExpression::conditional(
-            leaf_condition(),
-            constant(),
-            constant(),
-        );
+        let conditional = ScalarExpression::conditional(leaf_condition(), constant(), constant());
         assert!(
             conditional.contains_reference(),
             "条件分支的比较引用也应被识别 / The comparison reference in the condition is detected"
@@ -693,9 +700,9 @@ mod tests {
         let wrapper = ScalarExpression::boolean_expr(leaf_condition());
         assert!(wrapper.contains_reference());
 
-        let constant_wrapper = ScalarExpression::boolean_expr(BooleanExpression::<
-            ExpressionValue,
-        >::constant(Trivalent::True));
+        let constant_wrapper = ScalarExpression::boolean_expr(
+            BooleanExpression::<ExpressionValue>::constant(Trivalent::True),
+        );
         assert!(!constant_wrapper.contains_reference());
     }
 
@@ -741,9 +748,11 @@ mod tests {
         );
 
         assert!(expression.collect_references().is_empty());
-        assert!(ScalarExpression::<ExpressionValue>::custom("raw", None)
-            .collect_references()
-            .is_empty());
+        assert!(
+            ScalarExpression::<ExpressionValue>::custom("raw", None)
+                .collect_references()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -781,17 +790,26 @@ mod tests {
         let constant = || ScalarExpression::constant(ExpressionValue::Number(1.0));
 
         assert_eq!(constant().depth(), 1);
-        assert_eq!(ScalarExpression::<ExpressionValue>::reference("a").depth(), 1);
+        assert_eq!(
+            ScalarExpression::<ExpressionValue>::reference("a").depth(),
+            1
+        );
         assert_eq!(
             ScalarExpression::<ExpressionValue>::symbol_reference(path_owned_symbol("a")).depth(),
             1
         );
-        assert_eq!(ScalarExpression::<ExpressionValue>::custom("raw", None).depth(), 1);
+        assert_eq!(
+            ScalarExpression::<ExpressionValue>::custom("raw", None).depth(),
+            1
+        );
         assert_eq!(
             ScalarExpression::unary(UnaryOperator::Negate, constant()).depth(),
             2
         );
-        assert_eq!(ScalarExpression::add_expr(constant(), constant()).depth(), 2);
+        assert_eq!(
+            ScalarExpression::add_expr(constant(), constant()).depth(),
+            2
+        );
     }
 
     #[test]
@@ -853,9 +871,9 @@ mod tests {
     #[test]
     fn depth_for_boolean_wrapper_includes_wrapped_expression() {
         assert_eq!(
-            ScalarExpression::boolean_expr(
-                BooleanExpression::<ExpressionValue>::constant(Trivalent::True)
-            )
+            ScalarExpression::boolean_expr(BooleanExpression::<ExpressionValue>::constant(
+                Trivalent::True
+            ))
             .depth(),
             2
         );
@@ -981,7 +999,8 @@ mod tests {
             "raw"
         );
         assert_eq!(
-            ScalarExpression::<ExpressionValue>::custom("raw", Some("shown".to_string())).to_string(),
+            ScalarExpression::<ExpressionValue>::custom("raw", Some("shown".to_string()))
+                .to_string(),
             "shown"
         );
     }
@@ -1072,14 +1091,16 @@ mod tests {
 
     #[test]
     fn symbol_reference_structural_key_uses_symbol_name_not_path_prefix() {
-        let from_path = ScalarExpression::<ExpressionValue>::symbol_reference(path_owned_symbol(
-            "user.name",
-        ));
+        let from_path =
+            ScalarExpression::<ExpressionValue>::symbol_reference(path_owned_symbol("user.name"));
         let from_helper = ScalarExpression::<ExpressionValue>::symbol_reference(
             PathSymbol::from_path_str("user.name").into_owned_symbol(),
         );
 
         assert_eq!(from_path.structural_key(), from_helper.structural_key());
-        assert_eq!(from_path.collect_references(), from_helper.collect_references());
+        assert_eq!(
+            from_path.collect_references(),
+            from_helper.collect_references()
+        );
     }
 }

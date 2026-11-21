@@ -314,14 +314,17 @@ where
 
     let dual = resolve_lp_dual_solution_by_model(solver, lp_model, options)?;
     let mut verified_report = report.clone();
-    if let Some(solution) = &mut verified_report.solution { solution.dual_solution = Some(dual.clone()); }
+    if let Some(solution) = &mut verified_report.solution {
+        solution.dual_solution = Some(dual.clone());
+    }
     require_optimal_lp_certificate_for_linear_model(&verified_report, lp_model)?;
     Ok(dual)
 }
 
 fn farkas_row_certificate_is_valid(lp_model: &LinearTriadModel, dual: &[f64]) -> bool {
-    dual.get(..lp_model.num_constraints()).is_some_and(|ray|
-        ospf_rust_core::solver::validate_linear_farkas_ray(lp_model, ray, 1e-7).is_ok())
+    dual.get(..lp_model.num_constraints()).is_some_and(|ray| {
+        ospf_rust_core::solver::validate_linear_farkas_ray(lp_model, ray, 1e-7).is_ok()
+    })
 }
 
 fn resolve_lp_dual_solution_by_model<S>(
@@ -478,7 +481,8 @@ where
     }
     if !farkas_row_certificate_is_valid(lp_model, &farkas_solution) {
         return Err(CoreError::Solver(SolverError::ContractViolation(
-            "explicit Farkas fallback fails independent bound-aware contradiction verification".to_owned(),
+            "explicit Farkas fallback fails independent bound-aware contradiction verification"
+                .to_owned(),
         )));
     }
     Ok(farkas_solution[..expected_rows].to_vec())
@@ -605,6 +609,7 @@ fn quadratic_model_to_linear_surrogate(model: &QuadraticTetradModel) -> Option<L
     Some(LinearTriadModel {
         basic: model.basic.linear.clone(),
         c: model.c.clone(),
+        objective_constant: 0.0,
         objective_category: model.objective_category,
     })
 }
@@ -619,6 +624,7 @@ pub(crate) fn apply_cuts_to_quadratic_model(
         let linear_view = LinearTriadModel {
             basic: augmented.basic.linear.clone(),
             c: augmented.c.clone(),
+            objective_constant: 0.0,
             objective_category: augmented.objective_category,
         };
         let linear_with_cuts = apply_linear_cuts(&linear_view, linear_cuts)?;

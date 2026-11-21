@@ -3,12 +3,12 @@
 
 use super::config::GurobiStage;
 use super::solver::GurobiSolver;
+#[cfg(any(feature = "gurobi10", feature = "gurobi11", feature = "gurobi12"))]
+use grb::expr::{LinExpr, QuadExpr};
 use ospf_rust_core::error::{CoreError, Result, SolverError, SolverModelingError};
 use ospf_rust_core::model::intermediate::QuadraticTetradModel;
 use ospf_rust_core::solver::{SolveHandle, SolveOptions, SolverOutput};
 use ospf_rust_core::variable::VariableType;
-#[cfg(any(feature = "gurobi10", feature = "gurobi11", feature = "gurobi12"))]
-use grb::expr::{LinExpr, QuadExpr};
 use std::time::Instant;
 
 fn set_model_int_param(model: &mut grb::Model, name: &str, value: i32) -> Result<()> {
@@ -332,7 +332,9 @@ fn solve_quadratic_internal(
         model.objective_category,
         Some(&grb_vars),
         cancellation_handle,
-        per_solve_options.and_then(|options| options.progress_reporter).map(|reporter| (reporter, start_time)),
+        per_solve_options
+            .and_then(|options| options.progress_reporter)
+            .map(|reporter| (reporter, start_time)),
     )?;
 
     // 获取结果；当状态为 InfOrUnbd 时，关闭 DualReductions 再优化一次以区分 Infeasible/Unbounded
@@ -348,7 +350,9 @@ fn solve_quadratic_internal(
             model.objective_category,
             Some(&grb_vars),
             cancellation_handle,
-            per_solve_options.and_then(|options| options.progress_reporter).map(|reporter| (reporter, start_time)),
+            per_solve_options
+                .and_then(|options| options.progress_reporter)
+                .map(|reporter| (reporter, start_time)),
         )?;
         status = grb_model
             .status()
@@ -466,7 +470,6 @@ fn solve_quadratic_internal(
                 .var_types
                 .iter()
                 .any(VariableType::is_integer),
-            solver.config().mip_gap,
             output.mip_gap,
         );
         output.status = solver_status;

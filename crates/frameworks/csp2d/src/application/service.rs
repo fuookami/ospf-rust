@@ -40,7 +40,10 @@ use crate::infrastructure::error::validation_error;
 #[derive(Debug, Clone)]
 pub struct Csp2dSolution {
     /// 选中方案与使用次数 / Selected plans with their usage counts
-    pub usage: Vec<(CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>, u64)>,
+    pub usage: Vec<(
+        CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>,
+        u64,
+    )>,
     /// 需求覆盖量 / Demand coverage
     pub coverage: Vec<f64>,
     /// 良率结果 / Yield result
@@ -103,7 +106,8 @@ impl Csp2dSolution {
 #[derive(Debug, Clone, Default)]
 pub struct Csp2dSolvers {
     /// 主问题求解器 / Master problem solver
-    pub master_solver: Option<std::sync::Arc<dyn crate::application::master_solver::Csp2dMasterSolver>>,
+    pub master_solver:
+        Option<std::sync::Arc<dyn crate::application::master_solver::Csp2dMasterSolver>>,
 }
 
 impl Csp2dSolvers {
@@ -145,11 +149,7 @@ impl Csp2dSolvers {
     pub fn solve_column_generation(&self, problem: Csp2dProblem) -> Ret<Csp2dSolution> {
         problem.validate()?;
         let configuration = problem.configuration.clone();
-        let mut plans = self.build_plans(
-            &problem,
-            &problem.demand_products(),
-            0,
-        )?;
+        let mut plans = self.build_plans(&problem, &problem.demand_products(), 0)?;
         if plans.is_empty() {
             return Ok(self.empty_solution(
                 &problem,
@@ -163,12 +163,9 @@ impl Csp2dSolvers {
         let mut usage = Vec::new();
 
         for iteration in 0..configuration.iteration_limit {
-            let assignment = Csp2dPatternAssignment::new(
-                plans.clone(),
-                problem.demand_piece_bound(),
-            )?;
-            let master =
-                Csp2dMasterProblem::new(assignment, problem.master_demands())?;
+            let assignment =
+                Csp2dPatternAssignment::new(plans.clone(), problem.demand_piece_bound())?;
+            let master = Csp2dMasterProblem::new(assignment, problem.master_demands())?;
             usage = self.heuristic_usage(&master, &configuration);
             let covered = master.assignment.covers_all(&usage, &master.demands);
 
@@ -185,10 +182,8 @@ impl Csp2dSolvers {
                 let candidates = self.build_plans(&problem, &residuals, iteration as i64 + 1)?;
                 // 只保留身份键尚不存在的图案。
                 // Keep only patterns whose identity key is not present yet.
-                let existing: std::collections::HashSet<String> = plans
-                    .iter()
-                    .map(|plan| plan.identity_key())
-                    .collect();
+                let existing: std::collections::HashSet<String> =
+                    plans.iter().map(|plan| plan.identity_key()).collect();
                 let fresh: Vec<_> = candidates
                     .into_iter()
                     .filter(|plan| !existing.contains(&plan.identity_key()))
@@ -205,7 +200,13 @@ impl Csp2dSolvers {
                     &master.demands,
                 );
                 let pricing = crate::domain::produce::Csp2dPricingConfig::default();
-                let mut scored: Vec<(f64, crate::domain::material::CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>)> = fresh
+                let mut scored: Vec<(
+                    f64,
+                    crate::domain::material::CuttingPlan2<
+                        f64,
+                        ospf_rust_quantities::unit::derived::Meter,
+                    >,
+                )> = fresh
                     .into_iter()
                     .map(|plan| {
                         let estimate = crate::domain::produce::estimate_reduced_cost(
@@ -271,10 +272,7 @@ impl Csp2dSolvers {
             plans.extend(added);
         }
 
-        let assignment = Csp2dPatternAssignment::new(
-            plans,
-            problem.demand_piece_bound(),
-        )?;
+        let assignment = Csp2dPatternAssignment::new(plans, problem.demand_piece_bound())?;
         let master = Csp2dMasterProblem::new(assignment, problem.master_demands())?;
         usage = self.heuristic_usage(&master, &configuration);
         let mut solution = self.build_solution(&problem, &master, &usage, iterations);
@@ -286,7 +284,10 @@ impl Csp2dSolvers {
     fn build_plans(
         &self,
         problem: &Csp2dProblem,
-        products: &[(crate::domain::material::Product2<f64, ospf_rust_quantities::unit::derived::Meter>, u64)],
+        products: &[(
+            crate::domain::material::Product2<f64, ospf_rust_quantities::unit::derived::Meter>,
+            u64,
+        )],
         iteration: i64,
     ) -> Ret<Vec<CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>>> {
         let generator = ShelfPatternGenerator2::new();
@@ -358,8 +359,7 @@ impl Csp2dSolvers {
                     continue;
                 }
                 for plan_index in 0..plan_count {
-                    let coefficient =
-                        projection.coefficient(plan_index, demand_index);
+                    let coefficient = projection.coefficient(plan_index, demand_index);
                     if coefficient <= 0.0 {
                         continue;
                     }
@@ -419,8 +419,7 @@ impl Csp2dSolvers {
             .iter()
             .map(|demand| (demand.product_id.clone(), demand.demand_value()))
             .collect();
-        let yield_result: Csp2dYieldResult =
-            YieldContext::new().analyze(&demands, &coverage);
+        let yield_result: Csp2dYieldResult = YieldContext::new().analyze(&demands, &coverage);
         let waste_result: Csp2dWasteResult = WasteContext::new().analyze(
             &selected
                 .iter()
@@ -490,7 +489,9 @@ impl Csp2dSolvers {
 /// 校验问题并给出显式错误 / Validate a problem and surface an explicit error
 pub fn require_valid(problem: &Csp2dProblem) -> Ret<()> {
     if problem.materials.is_empty() {
-        return Err(validation_error("问题没有物料 / The problem has no material"));
+        return Err(validation_error(
+            "问题没有物料 / The problem has no material",
+        ));
     }
     problem.validate()
 }

@@ -4,8 +4,8 @@ use super::super::{
     Category, FunctionSymbol, IntermediateSymbol, IntermediateSymbolId, LinearIntermediateSymbol,
     auto_intermediate_symbol_name, next_auto_intermediate_symbol_id,
 };
-use super::big_m::infer_linear_shifted_abs_bound_from_tokens;
 use super::ConditionalIndicatorFunction;
+use super::big_m::infer_linear_shifted_abs_bound_from_tokens;
 use super::conditional::{ConditionBounds, ConditionRelation, ConditionalIfFunction, TruthValue};
 use super::{InequalityFunction, InequalityKind};
 use crate::error::{ModelError, Result};
@@ -105,10 +105,7 @@ const MIN_BIG_M: f64 = 1.0;
 /// infer from token bounds first (floored by [`MIN_BIG_M`]), fall back to the value configured at
 /// construction, and return `None` when the configured value is unusable (not convertible,
 /// non-finite or not positive) so eager expansion surfaces the configuration error.
-fn resolve_indicator_big_m<V>(
-    indicator: &InequalityFunction<V>,
-    tokens: &[Token<V>],
-) -> Option<f64>
+fn resolve_indicator_big_m<V>(indicator: &InequalityFunction<V>, tokens: &[Token<V>]) -> Option<f64>
 where
     V: Clone + Debug + Send + Sync + 'static + ToPrimitive,
 {
@@ -1601,10 +1598,16 @@ where
     ) -> Result<Vec<LinearConstraint<V>>> {
         let premise_indicator = self
             .premise_indicator
-            .with_big_m_value(convert_f64_to_v::<V>(premise_big_m, "if_then premise big-M")?);
-        let consequence_indicator = self.consequence_indicator.with_big_m_value(
-            convert_f64_to_v::<V>(consequence_big_m, "if_then consequence big-M")?,
-        );
+            .with_big_m_value(convert_f64_to_v::<V>(
+                premise_big_m,
+                "if_then premise big-M",
+            )?);
+        let consequence_indicator =
+            self.consequence_indicator
+                .with_big_m_value(convert_f64_to_v::<V>(
+                    consequence_big_m,
+                    "if_then consequence big-M",
+                )?);
         let mut constraints =
             <InequalityFunction<V> as IntermediateSymbol<V>>::mechanism_constraints(
                 &premise_indicator,
@@ -2124,7 +2127,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -2419,13 +2425,8 @@ mod tests {
             ConstraintRelation::GreaterEqual,
             1.0,
         );
-        let function: IfThenFunction<f64> = IfThenFunction::new(
-            96_101,
-            "if_then_deferred",
-            premise,
-            consequence,
-            100.0,
-        );
+        let function: IfThenFunction<f64> =
+            IfThenFunction::new(96_101, "if_then_deferred", premise, consequence, 100.0);
 
         let mut auxiliary_tokens = Vec::new();
         function
@@ -2503,13 +2504,8 @@ mod tests {
         // 配置 M 非正且没有令牌边界：两条取法都不可用，必须留给 EAGER 路径报错。
         // The configured M is not positive and no token bounds exist: neither source is usable, so
         // the error must be left to the eager path.
-        let function: IfThenFunction<f64> = IfThenFunction::new(
-            96_102,
-            "if_then_without_big_m",
-            premise,
-            consequence,
-            -1.0,
-        );
+        let function: IfThenFunction<f64> =
+            IfThenFunction::new(96_102, "if_then_without_big_m", premise, consequence, -1.0);
 
         assert!(function.deferred_structure_with_tokens(&[]).is_none());
         assert!(
@@ -2542,13 +2538,8 @@ mod tests {
                 ConstraintRelation::GreaterEqual,
                 1.0,
             );
-            let function: IfThenFunction<f64> = IfThenFunction::new(
-                96_201,
-                "if_then_pipeline",
-                premise,
-                consequence,
-                100.0,
-            );
+            let function: IfThenFunction<f64> =
+                IfThenFunction::new(96_201, "if_then_pipeline", premise, consequence, 100.0);
             model
                 .add_symbol(Arc::new(function))
                 .expect("if_then symbol should register");
@@ -2659,10 +2650,7 @@ mod tests {
         let eager = function
             .mechanism_constraints(&symbol_to_index)
             .expect("the eager rows should be generated");
-        let names = eager
-            .iter()
-            .map(|row| row.name.clone())
-            .collect::<Vec<_>>();
+        let names = eager.iter().map(|row| row.name.clone()).collect::<Vec<_>>();
         assert_eq!(
             eager.len(),
             7,
@@ -2691,45 +2679,46 @@ mod tests {
         // 原生侧：条件核心关系（ind）+ 分支等式（result_ind 与 ind 各一遍）。
         // Native side: the condition core relation (ind) plus the branch equalities (once for result_ind and
         // once for ind).
-        let native_feasible = |x: f64, y: f64, indicator: f64, condition_result: f64, result: f64| {
-            let difference = x - 1.0;
-            let keyed = |column: f64, when_true: bool| -> bool {
-                if (column - 1.0).abs() <= 1e-12 {
-                    when_true
-                } else if column.abs() <= 1e-12 {
-                    !when_true
-                } else {
-                    false
+        let native_feasible =
+            |x: f64, y: f64, indicator: f64, condition_result: f64, result: f64| {
+                let difference = x - 1.0;
+                let keyed = |column: f64, when_true: bool| -> bool {
+                    if (column - 1.0).abs() <= 1e-12 {
+                        when_true
+                    } else if column.abs() <= 1e-12 {
+                        !when_true
+                    } else {
+                        false
+                    }
+                };
+                let branch = |when_true: bool| -> bool {
+                    if when_true {
+                        (result - (2.0 * y + 1.0)).abs() <= 1e-12
+                    } else {
+                        result.abs() <= 1e-12
+                    }
+                };
+                let mut satisfied = true;
+                if indicator.abs() <= 1e-12 {
+                    satisfied &= satisfies(difference, core.when_false.0, core.when_false.1);
                 }
-            };
-            let branch = |when_true: bool| -> bool {
-                if when_true {
-                    (result - (2.0 * y + 1.0)).abs() <= 1e-12
-                } else {
-                    result.abs() <= 1e-12
+                if (indicator - 1.0).abs() <= 1e-12 {
+                    satisfied &= satisfies(difference, core.when_true.0, core.when_true.1);
                 }
+                if keyed(indicator, true) {
+                    satisfied &= branch(true);
+                }
+                if keyed(indicator, false) {
+                    satisfied &= branch(false);
+                }
+                if keyed(condition_result, true) {
+                    satisfied &= branch(true);
+                }
+                if keyed(condition_result, false) {
+                    satisfied &= branch(false);
+                }
+                satisfied
             };
-            let mut satisfied = true;
-            if indicator.abs() <= 1e-12 {
-                satisfied &= satisfies(difference, core.when_false.0, core.when_false.1);
-            }
-            if (indicator - 1.0).abs() <= 1e-12 {
-                satisfied &= satisfies(difference, core.when_true.0, core.when_true.1);
-            }
-            if keyed(indicator, true) {
-                satisfied &= branch(true);
-            }
-            if keyed(indicator, false) {
-                satisfied &= branch(false);
-            }
-            if keyed(condition_result, true) {
-                satisfied &= branch(true);
-            }
-            if keyed(condition_result, false) {
-                satisfied &= branch(false);
-            }
-            satisfied
-        };
 
         // 二元域逐点比较：ind、result_ind 取 0/1，x 取两侧，result 取若干值（t = 2y + 1 = 2）。
         // Pointwise comparison on the binary domain: ind and result_ind take 0/1, x takes both sides and result

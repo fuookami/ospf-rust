@@ -199,9 +199,14 @@ where
     }
 
     /// 注入不可变声明行；仅允许在首次注册前调用。 / Inject immutable rows only before the first registration.
-    pub fn with_pricing_rows(mut self, rows: Arc<crate::domain::vrp::RoutePricingRows<V>>) -> Result<Self> {
+    pub fn with_pricing_rows(
+        mut self,
+        rows: Arc<crate::domain::vrp::RoutePricingRows<V>>,
+    ) -> Result<Self> {
         if self.registered {
-            return Err(NetworkSchedulingError::contract("注册后不能替换定价域 / cannot replace pricing domain after registration"));
+            return Err(NetworkSchedulingError::contract(
+                "注册后不能替换定价域 / cannot replace pricing domain after registration",
+            ));
         }
         self.pricing_rows = RoutePricingRowCompilation::new(rows)?;
         Ok(self)
@@ -210,7 +215,10 @@ where
     fn metadata_snapshot(&self) -> Self {
         Self {
             instance: self.instance.clone(),
-            column_pool: RouteColumnPool { routes: Vec::new(), signatures: self.column_pool.signatures.clone() },
+            column_pool: RouteColumnPool {
+                routes: Vec::new(),
+                signatures: self.column_pool.signatures.clone(),
+            },
             artificial_coverage: self.artificial_coverage.clone(),
             phase: self.phase,
             pricing_rows: self.pricing_rows.clone(),
@@ -225,11 +233,7 @@ where
         }
     }
 
-    fn transaction<T, F>(
-        &mut self,
-        model: &mut MetaModel<f64>,
-        operation: F,
-    ) -> Result<T>
+    fn transaction<T, F>(&mut self, model: &mut MetaModel<f64>, operation: F) -> Result<T>
     where
         F: FnOnce(&mut Self, &mut MetaModel<f64>, &mut Vec<(usize, Route<V>)>) -> Result<T>,
     {
@@ -245,13 +249,15 @@ where
             } else {
                 let mut kept = routes.into_iter();
                 let mut removed = removed.into_iter().peekable();
-                routes = (0..original_len).map(|position| {
-                    if removed.peek().is_some_and(|(index, _)| *index == position) {
-                        removed.next().expect("removed route position exists").1
-                    } else {
-                        kept.next().expect("unchanged route position exists")
-                    }
-                }).collect();
+                routes = (0..original_len)
+                    .map(|position| {
+                        if removed.peek().is_some_and(|(index, _)| *index == position) {
+                            removed.next().expect("removed route position exists").1
+                        } else {
+                            kept.next().expect("unchanged route position exists")
+                        }
+                    })
+                    .collect();
             }
             before.column_pool.routes = routes;
             *self = before;
@@ -265,17 +271,19 @@ where
             self.bind_model(model)?;
             return Ok(());
         }
-        self.transaction(model, |aggregation, model, _| aggregation.register_inner(model))
+        self.transaction(model, |aggregation, model, _| {
+            aggregation.register_inner(model)
+        })
     }
 
     fn register_inner(&mut self, model: &mut MetaModel<f64>) -> Result<()> {
-        if self.registered { self.bind_model(model)?; return Ok(()); }
+        if self.registered {
+            self.bind_model(model)?;
+            return Ok(());
+        }
         self.registered_model = Some(model.model_identity());
         let group = model
-            .create_constraint_group(
-                COMPILATION_GROUP_ID,
-                "network_scheduling_route_compilation",
-            )
+            .create_constraint_group(COMPILATION_GROUP_ID, "network_scheduling_route_compilation")
             .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
         self.constraint_group = Some(group);
         for customer in &self.instance.customers {
@@ -302,8 +310,12 @@ where
         model: &mut MetaModel<f64>,
     ) -> Result<Vec<Route<V>>> {
         let candidates = self.prepare_columns(routes, model)?;
-        if candidates.is_empty() { return Ok(Vec::new()); }
-        self.transaction(model, |aggregation, model, _| aggregation.commit_columns(candidates, model))
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.transaction(model, |aggregation, model, _| {
+            aggregation.commit_columns(candidates, model)
+        })
     }
 
     fn prepare_columns(
@@ -326,10 +338,15 @@ where
         }
         for route in &candidates {
             let customers = route.customer_ids();
-            if customers.is_empty() || customers.iter().collect::<BTreeSet<_>>().len() != customers.len()
-                || customers.iter().any(|id| !self.instance.customer_by_id.contains_key(id))
+            if customers.is_empty()
+                || customers.iter().collect::<BTreeSet<_>>().len() != customers.len()
+                || customers
+                    .iter()
+                    .any(|id| !self.instance.customer_by_id.contains_key(id))
             {
-                return Err(NetworkSchedulingError::validation("主问题路线须包含已知且不重复的客户 / master routes require known, non-repeated customers"));
+                return Err(NetworkSchedulingError::validation(
+                    "主问题路线须包含已知且不重复的客户 / master routes require known, non-repeated customers",
+                ));
             }
             if self.instance.vehicle_type(&route.vehicle_type_id).is_none() {
                 return Err(NetworkSchedulingError::validation(format!(
@@ -347,7 +364,9 @@ where
         candidates: Vec<Route<V>>,
         model: &mut MetaModel<f64>,
     ) -> Result<Vec<Route<V>>> {
-        if candidates.is_empty() { return Ok(Vec::new()); }
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
         let first_variable_id = self.next_route_variable_id;
         self.pricing_rows.prepare(&candidates, &self.instance)?;
         let mut registrations = Vec::with_capacity(candidates.len());
@@ -393,7 +412,9 @@ where
             .into_iter()
             .map(|route| self.canonicalize_route(route))
             .collect::<Result<Vec<_>>>()?;
-        self.transaction(model, |aggregation, model, removed| aggregation.remove_inner(&routes, model, removed))
+        self.transaction(model, |aggregation, model, removed| {
+            aggregation.remove_inner(&routes, model, removed)
+        })
     }
 
     fn remove_inner(
@@ -413,17 +434,28 @@ where
             }
         }
         self.pricing_rows.remove(routes);
-        let signatures = routes.iter().map(|route| route.signature()).collect::<BTreeSet<_>>();
+        let signatures = routes
+            .iter()
+            .map(|route| route.signature())
+            .collect::<BTreeSet<_>>();
         let mut position = 0;
         let mut positions = Vec::new();
-        let removed_routes = self.column_pool.routes.extract_if(.., |route| {
-            let remove = signatures.contains(&route.signature());
-            if remove { positions.push(position); }
-            position += 1;
-            remove
-        }).collect::<Vec<_>>();
+        let removed_routes = self
+            .column_pool
+            .routes
+            .extract_if(.., |route| {
+                let remove = signatures.contains(&route.signature());
+                if remove {
+                    positions.push(position);
+                }
+                position += 1;
+                remove
+            })
+            .collect::<Vec<_>>();
         removed.extend(positions.into_iter().zip(removed_routes));
-        for signature in signatures { self.column_pool.signatures.remove(&signature); }
+        for signature in signatures {
+            self.column_pool.signatures.remove(&signature);
+        }
         for (column_index, route) in self.column_pool.routes().iter().enumerate() {
             if let Some(index) = self.route_indices.get_mut(&route.signature()) {
                 index.column_index = column_index;
@@ -442,7 +474,13 @@ where
             return Ok(());
         }
         self.transaction(model, |aggregation, model, _| {
-            for index in aggregation.artificial_coverage.variable_indices.iter().copied().chain(aggregation.pricing_rows.artificial_indices()) {
+            for index in aggregation
+                .artificial_coverage
+                .variable_indices
+                .iter()
+                .copied()
+                .chain(aggregation.pricing_rows.artificial_indices())
+            {
                 model
                     .set_variable_range_by_index(index, VariableRange::fixed(0.0))
                     .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
@@ -459,8 +497,13 @@ where
     pub fn is_phase_one_converged(&self, model: &MetaModel<f64>, tolerance: f64) -> Result<bool> {
         self.ensure_registered_on(model)?;
         Ok(self.artificial_coverage.is_converged(model, tolerance)
-            && self.pricing_rows.artificial_indices().all(|index| model.tokens().get(index)
-                .and_then(|token| token.get_result()).is_some_and(|value| value.abs() <= tolerance)))
+            && self.pricing_rows.artificial_indices().all(|index| {
+                model
+                    .tokens()
+                    .get(index)
+                    .and_then(|token| token.get_result())
+                    .is_some_and(|value| value.abs() <= tolerance)
+            }))
     }
 
     /// 从模型解中提取路线变量值 / Extract route-variable values from a model solution.
@@ -517,8 +560,12 @@ where
         dual_solution: &[f64],
     ) -> Result<PricingDuals> {
         self.validate_pricing_model(model)?;
-        if dual_solution.len() != model.constraints().len() || dual_solution.iter().any(|value| !value.is_finite()) {
-            return Err(NetworkSchedulingError::contract("对偶长度错误或含非有限值 / invalid dual length or non-finite dual"));
+        if dual_solution.len() != model.constraints().len()
+            || dual_solution.iter().any(|value| !value.is_finite())
+        {
+            return Err(NetworkSchedulingError::contract(
+                "对偶长度错误或含非有限值 / invalid dual length or non-finite dual",
+            ));
         }
         let mut shadow_prices = VrpShadowPriceMap::new();
         for customer in &self.instance.customers {
@@ -531,7 +578,8 @@ where
             let value = constraint_dual(model, dual_solution, &name)?;
             shadow_prices.set_fleet_dual(vehicle_type.id.clone(), value);
         }
-        self.pricing_rows.extract_duals(model, dual_solution, &mut shadow_prices)?;
+        self.pricing_rows
+            .extract_duals(model, dual_solution, &mut shadow_prices)?;
         Ok(shadow_prices.snapshot(self.phase))
     }
 
@@ -549,56 +597,134 @@ where
     /// Reject unmapped external rows and managed-objective tampering; this does not certify raw dual provenance.
     pub fn validate_pricing_model(&self, model: &MetaModel<f64>) -> Result<()> {
         self.ensure_registered_on(model)?;
-        self.pricing_rows.validate_coefficients(self.routes(), &self.instance)?;
+        self.pricing_rows
+            .validate_coefficients(self.routes(), &self.instance)?;
         let mut expected = MetaModel::<f64>::new("route_pricing_validation");
         for index in 0..model.tokens().len() {
-            expected.register_auto_variable::<Continuous>(&format!("validation_{index}"))
+            expected
+                .register_auto_variable::<Continuous>(&format!("validation_{index}"))
                 .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
         }
         self.refresh_constraints(&mut expected)?;
         if model.constraints().len() != expected.constraints().len()
-            || model.constraints().iter().zip(expected.constraints()).any(|(actual, expected)| {
-                actual.name != expected.name || actual.inequality.relation != expected.inequality.relation
-                    || actual.inequality.rhs != expected.inequality.rhs
-                    || actual.inequality.polynomial.constant_term() != expected.inequality.polynomial.constant_term()
-                    || actual.inequality.polynomial.monomials().iter().map(|term| (term.var_index(), *term.coefficient())).collect::<Vec<_>>()
-                        != expected.inequality.polynomial.monomials().iter().map(|term| (term.var_index(), *term.coefficient())).collect::<Vec<_>>()
-                    || actual.lazy != expected.lazy || actual.group.as_ref().map(|group| group.id) != expected.group.as_ref().map(|group| group.id)
+            || model
+                .constraints()
+                .iter()
+                .zip(expected.constraints())
+                .any(|(actual, expected)| {
+                    actual.name != expected.name
+                        || actual.inequality.relation != expected.inequality.relation
+                        || actual.inequality.rhs != expected.inequality.rhs
+                        || actual.inequality.polynomial.constant_term()
+                            != expected.inequality.polynomial.constant_term()
+                        || actual
+                            .inequality
+                            .polynomial
+                            .monomials()
+                            .iter()
+                            .map(|term| (term.var_index(), *term.coefficient()))
+                            .collect::<Vec<_>>()
+                            != expected
+                                .inequality
+                                .polynomial
+                                .monomials()
+                                .iter()
+                                .map(|term| (term.var_index(), *term.coefficient()))
+                                .collect::<Vec<_>>()
+                        || actual.lazy != expected.lazy
+                        || actual.group.as_ref().map(|group| group.id)
+                            != expected.group.as_ref().map(|group| group.id)
+                })
+        {
+            return Err(NetworkSchedulingError::contract(
+                "受管行被修改或存在未映射外部行 / modified managed rows or unmapped external rows",
+            ));
+        }
+        let compiled = model
+            .try_to_linear_triad_model()
+            .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
+        let expanded = model
+            .constraints()
+            .iter()
+            .map(|row| {
+                if row.inequality.relation == ConstraintRelation::Equal {
+                    2
+                } else {
+                    1
+                }
+            })
+            .sum::<usize>();
+        if compiled.objective_category != ObjectiveCategory::Minimum
+            || compiled.A.rows.len() != expanded
+            || compiled.c.iter().any(|value| !value.is_finite())
+            || model.objective().sub_objectives.iter().any(|objective| {
+                !objective.weight.is_finite()
+                    || !objective.polynomial.constant_term().is_finite()
+                    || objective
+                        .polynomial
+                        .monomials()
+                        .iter()
+                        .any(|term| !term.coefficient().is_finite())
             })
         {
-            return Err(NetworkSchedulingError::contract("受管行被修改或存在未映射外部行 / modified managed rows or unmapped external rows"));
-        }
-        let compiled = model.try_to_linear_triad_model().map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
-        let expanded = model.constraints().iter().map(|row| if row.inequality.relation == ConstraintRelation::Equal { 2 } else { 1 }).sum::<usize>();
-        if compiled.objective_category != ObjectiveCategory::Minimum || compiled.A.rows.len() != expanded
-            || compiled.c.iter().any(|value| !value.is_finite())
-            || model.objective().sub_objectives.iter().any(|objective| !objective.weight.is_finite()
-                || !objective.polynomial.constant_term().is_finite()
-                || objective.polynomial.monomials().iter().any(|term| !term.coefficient().is_finite()))
-        {
-            return Err(NetworkSchedulingError::contract("定价模型含未映射编译行或非法目标 / unmapped compiled rows or invalid pricing objective"));
+            return Err(NetworkSchedulingError::contract(
+                "定价模型含未映射编译行或非法目标 / unmapped compiled rows or invalid pricing objective",
+            ));
         }
         for route in self.routes() {
-            let index = self.route_indices.get(&route.signature()).ok_or_else(|| NetworkSchedulingError::contract(
-                "缺少受管路线索引 / missing managed route index"))?.model_index;
-            let cost = if self.phase == PricingPhase::PhaseOne { 0.0 } else { route_cost_f64(route, &self.instance.units.cost_unit)? };
-            if !cost.is_finite() || compiled.c.get(index) != Some(&cost)
-                || compiled.lb[index] != 0.0 || compiled.ub[index] != f64::INFINITY
+            let index = self
+                .route_indices
+                .get(&route.signature())
+                .ok_or_else(|| {
+                    NetworkSchedulingError::contract(
+                        "缺少受管路线索引 / missing managed route index",
+                    )
+                })?
+                .model_index;
+            let cost = if self.phase == PricingPhase::PhaseOne {
+                0.0
+            } else {
+                route_cost_f64(route, &self.instance.units.cost_unit)?
+            };
+            if !cost.is_finite()
+                || compiled.c.get(index) != Some(&cost)
+                || compiled.lb[index] != 0.0
+                || compiled.ub[index] != f64::INFINITY
             {
-                return Err(NetworkSchedulingError::contract("受管路线目标被修改 / managed route objective was modified"));
+                return Err(NetworkSchedulingError::contract(
+                    "受管路线目标被修改 / managed route objective was modified",
+                ));
             }
         }
         for index in &self.retired_route_indices {
-            if compiled.lb.get(*index) != Some(&0.0) || compiled.ub.get(*index) != Some(&0.0) || compiled.c.get(*index) != Some(&0.0) {
-                return Err(NetworkSchedulingError::contract("退休路线列被重新启用或赋费 / retired route column was reactivated or assigned cost"));
+            if compiled.lb.get(*index) != Some(&0.0)
+                || compiled.ub.get(*index) != Some(&0.0)
+                || compiled.c.get(*index) != Some(&0.0)
+            {
+                return Err(NetworkSchedulingError::contract(
+                    "退休路线列被重新启用或赋费 / retired route column was reactivated or assigned cost",
+                ));
             }
         }
-        for index in self.artificial_coverage.variable_indices.iter().copied().chain(self.pricing_rows.artificial_indices()) {
-            let cost = if self.phase == PricingPhase::PhaseOne { 1.0 } else { 0.0 };
+        for index in self
+            .artificial_coverage
+            .variable_indices
+            .iter()
+            .copied()
+            .chain(self.pricing_rows.artificial_indices())
+        {
+            let cost = if self.phase == PricingPhase::PhaseOne {
+                1.0
+            } else {
+                0.0
+            };
             if compiled.c.get(index) != Some(&cost)
-                || (self.phase == PricingPhase::PhaseTwo && (compiled.lb[index] != 0.0 || compiled.ub[index] != 0.0))
+                || (self.phase == PricingPhase::PhaseTwo
+                    && (compiled.lb[index] != 0.0 || compiled.ub[index] != 0.0))
             {
-                return Err(NetworkSchedulingError::contract("人工覆盖目标被修改 / artificial coverage objective was modified"));
+                return Err(NetworkSchedulingError::contract(
+                    "人工覆盖目标被修改 / artificial coverage objective was modified",
+                ));
             }
         }
         Ok(())
@@ -650,9 +776,16 @@ where
         let mut coverage = Vec::with_capacity(self.instance.customers.len());
         let mut customer_rows = HashMap::<_, Vec<usize>>::new();
         for (row, customer) in self.instance.customers.iter().enumerate() {
-            let artificial = self.artificial_coverage.variable_indices
-                .get(self.instance.customer_by_id[&customer.id]).copied().ok_or_else(||
-                    NetworkSchedulingError::contract("人工变量索引不存在 / artificial variable index is missing"))?;
+            let artificial = self
+                .artificial_coverage
+                .variable_indices
+                .get(self.instance.customer_by_id[&customer.id])
+                .copied()
+                .ok_or_else(|| {
+                    NetworkSchedulingError::contract(
+                        "人工变量索引不存在 / artificial variable index is missing",
+                    )
+                })?;
             coverage.push(vec![(artificial, 1.0)]);
             customer_rows.entry(&customer.id).or_default().push(row);
         }
@@ -664,8 +797,14 @@ where
         // 调用内按列投影；每行仍按列池顺序累加，重复停靠只贡献一次。 / Project columns within this call; retain pool order per row and count repeated stops once.
         let mut last_route = vec![None; coverage.len()];
         for (ordinal, route) in self.column_pool.routes().iter().enumerate() {
-            let Some(index) = self.route_indices.get(&route.signature()) else { continue; };
-            for customer in route.stops.iter().filter_map(|stop| stop.customer_id.as_ref()) {
+            let Some(index) = self.route_indices.get(&route.signature()) else {
+                continue;
+            };
+            for customer in route
+                .stops
+                .iter()
+                .filter_map(|stop| stop.customer_id.as_ref())
+            {
                 if let Some(rows) = customer_rows.get(customer) {
                     for &row in rows {
                         if last_route[row] != Some(ordinal) {
@@ -676,22 +815,41 @@ where
                 }
             }
             if let Some(rows) = vehicle_rows.get(&route.vehicle_type_id) {
-                for &row in rows { fleets[row].push((index.model_index, 1.0)); }
+                for &row in rows {
+                    fleets[row].push((index.model_index, 1.0));
+                }
             }
         }
         for (customer, coefficients) in self.instance.customers.iter().zip(coverage) {
-            model.add_linear_constraint_with_metadata(
-                &coefficients, ConstraintRelation::Equal, 1.0, &coverage_constraint_name(&customer.id),
-                Some(group.clone()), false, 0, Some("customer_coverage".to_owned()),
-            ).map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
+            model
+                .add_linear_constraint_with_metadata(
+                    &coefficients,
+                    ConstraintRelation::Equal,
+                    1.0,
+                    &coverage_constraint_name(&customer.id),
+                    Some(group.clone()),
+                    false,
+                    0,
+                    Some("customer_coverage".to_owned()),
+                )
+                .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
         }
         for (vehicle, coefficients) in self.instance.vehicle_types.iter().zip(fleets) {
-            model.add_linear_constraint_with_metadata(
-                &coefficients, ConstraintRelation::LessEqual, vehicle.amount as f64, &fleet_constraint_name(&vehicle.id),
-                Some(group.clone()), false, 0, Some("fleet_size".to_owned()),
-            ).map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
+            model
+                .add_linear_constraint_with_metadata(
+                    &coefficients,
+                    ConstraintRelation::LessEqual,
+                    vehicle.amount as f64,
+                    &fleet_constraint_name(&vehicle.id),
+                    Some(group.clone()),
+                    false,
+                    0,
+                    Some("fleet_size".to_owned()),
+                )
+                .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
         }
-        self.pricing_rows.register_rows(model, group, &self.route_indices)?;
+        self.pricing_rows
+            .register_rows(model, group, &self.route_indices)?;
         Ok(())
     }
 
@@ -730,9 +888,14 @@ where
         };
         let replacement = SubObjective::new_with_weight(
             input.category,
-            Linear::new(input.terms.into_iter()
-                .map(|(index, coefficient)| LinearMonomial::new(coefficient, index))
-                .collect(), 0.0),
+            Linear::new(
+                input
+                    .terms
+                    .into_iter()
+                    .map(|(index, coefficient)| LinearMonomial::new(coefficient, index))
+                    .collect(),
+                0.0,
+            ),
             &input.name,
             input.weight,
         );
@@ -896,7 +1059,9 @@ where
     V: SolveValue + UnitConversionValue,
     F: Fn() -> Result<Box<dyn RouteCompilationExtension<V>>> + Send + Sync,
 {
-    fn create(&self) -> Result<Box<dyn RouteCompilationExtension<V>>> { self() }
+    fn create(&self) -> Result<Box<dyn RouteCompilationExtension<V>>> {
+        self()
+    }
 }
 
 /// 路线编译上下文 / Route-compilation context.
@@ -935,20 +1100,26 @@ where
     }
 
     /// 注入主问题和定价共用声明域。 / Inject the declaration domain shared by master and pricing.
-    pub fn with_pricing_rows(mut self, rows: Arc<crate::domain::vrp::RoutePricingRows<V>>) -> Result<Self> {
+    pub fn with_pricing_rows(
+        mut self,
+        rows: Arc<crate::domain::vrp::RoutePricingRows<V>>,
+    ) -> Result<Self> {
         self.aggregation = self.aggregation.with_pricing_rows(rows)?;
         Ok(self)
     }
 
     /// 注册基础模型和扩展 / Register the base model and extensions.
     pub fn register(&mut self, model: &mut MetaModel<f64>) -> Result<()> {
-        self.aggregation.transaction(model, |aggregation, model, _| {
-            aggregation.register_inner(model)?;
-            if !self.extensions_registered {
-                for extension in &self.extensions { extension.register(model, aggregation)?; }
-            }
-            Ok(())
-        })?;
+        self.aggregation
+            .transaction(model, |aggregation, model, _| {
+                aggregation.register_inner(model)?;
+                if !self.extensions_registered {
+                    for extension in &self.extensions {
+                        extension.register(model, aggregation)?;
+                    }
+                }
+                Ok(())
+            })?;
         self.extensions_registered = true;
         Ok(())
     }
@@ -961,12 +1132,15 @@ where
         model: &mut MetaModel<f64>,
     ) -> Result<Vec<Route<V>>> {
         let _ = iteration;
-        self.aggregation.transaction(model, |aggregation, model, _| {
-            let candidates = aggregation.prepare_columns(routes, model)?;
-            let added = aggregation.commit_columns(candidates, model)?;
-            for extension in &self.extensions { extension.add_columns(&added, model)?; }
-            Ok(added)
-        })
+        self.aggregation
+            .transaction(model, |aggregation, model, _| {
+                let candidates = aggregation.prepare_columns(routes, model)?;
+                let added = aggregation.commit_columns(candidates, model)?;
+                for extension in &self.extensions {
+                    extension.add_columns(&added, model)?;
+                }
+                Ok(added)
+            })
     }
 
     /// 删除列并触发扩展生命周期 / Remove columns and invoke extension lifecycle.
@@ -976,13 +1150,20 @@ where
         model: &mut MetaModel<f64>,
     ) -> Result<()> {
         let routes = routes.into_iter().collect::<Vec<_>>();
-        self.aggregation.transaction(model, |aggregation, model, removed| {
-            aggregation.ensure_registered_on(model)?;
-            let canonical = routes.iter().cloned().map(|route| aggregation.canonicalize_route(route)).collect::<Result<Vec<_>>>()?;
-            aggregation.remove_inner(&canonical, model, removed)?;
-            for extension in &self.extensions { extension.remove_columns(&routes, model)?; }
-            Ok(())
-        })
+        self.aggregation
+            .transaction(model, |aggregation, model, removed| {
+                aggregation.ensure_registered_on(model)?;
+                let canonical = routes
+                    .iter()
+                    .cloned()
+                    .map(|route| aggregation.canonicalize_route(route))
+                    .collect::<Result<Vec<_>>>()?;
+                aggregation.remove_inner(&canonical, model, removed)?;
+                for extension in &self.extensions {
+                    extension.remove_columns(&routes, model)?;
+                }
+                Ok(())
+            })
     }
 
     /// 提取影子价格和定价对偶 / Extract shadow prices and pricing duals.
@@ -992,8 +1173,12 @@ where
         dual_solution: &[f64],
     ) -> Result<PricingDuals> {
         self.aggregation.validate_pricing_model(model)?;
-        if dual_solution.len() != model.constraints().len() || dual_solution.iter().any(|value| !value.is_finite()) {
-            return Err(NetworkSchedulingError::contract("对偶长度错误或含非有限值 / invalid dual length or non-finite dual"));
+        if dual_solution.len() != model.constraints().len()
+            || dual_solution.iter().any(|value| !value.is_finite())
+        {
+            return Err(NetworkSchedulingError::contract(
+                "对偶长度错误或含非有限值 / invalid dual length or non-finite dual",
+            ));
         }
         let mut prices = VrpShadowPriceMap::new();
         for customer in &self.aggregation.instance.customers {
@@ -1016,14 +1201,21 @@ where
                 )?,
             );
         }
-        self.aggregation.pricing_rows.extract_duals(model, dual_solution, &mut prices)?;
+        self.aggregation
+            .pricing_rows
+            .extract_duals(model, dual_solution, &mut prices)?;
         let managed = prices.snapshot(self.aggregation.phase);
         for extension in &self.extensions {
             extension.refresh_shadow_price(model, dual_solution, &mut prices)?;
         }
         let refreshed = prices.snapshot(self.aggregation.phase);
-        if refreshed.customer != managed.customer || refreshed.fleet != managed.fleet || refreshed.extension != managed.extension {
-            return Err(NetworkSchedulingError::contract("扩展篡改受管定价对偶 / extension modified managed pricing duals"));
+        if refreshed.customer != managed.customer
+            || refreshed.fleet != managed.fleet
+            || refreshed.extension != managed.extension
+        {
+            return Err(NetworkSchedulingError::contract(
+                "扩展篡改受管定价对偶 / extension modified managed pricing duals",
+            ));
         }
         Ok(refreshed)
     }
@@ -1148,9 +1340,15 @@ where
 mod transaction_tests {
     use super::*;
     use crate::domain::route_generation::InitialRouteGenerator;
-    use crate::domain::vrp::{DistanceArcCostCalculator, DistanceAsTravelTimeCalculator, EuclideanDistanceCalculator, FixedPlusArcCostPolicy};
+    use crate::domain::vrp::{
+        DistanceArcCostCalculator, DistanceAsTravelTimeCalculator, EuclideanDistanceCalculator,
+        FixedPlusArcCostPolicy,
+    };
 
-    fn refresh_constraints_reference(aggregation: &RouteCompilationAggregation<f64>, model: &mut MetaModel<f64>) -> Result<()> {
+    fn refresh_constraints_reference(
+        aggregation: &RouteCompilationAggregation<f64>,
+        model: &mut MetaModel<f64>,
+    ) -> Result<()> {
         let group = aggregation.constraint_group.as_ref().ok_or_else(|| {
             NetworkSchedulingError::contract(
                 "路线编译约束组未注册 / route-compilation constraint group is not registered",
@@ -1198,7 +1396,8 @@ mod transaction_tests {
                 .iter()
                 .filter(|route| route.vehicle_type_id == vehicle_type.id)
                 .filter_map(|route| {
-                    aggregation.route_indices
+                    aggregation
+                        .route_indices
                         .get(&route.signature())
                         .map(|index| (index.model_index, 1.0))
                 })
@@ -1216,23 +1415,42 @@ mod transaction_tests {
                 )
                 .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
         }
-        aggregation.pricing_rows.register_rows(model, group, &aggregation.route_indices)?;
+        aggregation
+            .pricing_rows
+            .register_rows(model, group, &aggregation.route_indices)?;
         Ok(())
     }
 
-    fn registered_routes(count: usize) -> (RouteCompilationAggregation<f64>, MetaModel<f64>, Vec<Route<f64>>) {
+    fn registered_routes(
+        count: usize,
+    ) -> (
+        RouteCompilationAggregation<f64>,
+        MetaModel<f64>,
+        Vec<Route<f64>>,
+    ) {
         let instance = crate::tests::multi_customer_instance(count);
-        let routes = InitialRouteGenerator::new(instance.clone(), EuclideanDistanceCalculator,
-            DistanceAsTravelTimeCalculator::new(EuclideanDistanceCalculator), DistanceArcCostCalculator,
-            FixedPlusArcCostPolicy).generate(None).unwrap();
+        let routes = InitialRouteGenerator::new(
+            instance.clone(),
+            EuclideanDistanceCalculator,
+            DistanceAsTravelTimeCalculator::new(EuclideanDistanceCalculator),
+            DistanceArcCostCalculator,
+            FixedPlusArcCostPolicy,
+        )
+        .generate(None)
+        .unwrap();
         let mut aggregation = RouteCompilationAggregation::new(instance);
         let mut model = MetaModel::new("refresh-projection");
         aggregation.register(&mut model).unwrap();
-        aggregation.add_columns(0, routes.clone(), &mut model).unwrap();
+        aggregation
+            .add_columns(0, routes.clone(), &mut model)
+            .unwrap();
         (aggregation, model, routes)
     }
 
-    fn assert_reference_rows(aggregation: &RouteCompilationAggregation<f64>, model: &mut MetaModel<f64>) {
+    fn assert_reference_rows(
+        aggregation: &RouteCompilationAggregation<f64>,
+        model: &mut MetaModel<f64>,
+    ) {
         refresh_constraints_reference(aggregation, model).unwrap();
         let reference = model.linear_source_snapshot();
         aggregation.refresh_constraints(model).unwrap();
@@ -1242,16 +1460,33 @@ mod transaction_tests {
     #[test]
     fn column_projection_matches_reference_across_edits_retirement_and_public_mutation() {
         let (mut aggregation, mut model, routes) = registered_routes(4);
-        let external = model.register_auto_variable::<Continuous>("external").unwrap();
-        model.add_linear_constraint(&[(external, 2.0)], ConstraintRelation::LessEqual, 7.0, "external-row").unwrap();
-        model.add_sub_objective(SubObjective::new_with_weight(ObjectiveCategory::Maximum,
-            Linear::new(vec![LinearMonomial::new(3.0, external)], 5.0), "external-cost", 2.0));
+        let external = model
+            .register_auto_variable::<Continuous>("external")
+            .unwrap();
+        model
+            .add_linear_constraint(
+                &[(external, 2.0)],
+                ConstraintRelation::LessEqual,
+                7.0,
+                "external-row",
+            )
+            .unwrap();
+        model.add_sub_objective(SubObjective::new_with_weight(
+            ObjectiveCategory::Maximum,
+            Linear::new(vec![LinearMonomial::new(3.0, external)], 5.0),
+            "external-cost",
+            2.0,
+        ));
         assert_reference_rows(&aggregation, &mut model);
         aggregation.switch_to_phase_two(&mut model).unwrap();
         assert_reference_rows(&aggregation, &mut model);
-        aggregation.remove_columns([routes[2].clone(), routes[0].clone()], &mut model).unwrap();
+        aggregation
+            .remove_columns([routes[2].clone(), routes[0].clone()], &mut model)
+            .unwrap();
         assert_reference_rows(&aggregation, &mut model);
-        aggregation.add_columns(1, [routes[0].clone()], &mut model).unwrap();
+        aggregation
+            .add_columns(1, [routes[0].clone()], &mut model)
+            .unwrap();
         assert_reference_rows(&aggregation, &mut model);
         // 公开列池可以替换同签名载荷，不能跨调用缓存客户集合。 / The public pool can replace a payload with the same signature; customer sets must not be cached across calls.
         let mut changed = aggregation.routes()[0].clone();
@@ -1262,12 +1497,19 @@ mod transaction_tests {
         let original = aggregation.routes()[0].clone();
         aggregation.column_pool.remove_columns([original]);
         aggregation.column_pool.add_columns([changed]);
-        let unindexed = crate::tests::bare_route("missing-vehicle", &["start", "end"], &["unindexed"]);
+        let unindexed =
+            crate::tests::bare_route("missing-vehicle", &["start", "end"], &["unindexed"]);
         aggregation.column_pool.add_columns([unindexed]);
         assert_reference_rows(&aggregation, &mut model);
         Arc::make_mut(&mut aggregation.instance).customers.reverse();
         assert_reference_rows(&aggregation, &mut model);
-        assert!(model.objective().sub_objectives.iter().any(|objective| objective.name == "external-cost"));
+        assert!(
+            model
+                .objective()
+                .sub_objectives
+                .iter()
+                .any(|objective| objective.name == "external-cost")
+        );
     }
 
     #[test]
@@ -1283,10 +1525,14 @@ mod transaction_tests {
                 let before = start.elapsed();
                 let reference = model.linear_source_snapshot();
                 let start = Instant::now();
-                aggregation.refresh_constraints(black_box(&mut model)).unwrap();
+                aggregation
+                    .refresh_constraints(black_box(&mut model))
+                    .unwrap();
                 let after = start.elapsed();
                 assert_eq!(reference, model.linear_source_snapshot());
-                println!("route_constraint_projection customers={count} routes={count} sample={sample} before={before:?} after={after:?}");
+                println!(
+                    "route_constraint_projection customers={count} routes={count} sample={sample} before={before:?} after={after:?}"
+                );
             }
         }
     }
@@ -1297,7 +1543,8 @@ mod transaction_tests {
         use std::hint::black_box;
         use std::time::Instant;
         for count in [16, 64] {
-            let mut aggregation = RouteCompilationAggregation::new(crate::tests::multi_customer_instance(1));
+            let mut aggregation =
+                RouteCompilationAggregation::new(crate::tests::multi_customer_instance(1));
             for index in 0..count {
                 // 仅测量大载荷快照，不把此内存夹具用作可行路线。 / Measure large-payload snapshots only; this memory fixture is not a feasible route.
                 let mut route = crate::tests::bare_route("v1", &["start", "end"], &["arc"]);
@@ -1312,9 +1559,14 @@ mod transaction_tests {
                 let start = Instant::now();
                 let metadata = black_box(aggregation.metadata_snapshot());
                 let after = start.elapsed();
-                assert_eq!(complete.column_pool.signatures, metadata.column_pool.signatures);
+                assert_eq!(
+                    complete.column_pool.signatures,
+                    metadata.column_pool.signatures
+                );
                 assert!(metadata.routes().is_empty());
-                println!("route_snapshot count={count} stops=2048 sample={sample} complete={before:?} metadata={after:?}");
+                println!(
+                    "route_snapshot count={count} stops=2048 sample={sample} complete={before:?} metadata={after:?}"
+                );
             }
         }
     }

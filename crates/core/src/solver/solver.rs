@@ -48,7 +48,10 @@ pub fn emit_progress_update(
     let snapshot = SolveProgressSnapshot::new(
         solver_name,
         SolveStage::Solving,
-        vec!["solver".to_owned(), SolveStage::Solving.stable_name().to_owned()],
+        vec![
+            "solver".to_owned(),
+            SolveStage::Solving.stable_name().to_owned(),
+        ],
         ProgressValue::indeterminate(),
         ProgressValue::indeterminate(),
         elapsed,
@@ -57,8 +60,14 @@ pub fn emit_progress_update(
         relative_gap,
         false,
     )?;
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reporter(&snapshot)))
-        .unwrap_or_else(|_| Err(CoreError::callback_error(format!("{} progress callback panicked", solver_name))))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reporter(&snapshot))).unwrap_or_else(
+        |_| {
+            Err(CoreError::callback_error(format!(
+                "{} progress callback panicked",
+                solver_name
+            )))
+        },
+    )
 }
 
 pub fn validate_per_solve_limits(options: &super::SolveOptions<'_>) -> Result<()> {

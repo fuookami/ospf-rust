@@ -976,7 +976,8 @@ where
         + 'static
         + Add<Output = V>
         + Mul<Output = V>
-        + Zero        + ToPrimitive
+        + Zero
+        + ToPrimitive
         + FromPrimitive,
     f64: IntoValue<V>,
 {
@@ -1898,8 +1899,8 @@ where
         // 辅助指示变量未注册时说明注册阶段已判定输入为直接二值变量。
         // A missing auxiliary indicator variable means the registration step already
         // classified the input as a direct binary variable.
-        let indicator_registered = symbol_to_index
-            .contains_key(&(self.indicator_var.id().unique_id() as usize));
+        let indicator_registered =
+            symbol_to_index.contains_key(&(self.indicator_var.id().unique_id() as usize));
         if !indicator_registered
             && let Some(input_index) = direct_monomial_index::<V>(&self.polynomial)
         {
@@ -2146,7 +2147,8 @@ where
     V: Clone + Debug + Send + Sync + 'static,
 {
     /// 函数名称 / Function name
-    name: String,    /// 产生本结构的符号 / Symbol that produced this structure
+    name: String,
+    /// 产生本结构的符号 / Symbol that produced this structure
     symbol: Arc<NotFunction<V>>,
     /// 结果列 / Result column
     result: crate::variable::VariableId,
@@ -2254,7 +2256,8 @@ where
         + 'static
         + Add<Output = V>
         + Mul<Output = V>
-        + Zero        + ToPrimitive
+        + Zero
+        + ToPrimitive
         + FromPrimitive,
     f64: IntoValue<V>,
 {
@@ -3233,8 +3236,8 @@ mod tests {
     fn constraint_holds(constraint: &LinearConstraint<f64>, values: &HashMap<usize, f64>) -> bool {
         let mut lhs = *constraint.inequality.polynomial.constant_term();
         for monomial in constraint.inequality.polynomial.monomials() {
-            lhs += *monomial.coefficient()
-                * values.get(&monomial.var_index()).copied().unwrap_or(0.0);
+            lhs +=
+                *monomial.coefficient() * values.get(&monomial.var_index()).copied().unwrap_or(0.0);
         }
         let rhs = constraint.inequality.rhs;
         match constraint.inequality.relation {
@@ -3244,11 +3247,7 @@ mod tests {
         }
     }
 
-    fn binary_pair() -> (
-        Vec<Token<f64>>,
-        BinaryVariableItem,
-        BinaryVariableItem,
-    ) {
+    fn binary_pair() -> (Vec<Token<f64>>, BinaryVariableItem, BinaryVariableItem) {
         let x = BinaryVariableItem::create(VariableId::standalone(90_000), "x");
         let y = BinaryVariableItem::create(VariableId::standalone(90_001), "y");
         let tokens = vec![
@@ -3414,11 +3413,8 @@ mod tests {
         for y_value in [0.0_f64, 1.0] {
             let expected = 1.0 - y_value;
             for result in [0.0_f64, 1.0] {
-                let values = HashMap::from([
-                    (0usize, 0.0),
-                    (1usize, y_value),
-                    (result_index, result),
-                ]);
+                let values =
+                    HashMap::from([(0usize, 0.0), (1usize, y_value), (result_index, result)]);
                 let feasible = constraint_holds(&constraints[0], &values);
                 assert_eq!(
                     feasible,
@@ -3466,7 +3462,10 @@ mod tests {
         assert_eq!(eager.len(), 1);
         assert_eq!(deferred.len(), 1);
         assert_eq!(eager[0].name, deferred[0].name);
-        assert_eq!(eager[0].inequality.relation, deferred[0].inequality.relation);
+        assert_eq!(
+            eager[0].inequality.relation,
+            deferred[0].inequality.relation
+        );
         assert_eq!(eager[0].inequality.rhs, deferred[0].inequality.rhs);
         assert_eq!(
             eager[0].inequality.polynomial.constant_term(),
@@ -3513,7 +3512,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -3561,7 +3563,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),

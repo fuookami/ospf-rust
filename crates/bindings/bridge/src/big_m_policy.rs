@@ -32,8 +32,8 @@
 use ospf_rust_core::model::LinearInequality;
 use ospf_rust_core::symbol::flatten::{Linear, LinearMonomial};
 use ospf_rust_core::symbol::functions::big_m::{
-    ensure_positive_big_m, negative_indicator_constraints, nonnegative_indicator_constraints,
-    positive_indicator_constraints, DEFAULT_BIG_M, MIN_BIG_M,
+    DEFAULT_BIG_M, MIN_BIG_M, ensure_positive_big_m, negative_indicator_constraints,
+    nonnegative_indicator_constraints, positive_indicator_constraints,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -139,24 +139,38 @@ const MAX_PROBES: usize = 1_024;
 /// Walk Big-M: probe the clamping, run the three builders, check the four consistency findings.
 pub fn verify_big_m_policy(request: &BigMPolicyRequest) -> Result<BigMPolicyReport> {
     if request.probes.len() > MAX_PROBES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "big M failed validation: at most {MAX_PROBES} probes are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("big M failed validation: at most {MAX_PROBES} probes are accepted"),
+        ));
     }
     let polynomial = build_polynomial(&request.polynomial)?;
-    let indicator = usize::try_from(request.indicator_index)
-        .map_err(|_| BridgeError::new("InvalidInput", "big M failed validation: indicator overflow"))?;
+    let indicator = usize::try_from(request.indicator_index).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "big M failed validation: indicator overflow",
+        )
+    })?;
     if !request.big_m.is_finite() || request.big_m <= 0.0 {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "big M failed validation: big M must be finite and positive, got {}", request.big_m)));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "big M failed validation: big M must be finite and positive, got {}",
+                request.big_m
+            ),
+        ));
     }
     // 构造器会用**夹紧后**的 M，所以这里也只认夹紧后的值；否则严格性判据会拿 0.5 去比 1.0 的行。
     // The builders use the **clamped** M, so this must too; otherwise the strictness predicate compares against 0.5 while
     // the rows hold 1.0.
-    let big_m = ensure_positive_big_m(request.big_m).map_err(|error| BridgeError::new("InvalidInput",
-        &format!("big M failed validation: {error}")))?;
+    let big_m = ensure_positive_big_m(request.big_m).map_err(|error| {
+        BridgeError::new("InvalidInput", &format!("big M failed validation: {error}"))
+    })?;
     if request.name_prefix.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "big M failed validation: the row-name prefix must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "big M failed validation: the row-name prefix must not be blank",
+        ));
     }
     // 三个构造器用**同一个** M 与多项式，好并排比较。 / The same M and polynomial, to compare side by side.
     let builders: [(&str, IndicatorBuilder); 3] = [
@@ -166,9 +180,13 @@ pub fn verify_big_m_policy(request: &BigMPolicyRequest) -> Result<BigMPolicyRepo
     ];
     let mut rows = Vec::new();
     for (builder, build) in builders {
-        let generated = build(&polynomial, indicator, big_m, &request.name_prefix)
-            .map_err(|error| BridgeError::new("InvalidInput",
-                &format!("big M failed validation: {builder} builder refused: {error}")))?;
+        let generated =
+            build(&polynomial, indicator, big_m, &request.name_prefix).map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("big M failed validation: {builder} builder refused: {error}"),
+                )
+            })?;
         for (row, name) in &generated {
             let mut terms = Vec::with_capacity(row.polynomial.monomials().len());
             let mut indicator_coefficient = 0.0;
@@ -179,22 +197,36 @@ pub fn verify_big_m_policy(request: &BigMPolicyRequest) -> Result<BigMPolicyRepo
                     terms.push(vec![monomial.var_index() as f64, *monomial.coefficient()]);
                 }
             }
-            rows.push(BigMIndicatorRow { builder: builder.to_owned(), name: name.clone(),
-                comparison: format!("{:?}", row.relation), rhs: row.rhs,
-                lhs_constant: *row.polynomial.constant_term(), indicator_coefficient, terms });
+            rows.push(BigMIndicatorRow {
+                builder: builder.to_owned(),
+                name: name.clone(),
+                comparison: format!("{:?}", row.relation),
+                rhs: row.rhs,
+                lhs_constant: *row.polynomial.constant_term(),
+                indicator_coefficient,
+                terms,
+            });
         }
     }
     // 四条实测：每构造器 2 行、顺序不一、符号不一、严格性是机器 epsilon。
-    let two_rows_each = ["positive", "nonnegative", "negative"].iter().all(|builder| {
-        rows.iter().filter(|row| row.builder == *builder).count() == 2
-    });
-    let order_of = |builder: &str| rows.iter().filter(|row| row.builder == builder)
-        .map(|row| row.name.clone()).collect::<Vec<String>>();
+    let two_rows_each = ["positive", "nonnegative", "negative"]
+        .iter()
+        .all(|builder| rows.iter().filter(|row| row.builder == *builder).count() == 2);
+    let order_of = |builder: &str| {
+        rows.iter()
+            .filter(|row| row.builder == builder)
+            .map(|row| row.name.clone())
+            .collect::<Vec<String>>()
+    };
     let orders_differ = order_of("positive") != order_of("negative");
-    let sign_of = |builder: &str| rows.iter().find(|row| row.builder == builder)
-        .map(|row| row.indicator_coefficient).unwrap_or(0.0);
-    let negative_flips_indicator_sign = (sign_of("positive") > 0.0) != (sign_of("negative") > 0.0)
-        && sign_of("positive") != 0.0;
+    let sign_of = |builder: &str| {
+        rows.iter()
+            .find(|row| row.builder == builder)
+            .map(|row| row.indicator_coefficient)
+            .unwrap_or(0.0)
+    };
+    let negative_flips_indicator_sign =
+        (sign_of("positive") > 0.0) != (sign_of("negative") > 0.0) && sign_of("positive") != 0.0;
     let strictness_is_machine_epsilon = rows.iter().any(|row| {
         (row.rhs - (f64::EPSILON - big_m)).abs() == 0.0
             || (row.rhs - (big_m - f64::EPSILON)).abs() == 0.0
@@ -206,20 +238,36 @@ pub fn verify_big_m_policy(request: &BigMPolicyRequest) -> Result<BigMPolicyRepo
     let zero_is_refused = ensure_positive_big_m(0.0).is_err();
     let mut probes = Vec::with_capacity(request.probes.len());
     for text in &request.probes {
-        let parsed = text.trim().parse::<f64>().map_err(|_| BridgeError::new("InvalidInput",
-            &format!("big M failed validation: `{text}` is not a float")))?;
+        let parsed = text.trim().parse::<f64>().map_err(|_| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("big M failed validation: `{text}` is not a float"),
+            )
+        })?;
         match ensure_positive_big_m(parsed) {
             Ok(value) => {
                 if parsed == 0.0 {
-                    return Err(BridgeError::new("InvalidInput",
-                        "big M failed validation: a zero big M was accepted"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "big M failed validation: a zero big M was accepted",
+                    ));
                 }
-                probes.push(BigMProbeRow { input: text.trim().to_owned(), accepted: true,
-                    value: Some(value), clamped: value > parsed, error: None });
+                probes.push(BigMProbeRow {
+                    input: text.trim().to_owned(),
+                    accepted: true,
+                    value: Some(value),
+                    clamped: value > parsed,
+                    error: None,
+                });
             }
             Err(error) => {
-                probes.push(BigMProbeRow { input: text.trim().to_owned(), accepted: false,
-                    value: None, clamped: false, error: Some(error.to_string()) });
+                probes.push(BigMProbeRow {
+                    input: text.trim().to_owned(),
+                    accepted: false,
+                    value: None,
+                    clamped: false,
+                    error: Some(error.to_string()),
+                });
             }
         }
     }
@@ -238,29 +286,41 @@ pub fn verify_big_m_policy(request: &BigMPolicyRequest) -> Result<BigMPolicyRepo
 }
 
 /// 三个构造器的签名。 / The three builders' signature.
-type IndicatorBuilder = fn(&Linear<f64>, usize, f64, &str)
-    -> ospf_rust_core::error::Result<Vec<(LinearInequality<f64>, String)>>;
+type IndicatorBuilder = fn(
+    &Linear<f64>,
+    usize,
+    f64,
+    &str,
+) -> ospf_rust_core::error::Result<Vec<(LinearInequality<f64>, String)>>;
 
 /// 建一个 `Linear<f64>`。 / Build a `Linear<f64>`.
 fn build_polynomial(spec: &BigMPolynomialSpec) -> Result<Linear<f64>> {
     if !spec.constant.is_finite() {
-        return Err(BridgeError::new("InvalidInput",
-            "big M failed validation: the constant must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "big M failed validation: the constant must be finite",
+        ));
     }
     let mut monomials = Vec::with_capacity(spec.terms.len());
     for term in &spec.terms {
         if term.len() != 2 {
-            return Err(BridgeError::new("InvalidInput",
-                "big M failed validation: terms are [column, coefficient] pairs"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "big M failed validation: terms are [column, coefficient] pairs",
+            ));
         }
         let column = term[0];
         if !column.is_finite() || column < 0.0 || column.fract() != 0.0 {
-            return Err(BridgeError::new("InvalidInput",
-                "big M failed validation: the column must be a non-negative integer"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "big M failed validation: the column must be a non-negative integer",
+            ));
         }
         if !term[1].is_finite() {
-            return Err(BridgeError::new("InvalidInput",
-                "big M failed validation: the coefficient must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "big M failed validation: the coefficient must be finite",
+            ));
         }
         monomials.push(LinearMonomial::new(term[1], column as usize));
     }
@@ -274,8 +334,10 @@ mod tests {
     fn request(probes: &[&str], big_m: f64) -> BigMPolicyRequest {
         BigMPolicyRequest {
             probes: probes.iter().map(|text| (*text).to_owned()).collect(),
-            polynomial: BigMPolynomialSpec { terms: vec![vec![0.0, 2.0], vec![1.0, -3.0]],
-                constant: 5.0 },
+            polynomial: BigMPolynomialSpec {
+                terms: vec![vec![0.0, 2.0], vec![1.0, -3.0]],
+                constant: 5.0,
+            },
             indicator_index: 2,
             big_m,
             name_prefix: "logic".to_owned(),
@@ -283,7 +345,10 @@ mod tests {
     }
 
     fn row<'a>(report: &'a BigMPolicyReport, builder: &str, name: &str) -> &'a BigMIndicatorRow {
-        report.rows.iter().find(|row| row.builder == builder && row.name == name)
+        report
+            .rows
+            .iter()
+            .find(|row| row.builder == builder && row.name == name)
             .unwrap_or_else(|| panic!("row {builder}/{name}"))
     }
 
@@ -291,7 +356,10 @@ mod tests {
     fn the_check_refuses_non_positive_but_clamps_small_positives() {
         // `!finite` 与 `<= 0` 报错。 / Non-finite and non-positive are errors.
         for text in ["NaN", "inf", "-inf", "0", "-0", "-1"] {
-            assert!(ensure_positive_big_m(text.parse::<f64>().unwrap()).is_err(), "{text}");
+            assert!(
+                ensure_positive_big_m(text.parse::<f64>().unwrap()).is_err(),
+                "{text}"
+            );
         }
         // `0 < m < 1` **被静默抬到 1.0**，不是被拒。 / A small positive is silently raised to 1.0.
         assert_eq!(ensure_positive_big_m(0.5).unwrap(), MIN_BIG_M);
@@ -309,8 +377,14 @@ mod tests {
         assert_eq!(report.rows.len(), 6);
         // `positive` / `nonnegative` 先 `_ub`，`negative` 先 `_lb`。 / The emission orders differ.
         assert_eq!(row(&report, "positive", "logic_ub").comparison, "LessEqual");
-        assert_eq!(row(&report, "positive", "logic_lb").comparison, "GreaterEqual");
-        assert_eq!(row(&report, "negative", "logic_lb").comparison, "GreaterEqual");
+        assert_eq!(
+            row(&report, "positive", "logic_lb").comparison,
+            "GreaterEqual"
+        );
+        assert_eq!(
+            row(&report, "negative", "logic_lb").comparison,
+            "GreaterEqual"
+        );
         assert_eq!(row(&report, "negative", "logic_ub").comparison, "LessEqual");
         assert!(report.orders_differ);
         // 三条基础项相同、常数留在左端。 / The base terms agree; the constant stays on the left.
@@ -324,25 +398,52 @@ mod tests {
     fn indicator_signs_and_strictness_are_measured() {
         let report = verify_big_m_policy(&request(&[], 10.0)).unwrap();
         // `positive` / `nonnegative` 用 `-M`，`negative` 用 `+M`。 / Two use `-M`, `negative` flips it.
-        assert_eq!(row(&report, "positive", "logic_ub").indicator_coefficient, -10.0);
-        assert_eq!(row(&report, "positive", "logic_lb").indicator_coefficient, -10.0);
-        assert_eq!(row(&report, "nonnegative", "logic_ub").indicator_coefficient, -10.0);
-        assert_eq!(row(&report, "nonnegative", "logic_lb").indicator_coefficient, -10.0);
-        assert_eq!(row(&report, "negative", "logic_lb").indicator_coefficient, 10.0);
-        assert_eq!(row(&report, "negative", "logic_ub").indicator_coefficient, 10.0);
+        assert_eq!(
+            row(&report, "positive", "logic_ub").indicator_coefficient,
+            -10.0
+        );
+        assert_eq!(
+            row(&report, "positive", "logic_lb").indicator_coefficient,
+            -10.0
+        );
+        assert_eq!(
+            row(&report, "nonnegative", "logic_ub").indicator_coefficient,
+            -10.0
+        );
+        assert_eq!(
+            row(&report, "nonnegative", "logic_lb").indicator_coefficient,
+            -10.0
+        );
+        assert_eq!(
+            row(&report, "negative", "logic_lb").indicator_coefficient,
+            10.0
+        );
+        assert_eq!(
+            row(&report, "negative", "logic_ub").indicator_coefficient,
+            10.0
+        );
         assert!(report.negative_flips_indicator_sign);
         // 严格性就是 `f64::EPSILON`。 / Strictness is just `f64::EPSILON`.
         assert_eq!(row(&report, "positive", "logic_ub").rhs, 0.0);
-        assert_eq!(row(&report, "positive", "logic_lb").rhs, f64::EPSILON - 10.0);
+        assert_eq!(
+            row(&report, "positive", "logic_lb").rhs,
+            f64::EPSILON - 10.0
+        );
         assert_eq!(row(&report, "nonnegative", "logic_ub").rhs, 0.0);
         assert_eq!(row(&report, "nonnegative", "logic_lb").rhs, -10.0);
         assert_eq!(row(&report, "negative", "logic_lb").rhs, 0.0);
-        assert_eq!(row(&report, "negative", "logic_ub").rhs, 10.0 - f64::EPSILON);
+        assert_eq!(
+            row(&report, "negative", "logic_ub").rhs,
+            10.0 - f64::EPSILON
+        );
         assert!(report.strictness_is_machine_epsilon);
         // 小 M 被夹紧后，行里出现的也是夹紧值。 / A clamped M shows up clamped in the rows too.
         let clamped = verify_big_m_policy(&request(&[], 0.5)).unwrap();
         assert!(clamped.small_positive_is_clamped);
-        assert_eq!(row(&clamped, "positive", "logic_ub").indicator_coefficient, -MIN_BIG_M);
+        assert_eq!(
+            row(&clamped, "positive", "logic_ub").indicator_coefficient,
+            -MIN_BIG_M
+        );
     }
 
     #[test]
@@ -351,7 +452,13 @@ mod tests {
         assert_eq!(report.probes.len(), 4);
         // 零被拒。 / Zero is refused.
         assert!(!report.probes[0].accepted);
-        assert!(report.probes[0].error.as_deref().unwrap().contains("finite and positive"));
+        assert!(
+            report.probes[0]
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("finite and positive")
+        );
         assert!(report.zero_is_refused);
         // 小正数被接受但被夹紧。 / A small positive is accepted and clamped.
         assert!(report.probes[1].accepted);
@@ -366,26 +473,63 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_big_m_policy(&request(&["one"], 5.0)).unwrap_err().message
-            .contains("is not a float"));
-        assert!(verify_big_m_policy(&request(&[], 0.0)).unwrap_err().message
-            .contains("finite and positive"));
-        assert!(verify_big_m_policy(&request(&[], -2.0)).unwrap_err().message
-            .contains("finite and positive"));
+        assert!(
+            verify_big_m_policy(&request(&["one"], 5.0))
+                .unwrap_err()
+                .message
+                .contains("is not a float")
+        );
+        assert!(
+            verify_big_m_policy(&request(&[], 0.0))
+                .unwrap_err()
+                .message
+                .contains("finite and positive")
+        );
+        assert!(
+            verify_big_m_policy(&request(&[], -2.0))
+                .unwrap_err()
+                .message
+                .contains("finite and positive")
+        );
         let mut blank = request(&[], 5.0);
         blank.name_prefix = "  ".to_owned();
-        assert!(verify_big_m_policy(&blank).unwrap_err().message.contains("prefix"));
+        assert!(
+            verify_big_m_policy(&blank)
+                .unwrap_err()
+                .message
+                .contains("prefix")
+        );
         let mut terms = request(&[], 5.0);
         terms.polynomial.terms = vec![vec![0.0]];
-        assert!(verify_big_m_policy(&terms).unwrap_err().message.contains("pairs"));
+        assert!(
+            verify_big_m_policy(&terms)
+                .unwrap_err()
+                .message
+                .contains("pairs")
+        );
         let mut column = request(&[], 5.0);
         column.polynomial.terms = vec![vec![1.5, 1.0]];
-        assert!(verify_big_m_policy(&column).unwrap_err().message.contains("non-negative integer"));
+        assert!(
+            verify_big_m_policy(&column)
+                .unwrap_err()
+                .message
+                .contains("non-negative integer")
+        );
         let mut constant = request(&[], 5.0);
         constant.polynomial.constant = f64::INFINITY;
-        assert!(verify_big_m_policy(&constant).unwrap_err().message.contains("constant"));
+        assert!(
+            verify_big_m_policy(&constant)
+                .unwrap_err()
+                .message
+                .contains("constant")
+        );
         let many = request(&vec!["1"; MAX_PROBES + 1], 5.0);
-        assert!(verify_big_m_policy(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_big_m_policy(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。这个漏写已经踩过三次，所以每个新模块都留一条。

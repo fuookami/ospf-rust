@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use ospf_rust_core::solver::{
-    AuditFingerprint, CancellationOrigin, CancellationRecord, SolveCheckpoint, SolveCheckpointArtifact,
-    SolverProvenance, sha256_fingerprint,
+    AuditFingerprint, CancellationOrigin, CancellationRecord, SolveCheckpoint,
+    SolveCheckpointArtifact, SolverProvenance, sha256_fingerprint,
 };
 use ospf_rust_framework::solver::remote::{
     CURRENT_REMOTE_CHECKPOINT_ARTIFACT_SCHEMA_VERSION, PortableCancellationRecord,
@@ -136,7 +136,10 @@ fn read_contract_sections() -> Option<Sections> {
         if line.trim().is_empty() || line.trim_start().starts_with('#') {
             continue;
         }
-        if let Some(inner) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(inner) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
             current = Some(inner.to_owned());
             sections.entry(inner.to_owned()).or_default();
             continue;
@@ -144,7 +147,10 @@ fn read_contract_sections() -> Option<Sections> {
         let Some(section) = current.clone() else {
             continue;
         };
-        let fields: Vec<String> = line.split('\t').map(|field| field.trim().to_owned()).collect();
+        let fields: Vec<String> = line
+            .split('\t')
+            .map(|field| field.trim().to_owned())
+            .collect();
         let normalized = if fields.len() == 1 && fields[0].contains('=') {
             let (key, value) = fields[0].split_once('=').expect("key=value");
             vec![key.to_owned(), value.to_owned()]
@@ -161,7 +167,10 @@ fn field_names(sections: &Sections, section: &str) -> Vec<String> {
     sections[section]
         .iter()
         .map(|row| {
-            assert!(row.len() >= 4, "contract row in [{section}] must carry 4 columns: {row:?}");
+            assert!(
+                row.len() >= 4,
+                "contract row in [{section}] must carry 4 columns: {row:?}"
+            );
             row[1].clone()
         })
         .collect()
@@ -371,8 +380,7 @@ fn envelope_with_null_provenance_materializes_without_fabricating_one() {
     );
     assert_eq!(provenance.backend_name, "unknown");
     assert!(
-        provenance.effective_configuration.is_empty()
-            && provenance.environment_summary.is_empty(),
+        provenance.effective_configuration.is_empty() && provenance.environment_summary.is_empty(),
         "an absent provenance must not invent configuration or environment data"
     );
 
@@ -430,9 +438,15 @@ fn checkpoint_envelope_fields_match_the_shared_contract() {
             .get(name)
             .unwrap_or_else(|| panic!("nullable/default field {name} must not be omitted"));
         if nullable == "yes" {
-            assert!(field.is_null(), "nullable field {name} must be emitted as null");
+            assert!(
+                field.is_null(),
+                "nullable field {name} must be emitted as null"
+            );
         } else if json_type.ends_with("[]") {
-            assert!(field.is_array(), "array field {name} must be emitted as an array");
+            assert!(
+                field.is_array(),
+                "array field {name} must be emitted as an array"
+            );
         }
     }
 }
@@ -447,7 +461,8 @@ fn portable_cancellation_and_provenance_shapes_match_the_shared_contract() {
         requested_at_epoch_ms: 1_700_000_000_000,
         reason: None,
     };
-    let record_json = serde_json::to_string(&record).expect("portable cancellation record should encode");
+    let record_json =
+        serde_json::to_string(&record).expect("portable cancellation record should encode");
     assert_eq!(
         top_level_json_keys(&record_json),
         field_names(&sections, "cancellation-record")
@@ -469,13 +484,23 @@ fn portable_cancellation_and_provenance_shapes_match_the_shared_contract() {
         top_level_json_keys(&provenance_json),
         field_names(&sections, "provenance-field")
     );
-    for field in ["backendVersion", "pluginVersion", "threadCount", "randomSeed", "deterministic"] {
+    for field in [
+        "backendVersion",
+        "pluginVersion",
+        "threadCount",
+        "randomSeed",
+        "deterministic",
+    ] {
         assert!(
             provenance_json.contains(&format!(r#""{field}":null"#)),
             "nullable provenance field {field} must be emitted explicitly: {provenance_json}"
         );
     }
-    for field in ["requestedConfiguration", "effectiveConfiguration", "environmentSummary"] {
+    for field in [
+        "requestedConfiguration",
+        "effectiveConfiguration",
+        "environmentSummary",
+    ] {
         assert!(
             provenance_json.contains(&format!(r#""{field}":{{}}"#)),
             "empty provenance map {field} must be emitted explicitly: {provenance_json}"
@@ -487,11 +512,18 @@ fn portable_cancellation_and_provenance_shapes_match_the_shared_contract() {
 fn cancellation_origin_codes_match_the_shared_contract() {
     let sections = require_contract!();
     let rows = &sections["cancellation-origin"];
-    assert!(!rows.is_empty(), "the contract must list the origin vocabulary");
+    assert!(
+        !rows.is_empty(),
+        "the contract must list the origin vocabulary"
+    );
 
     for row in rows {
-        let (code, rust_variant, kotlin_variant) = (row[0].as_str(), row[1].as_str(), row[2].as_str());
-        assert!(!kotlin_variant.trim().is_empty(), "every row must name its Kotlin variant");
+        let (code, rust_variant, kotlin_variant) =
+            (row[0].as_str(), row[1].as_str(), row[2].as_str());
+        assert!(
+            !kotlin_variant.trim().is_empty(),
+            "every row must name its Kotlin variant"
+        );
         if rust_variant == "Other" {
             // 契约把该代码映射到 Rust 的兜底变体，代码文本必须原样保留。
             // The contract maps this code to Rust's catch-all variant and keeps the code text verbatim.
@@ -536,7 +568,10 @@ fn cancellation_chain_round_trips_origin_codes_timestamps_and_reasons() {
         (CancellationOrigin::User, 1_700_000_000_101u64),
         (CancellationOrigin::RemoteStop, 1_700_000_000_102),
         // 契约无法识别的来源必须原样保留文本 / A source outside the vocabulary must keep its text verbatim.
-        (CancellationOrigin::Other("vendor-supervisor".to_owned()), 1_700_000_000_103),
+        (
+            CancellationOrigin::Other("vendor-supervisor".to_owned()),
+            1_700_000_000_103,
+        ),
     ];
     for (origin, requested_at_epoch_ms) in chain.clone() {
         artifact
@@ -568,14 +603,19 @@ fn cancellation_chain_round_trips_origin_codes_timestamps_and_reasons() {
         [1_700_000_000_101, 1_700_000_000_102, 1_700_000_000_103]
     );
     assert!(
-        dto.cancellation_chain.iter().all(|record| record.reason.is_none()),
+        dto.cancellation_chain
+            .iter()
+            .all(|record| record.reason.is_none()),
         "the core cancellation fact carries no reason"
     );
 
     // artifact 往返：来源（含未知文本）与时间戳必须完全保持。
     // Artifact round trip: origins (unknown text included) and timestamps must be preserved exactly.
     let restored = checkpoint_artifact_from_json(&bytes).expect("envelope should materialize");
-    assert_eq!(restored.checkpoint.cancellation_chain, artifact.checkpoint.cancellation_chain);
+    assert_eq!(
+        restored.checkpoint.cancellation_chain,
+        artifact.checkpoint.cancellation_chain
+    );
     assert_eq!(
         restored.checkpoint.cancellation_chain[2].origin,
         CancellationOrigin::Other("vendor-supervisor".to_owned())
@@ -586,7 +626,8 @@ fn cancellation_chain_round_trips_origin_codes_timestamps_and_reasons() {
     let mut with_reasons = dto;
     with_reasons.cancellation_chain[0].reason = Some("operator pressed stop".to_owned());
     with_reasons.cancellation_chain[1].reason = None;
-    with_reasons.cancellation_chain[2].reason = Some("vendor supervisor requested a stop".to_owned());
+    with_reasons.cancellation_chain[2].reason =
+        Some("vendor supervisor requested a stop".to_owned());
     reseal(&mut with_reasons);
     let encoded = serde_json::to_vec(&with_reasons).expect("sealed envelope should encode");
     assert!(
@@ -684,7 +725,11 @@ fn provenance_round_trips_maps_in_ascending_key_order() {
         .collect();
     assert_eq!(requested_keys, ["alpha", "mid", "zeta"]);
     assert_eq!(
-        provenance.requested_configuration.values().cloned().collect::<Vec<_>>(),
+        provenance
+            .requested_configuration
+            .values()
+            .cloned()
+            .collect::<Vec<_>>(),
         ["1", "13", "26"],
         "sorting keys must not reorder values"
     );
@@ -709,8 +754,8 @@ fn provenance_round_trips_maps_in_ascending_key_order() {
     let canonical = serde_json::to_vec(&canonical_dto).expect("canonical envelope should encode");
     let artifact = checkpoint_artifact_from_json(&canonical)
         .expect("canonical envelope should materialize as a Rust artifact");
-    let reencoded =
-        String::from_utf8(encoded_envelope(&artifact)).expect("re-encoded envelope should be UTF-8");
+    let reencoded = String::from_utf8(encoded_envelope(&artifact))
+        .expect("re-encoded envelope should be UTF-8");
     for expected in [
         r#""requestedConfiguration":{"alpha":"1","mid":"13","zeta":"26"}"#,
         r#""effectiveConfiguration":{"barrier":"2","deterministic":"true","threads":"4"}"#,
@@ -739,7 +784,9 @@ fn provenance_round_trips_maps_in_ascending_key_order() {
     assert_eq!(restored.thread_count, Some(8));
     assert_eq!(restored.random_seed, Some(42));
     assert_eq!(restored.deterministic, Some(false));
-    reencoded_dto.validate().expect("re-encoded envelope should validate");
+    reencoded_dto
+        .validate()
+        .expect("re-encoded envelope should validate");
 }
 
 #[test]
@@ -805,8 +852,7 @@ fn integrity_digest_is_recomputable_from_its_own_payload() {
     let restored = checkpoint_artifact_from_json(&resealed_bytes)
         .expect("a resealed envelope should be accepted");
     assert_eq!(
-        restored.checkpoint.cancellation_chain[0].requested_at_epoch_ms,
-        1,
+        restored.checkpoint.cancellation_chain[0].requested_at_epoch_ms, 1,
         "resealing must not lose the changed value"
     );
 }
@@ -829,10 +875,16 @@ fn checkpoint_schema_version_is_three_zero_and_legacy_two_zero_is_rejected() {
     let dto: RemoteCheckpointArtifactDto =
         serde_json::from_slice(&legacy).expect("legacy envelope should still decode");
     let error = dto.validate().expect_err("schema 2.0 must be rejected");
-    assert_eq!(error.code, RemoteSolverErrorCode::UnsupportedProtocolVersion);
+    assert_eq!(
+        error.code,
+        RemoteSolverErrorCode::UnsupportedProtocolVersion
+    );
     let error =
         checkpoint_artifact_from_json(&legacy).expect_err("schema 2.0 must not materialize");
-    assert_eq!(error.code, RemoteSolverErrorCode::UnsupportedProtocolVersion);
+    assert_eq!(
+        error.code,
+        RemoteSolverErrorCode::UnsupportedProtocolVersion
+    );
 
     // Kotlin 3.0 envelope 必须被接受，且常量本身不能再回落到 2.0。
     // A Kotlin 3.0 envelope must be accepted, and the constant itself must not fall back to 2.0.
@@ -882,7 +934,10 @@ fn shared_cross_language_envelope_is_accepted_and_its_digest_recomputes() {
     // 一等字段必须完整可读。 / The first-class fields must read back completely.
     assert_eq!(dto.cancellation_chain.len(), 2);
     assert_eq!(dto.cancellation_chain[0].origin, "remoteStop");
-    assert_eq!(dto.cancellation_chain[0].requested_at_epoch_ms, 1_700_000_000_001);
+    assert_eq!(
+        dto.cancellation_chain[0].requested_at_epoch_ms,
+        1_700_000_000_001
+    );
     assert_eq!(
         dto.cancellation_chain[0].reason.as_deref(),
         Some("remote dispatcher stopped the attempt")
@@ -890,7 +945,10 @@ fn shared_cross_language_envelope_is_accepted_and_its_digest_recomputes() {
     assert_eq!(dto.cancellation_chain[1].origin, "frameworkLoser");
     assert_eq!(dto.cancellation_chain[1].reason, None);
 
-    let provenance = dto.provenance.as_ref().expect("shared envelope carries provenance");
+    let provenance = dto
+        .provenance
+        .as_ref()
+        .expect("shared envelope carries provenance");
     assert_eq!(provenance.solver_id, "kotlin-cp/1.0");
     assert_eq!(provenance.thread_count, Some(4));
 
@@ -991,7 +1049,10 @@ fn foreign_envelope_identity_survives_a_materialize_reencode_round_trip() {
     // (the bookkeeping must never leak onto the wire).
     assert_eq!(original.run_id, reencoded.run_id);
     assert_eq!(original.attempt_id, reencoded.attempt_id);
-    assert_eq!(original.parent_checkpoint_id, reencoded.parent_checkpoint_id);
+    assert_eq!(
+        original.parent_checkpoint_id,
+        reencoded.parent_checkpoint_id
+    );
     assert_eq!(original.cancellation_chain, reencoded.cancellation_chain);
     assert_eq!(original.provenance, reencoded.provenance);
     assert_eq!(

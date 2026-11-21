@@ -185,7 +185,9 @@ pub struct PerturbationVerification {
 /// 校验一份扰动策略，并在给出报告时校验与投影报告。非法输入是**错误**，原因原样带出。
 /// Verify a perturbation policy and, when a report is supplied, verify and project it. An illegal input is an **error**
 /// carrying the reason verbatim.
-pub fn verify_perturbation_policy(request: &PerturbationPolicyRequest) -> Result<PerturbationVerification> {
+pub fn verify_perturbation_policy(
+    request: &PerturbationPolicyRequest,
+) -> Result<PerturbationVerification> {
     // 显式序列与自适应策略互斥。领域在 `validate()` 里查这条，但两个领域构造器都会**丢掉**另一半
     // （`adaptive()` 把 `deltas` 清空、`multiple_deltas()` 把 `adaptive` 置空），所以先在这里拒绝，
     // 否则调用方给的 deltas 会被静默丢弃。
@@ -193,8 +195,10 @@ pub fn verify_perturbation_policy(request: &PerturbationPolicyRequest) -> Result
     // but both domain constructors **drop** the other half (`adaptive()` clears `deltas`, `multiple_deltas()` nulls
     // `adaptive`), so the ambiguity is rejected here first; otherwise the caller's deltas would vanish silently.
     if request.adaptive.is_some() && !request.deltas.is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "perturbation policy failed validation: a perturbation policy must contain either explicit deltas or an adaptive strategy"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "perturbation policy failed validation: a perturbation policy must contain either explicit deltas or an adaptive strategy",
+        ));
     }
     // 走领域的构造器而不是结构体字面量：构造器会带上领域默认值（`max_solves = 32` 等），
     // 用字面量就得在这里抄一遍默认值，两处默认迟早不一致。
@@ -221,11 +225,19 @@ pub fn verify_perturbation_policy(request: &PerturbationPolicyRequest) -> Result
         policy = policy.with_objective_tolerance(tolerance);
     }
     policy.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("perturbation policy failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("perturbation policy failed validation: {error}"),
+        )
     })?;
     let report = request.report.as_deref().map(verify_report).transpose()?;
     Ok(PerturbationVerification {
-        mode: if policy.adaptive.is_some() { "adaptive" } else { "explicit" }.to_owned(),
+        mode: if policy.adaptive.is_some() {
+            "adaptive"
+        } else {
+            "explicit"
+        }
+        .to_owned(),
         delta_count: u32::try_from(policy.deltas.len()).unwrap_or(u32::MAX),
         deltas: policy.deltas.clone(),
         adaptive: policy.adaptive.map(|adaptive| AdaptivePerturbationEcho {
@@ -237,7 +249,9 @@ pub fn verify_perturbation_policy(request: &PerturbationPolicyRequest) -> Result
         }),
         removal_test: policy.removal_test,
         max_solves: u32::try_from(policy.max_solves).unwrap_or(u32::MAX),
-        time_budget_ms: policy.time_budget.map(|budget| u64::try_from(budget.as_millis()).unwrap_or(u64::MAX)),
+        time_budget_ms: policy
+            .time_budget
+            .map(|budget| u64::try_from(budget.as_millis()).unwrap_or(u64::MAX)),
         objective_tolerance: policy.objective_tolerance,
         report,
     })
@@ -246,13 +260,22 @@ pub fn verify_perturbation_policy(request: &PerturbationPolicyRequest) -> Result
 /// 校验并投影一份扰动报告。 / Verify and project one perturbation report.
 fn verify_report(json: &str) -> Result<PerturbationReportSummary> {
     if json.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the perturbation report exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the perturbation report exceeds 8 MiB",
+        ));
     }
     let report: ConstraintPerturbationReport = serde_json::from_str(json).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("perturbation report is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("perturbation report is not decodable: {error}"),
+        )
     })?;
     report.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("perturbation report failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("perturbation report failed validation: {error}"),
+        )
     })?;
     Ok(PerturbationReportSummary {
         schema_version: report.schema_version.clone(),
@@ -262,27 +285,45 @@ fn verify_report(json: &str) -> Result<PerturbationReportSummary> {
         solve_count: u32::try_from(report.solve_count).unwrap_or(u32::MAX),
         observation_count: u32::try_from(report.observations.len()).unwrap_or(u32::MAX),
         has_removal: report.removal.is_some(),
-        removal_effective: report.removal.as_ref().and_then(|removal| removal.effective),
+        removal_effective: report
+            .removal
+            .as_ref()
+            .and_then(|removal| removal.effective),
         // 自适应结论走领域的 serde 标签，而不是 `Debug` 字符串：那是线格式契约，改不动。
         // The adaptive outcome uses the domain's serde tag rather than a `Debug` string: that is the wire contract.
-        adaptive_outcome: report.adaptive_outcome
+        adaptive_outcome: report
+            .adaptive_outcome
             .and_then(|outcome| serde_json::to_value(outcome).ok())
-            .and_then(|value| value.get("kind").and_then(|kind| kind.as_str()).map(str::to_owned)),
+            .and_then(|value| {
+                value
+                    .get("kind")
+                    .and_then(|kind| kind.as_str())
+                    .map(str::to_owned)
+            }),
         has_global_improvement: report.has_global_improvement(),
         last_observation_index: report
             .last_observation()
-            .and_then(|last| report.observations.iter().position(|observation| observation == last))
+            .and_then(|last| {
+                report
+                    .observations
+                    .iter()
+                    .position(|observation| observation == last)
+            })
             .and_then(|position| u32::try_from(position).ok()),
         unavailable_reason: report.unavailable_reason.clone(),
-        observations: report.observations.iter().map(|observation| PerturbationObservationRow {
-            delta: observation.delta,
-            perturbed_rhs: observation.perturbed_rhs,
-            status: status_name(observation.status).to_owned(),
-            objective: observation.objective,
-            improvement: observation.improvement,
-            improved: observation.improved,
-            objective_proven: observation.objective_proven,
-        }).collect(),
+        observations: report
+            .observations
+            .iter()
+            .map(|observation| PerturbationObservationRow {
+                delta: observation.delta,
+                perturbed_rhs: observation.perturbed_rhs,
+                status: status_name(observation.status).to_owned(),
+                objective: observation.objective,
+                improvement: observation.improvement,
+                improved: observation.improved,
+                objective_proven: observation.objective_proven,
+            })
+            .collect(),
     })
 }
 
@@ -300,18 +341,22 @@ fn status_name(status: ospf_rust_core::analysis::AnalysisStatus) -> &'static str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ospf_rust_core::analysis::AnalysisStatus;
     use ospf_rust_core::analysis::perturbation::{
         AdaptivePerturbationOutcome, ConstraintPerturbationObservation, RemovalTestObservation,
     };
-    use ospf_rust_core::analysis::AnalysisStatus;
-    use ospf_rust_core::solver::report::{TerminationReason};
     use ospf_rust_core::solver::StableConstraintId as ConstraintId;
+    use ospf_rust_core::solver::report::TerminationReason;
 
     fn request() -> PerturbationPolicyRequest {
         PerturbationPolicyRequest {
             deltas: vec![1.0],
-            adaptive: None, removal_test: false, max_solves: None, time_budget_ms: None,
-            objective_tolerance: None, report: None,
+            adaptive: None,
+            removal_test: false,
+            max_solves: None,
+            time_budget_ms: None,
+            objective_tolerance: None,
+            report: None,
         }
     }
 
@@ -340,9 +385,13 @@ mod tests {
             removal: Some(RemovalTestObservation {
                 status: AnalysisStatus::Reachable,
                 termination_reason: TerminationReason::Completed,
-                objective: Some(8.0), objective_change: Some(-2.0), improvement: Some(2.0),
-                effective: Some(false), integer_pattern_changed: Some(false),
-                solve_time: Duration::from_millis(2), objective_proven: true,
+                objective: Some(8.0),
+                objective_change: Some(-2.0),
+                improvement: Some(2.0),
+                effective: Some(false),
+                integer_pattern_changed: Some(false),
+                solve_time: Duration::from_millis(2),
+                objective_proven: true,
             }),
             adaptive_outcome: Some(AdaptivePerturbationOutcome::NoObservedEffect),
             status: AnalysisStatus::Reachable,
@@ -365,7 +414,10 @@ mod tests {
         // Unspecified fields use the domain defaults: 32 solves, a 1e-7 tolerance and no time budget.
         let default = ConstraintPerturbationPolicy::default();
         assert_eq!(verification.max_solves, default.max_solves as u32);
-        assert_eq!(verification.objective_tolerance, default.objective_tolerance);
+        assert_eq!(
+            verification.objective_tolerance,
+            default.objective_tolerance
+        );
         assert_eq!(verification.time_budget_ms, None);
         assert!(!verification.removal_test);
         assert_eq!(verification.adaptive, None);
@@ -389,8 +441,11 @@ mod tests {
     #[test]
     fn adaptive_policy_is_mutually_exclusive_with_explicit_deltas() {
         let adaptive = AdaptivePerturbationInput {
-            initial_delta: 1.0, growth_factor: 2.0, max_delta: 8.0,
-            refine_threshold: false, refinement_tolerance: 1e-6,
+            initial_delta: 1.0,
+            growth_factor: 2.0,
+            max_delta: 8.0,
+            refine_threshold: false,
+            refinement_tolerance: 1e-6,
         };
         let mut adaptive_only = request();
         adaptive_only.deltas = Vec::new();
@@ -402,54 +457,109 @@ mod tests {
         // ignore.
         assert_eq!(verification.delta_count, 0);
         assert!(verification.deltas.is_empty());
-        assert_eq!(verification.adaptive, Some(AdaptivePerturbationEcho {
-            initial_delta: 1.0, growth_factor: 2.0, max_delta: 8.0,
-            refine_threshold: false, refinement_tolerance: 1e-6 }));
+        assert_eq!(
+            verification.adaptive,
+            Some(AdaptivePerturbationEcho {
+                initial_delta: 1.0,
+                growth_factor: 2.0,
+                max_delta: 8.0,
+                refine_threshold: false,
+                refinement_tolerance: 1e-6
+            })
+        );
 
         // 两边都给：错误，而不是"优先自适应"。 / Supplying both is an error, not "prefer adaptive".
         let mut both = request();
         both.adaptive = Some(adaptive);
         let error = verify_perturbation_policy(&both).unwrap_err();
         assert_eq!(error.code, "InvalidInput");
-        assert!(error.message.contains("either explicit deltas or an adaptive strategy"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("either explicit deltas or an adaptive strategy"),
+            "{}",
+            error.message
+        );
 
         // 两边都不给：同样是错误。 / Supplying neither is the same error.
         let mut neither = request();
         neither.deltas = Vec::new();
         let error = verify_perturbation_policy(&neither).unwrap_err();
-        assert!(error.message.contains("either explicit deltas or an adaptive strategy"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("either explicit deltas or an adaptive strategy"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
     fn illegal_policies_are_refused_with_the_domain_reason() {
         let cases: Vec<(&str, Box<dyn Fn(&mut PerturbationPolicyRequest)>, &str)> = vec![
-            ("zero delta", Box::new(|request: &mut PerturbationPolicyRequest| {
-                request.deltas = vec![0.0];
-            }), "strictly positive"),
-            ("negative delta", Box::new(|request: &mut PerturbationPolicyRequest| {
-                request.deltas = vec![-1.0];
-            }), "strictly positive"),
-            ("zero solves", Box::new(|request: &mut PerturbationPolicyRequest| {
-                request.max_solves = Some(0);
-            }), "max solves must be positive"),
-            ("negative tolerance", Box::new(|request: &mut PerturbationPolicyRequest| {
-                request.objective_tolerance = Some(-1e-7);
-            }), "max solves must be positive"),
-            ("zero time budget", Box::new(|request: &mut PerturbationPolicyRequest| {
-                request.time_budget_ms = Some(0);
-            }), "time budget must be positive"),
-            ("growth factor one", Box::new(|request: &mut PerturbationPolicyRequest| {
-                request.deltas = Vec::new();
-                request.adaptive = Some(AdaptivePerturbationInput {
-                    initial_delta: 1.0, growth_factor: 1.0, max_delta: 8.0,
-                    refine_threshold: true, refinement_tolerance: 1e-7 });
-            }), "finite and ordered"),
-            ("max below initial", Box::new(|request: &mut PerturbationPolicyRequest| {
-                request.deltas = Vec::new();
-                request.adaptive = Some(AdaptivePerturbationInput {
-                    initial_delta: 4.0, growth_factor: 2.0, max_delta: 2.0,
-                    refine_threshold: true, refinement_tolerance: 1e-7 });
-            }), "finite and ordered"),
+            (
+                "zero delta",
+                Box::new(|request: &mut PerturbationPolicyRequest| {
+                    request.deltas = vec![0.0];
+                }),
+                "strictly positive",
+            ),
+            (
+                "negative delta",
+                Box::new(|request: &mut PerturbationPolicyRequest| {
+                    request.deltas = vec![-1.0];
+                }),
+                "strictly positive",
+            ),
+            (
+                "zero solves",
+                Box::new(|request: &mut PerturbationPolicyRequest| {
+                    request.max_solves = Some(0);
+                }),
+                "max solves must be positive",
+            ),
+            (
+                "negative tolerance",
+                Box::new(|request: &mut PerturbationPolicyRequest| {
+                    request.objective_tolerance = Some(-1e-7);
+                }),
+                "max solves must be positive",
+            ),
+            (
+                "zero time budget",
+                Box::new(|request: &mut PerturbationPolicyRequest| {
+                    request.time_budget_ms = Some(0);
+                }),
+                "time budget must be positive",
+            ),
+            (
+                "growth factor one",
+                Box::new(|request: &mut PerturbationPolicyRequest| {
+                    request.deltas = Vec::new();
+                    request.adaptive = Some(AdaptivePerturbationInput {
+                        initial_delta: 1.0,
+                        growth_factor: 1.0,
+                        max_delta: 8.0,
+                        refine_threshold: true,
+                        refinement_tolerance: 1e-7,
+                    });
+                }),
+                "finite and ordered",
+            ),
+            (
+                "max below initial",
+                Box::new(|request: &mut PerturbationPolicyRequest| {
+                    request.deltas = Vec::new();
+                    request.adaptive = Some(AdaptivePerturbationInput {
+                        initial_delta: 4.0,
+                        growth_factor: 2.0,
+                        max_delta: 2.0,
+                        refine_threshold: true,
+                        refinement_tolerance: 1e-7,
+                    });
+                }),
+                "finite and ordered",
+            ),
         ];
         for (label, mutate, expected) in cases {
             let mut broken = request();
@@ -459,7 +569,11 @@ mod tests {
                 Err(error) => error,
             };
             assert_eq!(error.code, "InvalidInput", "{label}");
-            assert!(error.message.contains(expected), "{label}: {}", error.message);
+            assert!(
+                error.message.contains(expected),
+                "{label}: {}",
+                error.message
+            );
         }
     }
 
@@ -477,7 +591,10 @@ mod tests {
         // 第二次观察的 `improved = true` 让全局改善成立。 / The second observation's `improved = true` proves it.
         assert!(summary.has_global_improvement);
         assert_eq!(summary.last_observation_index, Some(1));
-        assert_eq!(summary.adaptive_outcome.as_deref(), Some("noObservedEffect"));
+        assert_eq!(
+            summary.adaptive_outcome.as_deref(),
+            Some("noObservedEffect")
+        );
         assert_eq!(summary.status, "reachable");
         assert_eq!(summary.observations[1].delta, 2.0);
         assert_eq!(summary.observations[1].improved, Some(true));
@@ -497,9 +614,15 @@ mod tests {
         blank.schema_version = " ".to_owned();
         let mut broken = request();
         broken.report = Some(encode(&blank));
-        assert_eq!(verify_perturbation_policy(&broken).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            verify_perturbation_policy(&broken).unwrap_err().code,
+            "InvalidInput"
+        );
         let mut broken = request();
         broken.report = Some("not json".to_owned());
-        assert_eq!(verify_perturbation_policy(&broken).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            verify_perturbation_policy(&broken).unwrap_err().code,
+            "InvalidInput"
+        );
     }
 }

@@ -16,8 +16,8 @@ use ts_rs::TS;
 
 use ospf_rust_core::solver::{CURRENT_SOLVE_REPORT_SCHEMA_VERSION, SolveReport, TerminationReason};
 use ospf_rust_framework::solver::logic_based_benders::{
-    LogicBasedBendersEngine, LogicBasedBendersMode, MasterAssignment, MasterBinding, MasterCut, MasterCutProofStatus,
-    MasterCutValidity, MasterVariableBinding,
+    LogicBasedBendersEngine, LogicBasedBendersMode, MasterAssignment, MasterBinding, MasterCut,
+    MasterCutProofStatus, MasterCutValidity, MasterVariableBinding,
 };
 use ospf_rust_framework::solver::{CutSense, FrameworkSolveOptions};
 
@@ -170,26 +170,46 @@ pub struct MasterAssignmentValue {
 
 fn master_binding(request: &LogicBasedBendersRequest) -> Result<MasterBinding> {
     if request.master_variables.is_empty() {
-        return Err(BridgeError::new("InvalidInput", "logic-based Benders requires at least one master variable"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "logic-based Benders requires at least one master variable",
+        ));
     }
     let mut seen = BTreeSet::new();
     let mut bindings = Vec::with_capacity(request.master_variables.len());
     for variable in &request.master_variables {
         if variable.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "master variable IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "master variable IDs must not be blank",
+            ));
         }
         if !seen.insert(variable.id.as_str()) {
-            return Err(BridgeError::new("InvalidInput", "logic-based Benders repeats a master variable"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "logic-based Benders repeats a master variable",
+            ));
         }
         bindings.push(match variable.domain {
             MasterVariableDomain::Binary => MasterVariableBinding::binary(variable.id.as_str()),
             MasterVariableDomain::Integer => {
-                let lower = variable.lower.ok_or_else(|| BridgeError::new("InvalidInput",
-                    "an integer master variable requires a lower bound"))?;
-                let upper = variable.upper.ok_or_else(|| BridgeError::new("InvalidInput",
-                    "an integer master variable requires an upper bound"))?;
+                let lower = variable.lower.ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "an integer master variable requires a lower bound",
+                    )
+                })?;
+                let upper = variable.upper.ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "an integer master variable requires an upper bound",
+                    )
+                })?;
                 if lower > upper {
-                    return Err(BridgeError::new("InvalidInput", "master variable lower bound exceeds the upper bound"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "master variable lower bound exceeds the upper bound",
+                    ));
                 }
                 MasterVariableBinding::integer(variable.id.as_str(), lower, upper)
             }
@@ -203,34 +223,62 @@ fn master_cuts(request: &LogicBasedBendersRequest) -> Result<Vec<MasterCut>> {
     let mut cuts = Vec::with_capacity(request.cuts.len());
     for cut in &request.cuts {
         if cut.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "master cut IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "master cut IDs must not be blank",
+            ));
         }
         if !ids.insert(cut.id.as_str()) {
-            return Err(BridgeError::new("InvalidInput", "logic-based Benders repeats a master cut ID"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "logic-based Benders repeats a master cut ID",
+            ));
         }
         if !cut.rhs.is_finite() {
-            return Err(BridgeError::new("InvalidInput", "master cut right-hand sides must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "master cut right-hand sides must be finite",
+            ));
         }
         if cut.coefficients.is_empty() {
-            return Err(BridgeError::new("InvalidInput", "master cuts require at least one coefficient"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "master cuts require at least one coefficient",
+            ));
         }
         let mut coefficients = Vec::with_capacity(cut.coefficients.len());
         for coefficient in &cut.coefficients {
             if coefficient.variable.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "master cut coefficient variables must not be blank"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "master cut coefficient variables must not be blank",
+                ));
             }
             if !coefficient.coefficient.is_finite() {
-                return Err(BridgeError::new("InvalidInput", "master cut coefficients must be finite"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "master cut coefficients must be finite",
+                ));
             }
-            coefficients.push((coefficient.variable.as_str().into(), coefficient.coefficient));
+            coefficients.push((
+                coefficient.variable.as_str().into(),
+                coefficient.coefficient,
+            ));
         }
         // 声明为已验证却给不出证明引用，是自相矛盾的证据声明。
         // Declaring a cut verified without a proof reference is a self-contradictory evidence claim.
         let (proof_status, proof_reference) = if cut.verified {
-            let reference = cut.proof_reference.as_deref()
-                .ok_or_else(|| BridgeError::new("InvalidInput", "a verified master cut requires a proof reference"))?;
+            let reference = cut.proof_reference.as_deref().ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "a verified master cut requires a proof reference",
+                )
+            })?;
             if reference.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "a verified master cut requires a non-blank proof reference"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "a verified master cut requires a non-blank proof reference",
+                ));
             }
             (MasterCutProofStatus::Verified, Some(reference.to_owned()))
         } else {
@@ -245,9 +293,21 @@ fn master_cuts(request: &LogicBasedBendersRequest) -> Result<Vec<MasterCut>> {
             MasterCutSense::GreaterOrEqual => CutSense::GreaterOrEqual,
             MasterCutSense::Equal => CutSense::Equal,
         };
-        cuts.push(MasterCut::new(cut.id.as_str(), coefficients, sense, cut.rhs, validity, proof_status,
-            proof_reference, cut.origin.as_str(), cut.reason.as_str())
-            .normalize().map_err(|error| BridgeError::new("InvalidInput", &error))?);
+        cuts.push(
+            MasterCut::new(
+                cut.id.as_str(),
+                coefficients,
+                sense,
+                cut.rhs,
+                validity,
+                proof_status,
+                proof_reference,
+                cut.origin.as_str(),
+                cut.reason.as_str(),
+            )
+            .normalize()
+            .map_err(|error| BridgeError::new("InvalidInput", &error))?,
+        );
     }
     Ok(cuts)
 }
@@ -263,20 +323,33 @@ pub fn validate_logic_based_benders(request: &LogicBasedBendersRequest) -> Resul
     let mut assumption_variables = BTreeSet::new();
     for assumption in &request.assumptions {
         if assumption.variable.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "CP assumption variables must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "CP assumption variables must not be blank",
+            ));
         }
         if !assumption_variables.insert(assumption.variable.as_str()) {
-            return Err(BridgeError::new("InvalidInput", "logic-based Benders repeats a CP assumption variable"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "logic-based Benders repeats a CP assumption variable",
+            ));
         }
         // assumption 必须指向声明过的 master 变量，否则解提取无从对齐。
         // An assumption must point at a declared master variable, otherwise solution extraction cannot align.
         if !master_ids.contains(assumption.master_variable.as_str()) {
-            return Err(BridgeError::new("InvalidInput", "a CP assumption references an undeclared master variable"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "a CP assumption references an undeclared master variable",
+            ));
         }
     }
     if let Some(iterations) = request.max_iterations
-        && iterations == 0 {
-        return Err(BridgeError::new("InvalidInput", "logic-based Benders requires a positive iteration limit"));
+        && iterations == 0
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "logic-based Benders requires a positive iteration limit",
+        ));
     }
     Ok(())
 }
@@ -286,37 +359,69 @@ pub fn validate_logic_based_benders(request: &LogicBasedBendersRequest) -> Resul
 /// Extract integer values by stable ID from the f64 master report. The report is first checked for schema and
 /// self-consistency in the wire shape (`u64` counters), then handed to the framework's assignment extractor in the
 /// native shape.
-pub fn extract_master_assignment(report_json: &str, request: &LogicBasedBendersRequest) -> Result<Vec<MasterAssignmentValue>> {
-    let wire: SolveReport<f64, u64> = serde_json::from_str(report_json)
-        .map_err(|error| BridgeError::new("InvalidReport", &format!("master report is not valid JSON: {error}")))?;
+pub fn extract_master_assignment(
+    report_json: &str,
+    request: &LogicBasedBendersRequest,
+) -> Result<Vec<MasterAssignmentValue>> {
+    let wire: SolveReport<f64, u64> = serde_json::from_str(report_json).map_err(|error| {
+        BridgeError::new(
+            "InvalidReport",
+            &format!("master report is not valid JSON: {error}"),
+        )
+    })?;
     if wire.schema_version != CURRENT_SOLVE_REPORT_SCHEMA_VERSION {
-        return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported master report schema"));
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported master report schema",
+        ));
     }
-    wire.validate().map_err(|error| BridgeError::new("InvalidReport", &error))?;
+    wire.validate()
+        .map_err(|error| BridgeError::new("InvalidReport", &error))?;
     // 非最优的 master 报告不能当作 assignment：那会把"还没收敛"当成"已经确定"。
     // A non-optimal master report cannot serve as an assignment: that would present "not yet converged" as "decided".
     if !wire.is_optimal() {
-        return Err(BridgeError::new("InvalidReport",
-            "a master assignment requires a verified optimal master report"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "a master assignment requires a verified optimal master report",
+        ));
     }
-    let solution = wire.solution.as_ref()
-        .ok_or_else(|| BridgeError::new("InvalidReport", "an optimal master report has no solution"))?;
-    let local: SolveReport<f64> = serde_json::from_str(report_json)
-        .map_err(|error| BridgeError::new("InvalidReport", &format!("master report cannot be read natively: {error}")))?;
+    let solution = wire.solution.as_ref().ok_or_else(|| {
+        BridgeError::new("InvalidReport", "an optimal master report has no solution")
+    })?;
+    let local: SolveReport<f64> = serde_json::from_str(report_json).map_err(|error| {
+        BridgeError::new(
+            "InvalidReport",
+            &format!("master report cannot be read natively: {error}"),
+        )
+    })?;
     let binding = master_binding(request)?;
     let assignment = MasterAssignment::from_report(&local, &binding, 1e-7)
         .map_err(|error| BridgeError::new("InvalidReport", &error))?;
     let mut values = Vec::with_capacity(request.master_variables.len());
     for variable in &request.master_variables {
-        let value = assignment.get(&variable.id.as_str().into())
-            .ok_or_else(|| BridgeError::new("InvalidReport", "master assignment is missing a declared variable"))?;
-        values.push(MasterAssignmentValue { variable: variable.id.clone(), value });
+        let value = assignment
+            .get(&variable.id.as_str().into())
+            .ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidReport",
+                    "master assignment is missing a declared variable",
+                )
+            })?;
+        values.push(MasterAssignmentValue {
+            variable: variable.id.clone(),
+            value,
+        });
     }
     // 稳定值表里必须真的存在这些 ID，否则提取是空的。 / The stable-value table must really contain these IDs.
     for variable in &request.master_variables {
-        if !solution.stable_values.contains_key(&variable.id.as_str().into()) {
-            return Err(BridgeError::new("InvalidReport",
-                "master report has no stable value for a declared variable"));
+        if !solution
+            .stable_values
+            .contains_key(&variable.id.as_str().into())
+        {
+            return Err(BridgeError::new(
+                "InvalidReport",
+                "master report has no stable value for a declared variable",
+            ));
         }
     }
     Ok(values)
@@ -341,14 +446,17 @@ where
     let binding = master_binding(request)?;
     let cuts = master_cuts(request)?;
     let engine = LogicBasedBendersEngine::new(binding);
-    let report = engine.solve(master, subproblem, options)
+    let report = engine
+        .solve(master, subproblem, options)
         .map_err(|error| BridgeError::new("ExecutionFailure", &error))?;
     // `engine.solve` 直接返回统一报告；子问题证据在报告的 diagnostics/extensions 里，不再单独拆出。
     // `engine.solve` returns the unified report directly; subproblem evidence lives in the report's
     // diagnostics/extensions rather than a separate payload.
-    report.validate().map_err(|error| BridgeError::new("InvalidReport", &error))?;
-    let master_json = serde_json::to_string(&report)
-        .map_err(|error| BridgeError::new("CodecFailure", error))?;
+    report
+        .validate()
+        .map_err(|error| BridgeError::new("InvalidReport", &error))?;
+    let master_json =
+        serde_json::to_string(&report).map_err(|error| BridgeError::new("CodecFailure", error))?;
     let subproblem_json = String::from("null");
     // 只有最优 master 报告才构成 assignment；否则留空，绝不把"未收敛"当成"已确定"。
     // Only an optimal master report constitutes an assignment; otherwise it stays empty, and "not converged" is never
@@ -369,12 +477,18 @@ where
 
 /// 把 `max_iterations` 写进框架预算；省略时沿用框架默认。
 /// Write `max_iterations` into the framework budget, falling back to the framework default when omitted.
-pub fn apply_iteration_budget(request: &LogicBasedBendersRequest, options: &mut FrameworkSolveOptions) -> Result<()> {
+pub fn apply_iteration_budget(
+    request: &LogicBasedBendersRequest,
+    options: &mut FrameworkSolveOptions,
+) -> Result<()> {
     if let Some(iterations) = request.max_iterations {
         let value = usize::try_from(iterations)
             .map_err(|_| BridgeError::new("InvalidInput", "iteration limit overflow"))?;
         if value == 0 {
-            return Err(BridgeError::new("InvalidInput", "logic-based Benders requires a positive iteration limit"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "logic-based Benders requires a positive iteration limit",
+            ));
         }
         options.max_iterations = value;
     }
@@ -438,13 +552,21 @@ pub struct LogicBasedBendersPlanReport {
 
 /// 校验一份 LBB 请求，并（在给出 master 报告时）按稳定 ID 提取 assignment。
 /// Validate one LBB request and, when a master report is supplied, extract the assignment by stable ID.
-pub fn plan_logic_based_benders(request: &LogicBasedBendersPlanRequest) -> Result<LogicBasedBendersPlanReport> {
+pub fn plan_logic_based_benders(
+    request: &LogicBasedBendersPlanRequest,
+) -> Result<LogicBasedBendersPlanReport> {
     // 校验失败就是硬失败：不返回 valid=false 的"成功响应"。
     // A validation failure is a hard failure: no "successful response" carrying valid=false.
     validate_logic_based_benders(&request.benders)?;
     let bindings = assumption_bindings(&request.benders)?;
-    let mut assumption_bindings: Vec<LogicBasedBendersAssumptionBinding> = bindings.into_iter()
-        .map(|(variable, master_variable)| LogicBasedBendersAssumptionBinding { variable, master_variable })
+    let mut assumption_bindings: Vec<LogicBasedBendersAssumptionBinding> = bindings
+        .into_iter()
+        .map(
+            |(variable, master_variable)| LogicBasedBendersAssumptionBinding {
+                variable,
+                master_variable,
+            },
+        )
         .collect();
     // 默认按 CP 变量名排序；桥接不重新解释这个顺序的含义。
     // Sorted by CP variable name; the bridge does not reinterpret what that order means.
@@ -472,8 +594,15 @@ pub fn plan_logic_based_benders(request: &LogicBasedBendersPlanRequest) -> Resul
 /// 供调用方构造 assumption 映射的稳定 ID 表。 / The stable-ID table callers use to build assumption bindings.
 pub fn assumption_bindings(request: &LogicBasedBendersRequest) -> Result<BTreeMap<String, String>> {
     validate_logic_based_benders(request)?;
-    Ok(request.assumptions.iter()
-        .map(|assumption| (assumption.variable.clone(), assumption.master_variable.clone()))
+    Ok(request
+        .assumptions
+        .iter()
+        .map(|assumption| {
+            (
+                assumption.variable.clone(),
+                assumption.master_variable.clone(),
+            )
+        })
         .collect())
 }
 
@@ -481,14 +610,20 @@ pub fn assumption_bindings(request: &LogicBasedBendersRequest) -> Result<BTreeMa
 mod tests {
     use super::*;
 
-
     fn request() -> LogicBasedBendersRequest {
         LogicBasedBendersRequest {
-            master_variables: vec![MasterVariableSpec { id: "master/use-cp".into(), domain: MasterVariableDomain::Binary,
-                lower: None, upper: None }],
+            master_variables: vec![MasterVariableSpec {
+                id: "master/use-cp".into(),
+                domain: MasterVariableDomain::Binary,
+                lower: None,
+                upper: None,
+            }],
             cuts: Vec::new(),
-            assumptions: vec![CpAssumptionSpec { variable: "subproblem/selected".into(),
-                master_variable: "master/use-cp".into(), value: 1 }],
+            assumptions: vec![CpAssumptionSpec {
+                variable: "subproblem/selected".into(),
+                master_variable: "master/use-cp".into(),
+                value: 1,
+            }],
             max_iterations: None,
         }
     }
@@ -497,31 +632,125 @@ mod tests {
     fn requests_are_validated_before_any_solve() {
         validate_logic_based_benders(&request()).unwrap();
         let broken: Vec<(&str, LogicBasedBendersRequest)> = vec![
-            ("no master variables", LogicBasedBendersRequest { master_variables: Vec::new(), ..request() }),
-            ("blank master ID", LogicBasedBendersRequest { master_variables: vec![MasterVariableSpec {
-                id: "  ".into(), ..request().master_variables[0].clone() }], ..request() }),
-            ("integer without bounds", LogicBasedBendersRequest { master_variables: vec![MasterVariableSpec {
-                domain: MasterVariableDomain::Integer, ..request().master_variables[0].clone() }], ..request() }),
-            ("integer bounds inverted", LogicBasedBendersRequest { master_variables: vec![MasterVariableSpec {
-                domain: MasterVariableDomain::Integer, lower: Some(3), upper: Some(1),
-                ..request().master_variables[0].clone() }], ..request() }),
-            ("assumption on undeclared master", LogicBasedBendersRequest { assumptions: vec![CpAssumptionSpec {
-                master_variable: "ghost".into(), ..request().assumptions[0].clone() }], ..request() }),
-            ("zero iterations", LogicBasedBendersRequest { max_iterations: Some(0), ..request() }),
-            ("verified cut without reference", LogicBasedBendersRequest { cuts: vec![MasterCutSpec {
-                id: "c1".into(), coefficients: vec![MasterCutCoefficient { variable: "master/use-cp".into(),
-                    coefficient: 1.0 }], sense: MasterCutSense::LessOrEqual, rhs: 1.0, scope: MasterCutScope::Global,
-                verified: true, proof_reference: None, origin: "o".into(), reason: "r".into() }], ..request() }),
-            ("cut without coefficients", LogicBasedBendersRequest { cuts: vec![MasterCutSpec { id: "c1".into(),
-                coefficients: Vec::new(), sense: MasterCutSense::LessOrEqual, rhs: 1.0, scope: MasterCutScope::Global,
-                verified: false, proof_reference: None, origin: "o".into(), reason: "r".into() }], ..request() }),
-            ("non-finite cut rhs", LogicBasedBendersRequest { cuts: vec![MasterCutSpec { id: "c1".into(),
-                coefficients: vec![MasterCutCoefficient { variable: "master/use-cp".into(), coefficient: 1.0 }],
-                sense: MasterCutSense::LessOrEqual, rhs: f64::NAN, scope: MasterCutScope::Global, verified: false,
-                proof_reference: None, origin: "o".into(), reason: "r".into() }], ..request() }),
+            (
+                "no master variables",
+                LogicBasedBendersRequest {
+                    master_variables: Vec::new(),
+                    ..request()
+                },
+            ),
+            (
+                "blank master ID",
+                LogicBasedBendersRequest {
+                    master_variables: vec![MasterVariableSpec {
+                        id: "  ".into(),
+                        ..request().master_variables[0].clone()
+                    }],
+                    ..request()
+                },
+            ),
+            (
+                "integer without bounds",
+                LogicBasedBendersRequest {
+                    master_variables: vec![MasterVariableSpec {
+                        domain: MasterVariableDomain::Integer,
+                        ..request().master_variables[0].clone()
+                    }],
+                    ..request()
+                },
+            ),
+            (
+                "integer bounds inverted",
+                LogicBasedBendersRequest {
+                    master_variables: vec![MasterVariableSpec {
+                        domain: MasterVariableDomain::Integer,
+                        lower: Some(3),
+                        upper: Some(1),
+                        ..request().master_variables[0].clone()
+                    }],
+                    ..request()
+                },
+            ),
+            (
+                "assumption on undeclared master",
+                LogicBasedBendersRequest {
+                    assumptions: vec![CpAssumptionSpec {
+                        master_variable: "ghost".into(),
+                        ..request().assumptions[0].clone()
+                    }],
+                    ..request()
+                },
+            ),
+            (
+                "zero iterations",
+                LogicBasedBendersRequest {
+                    max_iterations: Some(0),
+                    ..request()
+                },
+            ),
+            (
+                "verified cut without reference",
+                LogicBasedBendersRequest {
+                    cuts: vec![MasterCutSpec {
+                        id: "c1".into(),
+                        coefficients: vec![MasterCutCoefficient {
+                            variable: "master/use-cp".into(),
+                            coefficient: 1.0,
+                        }],
+                        sense: MasterCutSense::LessOrEqual,
+                        rhs: 1.0,
+                        scope: MasterCutScope::Global,
+                        verified: true,
+                        proof_reference: None,
+                        origin: "o".into(),
+                        reason: "r".into(),
+                    }],
+                    ..request()
+                },
+            ),
+            (
+                "cut without coefficients",
+                LogicBasedBendersRequest {
+                    cuts: vec![MasterCutSpec {
+                        id: "c1".into(),
+                        coefficients: Vec::new(),
+                        sense: MasterCutSense::LessOrEqual,
+                        rhs: 1.0,
+                        scope: MasterCutScope::Global,
+                        verified: false,
+                        proof_reference: None,
+                        origin: "o".into(),
+                        reason: "r".into(),
+                    }],
+                    ..request()
+                },
+            ),
+            (
+                "non-finite cut rhs",
+                LogicBasedBendersRequest {
+                    cuts: vec![MasterCutSpec {
+                        id: "c1".into(),
+                        coefficients: vec![MasterCutCoefficient {
+                            variable: "master/use-cp".into(),
+                            coefficient: 1.0,
+                        }],
+                        sense: MasterCutSense::LessOrEqual,
+                        rhs: f64::NAN,
+                        scope: MasterCutScope::Global,
+                        verified: false,
+                        proof_reference: None,
+                        origin: "o".into(),
+                        reason: "r".into(),
+                    }],
+                    ..request()
+                },
+            ),
         ];
         for (label, case) in broken {
-            assert!(validate_logic_based_benders(&case).is_err(), "{label} must be refused");
+            assert!(
+                validate_logic_based_benders(&case).is_err(),
+                "{label} must be refused"
+            );
         }
     }
 
@@ -535,10 +764,22 @@ mod tests {
             solution.objective_value = Some(value);
         }
         let builder = SolveReport::<f64>::builder(
-            if stable_value.is_some() { ospf_rust_core::solver::ProblemStatus::Feasible }
-            else { ospf_rust_core::solver::ProblemStatus::Unknown },
-            if optimal { TerminationReason::Completed } else { TerminationReason::NodeLimit });
-        let builder = if stable_value.is_some() { builder.solution(solution) } else { builder };
+            if stable_value.is_some() {
+                ospf_rust_core::solver::ProblemStatus::Feasible
+            } else {
+                ospf_rust_core::solver::ProblemStatus::Unknown
+            },
+            if optimal {
+                TerminationReason::Completed
+            } else {
+                TerminationReason::NodeLimit
+            },
+        );
+        let builder = if stable_value.is_some() {
+            builder.solution(solution)
+        } else {
+            builder
+        };
         let builder = if optimal {
             builder.proof(ospf_rust_core::solver::SolveProof::<f64>::optimality())
         } else {
@@ -553,9 +794,21 @@ mod tests {
     #[test]
     fn master_assignment_requires_an_optimal_report() {
         // 非最优报告不能被当成 assignment。 / A non-optimal report cannot serve as an assignment.
-        assert!(extract_master_assignment(&master_json(false, Some(("master/use-cp", 1.0))).unwrap(), &request()).is_err());
+        assert!(
+            extract_master_assignment(
+                &master_json(false, Some(("master/use-cp", 1.0))).unwrap(),
+                &request()
+            )
+            .is_err()
+        );
         // 最优但缺声明变量的稳定值同样不行。 / Optimal without the declared variable's stable value is refused too.
-        assert!(extract_master_assignment(&master_json(true, Some(("other", 1.0))).unwrap(), &request()).is_err());
+        assert!(
+            extract_master_assignment(
+                &master_json(true, Some(("other", 1.0))).unwrap(),
+                &request()
+            )
+            .is_err()
+        );
         // 最优但没有解同样不行（构建器或提取器必须拒绝其一）。
         // Optimal without a solution is refused too (either the builder or the extractor must refuse it).
         match master_json(true, None) {
@@ -563,18 +816,35 @@ mod tests {
             Some(json) => assert!(extract_master_assignment(&json, &request()).is_err()),
         }
         // 最优且带正确稳定值才成功。 / It succeeds only when optimal with the right stable value.
-        let values = extract_master_assignment(&master_json(true, Some(("master/use-cp", 1.0))).unwrap(), &request())
-            .unwrap();
-        assert_eq!(values, vec![MasterAssignmentValue { variable: "master/use-cp".into(), value: 1 }]);
-        assert_eq!(assumption_bindings(&request()).unwrap().get("subproblem/selected").map(String::as_str),
-            Some("master/use-cp"));
+        let values = extract_master_assignment(
+            &master_json(true, Some(("master/use-cp", 1.0))).unwrap(),
+            &request(),
+        )
+        .unwrap();
+        assert_eq!(
+            values,
+            vec![MasterAssignmentValue {
+                variable: "master/use-cp".into(),
+                value: 1
+            }]
+        );
+        assert_eq!(
+            assumption_bindings(&request())
+                .unwrap()
+                .get("subproblem/selected")
+                .map(String::as_str),
+            Some("master/use-cp")
+        );
     }
 
     #[test]
     fn planning_validates_and_only_assigns_when_the_report_supports_it() {
         // 请求校验与 assumption 绑定总是可用。 / Request validation and assumption bindings are always available.
-        let plan = plan_logic_based_benders(&LogicBasedBendersPlanRequest { benders: request(), master_report: None })
-            .unwrap();
+        let plan = plan_logic_based_benders(&LogicBasedBendersPlanRequest {
+            benders: request(),
+            master_report: None,
+        })
+        .unwrap();
         assert!(plan.valid);
         assert_eq!(plan.assumption_bindings.len(), 1);
         assert_eq!(plan.assumption_bindings[0].variable, "subproblem/selected");
@@ -586,16 +856,27 @@ mod tests {
 
         // 带一份真正能支撑 assignment 的报告：按稳定 ID 提取成功。
         // With a report that really supports an assignment: extraction by stable ID succeeds.
-        let plan = plan_logic_based_benders(&LogicBasedBendersPlanRequest { benders: request(),
-            master_report: Some(master_json(true, Some(("master/use-cp", 1.0))).unwrap()) }).unwrap();
-        assert_eq!(plan.master_assignment,
-            Some(vec![MasterAssignmentValue { variable: "master/use-cp".into(), value: 1 }]));
+        let plan = plan_logic_based_benders(&LogicBasedBendersPlanRequest {
+            benders: request(),
+            master_report: Some(master_json(true, Some(("master/use-cp", 1.0))).unwrap()),
+        })
+        .unwrap();
+        assert_eq!(
+            plan.master_assignment,
+            Some(vec![MasterAssignmentValue {
+                variable: "master/use-cp".into(),
+                value: 1
+            }])
+        );
         assert_eq!(plan.master_assignment_error, None);
 
         // 报告缺稳定值：明确报出原因，而不是按下标猜一个赋值。
         // A report without stable values: the reason is stated explicitly instead of guessing positionally.
-        let plan = plan_logic_based_benders(&LogicBasedBendersPlanRequest { benders: request(),
-            master_report: Some(master_json(true, Some(("other", 1.0))).unwrap()) }).unwrap();
+        let plan = plan_logic_based_benders(&LogicBasedBendersPlanRequest {
+            benders: request(),
+            master_report: Some(master_json(true, Some(("other", 1.0))).unwrap()),
+        })
+        .unwrap();
         assert_eq!(plan.master_assignment, None);
         let reason = plan.master_assignment_error.unwrap();
         // 领域实现的原话是 "optimal master report is missing stable variable <id>"，桥接原样转述。
@@ -603,15 +884,23 @@ mod tests {
         assert!(reason.contains("missing stable variable"), "{reason}");
 
         // 非最优报告同样只报事实、不猜。 / A non-optimal report likewise reports the fact instead of guessing.
-        let plan = plan_logic_based_benders(&LogicBasedBendersPlanRequest { benders: request(),
-            master_report: Some(master_json(false, Some(("master/use-cp", 1.0))).unwrap()) }).unwrap();
+        let plan = plan_logic_based_benders(&LogicBasedBendersPlanRequest {
+            benders: request(),
+            master_report: Some(master_json(false, Some(("master/use-cp", 1.0))).unwrap()),
+        })
+        .unwrap();
         assert_eq!(plan.master_assignment, None);
         assert!(plan.master_assignment_error.unwrap().contains("optimal"));
 
         // 校验失败是硬失败。 / A validation failure is a hard failure.
         let mut broken = request();
         broken.assumptions[0].master_variable = "ghost".into();
-        assert!(plan_logic_based_benders(&LogicBasedBendersPlanRequest { benders: broken, master_report: None })
-            .is_err());
+        assert!(
+            plan_logic_based_benders(&LogicBasedBendersPlanRequest {
+                benders: broken,
+                master_report: None
+            })
+            .is_err()
+        );
     }
 }

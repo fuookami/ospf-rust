@@ -507,31 +507,23 @@ fn bench_owned_buffers(c: &mut Criterion) {
         let quantities = (0..size)
             .map(|_| FundamentalQuantity::new(FundamentalQuantityEnum::Length, 1))
             .collect::<Vec<_>>();
-        group.bench_with_input(
-            BenchmarkId::new("derived_build", size),
-            &size,
-            |b, _| {
-                b.iter_batched(
-                    || DerivedQuantityBuilder::new(quantities.clone()),
-                    |builder| black_box(builder.build()),
-                    BatchSize::SmallInput,
-                );
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("derived_build", size), &size, |b, _| {
+            b.iter_batched(
+                || DerivedQuantityBuilder::new(quantities.clone()),
+                |builder| black_box(builder.build()),
+                BatchSize::SmallInput,
+            );
+        });
 
         let scale = (2..size + 2).fold(Scale::new(), |scale, base| scale * Scale::from_int(base));
         let rhs = Scale::from_int(2);
-        group.bench_with_input(
-            BenchmarkId::new("scale_mul_owned", size),
-            &size,
-            |b, _| {
-                b.iter_batched(
-                    || (scale.clone(), rhs.clone()),
-                    |(lhs, rhs)| black_box(lhs * rhs),
-                    BatchSize::SmallInput,
-                );
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("scale_mul_owned", size), &size, |b, _| {
+            b.iter_batched(
+                || (scale.clone(), rhs.clone()),
+                |(lhs, rhs)| black_box(lhs * rhs),
+                BatchSize::SmallInput,
+            );
+        });
         group.bench_with_input(
             BenchmarkId::new("scale_mul_borrowed", size),
             &size,
@@ -543,17 +535,13 @@ fn bench_owned_buffers(c: &mut Criterion) {
                 );
             },
         );
-        group.bench_with_input(
-            BenchmarkId::new("scale_div_owned", size),
-            &size,
-            |b, _| {
-                b.iter_batched(
-                    || (scale.clone(), rhs.clone()),
-                    |(lhs, rhs)| black_box(lhs / rhs),
-                    BatchSize::SmallInput,
-                );
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("scale_div_owned", size), &size, |b, _| {
+            b.iter_batched(
+                || (scale.clone(), rhs.clone()),
+                |(lhs, rhs)| black_box(lhs / rhs),
+                BatchSize::SmallInput,
+            );
+        });
         group.bench_with_input(
             BenchmarkId::new("scale_div_borrowed", size),
             &size,

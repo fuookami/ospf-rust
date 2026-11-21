@@ -1769,7 +1769,9 @@ where
     {
         let n = symbols.len();
         let mut hessian = vec![vec![T::zero(); n]; n];
-        if n == 0 { return hessian; }
+        if n == 0 {
+            return hessian;
+        }
         let mut positions: Option<HashMap<&OwnedSymbol, Vec<usize>>> = None;
         let mut involved = Vec::new();
 
@@ -1779,7 +1781,9 @@ where
             if monomial.powers.len() >= n {
                 for (i, symbol_i) in symbols.iter().enumerate() {
                     for (j, symbol_j) in symbols.iter().enumerate() {
-                        if let Some(contribution) = compute_second_derivative_contribution(monomial, symbol_i, symbol_j) {
+                        if let Some(contribution) =
+                            compute_second_derivative_contribution(monomial, symbol_i, symbol_j)
+                        {
                             let lhs = std::mem::replace(&mut hessian[i][j], T::zero());
                             hessian[i][j] = lhs + contribution;
                         }

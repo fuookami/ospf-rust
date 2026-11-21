@@ -16,11 +16,11 @@ use crate::heuristic::entropy::Entropy;
 use crate::heuristic::individual::Individual;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, ObjectiveCoordinates, VariableModel};
-use crate::heuristic::operator::mutation::Mutation;
 use crate::heuristic::operator::multi_objective::{
     CrowdingDistance, Dominance, FastNonDominatedSort, ParetoArchive, ParetoDominance,
     ReferencePoints,
 };
+use crate::heuristic::operator::mutation::Mutation;
 use crate::heuristic::operator::stopping::StoppingCriterion;
 use crate::heuristic::operator::update::SolutionUpdate;
 use crate::heuristic::result::{
@@ -194,10 +194,7 @@ where
     }
 
     /// 环境选择 / Survivor selection
-    fn select(
-        &self,
-        candidates: Vec<Individual<Vec<f64>, V>>,
-    ) -> Vec<Individual<Vec<f64>, V>> {
+    fn select(&self, candidates: Vec<Individual<Vec<f64>, V>>) -> Vec<Individual<Vec<f64>, V>> {
         if candidates.len() <= self.config.size {
             return candidates;
         }
@@ -344,9 +341,9 @@ where
             let mut fewest = usize::MAX;
             for (index, &count) in niche_count.iter().enumerate() {
                 if count < fewest
-                    && available.iter().any(|candidate| {
-                        nearest_reference(&normalise(candidate)) == index
-                    })
+                    && available
+                        .iter()
+                        .any(|candidate| nearest_reference(&normalise(candidate)) == index)
                 {
                     fewest = count;
                     target_reference = index;
@@ -442,7 +439,11 @@ where
             .iter()
             .map(|individual| individual.fitness.clone())
             .collect();
-        Ok(MultiObjectiveResult::new(front, objectives, iteration.clone()))
+        Ok(MultiObjectiveResult::new(
+            front,
+            objectives,
+            iteration.clone(),
+        ))
     }
 }
 

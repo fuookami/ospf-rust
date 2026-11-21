@@ -33,26 +33,24 @@ use ospf_rust_core::intermediate::{
 use ospf_rust_core::model::{
     ConstraintRelation, FunctionExpansionPolicy, LinearConstraint, LinearInequality, MetaModel,
 };
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
-use ospf_rust_core_plugin_gurobi::GurobiNativeContainer;
 use ospf_rust_core::symbol::function::{
     AbsFunction, AbsStructure, AndFunction, BalanceTernaryzationFunction, BinaryzationFunction,
     BinaryzationMethod, ConditionBounds, ConditionRelation, ConditionalThenFunction, IfFunction,
-    InValuesFunction, ImplyFunction, InequalityFunction, InequalityKind, LogisticFunction,
+    ImplyFunction, InValuesFunction, InequalityFunction, InequalityKind, LogisticFunction,
     MaskingFunction, MaskingWithPolyMaskFunction, NotFunction, OrFunction, SinFunction,
 };
 use ospf_rust_core::variable::{
     BinaryVariableItem, ContinuousVariableItem, VariableId, VariableRange,
 };
+use ospf_rust_core_plugin_gurobi::GurobiNativeContainer;
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
 
 const X_ID: usize = 90_000;
 const ABS_ID: u64 = 91_000;
 
 /// 「y = |x| 且 y ≥ 3」的机制模型，`x ∈ [-5, 5]`；返回结果列的列号。
 /// The mechanism model of "y = |x| with y ≥ 3" for `x ∈ [-5, 5]`, plus the result column index.
-fn abs_target_mechanism(
-    policy: FunctionExpansionPolicy,
-) -> (MechanismModel<f64>, usize, usize) {
+fn abs_target_mechanism(policy: FunctionExpansionPolicy) -> (MechanismModel<f64>, usize, usize) {
     let mut model = MetaModel::<f64>::new("gurobi_native_abs");
     model.set_function_expansion_policy(policy);
 
@@ -506,7 +504,9 @@ fn a_native_write_failure_falls_back_for_the_whole_model() {
     assert!(
         matches!(
             report.outcomes.as_slice(),
-            [NativeWriteOutcome::Fallback(FallbackReason::WriterFailed(_))]
+            [NativeWriteOutcome::Fallback(FallbackReason::WriterFailed(
+                _
+            ))]
         ),
         "expected a writer-failure fallback, got {:?}",
         report.outcomes
@@ -639,8 +639,12 @@ fn pwl_target_mechanism(
 /// 在 EAGER 路径上求解同一个 PWL 模型，返回 `(结果列解值, 结果列号)`。
 /// Solve the same PWL model along the EAGER path, returning the result value and column index.
 fn eager_pwl_result(shape: PwlShape, input_lower: f64, input_upper: f64) -> (f64, usize) {
-    let (mechanism, _x_column, result_column) =
-        pwl_target_mechanism(FunctionExpansionPolicy::Eager, shape, input_lower, input_upper);
+    let (mechanism, _x_column, result_column) = pwl_target_mechanism(
+        FunctionExpansionPolicy::Eager,
+        shape,
+        input_lower,
+        input_upper,
+    );
     let model = mechanism.into_linear_triad_model();
     let solver = GurobiSolver::new();
     let output = solver
@@ -991,11 +995,7 @@ fn native_indicator_write_is_used_by_a_real_solve() {
 /// 在 EAGER 与原生两条路径上求解同一个关系指示模型，返回 `(是否可行, x 取值)`。
 /// Solve the same relation-indicator model on both the EAGER and native paths, returning
 /// `(feasible, x value)`.
-fn indicator_path_feasibility(
-    kind: InequalityKind,
-    pin_x: f64,
-    native: bool,
-) -> (bool, f64) {
+fn indicator_path_feasibility(kind: InequalityKind, pin_x: f64, native: bool) -> (bool, f64) {
     let policy = if native {
         FunctionExpansionPolicy::DeferredNativeFirst
     } else {
@@ -1297,11 +1297,7 @@ fn native_in_values_write_is_used_by_a_real_solve() {
 
 /// 在一条路径上求解给定的 InValues 配置，返回 `(是否可行, x 取值, 结果列取值)`。
 /// Solve one InValues configuration on one path, returning `(feasible, x value, result value)`.
-fn in_values_path_outcome(
-    pin_x: f64,
-    pin_result: bool,
-    native: bool,
-) -> (bool, f64, f64) {
+fn in_values_path_outcome(pin_x: f64, pin_result: bool, native: bool) -> (bool, f64, f64) {
     let policy = if native {
         FunctionExpansionPolicy::DeferredNativeFirst
     } else {
@@ -1636,11 +1632,7 @@ fn native_and_write_is_used_by_a_real_solve() {
     let x_value = solution[x_column];
     let y_value = solution[y_column];
     let result_value = solution[result_column];
-    for (label, value) in [
-        ("x", x_value),
-        ("y", y_value),
-        ("res", result_value),
-    ] {
+    for (label, value) in [("x", x_value), ("y", y_value), ("res", result_value)] {
         assert!(
             value >= 1.0 - 1e-6,
             "res = AND(x, y) = 1 must force {label} = 1: {label} = {value}"
@@ -1692,11 +1684,7 @@ fn native_or_write_is_used_by_a_real_solve() {
     let x_value = solution[x_column];
     let y_value = solution[y_column];
     let result_value = solution[result_column];
-    for (label, value) in [
-        ("x", x_value),
-        ("y", y_value),
-        ("res", result_value),
-    ] {
+    for (label, value) in [("x", x_value), ("y", y_value), ("res", result_value)] {
         assert!(
             value <= 1e-6,
             "res = OR(x, y) = 0 must force {label} = 0: {label} = {value}"
@@ -1717,13 +1705,8 @@ fn logical_path_outcome(
     } else {
         FunctionExpansionPolicy::Eager
     };
-    let (mechanism, _x_column, _y_column, result_column) = logical_target_mechanism(
-        policy,
-        conjunction,
-        None,
-        Some(x_value),
-        Some(y_value),
-    );
+    let (mechanism, _x_column, _y_column, result_column) =
+        logical_target_mechanism(policy, conjunction, None, Some(x_value), Some(y_value));
     let solver = GurobiSolver::new();
 
     let output = if native {
@@ -1761,12 +1744,7 @@ fn eager_and_native_logic_paths_agree_on_the_truth_table() {
     // `res >= xi` / `sum - res >= 0` (OR), and over binary variables those families are exactly the
     // precise two-sided hull of `res = AND/OR(inputs)`.
     for conjunction in [true, false] {
-        for (x_value, y_value) in [
-            (0.0f64, 0.0f64),
-            (0.0, 1.0),
-            (1.0, 0.0),
-            (1.0, 1.0),
-        ] {
+        for (x_value, y_value) in [(0.0f64, 0.0f64), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
             let expected = if conjunction {
                 x_value.min(y_value)
             } else {
@@ -1907,11 +1885,8 @@ fn binaryzation_target_mechanism(
     let mut model = MetaModel::<f64>::new("gurobi_native_binaryzation");
     model.set_function_expansion_policy(policy);
 
-    let x = ContinuousVariableItem::with_range(
-        VariableId::standalone(BINARYZATION_X_ID),
-        "x",
-        range,
-    );
+    let x =
+        ContinuousVariableItem::with_range(VariableId::standalone(BINARYZATION_X_ID), "x", range);
     let x_index = model.register_variable(x).expect("x should register");
 
     let binary = BinaryzationFunction::new(
@@ -2369,11 +2344,7 @@ fn imply_target_mechanism(
 
 /// 在一条路径上求解给定的蕴含配置，返回 `(是否可行, [p, c, r] 取值)`。
 /// Solve one implication configuration on one path, returning `(feasible, [p, c, r] values)`.
-fn imply_path_outcome(
-    pin_x: f64,
-    pin_y: f64,
-    native: bool,
-) -> (bool, [f64; 3]) {
+fn imply_path_outcome(pin_x: f64, pin_y: f64, native: bool) -> (bool, [f64; 3]) {
     let policy = if native {
         FunctionExpansionPolicy::DeferredNativeFirst
     } else {
@@ -3004,12 +2975,11 @@ fn masking_target_mechanism(
     // external constraint: the latter would make the mask column "externally referenced" and the helper
     // exclusivity gate would (correctly) reject the native write, which would not exercise the path this batch
     // is about.
-    let mask = BinaryVariableItem::with_range(
-        VariableId::standalone(MASKING_MASK_ID),
-        "mask",
-        mask_range,
-    );
-    model.register_variable(mask.clone()).expect("mask should register");
+    let mask =
+        BinaryVariableItem::with_range(VariableId::standalone(MASKING_MASK_ID), "mask", mask_range);
+    model
+        .register_variable(mask.clone())
+        .expect("mask should register");
 
     let function = MaskingFunction::with_big_m(
         MASKING_ID,
@@ -3402,10 +3372,7 @@ fn if_target_mechanism(
     let indicator_column = column_of(indicator_id, "indicator");
     let result_column = column_of(result_id, "IF result");
 
-    for (column, value, label) in [
-        (x_column, pin_x, "if_pin_x"),
-        (y_column, pin_y, "if_pin_y"),
-    ] {
+    for (column, value, label) in [(x_column, pin_x, "if_pin_x"), (y_column, pin_y, "if_pin_y")] {
         if let Some(value) = value {
             mechanism.add_constraint(LinearConstraint::new(
                 LinearInequality::new(
@@ -3499,7 +3466,8 @@ fn eager_and_native_if_paths_agree_on_both_branch_values() {
         let native_solution = native.solution.as_ref().expect("native solution");
         for (index, label) in [(2usize, "b"), (3, "res")] {
             assert!(
-                (eager_solution[eager_columns[index]] - native_solution[native_columns[index]]).abs()
+                (eager_solution[eager_columns[index]] - native_solution[native_columns[index]])
+                    .abs()
                     <= 1e-6,
                 "the two paths disagree on {label} at (x, y) = ({pin_x}, {pin_y}): eager = {}, native = {}",
                 eager_solution[eager_columns[index]],
@@ -3521,8 +3489,11 @@ fn an_externally_referenced_if_helper_forces_a_fallback() {
     // 条件指示列是本结构的辅助列；外部引用它（恒真的 `b >= 0`）必须让 writer 整体回退，回退后仍可解。
     // The condition indicator column is a helper of this structure; referencing it elsewhere (the always-true
     // `b >= 0`) must make the writer fall back as a whole, and the fallback still solves.
-    let (mut mechanism, columns) =
-        if_target_mechanism(FunctionExpansionPolicy::DeferredNativeFirst, Some(2.0), Some(1.0));
+    let (mut mechanism, columns) = if_target_mechanism(
+        FunctionExpansionPolicy::DeferredNativeFirst,
+        Some(2.0),
+        Some(1.0),
+    );
     mechanism.add_constraint(LinearConstraint::new(
         LinearInequality::new(
             Linear::new(vec![LinearMonomial::new(1.0, columns[2])], 0.0),
@@ -3585,7 +3556,9 @@ fn balance_ternary_target_mechanism(
         "input",
         input_range,
     );
-    let input_index = model.register_variable(input).expect("input should register");
+    let input_index = model
+        .register_variable(input)
+        .expect("input should register");
 
     let function = BalanceTernaryzationFunction::new(
         BALANCE_FUNCTION_ID,
@@ -3681,7 +3654,11 @@ fn balance_tern_positive_direction_matches_the_eager_solution() {
         .solution
         .as_ref()
         .expect("a feasible solve should carry a solution");
-    assert!((solution[columns[1]] - 1.0).abs() <= 1e-6, "res = {}", solution[columns[1]]);
+    assert!(
+        (solution[columns[1]] - 1.0).abs() <= 1e-6,
+        "res = {}",
+        solution[columns[1]]
+    );
 
     let (eager_mechanism, eager_columns) = balance_ternary_target_mechanism(
         FunctionExpansionPolicy::Eager,
@@ -3720,7 +3697,11 @@ fn balance_tern_negative_direction_matches_the_eager_solution() {
         .solution
         .as_ref()
         .expect("a feasible solve should carry a solution");
-    assert!((solution[columns[1]] - (-1.0)).abs() <= 1e-6, "res = {}", solution[columns[1]]);
+    assert!(
+        (solution[columns[1]] - (-1.0)).abs() <= 1e-6,
+        "res = {}",
+        solution[columns[1]]
+    );
 
     let (eager_mechanism, eager_columns) = balance_ternary_target_mechanism(
         FunctionExpansionPolicy::Eager,

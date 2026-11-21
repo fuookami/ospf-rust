@@ -199,7 +199,15 @@ impl DepthFirstSearchAlgorithm2D {
         let used_width = scaled_quantity(&pitch_x, placed_cols);
         let used_height = scaled_quantity(&pitch_y, placed_rows);
         if let Some((_, right_space)) = space.split_x(&used_width) {
-            self.descend(&right_space, items, rest, placements, depth + 1, max_depth, kerf);
+            self.descend(
+                &right_space,
+                items,
+                rest,
+                placements,
+                depth + 1,
+                max_depth,
+                kerf,
+            );
         }
         // 顶部空间宽度取已用宽度：与 Kotlin 一致，避免与右侧空间重复覆盖。
         // The top space takes the used width, matching Kotlin and avoiding double coverage with the right space.
@@ -207,13 +215,16 @@ impl DepthFirstSearchAlgorithm2D {
             add_quantity(&space.y, &used_height).into(),
             subtract_quantity(&space.height, &used_height),
         ) {
-            let top_space = Space2::new(
-                space.x.clone(),
-                top_y,
-                used_width,
-                top_height,
+            let top_space = Space2::new(space.x.clone(), top_y, used_width, top_height);
+            self.descend(
+                &top_space,
+                items,
+                rest,
+                placements,
+                depth + 1,
+                max_depth,
+                kerf,
             );
-            self.descend(&top_space, items, rest, placements, depth + 1, max_depth, kerf);
         }
     }
 }
@@ -326,10 +337,13 @@ impl MultiRowHeuristicAlgorithm2D {
                 }
                 let x = add_quantity(&space.x, &scaled_quantity(&pick.pitch_x, col));
                 placements.push(
-                    Placement2::new(pick.shape.clone(), QuantityPoint2 {
-                        x,
-                        y: cursor_y.clone(),
-                    })
+                    Placement2::new(
+                        pick.shape.clone(),
+                        QuantityPoint2 {
+                            x,
+                            y: cursor_y.clone(),
+                        },
+                    )
                     .with_rotated(pick.rotated)
                     .with_item_id(pick.item_id.clone()),
                 );

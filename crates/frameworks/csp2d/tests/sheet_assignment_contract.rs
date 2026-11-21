@@ -11,9 +11,7 @@ use ospf_rust_framework_csp2d::domain::material::{
 };
 use ospf_rust_framework_csp2d::domain::sheet_assignment::{SheetAssignment, assign_sheets};
 use ospf_rust_framework_csp2d::infrastructure::{CuttingProcess2, region2_of};
-use ospf_rust_framework_geometry2d::{
-    PackingShape2, Placement2, QuantityPoint2, rectangle_shape2,
-};
+use ospf_rust_framework_geometry2d::{PackingShape2, Placement2, QuantityPoint2, rectangle_shape2};
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::derived::Meter;
 
@@ -33,7 +31,13 @@ fn placement(width: f64, height: f64, x: f64, y: f64, item: &str) -> Placement2<
 }
 
 fn sheet_plan(id: &str, available: u64) -> CuttingPlan2<f64, Meter> {
-    let material = Material2::sheet(material_id2("m1"), "sheet", meters(10.0), meters(8.0), available);
+    let material = Material2::sheet(
+        material_id2("m1"),
+        "sheet",
+        meters(10.0),
+        meters(8.0),
+        available,
+    );
     let pattern = Pattern2::new(
         pattern_id2(id),
         material,
@@ -64,8 +68,7 @@ fn coil_plan(id: &str, segment: f64) -> CuttingPlan2<f64, Meter> {
 /// 定尺按张数计量 / A sheet assignment counts pieces
 #[test]
 fn sheet_counts_pieces() {
-    let assignment =
-        SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 3)]).expect("assignment");
+    let assignment = SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 3)]).expect("assignment");
 
     assert_eq!(assignment.len(), 1);
     assert_eq!(assignment.total_sheet_count(), 3);
@@ -77,8 +80,7 @@ fn sheet_counts_pieces() {
 /// 消耗面积与余料按次数累加 / Consumption and remnant accumulate by usage
 #[test]
 fn sheet_consumption_and_waste() {
-    let assignment =
-        SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 2)]).expect("assignment");
+    let assignment = SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 2)]).expect("assignment");
     let entry = &assignment.entries[0];
 
     // 每张 80，用 2 张 → 160；每张余料 80 − 4 = 76 → 152。
@@ -91,8 +93,7 @@ fn sheet_consumption_and_waste() {
 /// 利用率与余料率互补 / Utilisation and remnant ratio are complementary
 #[test]
 fn utilization_and_waste_ratio() {
-    let assignment =
-        SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 1)]).expect("assignment");
+    let assignment = SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 1)]).expect("assignment");
     let entry = &assignment.entries[0];
 
     // 成品 4 / 80 = 0.05，余料 76 / 80 = 0.95。
@@ -116,8 +117,7 @@ fn exceeding_availability_is_rejected() {
 /// 零使用量不产生条目 / Zero usage produces no entry
 #[test]
 fn zero_usage_produces_no_entry() {
-    let assignment =
-        SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 0)]).expect("assignment");
+    let assignment = SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 0)]).expect("assignment");
     assert!(assignment.is_empty());
 }
 
@@ -137,8 +137,7 @@ fn empty_usage_is_empty_assignment() {
 /// 卷材按段高计量 / A coil assignment counts segment height
 #[test]
 fn coil_accumulates_segment_height() {
-    let assignment =
-        SheetAssignment::from_usage(&[(coil_plan("c", 4.0), 3)]).expect("assignment");
+    let assignment = SheetAssignment::from_usage(&[(coil_plan("c", 4.0), 3)]).expect("assignment");
 
     assert_eq!(assignment.total_coil_segment_count(), 3);
     assert_eq!(assignment.total_sheet_count(), 0);
@@ -149,11 +148,9 @@ fn coil_accumulates_segment_height() {
 /// 混用时只累加卷材段高 / With mixed materials only coil heights accumulate
 #[test]
 fn mixed_assignment_accumulates_only_coil_height() {
-    let assignment = SheetAssignment::from_usage(&[
-        (sheet_plan("p1", 10), 2),
-        (coil_plan("c", 5.0), 1),
-    ])
-    .expect("assignment");
+    let assignment =
+        SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 2), (coil_plan("c", 5.0), 1)])
+            .expect("assignment");
 
     assert_eq!(assignment.len(), 2);
     assert_eq!(assignment.total_sheet_count(), 2);
@@ -164,8 +161,7 @@ fn mixed_assignment_accumulates_only_coil_height() {
 /// 按编号查询条目 / Look up an entry by identifier
 #[test]
 fn lookup_entry_by_material_id() {
-    let assignment =
-        SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 1)]).expect("assignment");
+    let assignment = SheetAssignment::from_usage(&[(sheet_plan("p1", 10), 1)]).expect("assignment");
 
     assert!(assignment.entry_of(&material_id2("m1")).is_some());
     assert!(assignment.entry_of(&material_id2("absent")).is_none());

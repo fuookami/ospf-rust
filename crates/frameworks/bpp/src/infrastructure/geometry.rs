@@ -1,13 +1,13 @@
 //! 扫描线候选冲突；空间隔离且贴边不重叠。 / Sweep-line conflicts, isolated by space and excluding touching boundaries.
 
-use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use super::PackingValueAdapter;
+use crate::domain::discrete_loading::PositionConflict;
 use ospf_rust_core::error::{ModelError, Result};
 use ospf_rust_core::model::LinearModelValue;
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::{Meter, UnitTrait};
-use crate::domain::discrete_loading::PositionConflict;
-use super::PackingValueAdapter;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 物理空间内的纵向区间。 / Longitudinal interval within a physical space.
 #[derive(Debug, Clone)]
@@ -34,28 +34,46 @@ pub fn loading_conflicts<V: LinearModelValue, U: UnitTrait>(
     intersects: Option<&LoadingIntersection<'_>>,
 ) -> Result<BTreeSet<PositionConflict>> {
     if unit.dimension_symbol() != Meter.dimension_symbol() {
-        return Err(ModelError::InvalidConstraint("loading intervals require a physical length unit".into()).into());
+        return Err(ModelError::InvalidConstraint(
+            "loading intervals require a physical length unit".into(),
+        )
+        .into());
     }
     let mut ids = BTreeSet::new();
     let mut spaces = BTreeMap::<&str, Vec<(&str, V, V)>>::new();
     for interval in intervals {
         let start = adapter.quantity(&interval.start, unit)?;
         let end = adapter.quantity(&interval.end, unit)?;
-        if interval.id.trim().is_empty() || interval.space_id.trim().is_empty()
-            || !ids.insert(&interval.id) || !start.is_finite_value() || !end.is_finite_value() || start >= end
+        if interval.id.trim().is_empty()
+            || interval.space_id.trim().is_empty()
+            || !ids.insert(&interval.id)
+            || !start.is_finite_value()
+            || !end.is_finite_value()
+            || start >= end
         {
-            return Err(ModelError::InvalidConstraint("invalid or duplicate loading interval".into()).into());
+            return Err(ModelError::InvalidConstraint(
+                "invalid or duplicate loading interval".into(),
+            )
+            .into());
         }
-        spaces.entry(&interval.space_id).or_default().push((&interval.id, start, end));
+        spaces
+            .entry(&interval.space_id)
+            .or_default()
+            .push((&interval.id, start, end));
     }
     let mut conflicts = BTreeSet::new();
     for intervals in spaces.values_mut() {
-        intervals.sort_by(|first, second| first.1.partial_cmp(&second.1).unwrap_or(Ordering::Equal));
+        intervals
+            .sort_by(|first, second| first.1.partial_cmp(&second.1).unwrap_or(Ordering::Equal));
         let mut active: Vec<(&str, V)> = Vec::new();
         for (id, start, end) in intervals {
             active.retain(|(_, end)| *end > *start);
             for (other, _) in &active {
-                if intersects.map(|test| test(other, id)).transpose()?.unwrap_or(true) {
+                if intersects
+                    .map(|test| test(other, id))
+                    .transpose()?
+                    .unwrap_or(true)
+                {
                     conflicts.insert(PositionConflict::new(*other, *id));
                 }
             }
@@ -68,29 +86,67 @@ pub fn loading_conflicts<V: LinearModelValue, U: UnitTrait>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ospf_rust_quantities::unit::derived::Meter;
     use crate::infrastructure::SameUnitPackingValueAdapter;
+    use ospf_rust_quantities::unit::derived::Meter;
 
     fn interval(id: &str, space: &str, start: f64, end: f64) -> LoadingInterval<f64, Meter> {
-        LoadingInterval { id: id.into(), space_id: space.into(), start: Quantity::new_ct(start), end: Quantity::new_ct(end) }
+        LoadingInterval {
+            id: id.into(),
+            space_id: space.into(),
+            start: Quantity::new_ct(start),
+            end: Quantity::new_ct(end),
+        }
     }
 
     #[test]
     fn sweep_separates_spaces_touching_boundaries_and_nontransitive_conflicts() {
-        let intervals = vec![interval("a", "main", 0.0, 2.0), interval("b", "main", 1.0, 3.0),
-            interval("c", "main", 2.0, 4.0), interval("other", "lower", 0.0, 4.0)];
-        let edges = loading_conflicts(&intervals, &Meter, &SameUnitPackingValueAdapter, None).unwrap();
-        assert_eq!(edges, BTreeSet::from([PositionConflict::new("a", "b"), PositionConflict::new("b", "c")]));
-        let refined = loading_conflicts(&intervals, &Meter, &SameUnitPackingValueAdapter, Some(&|_, _| Ok(false))).unwrap();
+        let intervals = vec![
+            interval("a", "main", 0.0, 2.0),
+            interval("b", "main", 1.0, 3.0),
+            interval("c", "main", 2.0, 4.0),
+            interval("other", "lower", 0.0, 4.0),
+        ];
+        let edges =
+            loading_conflicts(&intervals, &Meter, &SameUnitPackingValueAdapter, None).unwrap();
+        assert_eq!(
+            edges,
+            BTreeSet::from([
+                PositionConflict::new("a", "b"),
+                PositionConflict::new("b", "c")
+            ])
+        );
+        let refined = loading_conflicts(
+            &intervals,
+            &Meter,
+            &SameUnitPackingValueAdapter,
+            Some(&|_, _| Ok(false)),
+        )
+        .unwrap();
         assert!(refined.is_empty());
-        assert!(loading_conflicts(&intervals, &Meter, &SameUnitPackingValueAdapter,
-            Some(&|_, _| Err(ModelError::InvalidConstraint("geometry failed".into()).into()))).is_err());
+        assert!(
+            loading_conflicts(
+                &intervals,
+                &Meter,
+                &SameUnitPackingValueAdapter,
+                Some(&|_, _| Err(ModelError::InvalidConstraint("geometry failed".into()).into()))
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn invalid_duplicate_degenerate_or_nonfinite_intervals_fail() {
-        for intervals in [vec![interval("a", "main", 1.0, 1.0)], vec![interval("a", "main", f64::NAN, 2.0)],
-            vec![interval("a", "main", 0.0, 1.0), interval("a", "other", 0.0, 1.0)]]
-        { assert!(loading_conflicts(&intervals, &Meter, &SameUnitPackingValueAdapter, None).is_err()); }
+        for intervals in [
+            vec![interval("a", "main", 1.0, 1.0)],
+            vec![interval("a", "main", f64::NAN, 2.0)],
+            vec![
+                interval("a", "main", 0.0, 1.0),
+                interval("a", "other", 0.0, 1.0),
+            ],
+        ] {
+            assert!(
+                loading_conflicts(&intervals, &Meter, &SameUnitPackingValueAdapter, None).is_err()
+            );
+        }
     }
 }

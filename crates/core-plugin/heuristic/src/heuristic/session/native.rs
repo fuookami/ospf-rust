@@ -1,6 +1,5 @@
 //! 原生骨架会话钩子 / Native skeleton session hooks
 
-use std::cell::RefCell;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::individual::Individual;
 use crate::heuristic::iteration::Iteration;
@@ -10,6 +9,7 @@ use crate::heuristic::session::adapters::ProblemModel;
 use crate::heuristic::session::budget::SearchSlice;
 use crate::heuristic::session::protocol::{Result, SearchProblem};
 use crate::heuristic::session::runner_session::SessionHooks;
+use std::cell::RefCell;
 
 /// 使用原生初始化与推进钩子，不重复执行完整 solver / Use native lifecycle hooks rather than rerunning complete solvers
 pub struct NativeHooks<R, V: HeuristicValue> {
@@ -22,7 +22,12 @@ pub struct NativeHooks<R, V: HeuristicValue> {
 impl<R, V: HeuristicValue> NativeHooks<R, V> {
     /// 绑定骨架与会话随机流 / Bind the skeleton and session random stream
     pub fn new(runner: R, entropy: Box<dyn Entropy>) -> Self {
-        Self { runner, entropy, candidates: RefCell::new(Vec::new()), errors: RefCell::new(Vec::new()) }
+        Self {
+            runner,
+            entropy,
+            candidates: RefCell::new(Vec::new()),
+            errors: RefCell::new(Vec::new()),
+        }
     }
 }
 
@@ -33,7 +38,8 @@ where
     V: HeuristicValue,
 {
     fn initialize(&mut self, problem: &P, slice: &SearchSlice) -> Result<R::State> {
-        let model = ProblemModel::metered(problem, slice, &self.candidates).with_errors(&self.errors);
+        let model =
+            ProblemModel::metered(problem, slice, &self.candidates).with_errors(&self.errors);
         self.runner.initialize_native(&model, self.entropy.as_mut())
     }
 
@@ -44,12 +50,15 @@ where
         state: &R::State,
         slice: &SearchSlice,
     ) -> Result<R::State> {
-        let model = ProblemModel::metered(problem, slice, &self.candidates).with_errors(&self.errors);
-        self.runner.advance_native(&model, iteration, state.clone(), self.entropy.as_mut())
+        let model =
+            ProblemModel::metered(problem, slice, &self.candidates).with_errors(&self.errors);
+        self.runner
+            .advance_native(&model, iteration, state.clone(), self.entropy.as_mut())
     }
 
     fn members(&self, state: &R::State) -> Vec<Individual<f64, V>> {
-        R::members_native(state).into_iter()
+        R::members_native(state)
+            .into_iter()
             .map(|individual| Individual::new(individual.solution, to_f64(&individual.fitness)))
             .collect()
     }
@@ -58,5 +67,7 @@ where
         self.candidates.replace(Vec::new())
     }
 
-    fn drain_errors(&mut self) -> Vec<String> { self.errors.replace(Vec::new()) }
+    fn drain_errors(&mut self) -> Vec<String> {
+        self.errors.replace(Vec::new())
+    }
 }

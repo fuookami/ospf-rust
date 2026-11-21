@@ -103,7 +103,10 @@ pub fn verify_multi_target_report(
     policy: Option<&RelaxationPolicyInput>,
 ) -> Result<MultiTargetReportSummary> {
     if json.len() > 32 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the multi-target report exceeds 32 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the multi-target report exceeds 32 MiB",
+        ));
     }
     let policy = match policy {
         None => RelaxabilityPolicy::default(),
@@ -114,58 +117,83 @@ pub fn verify_multi_target_report(
         },
     };
     let report: MultiTargetAnalysisReport = serde_json::from_str(json).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("multi-target report is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("multi-target report is not decodable: {error}"),
+        )
     })?;
     report.validate(&policy).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("multi-target report failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("multi-target report failed validation: {error}"),
+        )
     })?;
     let profile = &report.criticality_profile;
     Ok(MultiTargetReportSummary {
         schema_version: report.schema_version.clone(),
         result_count: u32::try_from(report.results.len()).unwrap_or(u32::MAX),
-        verified_conflict_count: u32::try_from(report.verified_conflicts().len()).unwrap_or(u32::MAX),
+        verified_conflict_count: u32::try_from(report.verified_conflicts().len())
+            .unwrap_or(u32::MAX),
         plan_count: u32::try_from(report.improvement_plans().len()).unwrap_or(u32::MAX),
         proven_target_count: u32::try_from(profile.proven_target_count()).unwrap_or(u32::MAX),
-        classified_constraint_count: u32::try_from(profile.classifications.len()).unwrap_or(u32::MAX),
-        results: report.results.iter().map(|result| MultiTargetResultRow {
-            objective_id: result.target.objective_id().as_str().to_owned(),
-            relation: format!("{:?}", result.target.relation()),
-            value: result.target.value(),
-            stable_id: result.target.stable_id(),
-            status: status_name(result.feasibility.status).to_owned(),
-            reachable: result.feasibility.reachable(),
-            has_verified_conflict: result.has_verified_conflict(),
-            blocking_constraint_ids: if result.has_verified_conflict() {
-                result.conflict.constraint_ids().into_iter().map(|id| id.0).collect()
-            } else {
-                Vec::new()
-            },
-            correction_set_count: u32::try_from(result.correction_sets.len()).unwrap_or(u32::MAX),
-            plan_count: u32::try_from(result.improvement_plans.len()).unwrap_or(u32::MAX),
-            cheapest_plan_cost: result
-                .improvement_plans
-                .iter()
-                .map(|plan| plan.correction_set.total_cost)
-                .min_by(f64::total_cmp),
-        }).collect(),
-        // 三类瓶颈的集合直接来自领域的 `constraints(kind)`，顺序固定，方便调用方按位置读。
-        // The three kind sets come straight from the domain's `constraints(kind)` in a fixed order.
-        bottlenecks: [CriticalityKind::LocalBottleneck,
-            CriticalityKind::PersistentBottleneck,
-            CriticalityKind::StructuralBottleneck]
-            .into_iter()
-            .map(|kind| BottleneckKindRow {
-                kind: kind_name(kind),
-                constraint_ids: profile.constraints(kind).into_iter().map(|id| id.0).collect(),
+        classified_constraint_count: u32::try_from(profile.classifications.len())
+            .unwrap_or(u32::MAX),
+        results: report
+            .results
+            .iter()
+            .map(|result| MultiTargetResultRow {
+                objective_id: result.target.objective_id().as_str().to_owned(),
+                relation: format!("{:?}", result.target.relation()),
+                value: result.target.value(),
+                stable_id: result.target.stable_id(),
+                status: status_name(result.feasibility.status).to_owned(),
+                reachable: result.feasibility.reachable(),
+                has_verified_conflict: result.has_verified_conflict(),
+                blocking_constraint_ids: if result.has_verified_conflict() {
+                    result
+                        .conflict
+                        .constraint_ids()
+                        .into_iter()
+                        .map(|id| id.0)
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+                correction_set_count: u32::try_from(result.correction_sets.len())
+                    .unwrap_or(u32::MAX),
+                plan_count: u32::try_from(result.improvement_plans.len()).unwrap_or(u32::MAX),
+                cheapest_plan_cost: result
+                    .improvement_plans
+                    .iter()
+                    .map(|plan| plan.correction_set.total_cost)
+                    .min_by(f64::total_cmp),
             })
             .collect(),
+        // 三类瓶颈的集合直接来自领域的 `constraints(kind)`，顺序固定，方便调用方按位置读。
+        // The three kind sets come straight from the domain's `constraints(kind)` in a fixed order.
+        bottlenecks: [
+            CriticalityKind::LocalBottleneck,
+            CriticalityKind::PersistentBottleneck,
+            CriticalityKind::StructuralBottleneck,
+        ]
+        .into_iter()
+        .map(|kind| BottleneckKindRow {
+            kind: kind_name(kind),
+            constraint_ids: profile
+                .constraints(kind)
+                .into_iter()
+                .map(|id| id.0)
+                .collect(),
+        })
+        .collect(),
     })
 }
 
 /// 瓶颈类别名，走领域的 serde 表示（`SCREAMING_SNAKE_CASE`）。
 /// The bottleneck kind name, through the domain's serde representation.
 fn kind_name(kind: CriticalityKind) -> String {
-    serde_json::to_value(kind).ok()
+    serde_json::to_value(kind)
+        .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_else(|| format!("{kind:?}"))
 }
@@ -185,14 +213,19 @@ fn status_name(status: ospf_rust_core::analysis::AnalysisStatus) -> &'static str
 mod tests {
     use super::*;
     use ospf_rust_core::analysis::correction::{
-        alternative_improvement_plans_from_conflict, weighted_correction_sets_from_conflict,
-        CorrectionSet,
+        CorrectionSet, alternative_improvement_plans_from_conflict,
+        weighted_correction_sets_from_conflict,
     };
-    use ospf_rust_core::analysis::criticality::{build_criticality_profile, CriticalityObservation};
-    use ospf_rust_core::analysis::multi_target::{MultiTargetAnalysisResult, MULTI_TARGET_ANALYSIS_REPORT_SCHEMA_VERSION};
+    use ospf_rust_core::analysis::criticality::{
+        CriticalityObservation, build_criticality_profile,
+    };
+    use ospf_rust_core::analysis::multi_target::{
+        MULTI_TARGET_ANALYSIS_REPORT_SCHEMA_VERSION, MultiTargetAnalysisResult,
+    };
     use ospf_rust_core::analysis::{
         AnalysisStatus, ConflictExplanation, ConflictExtractionTier, ConflictGroupSummary,
-        ConflictMinimality, ConflictValidity, DiagnosticSource, ObjectiveTarget, TargetFeasibilityReport,
+        ConflictMinimality, ConflictValidity, DiagnosticSource, ObjectiveTarget,
+        TargetFeasibilityReport,
     };
     use ospf_rust_core::solver::report::{ProofStatus, StableConstraintId};
 
@@ -205,7 +238,9 @@ mod tests {
             schema_version: "1.0".to_owned(),
             target: target.clone(),
             effective_integer_bound: None,
-            source: DiagnosticSource::ObjectiveTarget { target: target.clone() },
+            source: DiagnosticSource::ObjectiveTarget {
+                target: target.clone(),
+            },
             status,
             solution: None,
             exact_objective: None,
@@ -221,20 +256,29 @@ mod tests {
     /// 构造一个不可约、已验证、不可达的冲突。 / Build an irreducible, verified, unreachable conflict.
     fn conflict(target: &ObjectiveTarget, members: &[&str]) -> ConflictExplanation {
         ConflictExplanation {
-            schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION.to_owned(),
+            schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION
+                .to_owned(),
             target: target.clone(),
             target_feasibility: feasibility(target, AnalysisStatus::Unreachable),
             status: AnalysisStatus::Unreachable,
             available_evidence: Vec::new(),
             fixed_background: Vec::new(),
-            members: members.iter()
-                .map(|id| DiagnosticSource::Constraint { id: StableConstraintId((*id).to_owned()) })
+            members: members
+                .iter()
+                .map(|id| DiagnosticSource::Constraint {
+                    id: StableConstraintId((*id).to_owned()),
+                })
                 .collect(),
-            target_source: DiagnosticSource::ObjectiveTarget { target: target.clone() },
+            target_source: DiagnosticSource::ObjectiveTarget {
+                target: target.clone(),
+            },
             validity: ConflictValidity::Verified,
             minimality: ConflictMinimality::Irreducible,
             verifications: Vec::new(),
-            group_summaries: vec![ConflictGroupSummary { group: None, count: members.len() }],
+            group_summaries: vec![ConflictGroupSummary {
+                group: None,
+                count: members.len(),
+            }],
             resolve_count: 2,
             memoized_checks: 0,
             extraction_tier: ConflictExtractionTier::AssumptionExtraction,
@@ -251,8 +295,9 @@ mod tests {
         let costs = std::collections::BTreeMap::new();
         let correction_sets = weighted_correction_sets_from_conflict(&conflict, &costs, &policy)
             .expect("correction sets");
-        let improvement_plans = alternative_improvement_plans_from_conflict(&conflict, &costs, &policy)
-            .expect("improvement plans");
+        let improvement_plans =
+            alternative_improvement_plans_from_conflict(&conflict, &costs, &policy)
+                .expect("improvement plans");
         MultiTargetAnalysisResult {
             feasibility: conflict.target_feasibility.clone(),
             target,
@@ -267,14 +312,17 @@ mod tests {
     fn empty_result(target: ObjectiveTarget) -> MultiTargetAnalysisResult {
         let feasibility = feasibility(&target, AnalysisStatus::Unknown);
         let conflict = ConflictExplanation {
-            schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION.to_owned(),
+            schema_version: ospf_rust_core::analysis::conflict::CONFLICT_REPORT_SCHEMA_VERSION
+                .to_owned(),
             target: target.clone(),
             target_feasibility: feasibility.clone(),
             status: AnalysisStatus::Unknown,
             available_evidence: Vec::new(),
             fixed_background: Vec::new(),
             members: Vec::new(),
-            target_source: DiagnosticSource::ObjectiveTarget { target: target.clone() },
+            target_source: DiagnosticSource::ObjectiveTarget {
+                target: target.clone(),
+            },
             validity: ConflictValidity::Unknown,
             minimality: ConflictMinimality::NotChecked,
             verifications: Vec::new(),
@@ -295,15 +343,21 @@ mod tests {
     }
 
     fn profile_for(results: &[MultiTargetAnalysisResult]) -> CriticalityProfile {
-        build_criticality_profile(results.iter().map(|result| CriticalityObservation {
-            target: result.target.clone(),
-            status: result.feasibility.status,
-            blocking_constraint_ids: if result.has_verified_conflict() {
-                result.conflict.constraint_ids()
-            } else {
-                BTreeSet::new()
-            },
-        }).collect()).expect("criticality profile")
+        build_criticality_profile(
+            results
+                .iter()
+                .map(|result| CriticalityObservation {
+                    target: result.target.clone(),
+                    status: result.feasibility.status,
+                    blocking_constraint_ids: if result.has_verified_conflict() {
+                        result.conflict.constraint_ids()
+                    } else {
+                        BTreeSet::new()
+                    },
+                })
+                .collect(),
+        )
+        .expect("criticality profile")
     }
 
     fn report() -> MultiTargetAnalysisReport {
@@ -338,7 +392,10 @@ mod tests {
         assert_eq!(summary.results[0].status, "unreachable");
         assert_eq!(summary.results[0].reachable, Some(false));
         assert!(summary.results[0].has_verified_conflict);
-        assert_eq!(summary.results[0].blocking_constraint_ids, vec!["capacity", "shift"]);
+        assert_eq!(
+            summary.results[0].blocking_constraint_ids,
+            vec!["capacity", "shift"]
+        );
         assert_eq!(summary.results[0].correction_set_count, 2);
         assert_eq!(summary.results[0].plan_count, 2);
         assert_eq!(summary.results[0].cheapest_plan_cost, Some(1.0));
@@ -367,7 +424,9 @@ mod tests {
         // 篡改分类：领域会把 observations 重算一遍，分类对不上就拒绝。
         // Tampering with a classification: the domain recomputes the observations, so a mismatch is refused.
         let mut broken = report();
-        broken.criticality_profile.classifications
+        broken
+            .criticality_profile
+            .classifications
             .get_mut(&StableConstraintId("shift".to_owned()))
             .expect("shift classification")
             .insert(CriticalityKind::StructuralBottleneck);
@@ -378,35 +437,61 @@ mod tests {
         // Measured: this is caught earlier by `CriticalityProfile::validate()`'s own self-consistency check (the
         // classifications must be recomputed from the observations), not by the multi-target layer. The layering is worth
         // recording.
-        assert!(error.message.contains("classifications do not match observations"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("classifications do not match observations"),
+            "{}",
+            error.message
+        );
 
         // 篡改观察：约束 ID 与结果里的冲突不一致。 / Tampering with an observation: its IDs disagree with the conflict.
         let mut broken = report();
         broken.criticality_profile.observations[0].blocking_constraint_ids =
-            [StableConstraintId("ghost".to_owned())].into_iter().collect();
+            [StableConstraintId("ghost".to_owned())]
+                .into_iter()
+                .collect();
         let error = verify_multi_target_report(&encode(&broken), None).unwrap_err();
         // 同样是先被 profile 自身的重算校验挡住（改了 observation，分类就对不上了）。
         // Again the profile's own recomputation check fires first: changing an observation invalidates its classifications.
-        assert!(error.message.contains("classifications do not match observations"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("classifications do not match observations"),
+            "{}",
+            error.message
+        );
 
         // 重复 target：拒绝。 / A duplicate target: refused.
         let mut broken = report();
         let clone = broken.results[0].clone();
         broken.results.push(clone);
         let error = verify_multi_target_report(&encode(&broken), None).unwrap_err();
-        assert!(error.message.contains("duplicate targets"), "{}", error.message);
+        assert!(
+            error.message.contains("duplicate targets"),
+            "{}",
+            error.message
+        );
 
         // 空结果集：拒绝。 / An empty result set: refused.
         let mut broken = report();
         broken.results.clear();
         let error = verify_multi_target_report(&encode(&broken), None).unwrap_err();
-        assert!(error.message.contains("at least one result"), "{}", error.message);
+        assert!(
+            error.message.contains("at least one result"),
+            "{}",
+            error.message
+        );
 
         // 空白 schema：拒绝。 / A blank schema: refused.
         let mut broken = report();
         broken.schema_version = "  ".to_owned();
         let error = verify_multi_target_report(&encode(&broken), None).unwrap_err();
-        assert!(error.message.contains("schema version"), "{}", error.message);
+        assert!(
+            error.message.contains("schema version"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -418,7 +503,13 @@ mod tests {
         broken.results[2].correction_sets.push(stolen);
         broken.results[2].improvement_plans.push(plan);
         let error = verify_multi_target_report(&encode(&broken), None).unwrap_err();
-        assert!(error.message.contains("require a verified irreducible conflict"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("require a verified irreducible conflict"),
+            "{}",
+            error.message
+        );
 
         // 建议集合与方案不等长：拒绝。 / Unequal correction-set and plan counts: refused.
         let mut broken = report();
@@ -430,26 +521,47 @@ mod tests {
         let mut broken = report();
         broken.results[0].improvement_plans[0].rank = 5;
         let error = verify_multi_target_report(&encode(&broken), None).unwrap_err();
-        assert!(error.message.contains("dense and ordered"), "{}", error.message);
+        assert!(
+            error.message.contains("dense and ordered"),
+            "{}",
+            error.message
+        );
 
         // feasibility 与冲突报告里的 target 报告不一致：拒绝。
         // A feasibility that disagrees with the conflict's own target report: refused.
         let mut broken = report();
         // 用 `unsupported` 而不是 `reachable`：后者还要求见证解，会先被那条规则挡住。
         // Use `unsupported` rather than `reachable`: the latter also demands a witness, which would trip that rule first.
-        broken.results[0].feasibility = feasibility(&target("throughput", 10.0), AnalysisStatus::Unsupported);
+        broken.results[0].feasibility =
+            feasibility(&target("throughput", 10.0), AnalysisStatus::Unsupported);
         let error = verify_multi_target_report(&encode(&broken), None).unwrap_err();
-        assert!(error.message.contains("does not match conflict report"), "{}", error.message);
+        assert!(
+            error.message.contains("does not match conflict report"),
+            "{}",
+            error.message
+        );
 
         // 策略收紧到 `maxPlans = 1`：原来的 2 条建议超出策略，被拒绝。
         // Tightening the policy to one plan: the two existing recommendations exceed it and are refused.
         let tight = RelaxationPolicyInput {
-            max_candidates: 32, max_plans: 1, require_positive_weight: true };
+            max_candidates: 32,
+            max_plans: 1,
+            require_positive_weight: true,
+        };
         let error = verify_multi_target_report(&encode(&report()), Some(&tight)).unwrap_err();
         // 实测：先撞上的是"方案序号超出策略"（rank 1 ≥ maxPlans 1），而不是"建议集合大小超出策略"。
         // Measured: the plan-rank check fires first (rank 1 ≥ maxPlans 1), before the correction-set size check.
-        assert!(error.message.contains("exceeds policy"), "{}", error.message);
+        assert!(
+            error.message.contains("exceeds policy"),
+            "{}",
+            error.message
+        );
 
-        assert_eq!(verify_multi_target_report("not json", None).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            verify_multi_target_report("not json", None)
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 }

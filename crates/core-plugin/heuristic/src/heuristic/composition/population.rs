@@ -63,7 +63,10 @@ where
     V: HeuristicValue,
 {
     /// 创建配置 / Create a configuration
-    #[expect(clippy::too_many_arguments, reason = "保留既有公开算子组合构造接口 / Preserve the existing public operator-composition constructor")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "保留既有公开算子组合构造接口 / Preserve the existing public operator-composition constructor"
+    )]
     pub fn new(
         size: usize,
         stopping: Box<dyn StoppingCriterion>,
@@ -119,10 +122,7 @@ where
         initializer,
     } = config;
 
-    let core = RunnerCore::new(
-        Box::new(BestArchive::new(archive_amount)),
-        stopping,
-    );
+    let core = RunnerCore::new(Box::new(BestArchive::new(archive_amount)), stopping);
     RunnerSolver::new(
         name,
         PopulationRunner::new(size, update, mutation, survivor, entropy)

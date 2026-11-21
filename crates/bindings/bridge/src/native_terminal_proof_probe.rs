@@ -30,12 +30,12 @@
 //! is carried over**. **The unbounded arm** and **the infeasible-or-unbounded arm** write their own proofs. **A mismatched
 //! status writes nothing**, **a non-completed termination writes nothing**, and **an incumbent blocks the negative arms.**
 
-use ospf_rust_core::solver::report::{
-    verify_native_terminal_proof, ProofCompleteness, ProofKind, ProofReliability, ProofStatus,
-    ProblemStatus, SolutionPresence, SolveDiagnostics, SolveFingerprints, SolveProof, SolveReport,
-    SolveSolution, SolveStatistics, SolveTrace, SolverProvenance, TerminationReason,
-};
 use ospf_rust_core::solver::SolverStatus;
+use ospf_rust_core::solver::report::{
+    ProblemStatus, ProofCompleteness, ProofKind, ProofReliability, ProofStatus, SolutionPresence,
+    SolveDiagnostics, SolveFingerprints, SolveProof, SolveReport, SolveSolution, SolveStatistics,
+    SolveTrace, SolverProvenance, TerminationReason, verify_native_terminal_proof,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -129,7 +129,8 @@ fn kind_name(kind: ProofKind) -> String {
         ProofKind::Infeasibility => "Infeasibility",
         ProofKind::Unboundedness => "Unboundedness",
         ProofKind::InfeasibleOrUnbounded => "InfeasibleOrUnbounded",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// presence 名。 / The presence name.
@@ -139,17 +140,22 @@ fn presence_name(presence: SolutionPresence) -> String {
         SolutionPresence::Incumbent => "Incumbent",
         SolutionPresence::None => "None",
         _ => "Other",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 造一份带旧证明的报告。 / Build a report with a previous proof.
-fn report_of(native_status: SolverStatus, problem_status: ProblemStatus, has_incumbent: bool,
-    termination: TerminationReason, has_evidence: bool) -> SolveReport<f64>
-{
+fn report_of(
+    native_status: SolverStatus,
+    problem_status: ProblemStatus,
+    has_incumbent: bool,
+    termination: TerminationReason,
+    has_evidence: bool,
+) -> SolveReport<f64> {
     let has_solution = has_incumbent;
     // 数值证据是 `Vec<f64>`。 / The numeric evidence is a `Vec<f64>`.
     let evidence: Option<Vec<f64>> = if has_evidence { Some(vec![1.0]) } else { None };
-    // 旧证明：故意用"还没被 native 门认过"的样子。 
+    // 旧证明：故意用"还没被 native 门认过"的样子。
     // The previous proof deliberately carries the state before the native gate.
     let previous = SolveProof {
         kind: match native_status {
@@ -202,10 +208,15 @@ fn report_of(native_status: SolverStatus, problem_status: ProblemStatus, has_inc
 pub fn verify_native_terminal_proof_probe(
     request: &NativeTerminalProofRequest,
 ) -> Result<NativeTerminalProofReport> {
-    let invalid = |what: &str| BridgeError::new("InvalidInput",
-        format!("native terminal proof probe failed validation: unknown {what}"));
+    let invalid = |what: &str| {
+        BridgeError::new(
+            "InvalidInput",
+            format!("native terminal proof probe failed validation: unknown {what}"),
+        )
+    };
     let findings = canonical_findings();
-    let native_status = native_named(&request.native_status).ok_or_else(|| invalid("native status"))?;
+    let native_status =
+        native_named(&request.native_status).ok_or_else(|| invalid("native status"))?;
     let problem_status = match request.problem_status.as_deref() {
         None => ProblemStatus::Feasible,
         Some(name) => problem_named(name).ok_or_else(|| invalid("problem status"))?,
@@ -216,13 +227,21 @@ pub fn verify_native_terminal_proof_probe(
     };
     let has_incumbent = request.has_incumbent.unwrap_or(true);
     let has_evidence = request.has_evidence.unwrap_or(false);
-    let mut report = report_of(native_status, problem_status, has_incumbent, termination,
-        has_evidence);
+    let mut report = report_of(
+        native_status,
+        problem_status,
+        has_incumbent,
+        termination,
+        has_evidence,
+    );
     let gate = verify_native_terminal_proof(&mut report, native_status);
     let proof: SolveProof<f64> = report.proof.clone().unwrap_or_else(SolveProof::optimality);
     Ok(NativeTerminalProofReport {
         gate_ok: gate.is_ok(),
-        gate_error: gate.err().map(|error| error.to_string()).unwrap_or_default(),
+        gate_error: gate
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
         proof_kind: kind_name(proof.kind),
         proof_status: match proof.status {
             ProofStatus::Verified => "Verified".to_owned(),
@@ -230,20 +249,20 @@ pub fn verify_native_terminal_proof_probe(
             _ => "Other".to_owned(),
         },
         solution_presence: presence_name(report.solution_presence),
-        evidence_count: u32::try_from(proof.evidence.as_ref()
-            .map(Vec::len).unwrap_or(0)).unwrap_or(u32::MAX),
-        the_optimal_arm_writes_an_optimality_proof:
-            findings.the_optimal_arm_writes_an_optimality_proof,
-        the_infeasible_arm_writes_an_infeasibility_proof:
-            findings.the_infeasible_arm_writes_an_infeasibility_proof,
+        evidence_count: u32::try_from(proof.evidence.as_ref().map(Vec::len).unwrap_or(0))
+            .unwrap_or(u32::MAX),
+        the_optimal_arm_writes_an_optimality_proof: findings
+            .the_optimal_arm_writes_an_optimality_proof,
+        the_infeasible_arm_writes_an_infeasibility_proof: findings
+            .the_infeasible_arm_writes_an_infeasibility_proof,
         the_old_evidence_is_carried_over: findings.the_old_evidence_is_carried_over,
-        the_unbounded_arm_writes_an_unboundedness_proof:
-            findings.the_unbounded_arm_writes_an_unboundedness_proof,
-        the_infeasible_or_unbounded_arm_writes_its_proof:
-            findings.the_infeasible_or_unbounded_arm_writes_its_proof,
+        the_unbounded_arm_writes_an_unboundedness_proof: findings
+            .the_unbounded_arm_writes_an_unboundedness_proof,
+        the_infeasible_or_unbounded_arm_writes_its_proof: findings
+            .the_infeasible_or_unbounded_arm_writes_its_proof,
         a_mismatched_status_writes_nothing: findings.a_mismatched_status_writes_nothing,
-        a_non_completed_termination_writes_nothing:
-            findings.a_non_completed_termination_writes_nothing,
+        a_non_completed_termination_writes_nothing: findings
+            .a_non_completed_termination_writes_nothing,
         an_incumbent_blocks_the_negative_arms: findings.an_incumbent_blocks_the_negative_arms,
     })
 }
@@ -265,12 +284,20 @@ struct Findings {
 
 /// 跑一次门，返回（门的 Ok、写后的证明、写后的 presence）。
 /// Run the gate once, returning the gate verdict, the proof and the presence afterwards.
-fn gate(native_status: SolverStatus, problem_status: ProblemStatus, has_incumbent: bool,
-    termination: TerminationReason, has_evidence: bool)
-    -> (bool, SolveProof<f64>, SolutionPresence)
-{
-    let mut report = report_of(native_status, problem_status, has_incumbent, termination,
-        has_evidence);
+fn gate(
+    native_status: SolverStatus,
+    problem_status: ProblemStatus,
+    has_incumbent: bool,
+    termination: TerminationReason,
+    has_evidence: bool,
+) -> (bool, SolveProof<f64>, SolutionPresence) {
+    let mut report = report_of(
+        native_status,
+        problem_status,
+        has_incumbent,
+        termination,
+        has_evidence,
+    );
     let verdict = verify_native_terminal_proof(&mut report, native_status).is_ok();
     let proof: SolveProof<f64> = report.proof.clone().unwrap_or_else(SolveProof::optimality);
     (verdict, proof, report.solution_presence)
@@ -282,65 +309,126 @@ fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         // 1) Optimal 臂。 / The optimal arm.
         let the_optimal_arm_writes_an_optimality_proof = {
-            let (verdict, proof, presence) = gate(SolverStatus::Optimal, ProblemStatus::Feasible,
-                true, TerminationReason::Completed, false);
-            verdict && proof.kind == ProofKind::Optimality
+            let (verdict, proof, presence) = gate(
+                SolverStatus::Optimal,
+                ProblemStatus::Feasible,
+                true,
+                TerminationReason::Completed,
+                false,
+            );
+            verdict
+                && proof.kind == ProofKind::Optimality
                 && proof.status == ProofStatus::Verified
                 && presence == SolutionPresence::Optimal
         };
         // 2) Infeasible 臂。 / The infeasible arm.
         let the_infeasible_arm_writes_an_infeasibility_proof = {
-            let (verdict, proof, _) = gate(SolverStatus::Infeasible, ProblemStatus::Infeasible,
-                false, TerminationReason::Completed, false);
-            verdict && proof.kind == ProofKind::Infeasibility
+            let (verdict, proof, _) = gate(
+                SolverStatus::Infeasible,
+                ProblemStatus::Infeasible,
+                false,
+                TerminationReason::Completed,
+                false,
+            );
+            verdict
+                && proof.kind == ProofKind::Infeasibility
                 && proof.status == ProofStatus::Verified
         };
         // 3) 旧证据被搬过去。 / The old evidence is carried over.
         let the_old_evidence_is_carried_over = {
-            let (_, without, _) = gate(SolverStatus::Infeasible, ProblemStatus::Infeasible, false,
-                TerminationReason::Completed, false);
-            let (_, with, _) = gate(SolverStatus::Infeasible, ProblemStatus::Infeasible, false,
-                TerminationReason::Completed, true);
+            let (_, without, _) = gate(
+                SolverStatus::Infeasible,
+                ProblemStatus::Infeasible,
+                false,
+                TerminationReason::Completed,
+                false,
+            );
+            let (_, with, _) = gate(
+                SolverStatus::Infeasible,
+                ProblemStatus::Infeasible,
+                false,
+                TerminationReason::Completed,
+                true,
+            );
             // 有旧证据时新证明也带着它。 / A previous evidence record survives into the new proof.
             without.evidence.is_none() && with.evidence.is_some()
         };
         // 4) Unbounded 臂。 / The unbounded arm.
         let the_unbounded_arm_writes_an_unboundedness_proof = {
-            let (verdict, proof, _) = gate(SolverStatus::Unbounded, ProblemStatus::Unbounded,
-                false, TerminationReason::Completed, false);
+            let (verdict, proof, _) = gate(
+                SolverStatus::Unbounded,
+                ProblemStatus::Unbounded,
+                false,
+                TerminationReason::Completed,
+                false,
+            );
             verdict && proof.kind == ProofKind::Unboundedness
         };
         // 5) InfeasibleOrUnbounded 臂。 / The infeasible-or-unbounded arm.
         let the_infeasible_or_unbounded_arm_writes_its_proof = {
-            let (verdict, proof, _) = gate(SolverStatus::InfeasibleOrUnbounded,
-                ProblemStatus::InfeasibleOrUnbounded, false, TerminationReason::Completed, false);
+            let (verdict, proof, _) = gate(
+                SolverStatus::InfeasibleOrUnbounded,
+                ProblemStatus::InfeasibleOrUnbounded,
+                false,
+                TerminationReason::Completed,
+                false,
+            );
             verdict && proof.kind == ProofKind::InfeasibleOrUnbounded
         };
         // 6) 状态不匹配什么都不写。 / A mismatched status writes nothing.
         let a_mismatched_status_writes_nothing = {
-            // native 说 Optimal，problem 说 Infeasible：旧证明（Claimed）原样留下。 
+            // native 说 Optimal，problem 说 Infeasible：旧证明（Claimed）原样留下。
             // The native status says optimal while the problem says infeasible: the old proof stays put.
-            let (_, proof, _) = gate(SolverStatus::Optimal, ProblemStatus::Infeasible, true,
-                TerminationReason::Completed, false);
+            let (_, proof, _) = gate(
+                SolverStatus::Optimal,
+                ProblemStatus::Infeasible,
+                true,
+                TerminationReason::Completed,
+                false,
+            );
             proof.kind == ProofKind::Optimality && proof.status != ProofStatus::Verified
         };
         // 7) 非 Completed 什么都不写。 / A non-completed termination writes nothing.
         let a_non_completed_termination_writes_nothing = {
-            let (_, timed_out, _) = gate(SolverStatus::Infeasible, ProblemStatus::Infeasible,
-                false, TerminationReason::TimeLimit, false);
-            let (_, completed, _) = gate(SolverStatus::Infeasible, ProblemStatus::Infeasible,
-                false, TerminationReason::Completed, false);
-            timed_out.status != ProofStatus::Verified
-                && completed.status == ProofStatus::Verified
+            let (_, timed_out, _) = gate(
+                SolverStatus::Infeasible,
+                ProblemStatus::Infeasible,
+                false,
+                TerminationReason::TimeLimit,
+                false,
+            );
+            let (_, completed, _) = gate(
+                SolverStatus::Infeasible,
+                ProblemStatus::Infeasible,
+                false,
+                TerminationReason::Completed,
+                false,
+            );
+            timed_out.status != ProofStatus::Verified && completed.status == ProofStatus::Verified
         };
         // 8) incumbent 挡住负向臂。 / An incumbent blocks the negative arms.
         let an_incumbent_blocks_the_negative_arms = {
-            let (_, infeasible, _) = gate(SolverStatus::Infeasible, ProblemStatus::Infeasible,
-                true, TerminationReason::Completed, false);
-            let (_, unbounded, _) = gate(SolverStatus::Unbounded, ProblemStatus::Unbounded,
-                true, TerminationReason::Completed, false);
-            let (_, infeasible_or_unbounded, _) = gate(SolverStatus::InfeasibleOrUnbounded,
-                ProblemStatus::InfeasibleOrUnbounded, true, TerminationReason::Completed, false);
+            let (_, infeasible, _) = gate(
+                SolverStatus::Infeasible,
+                ProblemStatus::Infeasible,
+                true,
+                TerminationReason::Completed,
+                false,
+            );
+            let (_, unbounded, _) = gate(
+                SolverStatus::Unbounded,
+                ProblemStatus::Unbounded,
+                true,
+                TerminationReason::Completed,
+                false,
+            );
+            let (_, infeasible_or_unbounded, _) = gate(
+                SolverStatus::InfeasibleOrUnbounded,
+                ProblemStatus::InfeasibleOrUnbounded,
+                true,
+                TerminationReason::Completed,
+                false,
+            );
             infeasible.status != ProofStatus::Verified
                 && unbounded.status != ProofStatus::Verified
                 && infeasible_or_unbounded.status != ProofStatus::Verified
@@ -367,8 +455,13 @@ mod tests {
     }
 
     fn request(native: &str) -> NativeTerminalProofRequest {
-        NativeTerminalProofRequest { native_status: native.to_owned(), problem_status: None,
-            has_incumbent: None, termination: None, has_evidence: None }
+        NativeTerminalProofRequest {
+            native_status: native.to_owned(),
+            problem_status: None,
+            has_incumbent: None,
+            termination: None,
+            has_evidence: None,
+        }
     }
 
     #[test]
@@ -395,11 +488,18 @@ mod tests {
             ("Optimal", "Feasible", true, "Optimality"),
             ("Infeasible", "Infeasible", false, "Infeasibility"),
             ("Unbounded", "Unbounded", false, "Unboundedness"),
-            ("InfeasibleOrUnbounded", "InfeasibleOrUnbounded", false, "InfeasibleOrUnbounded"),
+            (
+                "InfeasibleOrUnbounded",
+                "InfeasibleOrUnbounded",
+                false,
+                "InfeasibleOrUnbounded",
+            ),
         ] {
             let report = ask(NativeTerminalProofRequest {
                 problem_status: Some(problem.to_owned()),
-                has_incumbent: Some(incumbent), ..request(native) });
+                has_incumbent: Some(incumbent),
+                ..request(native)
+            });
             assert_eq!(report.proof_kind, expected, "{native}");
             assert_eq!(report.proof_status, "Verified", "{native}");
         }
@@ -407,26 +507,38 @@ mod tests {
 
     #[test]
     fn the_evidence_survives_the_rewrite() {
-        let report = ask(NativeTerminalProofRequest { problem_status: Some("Infeasible".to_owned()),
-            has_incumbent: Some(false), has_evidence: Some(true), ..request("Infeasible") });
+        let report = ask(NativeTerminalProofRequest {
+            problem_status: Some("Infeasible".to_owned()),
+            has_incumbent: Some(false),
+            has_evidence: Some(true),
+            ..request("Infeasible")
+        });
         assert_eq!(report.proof_kind, "Infeasibility");
         assert_eq!(report.evidence_count, 1);
-        let bare = ask(NativeTerminalProofRequest { problem_status: Some("Infeasible".to_owned()),
-            has_incumbent: Some(false), ..request("Infeasible") });
+        let bare = ask(NativeTerminalProofRequest {
+            problem_status: Some("Infeasible".to_owned()),
+            has_incumbent: Some(false),
+            ..request("Infeasible")
+        });
         assert_eq!(bare.evidence_count, 0);
     }
 
     #[test]
     fn a_mismatch_or_a_bad_termination_writes_nothing() {
-        // native 说 Optimal、problem 说 Infeasible → 旧证明原样（Claimed）。 
+        // native 说 Optimal、problem 说 Infeasible → 旧证明原样（Claimed）。
         // Native optimal against an infeasible problem leaves the old claimed proof.
         let mismatched = ask(NativeTerminalProofRequest {
-            problem_status: Some("Infeasible".to_owned()), ..request("Optimal") });
+            problem_status: Some("Infeasible".to_owned()),
+            ..request("Optimal")
+        });
         assert_eq!(mismatched.proof_status, "Claimed");
         // 非 Completed 终止同理。 / A non-completed termination behaves the same way.
         let timed_out = ask(NativeTerminalProofRequest {
-            problem_status: Some("Infeasible".to_owned()), has_incumbent: Some(false),
-            termination: Some("TimeLimit".to_owned()), ..request("Infeasible") });
+            problem_status: Some("Infeasible".to_owned()),
+            has_incumbent: Some(false),
+            termination: Some("TimeLimit".to_owned()),
+            ..request("Infeasible")
+        });
         assert_eq!(timed_out.proof_status, "Claimed");
     }
 
@@ -434,23 +546,44 @@ mod tests {
     fn an_incumbent_blocks_every_negative_arm() {
         for native in ["Infeasible", "Unbounded", "InfeasibleOrUnbounded"] {
             let problem = native.to_owned();
-            let report = ask(NativeTerminalProofRequest { problem_status: Some(problem),
-                has_incumbent: Some(true), ..request(native) });
+            let report = ask(NativeTerminalProofRequest {
+                problem_status: Some(problem),
+                has_incumbent: Some(true),
+                ..request(native)
+            });
             assert_eq!(report.proof_status, "Claimed", "{native}");
         }
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_native_terminal_proof_probe(&NativeTerminalProofRequest {
-            native_status: "Nearly".to_owned(), ..request("Optimal") }).unwrap_err()
-            .message.contains("unknown native status"));
-        assert!(verify_native_terminal_proof_probe(&NativeTerminalProofRequest {
-            problem_status: Some("Nearly".to_owned()), ..request("Optimal") }).unwrap_err()
-            .message.contains("unknown problem status"));
-        assert!(verify_native_terminal_proof_probe(&NativeTerminalProofRequest {
-            termination: Some("Nearly".to_owned()), ..request("Optimal") }).unwrap_err()
-            .message.contains("unknown termination"));
+        assert!(
+            verify_native_terminal_proof_probe(&NativeTerminalProofRequest {
+                native_status: "Nearly".to_owned(),
+                ..request("Optimal")
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown native status")
+        );
+        assert!(
+            verify_native_terminal_proof_probe(&NativeTerminalProofRequest {
+                problem_status: Some("Nearly".to_owned()),
+                ..request("Optimal")
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown problem status")
+        );
+        assert!(
+            verify_native_terminal_proof_probe(&NativeTerminalProofRequest {
+                termination: Some("Nearly".to_owned()),
+                ..request("Optimal")
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown termination")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

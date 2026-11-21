@@ -21,8 +21,8 @@ use ospf_rust_quantities::unit::concept::UnitTrait;
 use ospf_rust_quantities::unit::physical_unit::CTUnit;
 
 use crate::domain::block_loading::model::{add_quantity, placement_inside_space};
-use crate::domain::item::model::{ActualItem, ItemId};
 use crate::domain::item::model::layer::Layer;
+use crate::domain::item::model::{ActualItem, ItemId};
 
 // ============================================================================
 // 落点比较 / Position comparison
@@ -135,7 +135,11 @@ where
 {
     /// 创建算法 / Create the algorithm
     pub fn new(sheet: Sheet2Shape<V, U>, config: BlaConfig, kerf: Option<Quantity<V, U>>) -> Self {
-        Self { sheet, config, kerf }
+        Self {
+            sheet,
+            config,
+            kerf,
+        }
     }
 
     /// 执行排样 / Execute the layout
@@ -327,8 +331,8 @@ where
             };
             // 仅考虑在 Y 方向与本放置重叠、且完全位于其左侧的放置。
             // Only consider placements overlapping in Y and lying fully to the left.
-            let overlaps_in_y =
-                quantity_less(&other.y(), &placement_max_y) && quantity_greater(&other_max_y, &placement.y());
+            let overlaps_in_y = quantity_less(&other.y(), &placement_max_y)
+                && quantity_greater(&other_max_y, &placement.y());
             let lies_left = quantity_less_or_equal(&other_max_x, &placement.x());
             if overlaps_in_y && lies_left && quantity_greater(&other_max_x, &best) {
                 best = other_max_x;
@@ -354,8 +358,8 @@ where
             };
             // 仅考虑在 X 方向与本放置重叠、且完全位于其下方的放置。
             // Only consider placements overlapping in X and lying fully below.
-            let overlaps_in_x =
-                quantity_less(&other.x(), &placement_max_x) && quantity_greater(&other_max_x, &placement.x());
+            let overlaps_in_x = quantity_less(&other.x(), &placement_max_x)
+                && quantity_greater(&other_max_x, &placement.x());
             let lies_below = quantity_less_or_equal(&other_max_y, &placement.y());
             if overlaps_in_x && lies_below && quantity_greater(&other_max_y, &best) {
                 best = other_max_y;
@@ -383,14 +387,16 @@ where
             let overlapped = match &self.kerf {
                 Some(kerf) if quantity_is_positive(kerf) => {
                     let forward = Self::box_of(placement, Some(kerf))
-                        .map(|inflated| inflated.overlapped(&Self::box_of(other, None).unwrap_or_else(|| {
-                            Box2Geometry::of_rectangle(
-                                other.x(),
-                                other.y(),
-                                other.width(),
-                                other.height(),
-                            )
-                        })))
+                        .map(|inflated| {
+                            inflated.overlapped(&Self::box_of(other, None).unwrap_or_else(|| {
+                                Box2Geometry::of_rectangle(
+                                    other.x(),
+                                    other.y(),
+                                    other.width(),
+                                    other.height(),
+                                )
+                            }))
+                        })
                         .unwrap_or(false);
                     if forward {
                         true
@@ -398,16 +404,16 @@ where
                         let backward = Self::box_of(placement, None)
                             .map(|plain| {
                                 inflated_by_shape(&other.shape, kerf);
-                                plain.overlapped(
-                                    &Self::box_of(other, Some(kerf)).unwrap_or_else(|| {
+                                plain.overlapped(&Self::box_of(other, Some(kerf)).unwrap_or_else(
+                                    || {
                                         Box2Geometry::of_rectangle(
                                             other.x(),
                                             other.y(),
                                             other.width(),
                                             other.height(),
                                         )
-                                    }),
-                                )
+                                    },
+                                ))
                             })
                             .unwrap_or(false);
                         backward
@@ -434,10 +440,6 @@ where
             Some(kerf) => inflated_by_shape(&placement.shape, kerf),
             None => placement.shape.clone(),
         };
-        Some(Box2Geometry::new(
-            placement.x(),
-            placement.y(),
-            shape,
-        ))
+        Some(Box2Geometry::new(placement.x(), placement.y(), shape))
     }
 }

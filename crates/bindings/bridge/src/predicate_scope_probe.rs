@@ -36,7 +36,7 @@
 //! stay aliases.
 
 use ospf_rust_framework::persistence::expression::boolean_expression_dsl::{
-    typed_eq, BooleanExpressionScope,
+    BooleanExpressionScope, typed_eq,
 };
 use ospf_rust_framework::persistence::expression::unsupported_predicate_policy::UnsupportedPredicatePolicy;
 use ospf_rust_math::Trivalent;
@@ -115,7 +115,8 @@ fn policy_name(policy: UnsupportedPredicatePolicy) -> String {
         UnsupportedPredicatePolicy::AlwaysFalse => "AlwaysFalse",
         UnsupportedPredicatePolicy::FailFast => "FailFast",
         UnsupportedPredicatePolicy::ClientFilter => "ClientFilter",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 把返回值写成形状名。 / Render a built expression as a shape name.
@@ -127,7 +128,8 @@ fn shape_of(expression: &BooleanExpression<ExpressionValue>) -> String {
         BooleanExpression::And(_) => "and",
         BooleanExpression::Or(_) => "or",
         _ => "single",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 合并条数。 / How many items a built expression combined.
@@ -141,16 +143,20 @@ fn operand_count(expression: &BooleanExpression<ExpressionValue>) -> u32 {
 }
 
 /// 造一个收集了给定谓词的作用域。 / Build a scope that collected the given predicates.
-fn scope_of(request: &PredicateScopeRequest)
-    -> Result<BooleanExpressionScope<ExpressionValue>>
-{
+fn scope_of(request: &PredicateScopeRequest) -> Result<BooleanExpressionScope<ExpressionValue>> {
     let mut scope = BooleanExpressionScope::new();
     for spec in &request.predicates {
         if spec.path.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "predicate scope probe failed \
-                validation: a path must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "predicate scope probe failed \
+                validation: a path must not be blank",
+            ));
         }
-        scope.push(typed_eq::<ExpressionValue>(spec.path.as_str(), spec.value.as_str()));
+        scope.push(typed_eq::<ExpressionValue>(
+            spec.path.as_str(),
+            spec.value.as_str(),
+        ));
     }
     Ok(scope)
 }
@@ -160,16 +166,23 @@ pub fn verify_predicate_scope_probe(
     request: &PredicateScopeRequest,
 ) -> Result<PredicateScopeReport> {
     if request.predicates.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "predicate scope probe failed validation: \
-            at most eight predicates are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "predicate scope probe failed validation: \
+            at most eight predicates are accepted",
+        ));
     }
     let findings = canonical_findings();
     let policy = match request.policy.as_deref() {
         None => UnsupportedPredicatePolicy::default(),
-        Some(name) => policy_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "predicate scope probe failed validation: unknown policy"))?,
+        Some(name) => policy_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "predicate scope probe failed validation: unknown policy",
+            )
+        })?,
     };
-    // `build_*` 消费 self，所以两次构建要两个独立作用域。 
+    // `build_*` 消费 self，所以两次构建要两个独立作用域。
     // `build_*` consumes the scope, so the two builds need two independent scopes.
     let conjunction = scope_of(request)?.build_and();
     let disjunction = scope_of(request)?.build_or();
@@ -184,11 +197,11 @@ pub fn verify_predicate_scope_probe(
         always_false: policy.should_use_always_false(),
         the_empty_conjunction_is_true: findings.the_empty_conjunction_is_true,
         the_empty_disjunction_is_false: findings.the_empty_disjunction_is_false,
-        a_single_item_scope_returns_the_item_itself:
-            findings.a_single_item_scope_returns_the_item_itself,
+        a_single_item_scope_returns_the_item_itself: findings
+            .a_single_item_scope_returns_the_item_itself,
         two_or_more_items_are_combined: findings.two_or_more_items_are_combined,
-        the_builders_return_and_collect_the_same_expression:
-            findings.the_builders_return_and_collect_the_same_expression,
+        the_builders_return_and_collect_the_same_expression: findings
+            .the_builders_return_and_collect_the_same_expression,
         the_default_is_the_empty_scope: findings.the_default_is_the_empty_scope,
         only_one_policy_answers_each_way: findings.only_one_policy_answers_each_way,
         the_client_filter_answers_false_to_both: findings.the_client_filter_answers_false_to_both,
@@ -234,15 +247,14 @@ fn canonical_findings() -> &'static Findings {
         // 2) 空析取为假。 / The empty disjunction is false.
         let the_empty_disjunction_is_false = {
             let built = BooleanExpressionScope::<ExpressionValue>::new().build_or();
-            built == BooleanExpression::Constant(Trivalent::False)
-                && shape_of(&built) == "false"
+            built == BooleanExpression::Constant(Trivalent::False) && shape_of(&built) == "false"
         };
         // 3) 单项直接返回该项。 / A single item comes back as itself.
         let a_single_item_scope_returns_the_item_itself = {
             let mut scope = BooleanExpressionScope::<ExpressionValue>::new();
             let returned = scope.push(typed_eq::<ExpressionValue>("status", "active"));
             let built = scope.build_and();
-            // 单项作用域不包 And，也不退化成常量。 
+            // 单项作用域不包 And，也不退化成常量。
             // A single-item scope neither wraps in `And` nor collapses to a constant.
             shape_of(&built) == "single"
                 && built == returned
@@ -259,16 +271,15 @@ fn canonical_findings() -> &'static Findings {
                 // 析取与合取形状不同。 / The two shapes differ.
                 && shape_of(&conjunction) != shape_of(&disjunction)
         };
-        // 5) builder 返回表达式本身并收集副本。 
+        // 5) builder 返回表达式本身并收集副本。
         // The builders return their expression and collect a copy.
         let the_builders_return_and_collect_the_same_expression = {
             let mut scope = BooleanExpressionScope::<ExpressionValue>::new();
             let first = scope.push(typed_eq::<ExpressionValue>("a", "1"));
             let second = scope.push(first.clone());
-            // `push` 返回原表达式，且作用域用的是副本：两者相等但互不影响。 
+            // `push` 返回原表达式，且作用域用的是副本：两者相等但互不影响。
             // `push` returns the expression unchanged while the scope holds a copy: equal yet independent.
-            second == first
-                && scope.build_or() == BooleanExpression::or(vec![first, second])
+            second == first && scope.build_or() == BooleanExpression::or(vec![first, second])
         };
         // 6) Default 就是空作用域。 / `Default` is the empty scope.
         let the_default_is_the_empty_scope = {
@@ -279,24 +290,31 @@ fn canonical_findings() -> &'static Findings {
         };
         // 7) 每种答案只有一个策略。 / Exactly one policy answers each way.
         let only_one_policy_answers_each_way = {
-            let policies = [UnsupportedPredicatePolicy::AlwaysFalse,
+            let policies = [
+                UnsupportedPredicatePolicy::AlwaysFalse,
                 UnsupportedPredicatePolicy::FailFast,
-                UnsupportedPredicatePolicy::ClientFilter];
-            let fail_fast: Vec<_> = policies.iter()
-                .filter(|policy| policy.should_fail_fast()).collect();
-            let always_false: Vec<_> = policies.iter()
-                .filter(|policy| policy.should_use_always_false()).collect();
+                UnsupportedPredicatePolicy::ClientFilter,
+            ];
+            let fail_fast: Vec<_> = policies
+                .iter()
+                .filter(|policy| policy.should_fail_fast())
+                .collect();
+            let always_false: Vec<_> = policies
+                .iter()
+                .filter(|policy| policy.should_use_always_false())
+                .collect();
             fail_fast.len() == 1 && always_false.len() == 1
                 && *fail_fast[0] == UnsupportedPredicatePolicy::FailFast
                 && *always_false[0] == UnsupportedPredicatePolicy::AlwaysFalse
                 // 默认是 AlwaysFalse。 / The default is always-false.
                 && UnsupportedPredicatePolicy::default() == UnsupportedPredicatePolicy::AlwaysFalse
         };
-        // 8) ClientFilter 两者皆假，别名只是别名。 
+        // 8) ClientFilter 两者皆假，别名只是别名。
         // The client filter answers false to both, and the aliases stay aliases.
         let the_client_filter_answers_false_to_both = {
             let client = UnsupportedPredicatePolicy::ClientFilter;
-            !client.should_fail_fast() && !client.should_use_always_false()
+            !client.should_fail_fast()
+                && !client.should_use_always_false()
                 && UnsupportedPredicatePolicy::IGNORE == UnsupportedPredicatePolicy::AlwaysFalse
                 && UnsupportedPredicatePolicy::ERROR == UnsupportedPredicatePolicy::FailFast
                 && UnsupportedPredicatePolicy::IGNORE != UnsupportedPredicatePolicy::ERROR
@@ -323,12 +341,17 @@ mod tests {
     }
 
     fn spec(path: &str, value: &str) -> PredicateScopeSpec {
-        PredicateScopeSpec { path: path.to_owned(), value: value.to_owned() }
+        PredicateScopeSpec {
+            path: path.to_owned(),
+            value: value.to_owned(),
+        }
     }
 
     fn request() -> PredicateScopeRequest {
-        PredicateScopeRequest { predicates: vec![spec("status", "active"), spec("age", "18")],
-            policy: None }
+        PredicateScopeRequest {
+            predicates: vec![spec("status", "active"), spec("age", "18")],
+            policy: None,
+        }
     }
 
     #[test]
@@ -354,7 +377,10 @@ mod tests {
 
     #[test]
     fn an_empty_scope_gives_the_identity_elements() {
-        let report = ask(PredicateScopeRequest { predicates: Vec::new(), ..request() });
+        let report = ask(PredicateScopeRequest {
+            predicates: Vec::new(),
+            ..request()
+        });
         // 空合取真、空析取假。 / The empty conjunction is true and the empty disjunction is false.
         assert_eq!(report.and_shape, "true");
         assert_eq!(report.or_shape, "false");
@@ -365,8 +391,10 @@ mod tests {
 
     #[test]
     fn a_single_item_is_returned_unwrapped() {
-        let report = ask(PredicateScopeRequest { predicates: vec![spec("a", "1")],
-            ..request() });
+        let report = ask(PredicateScopeRequest {
+            predicates: vec![spec("a", "1")],
+            ..request()
+        });
         // 单项既不包 And/Or 也不退化成常量。 / A single item is neither wrapped nor collapsed.
         assert_eq!(report.and_shape, "single");
         assert_eq!(report.or_shape, "single");
@@ -377,27 +405,51 @@ mod tests {
     fn the_policies_answer_predictably() {
         let always_false = ask(request());
         assert!(!always_false.fails_fast && always_false.always_false);
-        let fail_fast = ask(PredicateScopeRequest { policy: Some("FailFast".to_owned()),
-            ..request() });
+        let fail_fast = ask(PredicateScopeRequest {
+            policy: Some("FailFast".to_owned()),
+            ..request()
+        });
         assert!(fail_fast.fails_fast && !fail_fast.always_false);
         // 客户端过滤两者皆假。 / The client filter answers false to both.
-        let client = ask(PredicateScopeRequest { policy: Some("ClientFilter".to_owned()),
-            ..request() });
+        let client = ask(PredicateScopeRequest {
+            policy: Some("ClientFilter".to_owned()),
+            ..request()
+        });
         assert!(!client.fails_fast && !client.always_false);
         assert_eq!(client.policy, "ClientFilter");
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_predicate_scope_probe(&PredicateScopeRequest {
-            predicates: (0..9).map(|index| spec(&format!("f{index}"), "v")).collect(),
-            ..request() }).unwrap_err().message.contains("at most eight predicates"));
-        assert!(verify_predicate_scope_probe(&PredicateScopeRequest {
-            predicates: vec![spec("   ", "v")], ..request() }).unwrap_err()
-            .message.contains("must not be blank"));
-        assert!(verify_predicate_scope_probe(&PredicateScopeRequest {
-            policy: Some("Ignore".to_owned()), ..request() }).unwrap_err()
-            .message.contains("unknown policy"));
+        assert!(
+            verify_predicate_scope_probe(&PredicateScopeRequest {
+                predicates: (0..9)
+                    .map(|index| spec(&format!("f{index}"), "v"))
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight predicates")
+        );
+        assert!(
+            verify_predicate_scope_probe(&PredicateScopeRequest {
+                predicates: vec![spec("   ", "v")],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("must not be blank")
+        );
+        assert!(
+            verify_predicate_scope_probe(&PredicateScopeRequest {
+                policy: Some("Ignore".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown policy")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -407,7 +459,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"andShape\""), "{json}");
         assert!(json.contains("\"alwaysFalse\""), "{json}");
-        assert!(json.contains("\"theClientFilterAnswersFalseToBoth\""), "{json}");
+        assert!(
+            json.contains("\"theClientFilterAnswersFalseToBoth\""),
+            "{json}"
+        );
         assert!(!json.contains("and_shape"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

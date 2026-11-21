@@ -1,13 +1,22 @@
 //! CSP2D 完整原生流程的源绑定 codec；受限模型结论不提升为源问题证明。
 //! Source-bound codec for complete native CSP2D workflows, without promoting restricted-model conclusions to source proofs.
 
+use crate::csp2d::{CSP2D_MAX_BYTES, CSP2D_MAX_POOL};
+use crate::{
+    BridgeError, Csp2dColumn, ModelArtifact, NativeBackend, Result, decode_csp2d_columns,
+    decode_csp2d_problem, encode_csp2d_column, invalid,
+};
+use ospf_rust_framework::solver::remote::{
+    CompiledLinearModelArtifact, encode_compiled_linear_model,
+};
+use ospf_rust_framework_csp2d::{
+    application::{
+        Csp2dColumnGenerationConfig, Csp2dColumnGenerationResult, Csp2dColumnGenerationStop,
+    },
+    domain::{pattern_generation::PatternGenerator2, produce::ProduceStage},
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use ospf_rust_framework::solver::remote::{CompiledLinearModelArtifact, encode_compiled_linear_model};
-use ospf_rust_framework_csp2d::{application::{Csp2dColumnGenerationConfig, Csp2dColumnGenerationResult, Csp2dColumnGenerationStop},
-    domain::{produce::ProduceStage, pattern_generation::PatternGenerator2}};
-use crate::{Csp2dColumn, BridgeError, ModelArtifact, NativeBackend, Result, decode_csp2d_columns, decode_csp2d_problem, encode_csp2d_column, invalid};
-use crate::csp2d::{CSP2D_MAX_BYTES, CSP2D_MAX_POOL};
 
 mod production;
 mod stage;
@@ -54,25 +63,42 @@ pub struct Csp2dOptions {
 impl Csp2dOptions {
     /// 校验有限预算并构造原领域配置，不改变 Rust 默认入口。 / Validate bounded budgets and construct original-domain configuration without changing Rust defaults.
     pub fn config(&self) -> Result<Csp2dColumnGenerationConfig> {
-        let config = Csp2dColumnGenerationConfig { iteration_limit: self.iteration_limit.unwrap_or(8) as usize,
-            max_candidates_per_iteration: self.candidates_per_iteration.unwrap_or(128) as usize, column_limit: self.pool_limit.unwrap_or(512) as usize,
-            final_integer_enabled: self.final_integer_enabled.unwrap_or(true), reduced_cost_tolerance: self.reduced_cost_tolerance.unwrap_or(1e-6) };
-        if config.iteration_limit > 64 || !(1..=512).contains(&config.max_candidates_per_iteration) || !(1..=CSP2D_MAX_POOL).contains(&config.column_limit)
-            || !config.reduced_cost_tolerance.is_finite() || !(0.0..0.5).contains(&config.reduced_cost_tolerance)
-            || !(1..=1024).contains(&self.report_limit.unwrap_or(196)) {
+        let config = Csp2dColumnGenerationConfig {
+            iteration_limit: self.iteration_limit.unwrap_or(8) as usize,
+            max_candidates_per_iteration: self.candidates_per_iteration.unwrap_or(128) as usize,
+            column_limit: self.pool_limit.unwrap_or(512) as usize,
+            final_integer_enabled: self.final_integer_enabled.unwrap_or(true),
+            reduced_cost_tolerance: self.reduced_cost_tolerance.unwrap_or(1e-6),
+        };
+        if config.iteration_limit > 64
+            || !(1..=512).contains(&config.max_candidates_per_iteration)
+            || !(1..=CSP2D_MAX_POOL).contains(&config.column_limit)
+            || !config.reduced_cost_tolerance.is_finite()
+            || !(0.0..0.5).contains(&config.reduced_cost_tolerance)
+            || !(1..=1024).contains(&self.report_limit.unwrap_or(196))
+        {
             return Err(invalid("invalid CSP2D execution budgets or tolerance"));
         }
         if let Some(generators) = &self.generators {
             let unique = generators.iter().collect::<std::collections::BTreeSet<_>>();
-            if generators.is_empty() || generators.len() > 1 || unique.len() != generators.len() { return Err(invalid("CSP2D generator chain must contain the registered shelf strategy exactly once")); }
+            if generators.is_empty() || generators.len() > 1 || unique.len() != generators.len() {
+                return Err(invalid(
+                    "CSP2D generator chain must contain the registered shelf strategy exactly once",
+                ));
+            }
         }
         Ok(config)
     }
 
     /// 显式使用原领域货架式生成器，不动态加载回调或静默修复旧切树。 / Explicitly use the original shelf generator, without loading callbacks or silently repairing legacy cut trees.
-    pub fn generators(&self) -> Result<Vec<Box<dyn PatternGenerator2<f64, ospf_rust_quantities::unit::derived::Meter>>>> {
+    pub fn generators(
+        &self,
+    ) -> Result<Vec<Box<dyn PatternGenerator2<f64, ospf_rust_quantities::unit::derived::Meter>>>>
+    {
         self.config()?;
-        Ok(vec![Box::new(ospf_rust_framework_csp2d::domain::pattern_generation::ShelfPatternGenerator2::new())])
+        Ok(vec![Box::new(
+            ospf_rust_framework_csp2d::domain::pattern_generation::ShelfPatternGenerator2::new(),
+        )])
     }
 }
 
@@ -90,12 +116,22 @@ pub enum Csp2dStageKind {
 
 impl Csp2dStageKind {
     pub(crate) fn domain(self) -> ProduceStage {
-        match self { Self::Rmp => ProduceStage::Rmp, Self::FeasibilityLp => ProduceStage::FeasibilityLp, Self::Integer => ProduceStage::Integer }
+        match self {
+            Self::Rmp => ProduceStage::Rmp,
+            Self::FeasibilityLp => ProduceStage::FeasibilityLp,
+            Self::Integer => ProduceStage::Integer,
+        }
     }
 }
 
 impl From<ProduceStage> for Csp2dStageKind {
-    fn from(value: ProduceStage) -> Self { match value { ProduceStage::Rmp => Self::Rmp, ProduceStage::FeasibilityLp => Self::FeasibilityLp, ProduceStage::Integer => Self::Integer } }
+    fn from(value: ProduceStage) -> Self {
+        match value {
+            ProduceStage::Rmp => Self::Rmp,
+            ProduceStage::FeasibilityLp => Self::FeasibilityLp,
+            ProduceStage::Integer => Self::Integer,
+        }
+    }
 }
 
 /// 定价停止原因，不是源问题最优性或可行性结论。 / Pricing stop reason, not a source-problem optimality or feasibility conclusion.
@@ -119,12 +155,17 @@ pub enum Csp2dExecutionStop {
 }
 
 impl From<Csp2dColumnGenerationStop> for Csp2dExecutionStop {
-    fn from(value: Csp2dColumnGenerationStop) -> Self { match value {
-        Csp2dColumnGenerationStop::NoImprovingColumns => Self::NoImprovingColumns, Csp2dColumnGenerationStop::IterationLimit => Self::IterationLimit,
-        Csp2dColumnGenerationStop::ColumnLimit => Self::ColumnLimit, Csp2dColumnGenerationStop::ReportLimit => Self::ReportLimit,
-        Csp2dColumnGenerationStop::TimeLimit => Self::TimeLimit, Csp2dColumnGenerationStop::Cancelled => Self::Cancelled,
-        Csp2dColumnGenerationStop::MasterStopped => Self::MasterStopped,
-    } }
+    fn from(value: Csp2dColumnGenerationStop) -> Self {
+        match value {
+            Csp2dColumnGenerationStop::NoImprovingColumns => Self::NoImprovingColumns,
+            Csp2dColumnGenerationStop::IterationLimit => Self::IterationLimit,
+            Csp2dColumnGenerationStop::ColumnLimit => Self::ColumnLimit,
+            Csp2dColumnGenerationStop::ReportLimit => Self::ReportLimit,
+            Csp2dColumnGenerationStop::TimeLimit => Self::TimeLimit,
+            Csp2dColumnGenerationStop::Cancelled => Self::Cancelled,
+            Csp2dColumnGenerationStop::MasterStopped => Self::MasterStopped,
+        }
+    }
 }
 
 /// 实际编译模型及原报告，内部精确 u64 从不经 JS number。 / Actual compiled model and original report, whose exact u64 values never pass through JS number.
@@ -257,18 +298,66 @@ pub fn encode_csp2d_execution_report(
     configuration: Csp2dOptions,
     result: &Csp2dColumnGenerationResult,
 ) -> Result<String> {
-    if result.candidate_complete { return Err(invalid("CSP2D heuristic execution cannot claim complete pricing")); }
+    if result.candidate_complete {
+        return Err(invalid(
+            "CSP2D heuristic execution cannot claim complete pricing",
+        ));
+    }
     let (_, input) = decode_csp2d_problem(source)?;
     input.validate_columns(&result.columns).map_err(invalid)?;
-    let artifact = Csp2dExecutionReportArtifact { schema_version: "1.0".into(), source_fingerprint: source.fingerprint.clone(), configuration,
-        columns: result.columns.iter().map(encode_csp2d_column).collect::<Result<_>>()?,
-        stages: result.stages.iter().map(|record| Ok(Csp2dStageReportArtifact { stage: record.result.stage_report.stage.into(), pool_size: u32::try_from(record.pool_size).map_err(invalid)?,
-            model: encode_compiled_linear_model(&record.result.stage_report.model).map_err(invalid)?, solver_report_json: serde_json::to_string(&record.result.stage_report.report).map_err(invalid)?,
-            objective_constant: record.result.stage_report.objective_constant })).collect::<Result<_>>()?,
-        iterations: result.iterations.iter().map(|record| Ok(Csp2dPricingIteration { stage_index: u32::try_from(record.stage_index).map_err(invalid)?,
-            candidates_evaluated: u32::try_from(record.candidates_evaluated).map_err(invalid)?, candidate_limit_reached: record.candidate_limit_reached,
-            added_columns: record.added_columns.iter().map(|(index, cost)| Ok(Csp2dPricedColumn { index: u32::try_from(*index).map_err(invalid)?, reduced_cost: *cost })).collect::<Result<_>>()?,
-        })).collect::<Result<_>>()?, stop: result.stop.into(), final_stage: result.final_stage.map(u32::try_from).transpose().map_err(invalid)? };
+    let artifact = Csp2dExecutionReportArtifact {
+        schema_version: "1.0".into(),
+        source_fingerprint: source.fingerprint.clone(),
+        configuration,
+        columns: result
+            .columns
+            .iter()
+            .map(encode_csp2d_column)
+            .collect::<Result<_>>()?,
+        stages: result
+            .stages
+            .iter()
+            .map(|record| {
+                Ok(Csp2dStageReportArtifact {
+                    stage: record.result.stage_report.stage.into(),
+                    pool_size: u32::try_from(record.pool_size).map_err(invalid)?,
+                    model: encode_compiled_linear_model(&record.result.stage_report.model)
+                        .map_err(invalid)?,
+                    solver_report_json: serde_json::to_string(&record.result.stage_report.report)
+                        .map_err(invalid)?,
+                    objective_constant: record.result.stage_report.objective_constant,
+                })
+            })
+            .collect::<Result<_>>()?,
+        iterations: result
+            .iterations
+            .iter()
+            .map(|record| {
+                Ok(Csp2dPricingIteration {
+                    stage_index: u32::try_from(record.stage_index).map_err(invalid)?,
+                    candidates_evaluated: u32::try_from(record.candidates_evaluated)
+                        .map_err(invalid)?,
+                    candidate_limit_reached: record.candidate_limit_reached,
+                    added_columns: record
+                        .added_columns
+                        .iter()
+                        .map(|(index, cost)| {
+                            Ok(Csp2dPricedColumn {
+                                index: u32::try_from(*index).map_err(invalid)?,
+                                reduced_cost: *cost,
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        stop: result.stop.into(),
+        final_stage: result
+            .final_stage
+            .map(u32::try_from)
+            .transpose()
+            .map_err(invalid)?,
+    };
     let text = serde_json::to_string(&artifact).map_err(invalid)?;
     decode_csp2d_execution_report(&text, source)?;
     Ok(text)
@@ -276,26 +365,74 @@ pub fn encode_csp2d_execution_report(
 
 /// 复验全池、每个源主问题、真实报告和定价生命周期，再从实际 final 向量提取精确产出。
 /// Revalidate the full pool, every source master, actual report and pricing lifecycle, then extract exact production from the actual final vector.
-pub fn decode_csp2d_execution_report(text: &str, source: &ModelArtifact) -> Result<Csp2dExecutionReport> {
-    if text.len() > CSP2D_MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "CSP2D execution report exceeds 8 MiB")); }
+pub fn decode_csp2d_execution_report(
+    text: &str,
+    source: &ModelArtifact,
+) -> Result<Csp2dExecutionReport> {
+    if text.len() > CSP2D_MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "CSP2D execution report exceeds 8 MiB",
+        ));
+    }
     let artifact: Csp2dExecutionReportArtifact = serde_json::from_str(text).map_err(invalid)?;
-    if artifact.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported CSP2D execution schema")); }
+    if artifact.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported CSP2D execution schema",
+        ));
+    }
     let (problem, mut input) = decode_csp2d_problem(source)?;
-    if artifact.source_fingerprint != source.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "CSP2D execution belongs to a different source problem")); }
+    if artifact.source_fingerprint != source.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "CSP2D execution belongs to a different source problem",
+        ));
+    }
     input.config = artifact.configuration.config()?;
-    if input.initial_columns.len() > input.config.column_limit || artifact.columns.len() > input.config.column_limit
-        || artifact.stages.len() > artifact.configuration.report_limit.unwrap_or(196) as usize || artifact.iterations.len() > input.config.iteration_limit {
-        return Err(invalid("CSP2D execution exceeds configured pool, stage or batch budgets"));
+    if input.initial_columns.len() > input.config.column_limit
+        || artifact.columns.len() > input.config.column_limit
+        || artifact.stages.len() > artifact.configuration.report_limit.unwrap_or(196) as usize
+        || artifact.iterations.len() > input.config.iteration_limit
+    {
+        return Err(invalid(
+            "CSP2D execution exceeds configured pool, stage or batch budgets",
+        ));
     }
     let layers = decode_csp2d_columns(&input, &artifact.columns)?;
-    let decoded = artifact.stages.iter().map(|record| stage::decode(record, &input, &layers)).collect::<Result<Vec<_>>>()?;
+    let decoded = artifact
+        .stages
+        .iter()
+        .map(|record| stage::decode(record, &input, &layers))
+        .collect::<Result<Vec<_>>>()?;
     trace::validate(&artifact, &input, &layers, &decoded)?;
-    let production = artifact.final_stage.map(|index| production::derive(&problem, &input, &layers, &decoded[index as usize])).transpose()?.flatten();
-    let stages = decoded.iter().map(|stage| stage.summary.clone()).collect::<Vec<_>>();
-    let summary = Csp2dExecutionSummary { source_fingerprint: source.fingerprint.clone(), stop: artifact.stop, candidate_complete: false,
-        column_count: layers.len() as u32, stage_count: stages.len() as u32, iteration_count: artifact.iterations.len() as u32,
-        integer: artifact.final_stage.map(|index| stages[index as usize].clone()), has_production: production.is_some() };
-    Ok(Csp2dExecutionReport { artifact, summary, stages, production })
+    let production = artifact
+        .final_stage
+        .map(|index| production::derive(&problem, &input, &layers, &decoded[index as usize]))
+        .transpose()?
+        .flatten();
+    let stages = decoded
+        .iter()
+        .map(|stage| stage.summary.clone())
+        .collect::<Vec<_>>();
+    let summary = Csp2dExecutionSummary {
+        source_fingerprint: source.fingerprint.clone(),
+        stop: artifact.stop,
+        candidate_complete: false,
+        column_count: layers.len() as u32,
+        stage_count: stages.len() as u32,
+        iteration_count: artifact.iterations.len() as u32,
+        integer: artifact
+            .final_stage
+            .map(|index| stages[index as usize].clone()),
+        has_production: production.is_some(),
+    };
+    Ok(Csp2dExecutionReport {
+        artifact,
+        summary,
+        stages,
+        production,
+    })
 }
 
 #[cfg(test)]

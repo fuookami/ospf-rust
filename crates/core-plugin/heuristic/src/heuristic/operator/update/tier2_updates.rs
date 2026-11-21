@@ -4,12 +4,12 @@
 //! Teaching-learning (TLBO), salp swarm (SSA), gravitational search (GSA), and firefly (FA), all relying on "rank is
 //! quality".
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::evolution::{LinearSource, ParameterSource};
 use crate::heuristic::operator::unit;
+use ospf_rust_core::model::callback::Solution;
 
 use super::{
     ParameterSlot, SolutionUpdate, clamp_at, origin_of, read_values, width_of, write_values,
@@ -293,8 +293,7 @@ where
                         }
                         let mut distance_squared = 0.0;
                         for axis in 0..dimension {
-                            let delta =
-                                to_f64(&ordered[other][axis]) - to_f64(&current[axis]);
+                            let delta = to_f64(&ordered[other][axis]) - to_f64(&current[axis]);
                             distance_squared += delta * delta;
                         }
                         let distance = distance_squared.sqrt() + self.softness;
@@ -303,11 +302,7 @@ where
                             * (to_f64(&ordered[other][dim]) - to_f64(&current[dim]))
                             / distance;
                     }
-                    child.push(clamp_at(
-                        model,
-                        dim,
-                        to_f64(&current[dim]) + acceleration,
-                    ));
+                    child.push(clamp_at(model, dim, to_f64(&current[dim]) + acceleration));
                 }
                 write_values(model, child)
             })
@@ -406,8 +401,8 @@ mod tests {
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::{
         FireflyUpdate, GravitationalSearchUpdate, LearnerPhaseUpdate, SalpSwarmUpdate,
         TeachingLearningUpdate,

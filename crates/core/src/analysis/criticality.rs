@@ -171,7 +171,11 @@ pub fn analyze_criticality_targets<S: ConstraintProgrammingSolver + ?Sized>(
         let blocking_constraint_ids = if explanation.status == AnalysisStatus::Unreachable
             && explanation.validity == ConflictValidity::Verified
             && explanation.minimality_verified()
-        { explanation.constraint_ids() } else { BTreeSet::new() };
+        {
+            explanation.constraint_ids()
+        } else {
+            BTreeSet::new()
+        };
         observations.push(CriticalityObservation {
             target: target.clone(),
             status: explanation.status,
@@ -228,12 +232,16 @@ mod tests {
             },
         ])
         .unwrap();
-        assert!(profile
-            .constraints(CriticalityKind::LocalBottleneck)
-            .contains(&StableConstraintId("a".into())));
-        assert!(profile
-            .constraints(CriticalityKind::StructuralBottleneck)
-            .is_empty());
+        assert!(
+            profile
+                .constraints(CriticalityKind::LocalBottleneck)
+                .contains(&StableConstraintId("a".into()))
+        );
+        assert!(
+            profile
+                .constraints(CriticalityKind::StructuralBottleneck)
+                .is_empty()
+        );
         assert_eq!(profile.proven_target_count(), 1);
     }
 

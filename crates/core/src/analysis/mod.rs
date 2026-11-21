@@ -7,8 +7,8 @@
 //! CP-baseline types. Solver rows, columns, native handles, and lowering-generated elements are
 //! adapter details and must not leak through these public types.
 
-pub mod activity;
 pub mod activation;
+pub mod activity;
 pub mod conflict;
 pub mod correction;
 pub mod criticality;
@@ -21,29 +21,29 @@ pub mod target;
 #[cfg(test)]
 mod fixture_contract;
 
+pub use activation::{
+    ACTIVATION_REPORT_SCHEMA_VERSION, ActivationState, ConflictExtractionTier,
+    DiagnosticActivation, DiagnosticActivationSet,
+};
 pub use activity::{
     ACTIVITY_REPORT_SCHEMA_VERSION, ActivityConfig, ActivityEvidence, ActivityGroupSummary,
     ActivityStatus, ActivitySummary, ConstraintActivity, ConstraintActivityAdapter,
     ConstraintActivityAnalyzer, ConstraintActivityReport, VariableBoundActivity,
 };
-pub use activation::{
-    ACTIVATION_REPORT_SCHEMA_VERSION, ActivationState, ConflictExtractionTier,
-    DiagnosticActivation, DiagnosticActivationSet,
-};
 pub use conflict::{
-    CONFLICT_REPORT_SCHEMA_VERSION, ConflictAnalysisOptions, ConflictAnalyzer,
+    CONFLICT_REPORT_SCHEMA_VERSION, ConflictAnalysisOptions, ConflictAnalyzer, ConflictCache,
     ConflictExplanation, ConflictGroupSummary, ConflictMinimality, ConflictValidity,
-    ConflictVerification, MinimalBlockingSet, MinimalConflictAnalyzer, ConflictCache,
+    ConflictVerification, MinimalBlockingSet, MinimalConflictAnalyzer,
 };
 pub use correction::{
     AlternativeImprovementPlan, CorrectionCandidate, CorrectionSet, RelaxabilityPolicy,
-    RelaxationCost, alternative_improvement_plans_from_conflict,
-    correction_sets_from_conflict, minimal_correction_set, relaxation_recommendations_from_conflict,
-    weighted_correction_set, weighted_correction_sets_from_conflict,
+    RelaxationCost, alternative_improvement_plans_from_conflict, correction_sets_from_conflict,
+    minimal_correction_set, relaxation_recommendations_from_conflict, weighted_correction_set,
+    weighted_correction_sets_from_conflict,
 };
 pub use criticality::{
-    analyze_criticality_targets, build_criticality_profile, CriticalityKind,
-    CriticalityObservation, CriticalityProfile,
+    CriticalityKind, CriticalityObservation, CriticalityProfile, analyze_criticality_targets,
+    build_criticality_profile,
 };
 pub use fixed_integer::{
     FIXED_INTEGER_LP_REPORT_SCHEMA_VERSION, FixedIntegerIncumbentScope, FixedIntegerLpModel,
@@ -56,11 +56,6 @@ pub use multi_target::{
     MultiTargetAnalysisReport, MultiTargetAnalysisResult, MultiTargetAnalyzer, analyze_targets,
     relaxation_plans_for_result,
 };
-pub use target::{
-    OBJECTIVE_TARGET_CONSTRAINT_PREFIX, TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION,
-    TargetFeasibilityAnalyzer, TargetFeasibilityCache, TargetFeasibilityReport,
-    exact_integer_bound, target_constraint_id,
-};
 pub use perturbation::{
     ADAPTIVE_PERTURBATION_REPORT_SCHEMA_VERSION, AdaptivePerturbationConfig,
     AdaptivePerturbationOutcome, ConstraintPerturbationAnalyzer, ConstraintPerturbationCache,
@@ -69,15 +64,20 @@ pub use perturbation::{
     RemovalTestObservation,
 };
 pub use pipeline::{
-    CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION, AnalysisBaselineSummary, AnalysisGroupSummary,
+    AnalysisBaselineSummary, AnalysisGroupSummary, CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION,
     CandidateFunnelConfig, CandidateFunnelRanking, CandidateTier, ConstraintCandidate,
     ConstraintPerturbationAdapter, ConstraintPerturbationAnalysisAdapter,
-    ConstraintPerturbationAnalysisRequest, CriticalConstraintAnalysisOptions,
-    CriticalConstraintAnalysisPipeline, CriticalConstraintAnalysisReport,
-    CriticalConstraintAnalysisReportBuilder, EffectivenessEntry, EffectivenessRanking,
-    FixedIntegerLpAdapter, FixedIntegerLpAnalysisAdapter, FixedIntegerLpAnalysisRequest,
-    ConstraintProgrammingFixedIntegerLpAdapter, build_candidate_funnel,
-    build_effectiveness_ranking, classify_candidate, combine_status, summarize_groups,
+    ConstraintPerturbationAnalysisRequest, ConstraintProgrammingFixedIntegerLpAdapter,
+    CriticalConstraintAnalysisOptions, CriticalConstraintAnalysisPipeline,
+    CriticalConstraintAnalysisReport, CriticalConstraintAnalysisReportBuilder, EffectivenessEntry,
+    EffectivenessRanking, FixedIntegerLpAdapter, FixedIntegerLpAnalysisAdapter,
+    FixedIntegerLpAnalysisRequest, build_candidate_funnel, build_effectiveness_ranking,
+    classify_candidate, combine_status, summarize_groups,
+};
+pub use target::{
+    OBJECTIVE_TARGET_CONSTRAINT_PREFIX, TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION,
+    TargetFeasibilityAnalyzer, TargetFeasibilityCache, TargetFeasibilityReport,
+    exact_integer_bound, target_constraint_id,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -953,10 +953,8 @@ impl CapabilityMatrix {
         // CP 支持报告描述的是 CP facade 能提供的能力，其中包括 snapshot 重建回退；它本身
         // 不能证明包装的 backend 具有原生 assumption 或原生 core API。原生分析能力必须由
         // backend descriptor 显式声明，否则即使 facade 能生成已验证 seed，路由仍须使用重建/回退层。
-        matrix.native_assumption_solving = descriptor_declares_native(
-            descriptor,
-            &["assumption", "native_assumption_solving"],
-        );
+        matrix.native_assumption_solving =
+            descriptor_declares_native(descriptor, &["assumption", "native_assumption_solving"]);
         matrix.native_unsat_core = descriptor_declares_native(
             descriptor,
             &["unsat_core", "native_unsat_core", "conflict_core"],
@@ -1071,9 +1069,9 @@ impl CapabilityMatrix {
 }
 
 fn descriptor_declares_native(descriptor: &SolverDescriptor, names: &[&str]) -> bool {
-    names.iter().any(|name| {
-        descriptor.capabilities.support(name) == CapabilitySupport::Supported
-    })
+    names
+        .iter()
+        .any(|name| descriptor.capabilities.support(name) == CapabilitySupport::Supported)
 }
 
 impl From<SolverDescriptor> for CapabilityMatrix {
@@ -1303,8 +1301,7 @@ impl CriticalConstraintAnalysisSession {
         // proof-gated: a budget-limited incumbent is not a proven baseline.
         // 记录的基线会参与后续所有目标比较，因此其状态必须经过证明门控：
         // 受限求解得到的 incumbent 不构成已证明基线。
-        let proven =
-            report.problem_status == ProblemStatus::Feasible && report.is_optimal();
+        let proven = report.problem_status == ProblemStatus::Feasible && report.is_optimal();
         Ok(AnalysisStatus::from_problem_status_with_proof(
             report.problem_status,
             proven,
@@ -1424,9 +1421,7 @@ fn validate_baseline_objective(
         return Err(invalid_analysis("baseline objective value must be finite"));
     }
     let solution = baseline_solution.ok_or_else(|| {
-        invalid_analysis(
-            "a baseline objective value requires a complete baseline CP assignment",
-        )
+        invalid_analysis("a baseline objective value requires a complete baseline CP assignment")
     })?;
     // Objective consistency is checked against the immutable CP expression, not against a
     // backend-reported objective. This keeps later ranking and perturbation comparisons tied to
@@ -1434,9 +1429,9 @@ fn validate_baseline_objective(
     // 目标一致性以不可变 CP 表达式为准，而不是以后端上报值为准，确保后续排序和扰动比较
     // 始终使用同一份源语义。
     snapshot.validate_assignment(solution)?;
-    let evaluated = snapshot
-        .objective_value(solution)?
-        .ok_or_else(|| invalid_analysis("a baseline objective requires exactly one CP objective"))?;
+    let evaluated = snapshot.objective_value(solution)?.ok_or_else(|| {
+        invalid_analysis("a baseline objective requires exactly one CP objective")
+    })?;
     let evaluated_f64 = evaluated as f64;
     if evaluated_f64 != baseline_objective {
         return Err(invalid_analysis(format!(
@@ -1555,12 +1550,10 @@ mod tests {
             ObjectiveTarget::at_least_relative("payload", 100.0, 0.05).expect("relative lower");
         let relative_upper =
             ObjectiveTarget::at_most_relative("payload", 100.0, 0.05).expect("relative upper");
-        let business_lower =
-            ObjectiveTarget::at_least_business_unit("payload", 100.0, 25.0)
-                .expect("business lower");
+        let business_lower = ObjectiveTarget::at_least_business_unit("payload", 100.0, 25.0)
+            .expect("business lower");
         let business_upper =
-            ObjectiveTarget::at_most_business_unit("payload", 100.0, 25.0)
-                .expect("business upper");
+            ObjectiveTarget::at_most_business_unit("payload", 100.0, 25.0).expect("business upper");
 
         assert_eq!(relative_lower.value(), 105.0);
         assert_eq!(relative_upper.value(), 105.0);
@@ -1784,14 +1777,19 @@ mod tests {
             backend_name: "mixed-cp".to_owned(),
             backend_version: Some("1".to_owned()),
             runtime_available: Some(true),
-            capabilities: SolverCapabilities::default()
-                .with("mip", CapabilitySupport::Supported),
+            capabilities: SolverCapabilities::default().with("mip", CapabilitySupport::Supported),
             warnings: Vec::new(),
         };
         let support = ConstraintProgrammingSupportReport {
             constraints: BTreeMap::from([
-                ("supported".into(), ConstraintProgrammingSupport::ExactLowering),
-                ("unsupported".into(), ConstraintProgrammingSupport::Unsupported),
+                (
+                    "supported".into(),
+                    ConstraintProgrammingSupport::ExactLowering,
+                ),
+                (
+                    "unsupported".into(),
+                    ConstraintProgrammingSupport::Unsupported,
+                ),
             ]),
             satisfaction: true,
             integer_objective: true,

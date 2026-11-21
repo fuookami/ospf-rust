@@ -1,9 +1,9 @@
+use crate::domain::{PackingContext, PackingResult};
 use num_traits::One;
 use ospf_rust_core::error::{ModelError, Result};
 use ospf_rust_core::model::LinearModelValue;
 use ospf_rust_framework_bpp::infrastructure::PackingValueAdapter;
 use ospf_rust_quantities::unit::{Meter, UnitTrait};
-use crate::domain::{PackingContext, PackingResult};
 
 /// 渲染单件，数值只在此显式展示边界转为 f64。 / Rendered piece, converted to f64 only at this explicit display boundary.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -62,33 +62,72 @@ impl PackingRendererAdapter {
         W: UnitTrait + Clone,
         F: FnMut(&V) -> Result<f64>,
     {
-        let invalid = || ModelError::InvalidConstraint("invalid BPP1D render geometry, units or finite display values".into());
-        if unit.dimension_symbol() != Meter.dimension_symbol() { return Err(invalid().into()); }
+        let invalid = || {
+            ModelError::InvalidConstraint(
+                "invalid BPP1D render geometry, units or finite display values".into(),
+            )
+        };
+        if unit.dimension_symbol() != Meter.dimension_symbol() {
+            return Err(invalid().into());
+        }
         let result = context.verify_plans(result.plans.clone())?;
         let mut bins = Vec::new();
         let mut consumed = 0.0;
         let mut packed = 0.0;
         for plan in result.plans {
-            let bin = context.problem().bin_types.iter().find(|bin| bin.id == plan.bin_type_id).ok_or_else(invalid)?;
+            let bin = context
+                .problem()
+                .bin_types
+                .iter()
+                .find(|bin| bin.id == plan.bin_type_id)
+                .ok_or_else(invalid)?;
             let length = to_f64(&adapter.quantity(&bin.length, unit)?)?;
-            if !length.is_finite() || length <= 0.0 { return Err(invalid().into()); }
+            if !length.is_finite() || length <= 0.0 {
+                return Err(invalid().into());
+            }
             let mut end = 0.0;
             let mut items = Vec::new();
             for placement in plan.placements {
                 let start = to_f64(&adapter.quantity(&placement.start, unit)?)?;
                 let size = to_f64(&adapter.quantity(&placement.length, unit)?)?;
                 let next = start + size;
-                if !start.is_finite() || !size.is_finite() || !next.is_finite() || start < end || size <= 0.0 || next <= start || next > length {
+                if !start.is_finite()
+                    || !size.is_finite()
+                    || !next.is_finite()
+                    || start < end
+                    || size <= 0.0
+                    || next <= start
+                    || next > length
+                {
                     return Err(invalid().into());
                 }
                 packed += size;
-                items.push(RenderItem1d { item_id: placement.item_id, start, length: size });
+                items.push(RenderItem1d {
+                    item_id: placement.item_id,
+                    start,
+                    length: size,
+                });
                 end = next;
             }
             consumed += length;
-            if !packed.is_finite() || !consumed.is_finite() { return Err(invalid().into()); }
-            bins.push(RenderBin1d { id: plan.bin_id, bin_type_id: plan.bin_type_id, length, items });
+            if !packed.is_finite() || !consumed.is_finite() {
+                return Err(invalid().into());
+            }
+            bins.push(RenderBin1d {
+                id: plan.bin_id,
+                bin_type_id: plan.bin_type_id,
+                length,
+                items,
+            });
         }
-        Ok(RenderSchema1d { length_unit: unit.symbol().into(), bins, utilization: if consumed == 0.0 { 0.0 } else { packed / consumed } })
+        Ok(RenderSchema1d {
+            length_unit: unit.symbol().into(),
+            bins,
+            utilization: if consumed == 0.0 {
+                0.0
+            } else {
+                packed / consumed
+            },
+        })
     }
 }

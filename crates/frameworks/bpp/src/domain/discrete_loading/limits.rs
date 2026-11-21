@@ -1,13 +1,13 @@
 //! 可复用约束族，application 不直接拼接领域行。 / Reusable constraint families, never assembled in applications.
 
-use std::collections::BTreeMap;
+use super::context::{count, index};
+use super::{ConflictIndex, DiscreteLoadingProblem, LoadingAggregation};
 use num_traits::{FromPrimitive, One, ToPrimitive};
 use ospf_rust_core::error::Result;
 use ospf_rust_core::model::flatten::{Linear, LinearMonomial};
 use ospf_rust_core::model::{ConstraintRelation, LinearInequality, LinearModelValue, MetaModel};
 use ospf_rust_quantities::unit::UnitTrait;
-use super::context::{count, index};
-use super::{ConflictIndex, DiscreteLoadingProblem, LoadingAggregation};
+use std::collections::BTreeMap;
 
 /// 货物唯一性、真实容量与整体占位限制。 / Cargo uniqueness, true capacity and whole-position occupancy limits.
 pub struct LoadingCapacityLimit;
@@ -26,21 +26,50 @@ impl LoadingCapacityLimit {
         U: UnitTrait,
     {
         for (i, item) in problem.items.iter().enumerate() {
-            model.register_linear_row(&format!("{namespace}_item_{i}"), LinearInequality::new(aggregation.loaded[&item.id].clone(),
-                if item.required || item.fixed_position_id.is_some() { ConstraintRelation::Equal } else { ConstraintRelation::LessEqual },
-                V::one()))?;
+            model.register_linear_row(
+                &format!("{namespace}_item_{i}"),
+                LinearInequality::new(
+                    aggregation.loaded[&item.id].clone(),
+                    if item.required || item.fixed_position_id.is_some() {
+                        ConstraintRelation::Equal
+                    } else {
+                        ConstraintRelation::LessEqual
+                    },
+                    V::one(),
+                ),
+            )?;
         }
         for (i, position) in problem.positions.iter().enumerate() {
             let active = index(model, aggregation.occupied[&position.id])?;
-            let count_bound = position.max_count.min(aggregation.assignments.keys().filter(|key| key.position_id == position.id).count() as u64);
+            let count_bound = position.max_count.min(
+                aggregation
+                    .assignments
+                    .keys()
+                    .filter(|key| key.position_id == position.id)
+                    .count() as u64,
+            );
             for (label, expression, bound) in [
-                ("count", &aggregation.counts[&position.id], count(count_bound)?),
-                ("weight", &aggregation.weights[&position.id], capacities[&position.id].clone()),
+                (
+                    "count",
+                    &aggregation.counts[&position.id],
+                    count(count_bound)?,
+                ),
+                (
+                    "weight",
+                    &aggregation.weights[&position.id],
+                    capacities[&position.id].clone(),
+                ),
             ] {
                 let mut terms = expression.monomials().to_vec();
                 terms.push(LinearMonomial::new(-bound, active));
-                model.register_linear_row(&format!("{namespace}_{label}_{i}"), LinearInequality::new(Linear::new(terms, V::zero()), ConstraintRelation::LessEqual,
-                    V::zero()))?;
+                model.register_linear_row(
+                    &format!("{namespace}_{label}_{i}"),
+                    LinearInequality::new(
+                        Linear::new(terms, V::zero()),
+                        ConstraintRelation::LessEqual,
+                        V::zero(),
+                    ),
+                )?;
             }
         }
         Ok(())
@@ -60,28 +89,70 @@ impl LoadingConflictLimit {
         namespace: &str,
     ) -> Result<()> {
         for (i, clique) in conflicts.cliques().iter().enumerate() {
-            let terms = clique.iter().map(|position|
-                Ok(LinearMonomial::new(V::one(), index(model, aggregation.occupied[position])?)))
+            let terms = clique
+                .iter()
+                .map(|position| {
+                    Ok(LinearMonomial::new(
+                        V::one(),
+                        index(model, aggregation.occupied[position])?,
+                    ))
+                })
                 .collect::<Result<Vec<_>>>()?;
-            model.register_linear_row(&format!("{namespace}_clique_{i}"), LinearInequality::new(Linear::new(terms, V::zero()), ConstraintRelation::LessEqual,
-                V::one()))?;
+            model.register_linear_row(
+                &format!("{namespace}_clique_{i}"),
+                LinearInequality::new(
+                    Linear::new(terms, V::zero()),
+                    ConstraintRelation::LessEqual,
+                    V::one(),
+                ),
+            )?;
         }
         for (g, group) in problem.layout_groups.iter().enumerate() {
-            let choices = group.layouts.iter().map(|layout| {
-                Ok(LinearMonomial::new(V::one(), index(model, aggregation.layouts[&(group.id.clone(), layout.id.clone())])?))
-            }).collect::<Result<Vec<_>>>()?;
-            model.register_linear_row(&format!("{namespace}_layout_choose_{g}"), LinearInequality::new(Linear::new(choices, V::zero()), ConstraintRelation::Equal,
-                V::one()))?;
+            let choices = group
+                .layouts
+                .iter()
+                .map(|layout| {
+                    Ok(LinearMonomial::new(
+                        V::one(),
+                        index(
+                            model,
+                            aggregation.layouts[&(group.id.clone(), layout.id.clone())],
+                        )?,
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            model.register_linear_row(
+                &format!("{namespace}_layout_choose_{g}"),
+                LinearInequality::new(
+                    Linear::new(choices, V::zero()),
+                    ConstraintRelation::Equal,
+                    V::one(),
+                ),
+            )?;
             for (p, position) in group.position_ids.iter().enumerate() {
-                let mut terms = vec![LinearMonomial::new(V::one(), index(model, aggregation.occupied[position])?)];
+                let mut terms = vec![LinearMonomial::new(
+                    V::one(),
+                    index(model, aggregation.occupied[position])?,
+                )];
                 for layout in &group.layouts {
                     if layout.position_ids.contains(position) {
-                        terms.push(LinearMonomial::new(-V::one(),
-                            index(model, aggregation.layouts[&(group.id.clone(), layout.id.clone())])?));
+                        terms.push(LinearMonomial::new(
+                            -V::one(),
+                            index(
+                                model,
+                                aggregation.layouts[&(group.id.clone(), layout.id.clone())],
+                            )?,
+                        ));
                     }
                 }
-                model.register_linear_row(&format!("{namespace}_layout_member_{g}_{p}"), LinearInequality::new(Linear::new(terms, V::zero()), ConstraintRelation::LessEqual,
-                    V::zero()))?;
+                model.register_linear_row(
+                    &format!("{namespace}_layout_member_{g}_{p}"),
+                    LinearInequality::new(
+                        Linear::new(terms, V::zero()),
+                        ConstraintRelation::LessEqual,
+                        V::zero(),
+                    ),
+                )?;
             }
         }
         Ok(())

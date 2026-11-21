@@ -171,7 +171,15 @@ fn recorded_actual_round(solver: std::sync::Arc<dyn ospf_rust_core::solver::Line
     assert!(report.model.has_integer_variables() && report.report.has_incumbent());
     assert_eq!(report.report.fingerprints.model, Some(linear_model_fingerprint(&report.model).unwrap()));
     assert_eq!(report.report.model_mapping, Some(linear_model_mapping(&report.model).unwrap()));
-    assert_eq!(flow.final_execution.objective, report.report.solution.as_ref().unwrap().objective_value.map(|value| value + report.objective_constant));
+        assert_eq!(
+            flow.final_execution.objective,
+            report
+                .report
+                .solution
+                .as_ref()
+                .unwrap()
+                .objective_value
+        );
 
     let (request, mut traces) = recorded_round_request();
     let duplicate = traces[0].1[0].clone();

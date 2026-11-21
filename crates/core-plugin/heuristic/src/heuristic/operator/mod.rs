@@ -70,7 +70,11 @@ pub fn rank_individuals<O: Clone, V: HeuristicValue>(
     model: &dyn ObjectiveModel<O, V>,
     entries: &[crate::heuristic::individual::Individual<O, V>],
 ) -> Vec<crate::heuristic::individual::Individual<O, V>> {
-    model.rank_indices(entries).into_iter().map(|index| entries[index].clone()).collect()
+    model
+        .rank_indices(entries)
+        .into_iter()
+        .map(|index| entries[index].clone())
+        .collect()
 }
 
 /// 按规范顺序读取解值 / Read a solution value by canonical order
@@ -118,21 +122,21 @@ pub fn clamp_to(value: f64, lower: Option<f64>, upper: Option<f64>) -> f64 {
         return lower.or(upper).unwrap_or(0.0);
     }
     let mut result = value;
-    if let Some(lower) = lower && result < lower {
+    if let Some(lower) = lower
+        && result < lower
+    {
         result = lower;
     }
-    if let Some(upper) = upper && result > upper {
+    if let Some(upper) = upper
+        && result > upper
+    {
         result = upper;
     }
     result
 }
 
 /// 夹紧并回填为解值 / Clamp and rewrap as a solution value
-pub fn clamped_value<V: HeuristicValue>(
-    value: f64,
-    lower: Option<f64>,
-    upper: Option<f64>,
-) -> V {
+pub fn clamped_value<V: HeuristicValue>(value: f64, lower: Option<f64>, upper: Option<f64>) -> V {
     from_f64(clamp_to(value, lower, upper))
 }
 

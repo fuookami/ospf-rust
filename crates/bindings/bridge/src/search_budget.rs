@@ -160,26 +160,40 @@ const MAX_DRAWS: u32 = 4_096;
 /// 走一遍预算与随机流。非法输入是**错误**。 / Walk the budget and the random stream.
 pub fn verify_search_budget(request: &SearchBudgetRequest) -> Result<SearchBudgetReport> {
     if request.claims > MAX_CLAIMS || request.grandchild_claims > MAX_CLAIMS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "search budget failed validation: at most {MAX_CLAIMS} claims are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("search budget failed validation: at most {MAX_CLAIMS} claims are accepted"),
+        ));
     }
     if request.random_draws > MAX_DRAWS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "search budget failed validation: at most {MAX_DRAWS} draws are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("search budget failed validation: at most {MAX_DRAWS} draws are accepted"),
+        ));
     }
     if request.used > request.limit {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "search budget failed validation: the starting usage {} exceeds the limit {}",
-            request.used, request.limit)));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "search budget failed validation: the starting usage {} exceeds the limit {}",
+                request.used, request.limit
+            ),
+        ));
     }
-    // 一份全局预算，子片段挂在它下面，孙片段挂在子片段下面。 
+    // 一份全局预算，子片段挂在它下面，孙片段挂在子片段下面。
     // One global budget, the child under it, the grandchild under the child.
-    let global = Arc::new(SearchBudget::with_counts(request.limit, request.used,
-        request.objective_calls));
+    let global = Arc::new(SearchBudget::with_counts(
+        request.limit,
+        request.used,
+        request.objective_calls,
+    ));
     let used_before = global.used();
     let objective_calls = global.objective_calls();
-    let child = Arc::new(SearchSlice::new(Arc::clone(&global), request.evaluations,
-        request.steps));
+    let child = Arc::new(SearchSlice::new(
+        Arc::clone(&global),
+        request.evaluations,
+        request.steps,
+    ));
     let mut granted = 0;
     for _ in 0..request.claims {
         if child.acquire_shared() {
@@ -201,8 +215,10 @@ pub fn verify_search_budget(request: &SearchBudgetRequest) -> Result<SearchBudge
     let charge_child = Arc::new(SearchSlice::new(Arc::clone(&charge_global), 5, 1));
     let charge_grandchild = SearchSlice::child(&charge_child, 3, 1);
     let charged = charge_grandchild.acquire_shared();
-    let child_charges_parent = charged && charge_grandchild.used() == 1
-        && charge_child.used() == 1 && charge_global.used() == 1;
+    let child_charges_parent = charged
+        && charge_grandchild.used() == 1
+        && charge_child.used() == 1
+        && charge_global.used() == 1;
     let used_after = global.used();
     let remaining_after = global.remaining();
     // 全局停发用**独立**的一份预算探测：真全局要留给 `used_after` / 各片段 `remaining` 读数，抽干它会污染结论。
@@ -222,20 +238,23 @@ pub fn verify_search_budget(request: &SearchBudgetRequest) -> Result<SearchBudge
         }
     }
     let global_stops_at_limit = drained == expected_grants
-        && probe_budget.used() == request.limit && probe_budget.remaining() == 0
+        && probe_budget.used() == request.limit
+        && probe_budget.remaining() == 0
         && !probe_budget.acquire();
     // `steps = 0` 的片段照样能领两次评估 → `steps` 不参与准入。
     let probe_global = Arc::new(SearchBudget::new(8));
     let probe = SearchSlice::new(Arc::clone(&probe_global), 2, 0);
-    let steps_do_not_gate_admission = probe.acquire_shared() && probe.acquire_shared()
-        && !probe.acquire_shared() && probe.used() == 2;
+    let steps_do_not_gate_admission = probe.acquire_shared()
+        && probe.acquire_shared()
+        && !probe.acquire_shared()
+        && probe.used() == 2;
     // 父级拒绝时回退：本地 5、全局只剩 1；第 2 次本地先加一，被全局拒后减回。
     let tight = Arc::new(SearchBudget::new(1));
     let tight_slice = SearchSlice::new(Arc::clone(&tight), 5, 1);
     let first = tight_slice.acquire_shared();
     let second = tight_slice.acquire_shared();
-    let parent_refusal_rolls_back = first && !second && tight_slice.used() == 1
-        && tight_slice.denied() && tight.used() == 1;
+    let parent_refusal_rolls_back =
+        first && !second && tight_slice.used() == 1 && tight_slice.denied() && tight.used() == 1;
     let denied_is_sticky = !tight_slice.acquire_shared() && tight_slice.denied();
     // 剩余取较小值：本地 100、全局只剩 3 → 剩余必须恰为 3。
     let cap = Arc::new(SearchBudget::new(3));
@@ -260,22 +279,42 @@ pub fn verify_search_budget(request: &SearchBudgetRequest) -> Result<SearchBudge
     let split_moves_parent = splitter.state() != state_before;
     let mut twin_a = SearchRandom::new(request.random_state);
     let mut twin_b = SearchRandom::new(request.random_state);
-    let identical_seeds_agree = twin_a.next_unit() == twin_b.next_unit()
-        && twin_a.state() == twin_b.state();
+    let identical_seeds_agree =
+        twin_a.next_unit() == twin_b.next_unit() && twin_a.state() == twin_b.state();
     Ok(SearchBudgetReport {
         limit: request.limit,
         used_before,
         used_after,
         remaining_after,
         objective_calls,
-        child: SliceVerdict { evaluations: child.evaluations(), steps: child.steps(),
-            used: child.used(), remaining: child.remaining(), denied: child.denied(), granted },
-        grandchild: SliceVerdict { evaluations: grandchild.evaluations(),
-            steps: grandchild.steps(), used: grandchild.used(), remaining: grandchild.remaining(),
-            denied: grandchild.denied(), granted: grandchild_granted },
-        random: RandomVerdict { state_before, draws, state_after, snapshot_state, resumed_draw,
-            resume_matches, split_state, split_moves_parent, identical_seeds_agree,
-            draws_in_unit_interval },
+        child: SliceVerdict {
+            evaluations: child.evaluations(),
+            steps: child.steps(),
+            used: child.used(),
+            remaining: child.remaining(),
+            denied: child.denied(),
+            granted,
+        },
+        grandchild: SliceVerdict {
+            evaluations: grandchild.evaluations(),
+            steps: grandchild.steps(),
+            used: grandchild.used(),
+            remaining: grandchild.remaining(),
+            denied: grandchild.denied(),
+            granted: grandchild_granted,
+        },
+        random: RandomVerdict {
+            state_before,
+            draws,
+            state_after,
+            snapshot_state,
+            resumed_draw,
+            resume_matches,
+            split_state,
+            split_moves_parent,
+            identical_seeds_agree,
+            draws_in_unit_interval,
+        },
         global_stops_at_limit,
         steps_do_not_gate_admission,
         child_charges_parent,
@@ -290,9 +329,19 @@ mod tests {
     use super::*;
 
     fn request(limit: u64, used: u64, evaluations: u64, claims: u32) -> SearchBudgetRequest {
-        SearchBudgetRequest { limit, used, objective_calls: 0, evaluations, steps: 1,
-            grandchild_evaluations: 0, claims, grandchild_claims: 0, random_state: 7,
-            random_draws: 4, split_id: "seed".to_owned() }
+        SearchBudgetRequest {
+            limit,
+            used,
+            objective_calls: 0,
+            evaluations,
+            steps: 1,
+            grandchild_evaluations: 0,
+            claims,
+            grandchild_claims: 0,
+            random_state: 7,
+            random_draws: 4,
+            split_id: "seed".to_owned(),
+        }
     }
 
     #[test]
@@ -379,12 +428,27 @@ mod tests {
     fn bad_input_is_refused() {
         let mut document = request(10, 0, 10, 1);
         document.used = 11;
-        assert!(verify_search_budget(&document).unwrap_err().message.contains("exceeds the limit"));
+        assert!(
+            verify_search_budget(&document)
+                .unwrap_err()
+                .message
+                .contains("exceeds the limit")
+        );
         let many = request(10, 0, 10, MAX_CLAIMS + 1);
-        assert!(verify_search_budget(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_search_budget(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         let mut many_draws = request(10, 0, 10, 1);
         many_draws.random_draws = MAX_DRAWS + 1;
-        assert!(verify_search_budget(&many_draws).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_search_budget(&many_draws)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

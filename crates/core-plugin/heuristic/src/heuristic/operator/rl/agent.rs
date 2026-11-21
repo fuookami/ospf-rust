@@ -170,7 +170,10 @@ where
         self.state = next_state;
         self.action = self
             .selector
-            .select(self.table.values_of(self.state), &mut **self.entropy.borrow_mut())
+            .select(
+                self.table.values_of(self.state),
+                &mut **self.entropy.borrow_mut(),
+            )
             .min(self.action_amount - 1);
         updated
     }

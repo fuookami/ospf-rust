@@ -1955,9 +1955,17 @@ mod tests {
         let values = BTreeMap::new();
         let intervals = BTreeMap::new();
         assert_eq!(
-            first.evaluate(&values, &intervals).expect("first reservoir"),
-            second.evaluate(&values, &intervals).expect("second reservoir")
+            first
+                .evaluate(&values, &intervals)
+                .expect("first reservoir"),
+            second
+                .evaluate(&values, &intervals)
+                .expect("second reservoir")
         );
-        assert!(first.evaluate(&values, &intervals).expect("aggregated reservoir"));
+        assert!(
+            first
+                .evaluate(&values, &intervals)
+                .expect("aggregated reservoir")
+        );
     }
 }

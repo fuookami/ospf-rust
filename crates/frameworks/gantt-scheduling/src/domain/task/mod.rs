@@ -13,16 +13,21 @@
 //! - [`Cost`]: 成本 / Cost
 //! - [`SchedulingSolverValueAdapter`]: 求解器值适配器 / Solver value adapter
 
+pub mod aggregation;
 pub mod assignment;
 pub mod cost;
 pub mod cost_policy;
+pub mod execution_mode;
 pub mod executor;
+pub mod registry;
+pub mod resource;
 pub mod scheduling_solver_value_adapter;
 pub mod shadow_price;
 pub mod task_bunch;
 pub mod task_plan;
 pub mod task_step_graph;
 pub mod task_trait;
+pub mod time;
 
 // ========================================================================
 // 公共重导出 / Public re-exports
@@ -52,6 +57,8 @@ pub use cost::{Cost, CostItem, MutableCost};
 pub use cost_policy::{
     BunchCostPolicy, CostBreakdown, DefaultBunchCostPolicy, FunctionalBunchCostPolicy,
 };
+
+pub use execution_mode::TaskExecutionMode;
 
 pub use scheduling_solver_value_adapter::{
     F64SolverValueAdapter, SchedulingSolverValueAdapter, SolverValueAdapter,

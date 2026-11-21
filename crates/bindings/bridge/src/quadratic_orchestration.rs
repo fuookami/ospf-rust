@@ -45,21 +45,30 @@ impl QuadraticOrchestrationOptions {
     /// 校验后端集合与方向专属字段，拒绝跨方向混用。
     /// Validate the backend set and the direction-specific fields, rejecting cross-direction mixing.
     pub fn validate(&self) -> Result<()> {
-        if self.backends.is_empty() || self.backends.len() > 2
+        if self.backends.is_empty()
+            || self.backends.len() > 2
             || self.backends.iter().collect::<BTreeSet<_>>().len() != self.backends.len()
         {
-            return Err(BridgeError::new("InvalidInput",
-                "quadratic orchestration backends must be a nonempty distinct list of scip and/or gurobi"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "quadratic orchestration backends must be a nonempty distinct list of scip and/or gurobi",
+            ));
         }
         match self.orchestration {
             QuadraticOrchestration::Serial => {
                 if self.mode.is_some() {
-                    return Err(BridgeError::new("InvalidInput", "serial quadratic orchestration does not accept a parallel mode"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "serial quadratic orchestration does not accept a parallel mode",
+                    ));
                 }
             }
             QuadraticOrchestration::Parallel => {
                 if self.fallback_policy.is_some() {
-                    return Err(BridgeError::new("InvalidInput", "parallel quadratic orchestration does not accept a serial fallback policy"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "parallel quadratic orchestration does not accept a serial fallback policy",
+                    ));
                 }
             }
         }
@@ -81,24 +90,48 @@ pub struct QuadraticOrchestrationReport {
 
 /// 校验聚合报告契约与 schema，并确认它属于给定二次模型。
 /// Validate the aggregate contract and schema, and confirm it belongs to the given quadratic model.
-pub fn decode_quadratic_orchestration_report(json: &str, model: &QuadraticTetradModel)
-    -> Result<CombinatorialSolveReport<f64, u64>> {
+pub fn decode_quadratic_orchestration_report(
+    json: &str,
+    model: &QuadraticTetradModel,
+) -> Result<CombinatorialSolveReport<f64, u64>> {
     if json.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("PayloadTooLarge", "quadratic orchestration report exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "quadratic orchestration report exceeds 8 MiB",
+        ));
     }
-    let aggregate: CombinatorialSolveReport<f64, u64> = serde_json::from_str(json)
-        .map_err(|error| BridgeError::new("InvalidReport", &format!("quadratic aggregate report is not valid JSON: {error}")))?;
-    if aggregate.report.schema_version != ospf_rust_core::solver::CURRENT_SOLVE_REPORT_SCHEMA_VERSION {
-        return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported quadratic aggregate report schema"));
+    let aggregate: CombinatorialSolveReport<f64, u64> =
+        serde_json::from_str(json).map_err(|error| {
+            BridgeError::new(
+                "InvalidReport",
+                &format!("quadratic aggregate report is not valid JSON: {error}"),
+            )
+        })?;
+    if aggregate.report.schema_version
+        != ospf_rust_core::solver::CURRENT_SOLVE_REPORT_SCHEMA_VERSION
+    {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported quadratic aggregate report schema",
+        ));
     }
-    aggregate.report.validate().map_err(|error| BridgeError::new("InvalidReport", &error))?;
+    aggregate
+        .report
+        .validate()
+        .map_err(|error| BridgeError::new("InvalidReport", &error))?;
     let fingerprint = ospf_rust_core::solver::quadratic_model_fingerprint(model)
         .map_err(|error| BridgeError::new("InvalidInput", &error))?;
     if aggregate.report.fingerprints.model.as_ref() != Some(&fingerprint) {
-        return Err(BridgeError::new("FingerprintMismatch", "quadratic aggregate report belongs to a different model"));
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "quadratic aggregate report belongs to a different model",
+        ));
     }
     if aggregate.attempts.is_empty() {
-        return Err(BridgeError::new("InvalidReport", "quadratic aggregate report has no attempts"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "quadratic aggregate report has no attempts",
+        ));
     }
     // 每个 attempt 的结论类型必须与它携带的证据一致：`Report` 必须有结构化摘要，`Failed` 必须有结构化失败。
     // The declared outcome must match the evidence it carries: `Report` needs a structured summary, `Failed` needs a
@@ -107,14 +140,18 @@ pub fn decode_quadratic_orchestration_report(json: &str, model: &QuadraticTetrad
         match attempt.outcome {
             ospf_rust_core::solver::SolveAttemptOutcome::Report => {
                 if attempt.summary.is_none() {
-                    return Err(BridgeError::new("InvalidReport",
-                        "a quadratic orchestration report attempt must carry a structured summary"));
+                    return Err(BridgeError::new(
+                        "InvalidReport",
+                        "a quadratic orchestration report attempt must carry a structured summary",
+                    ));
                 }
             }
             ospf_rust_core::solver::SolveAttemptOutcome::Failed => {
                 if attempt.error.is_none() {
-                    return Err(BridgeError::new("InvalidReport",
-                        "a failed quadratic orchestration attempt must carry a structured issue"));
+                    return Err(BridgeError::new(
+                        "InvalidReport",
+                        "a failed quadratic orchestration attempt must carry a structured issue",
+                    ));
                 }
             }
             _ => {}
@@ -124,8 +161,10 @@ pub fn decode_quadratic_orchestration_report(json: &str, model: &QuadraticTetrad
 }
 
 /// 把聚合报告包成 DTO。 / Wrap the aggregate report into the DTO.
-pub fn encode_quadratic_orchestration_report(aggregate: &CombinatorialSolveReport<f64>, model: &QuadraticTetradModel)
-    -> Result<QuadraticOrchestrationReport> {
+pub fn encode_quadratic_orchestration_report(
+    aggregate: &CombinatorialSolveReport<f64>,
+    model: &QuadraticTetradModel,
+) -> Result<QuadraticOrchestrationReport> {
     let fingerprint = ospf_rust_core::solver::quadratic_model_fingerprint(model)
         .map_err(|error| BridgeError::new("InvalidInput", &error))?;
     // 无 incumbent 的预取消聚合可能没有指纹；仅在已认证执行边界绑定源身份。
@@ -135,9 +174,13 @@ pub fn encode_quadratic_orchestration_report(aggregate: &CombinatorialSolveRepor
     if aggregate.report.fingerprints.model.is_none() && aggregate.report.solution.is_none() {
         aggregate.report.fingerprints.model = Some(fingerprint.clone());
     }
-    let aggregate = serde_json::to_string(&aggregate).map_err(|error| BridgeError::new("CodecFailure", error))?;
+    let aggregate = serde_json::to_string(&aggregate)
+        .map_err(|error| BridgeError::new("CodecFailure", error))?;
     decode_quadratic_orchestration_report(&aggregate, model)?;
-    Ok(QuadraticOrchestrationReport { aggregate, model_fingerprint: fingerprint.value })
+    Ok(QuadraticOrchestrationReport {
+        aggregate,
+        model_fingerprint: fingerprint.value,
+    })
 }
 
 /// core 二次求解器到 framework 组合编排的适配器。
@@ -160,26 +203,37 @@ impl CoreQuadraticBackend {
 }
 
 impl ospf_rust_framework::QuadraticSolver for CoreQuadraticBackend {
-    fn name(&self) -> &str { &self.name }
+    fn name(&self) -> &str {
+        &self.name
+    }
 
-    fn solve(&self, model: &QuadraticTetradModel) -> ospf_rust_core::Result<ospf_rust_framework::FeasibleSolution> {
+    fn solve(
+        &self,
+        model: &QuadraticTetradModel,
+    ) -> ospf_rust_core::Result<ospf_rust_framework::FeasibleSolution> {
         let report = self.solver.solve_quadratic_report(model)?;
         ospf_rust_framework::FeasibleSolution::try_from_report(&report)
     }
 
-    fn solve_report_with_options(&self, model: &QuadraticTetradModel, options: ospf_rust_framework::FrameworkSolveOptions)
-        -> ospf_rust_core::Result<SolveReport<f64>> {
+    fn solve_report_with_options(
+        &self,
+        model: &QuadraticTetradModel,
+        options: ospf_rust_framework::FrameworkSolveOptions,
+    ) -> ospf_rust_core::Result<SolveReport<f64>> {
         let core_options = SolveOptions {
             time_limit: options.time_limit,
             cancellation_handle: options.cancellation_handle.as_ref(),
             ..Default::default()
         };
-        self.solver.solve_quadratic_report_with_options(model, &core_options)
+        self.solver
+            .solve_quadratic_report_with_options(model, &core_options)
     }
 }
 
 /// 把 core 二次求解器包成编排可用的后端。 / Wrap a core quadratic solver into an orchestration-ready backend.
-pub fn core_backend(solver: Arc<dyn ospf_rust_core::solver::QuadraticSolver>) -> Arc<dyn ospf_rust_framework::QuadraticSolver> {
+pub fn core_backend(
+    solver: Arc<dyn ospf_rust_core::solver::QuadraticSolver>,
+) -> Arc<dyn ospf_rust_framework::QuadraticSolver> {
     Arc::new(CoreQuadraticBackend::new(solver))
 }
 
@@ -226,5 +280,6 @@ pub fn solve_quadratic_orchestration(
 /// 供调用方复用的模型身份。 / Model identity callers can reuse.
 pub fn quadratic_identity(model: &QuadraticTetradModel) -> Result<String> {
     ospf_rust_core::solver::quadratic_model_fingerprint(model)
-        .map(|fingerprint| fingerprint.value).map_err(|error| BridgeError::new("InvalidInput", &error))
+        .map(|fingerprint| fingerprint.value)
+        .map_err(|error| BridgeError::new("InvalidInput", &error))
 }

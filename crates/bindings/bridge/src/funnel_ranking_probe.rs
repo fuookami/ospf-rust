@@ -39,7 +39,7 @@ use ospf_rust_core::analysis::fixed_integer::{
     LocalConstraintSensitivity, LocalConstraintSensitivityReport, SensitivityScope,
 };
 use ospf_rust_core::analysis::pipeline::{
-    build_candidate_funnel, CandidateFunnelConfig, CandidateTier, ConstraintCandidate,
+    CandidateFunnelConfig, CandidateTier, ConstraintCandidate, build_candidate_funnel,
 };
 use ospf_rust_core::analysis::{ActivityStatus, AnalysisStatus};
 use ospf_rust_core::solver::StableConstraintId;
@@ -165,7 +165,10 @@ fn activity_report_of(records: Vec<ConstraintActivity>) -> ConstraintActivityRep
         std::collections::BTreeMap::new();
     for record in &records {
         summary.add(record.status);
-        groups.entry(record.group.clone()).or_default().add(record.status);
+        groups
+            .entry(record.group.clone())
+            .or_default()
+            .add(record.status);
     }
     ConstraintActivityReport {
         schema_version: "critical-analysis".to_owned(),
@@ -173,7 +176,8 @@ fn activity_report_of(records: Vec<ConstraintActivity>) -> ConstraintActivityRep
         variable_bounds: Vec::new(),
         summary,
         variable_bound_summary: ActivitySummary::default(),
-        groups: groups.into_iter()
+        groups: groups
+            .into_iter()
             .map(|(group, summary)| ActivityGroupSummary { group, summary })
             .collect(),
         tolerance: 1e-9,
@@ -190,15 +194,18 @@ fn sensitivity_report_of(specs: &[FunnelSortCandidateSpec]) -> LocalConstraintSe
         baseline_objective: 0.0,
         lp_objective: None,
         fixed_integer_count: 0,
-        constraints: specs.iter().map(|spec| LocalConstraintSensitivity {
-            constraint_id: StableConstraintId(spec.id.clone()),
-            dual_value: spec.dual,
-            // 故意与阈值判断相反。 / Deliberately opposite to the threshold verdict.
-            local_effective: Some(false),
-            status: AnalysisStatus::Unknown,
-            scope: SensitivityScope::FixedIntegerIncumbent,
-            activity: None,
-        }).collect(),
+        constraints: specs
+            .iter()
+            .map(|spec| LocalConstraintSensitivity {
+                constraint_id: StableConstraintId(spec.id.clone()),
+                dual_value: spec.dual,
+                // 故意与阈值判断相反。 / Deliberately opposite to the threshold verdict.
+                local_effective: Some(false),
+                status: AnalysisStatus::Unknown,
+                scope: SensitivityScope::FixedIntegerIncumbent,
+                activity: None,
+            })
+            .collect(),
         status: AnalysisStatus::Unknown,
         termination_reason: None,
         unavailable_reason: None,
@@ -208,8 +215,11 @@ fn sensitivity_report_of(specs: &[FunnelSortCandidateSpec]) -> LocalConstraintSe
 /// 走一遍候选漏斗探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
 pub fn verify_funnel_probe(request: &FunnelProbeRequest) -> Result<FunnelProbeReport> {
     if request.candidates.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "funnel probe failed validation: \
-            at most eight candidates are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "funnel probe failed validation: \
+            at most eight candidates are accepted",
+        ));
     }
     let findings = canonical_findings();
     let config = CandidateFunnelConfig {
@@ -219,8 +229,12 @@ pub fn verify_funnel_probe(request: &FunnelProbeRequest) -> Result<FunnelProbeRe
     };
     let mut records = Vec::with_capacity(request.candidates.len());
     for spec in &request.candidates {
-        let status = status_named(&spec.status).ok_or_else(|| BridgeError::new("InvalidInput",
-            "funnel probe failed validation: unknown activity status"))?;
+        let status = status_named(&spec.status).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "funnel probe failed validation: unknown activity status",
+            )
+        })?;
         records.push(activity_of(spec, status));
     }
     let activity = activity_report_of(records);
@@ -228,33 +242,43 @@ pub fn verify_funnel_probe(request: &FunnelProbeRequest) -> Result<FunnelProbeRe
     let supplied = request.with_sensitivity.unwrap_or(true);
     let ranking = build_candidate_funnel(&activity, supplied.then_some(&sensitivity), &config)
         .map_err(|error| BridgeError::new("InvalidInput", error))?;
-    let shortlist = request.shortlist.map(|limit| {
-        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-        ranking.shortlist(limit).into_iter()
-            .map(|candidate| candidate.constraint_id.0.clone()).collect::<Vec<_>>()
-    }).unwrap_or_default();
+    let shortlist = request
+        .shortlist
+        .map(|limit| {
+            let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+            ranking
+                .shortlist(limit)
+                .into_iter()
+                .map(|candidate| candidate.constraint_id.0.clone())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     Ok(FunnelProbeReport {
-        candidates: ranking.candidates.iter().map(|candidate| FunnelCandidateRow {
-            id: candidate.constraint_id.0.clone(),
-            tier: tier_name(candidate.tier),
-            priority: u32::try_from(candidate.priority).unwrap_or(u32::MAX),
-            local_effective: candidate.local_effective,
-        }).collect(),
+        candidates: ranking
+            .candidates
+            .iter()
+            .map(|candidate| FunnelCandidateRow {
+                id: candidate.constraint_id.0.clone(),
+                tier: tier_name(candidate.tier),
+                priority: u32::try_from(candidate.priority).unwrap_or(u32::MAX),
+                local_effective: candidate.local_effective,
+            })
+            .collect(),
         tier_a: u32::try_from(ranking.tier_a).unwrap_or(u32::MAX),
         tier_b: u32::try_from(ranking.tier_b).unwrap_or(u32::MAX),
         tier_c: u32::try_from(ranking.tier_c).unwrap_or(u32::MAX),
         unclassified: u32::try_from(ranking.unclassified).unwrap_or(u32::MAX),
         shortlist,
-        the_tier_boundary_is_strictly_greater_than_the_threshold:
-            findings.the_tier_boundary_is_strictly_greater_than_the_threshold,
+        the_tier_boundary_is_strictly_greater_than_the_threshold: findings
+            .the_tier_boundary_is_strictly_greater_than_the_threshold,
         both_active_states_share_the_dual_rule: findings.both_active_states_share_the_dual_rule,
         only_the_slackless_states_reach_tier_c: findings.only_the_slackless_states_reach_tier_c,
         no_sensitivity_means_no_tier_claim: findings.no_sensitivity_means_no_tier_claim,
-        the_ordering_is_tier_then_dual_then_identity:
-            findings.the_ordering_is_tier_then_dual_then_identity,
+        the_ordering_is_tier_then_dual_then_identity: findings
+            .the_ordering_is_tier_then_dual_then_identity,
         the_shortlist_prefers_the_strong_tiers: findings.the_shortlist_prefers_the_strong_tiers,
-        the_local_effectiveness_is_recomputed_here:
-            findings.the_local_effectiveness_is_recomputed_here,
+        the_local_effectiveness_is_recomputed_here: findings
+            .the_local_effectiveness_is_recomputed_here,
         the_candidate_limit_is_not_enforced: findings.the_candidate_limit_is_not_enforced,
     })
 }
@@ -276,26 +300,42 @@ struct Findings {
 
 /// 造一个候选输入。 / Build one candidate input.
 fn spec(id: &str, status: &str, dual: Option<f64>) -> FunnelSortCandidateSpec {
-    FunnelSortCandidateSpec { id: id.to_owned(), status: status.to_owned(), group: None, dual }
+    FunnelSortCandidateSpec {
+        id: id.to_owned(),
+        status: status.to_owned(),
+        group: None,
+        dual,
+    }
 }
 
 /// 跑一次漏斗。 / Run the funnel once.
-fn funnel(specs: &[FunnelSortCandidateSpec], threshold: f64, limit: usize,
-    with_sensitivity: bool) -> Vec<ConstraintCandidate>
-{
-    let records = specs.iter().map(|spec| {
-        activity_of(spec, status_named(&spec.status).expect("status"))
-    }).collect();
+fn funnel(
+    specs: &[FunnelSortCandidateSpec],
+    threshold: f64,
+    limit: usize,
+    with_sensitivity: bool,
+) -> Vec<ConstraintCandidate> {
+    let records = specs
+        .iter()
+        .map(|spec| activity_of(spec, status_named(&spec.status).expect("status")))
+        .collect();
     let activity = activity_report_of(records);
     let sensitivity = sensitivity_report_of(specs);
-    let config = CandidateFunnelConfig { dual_threshold: threshold, default_candidate_limit: limit };
+    let config = CandidateFunnelConfig {
+        dual_threshold: threshold,
+        default_candidate_limit: limit,
+    };
     build_candidate_funnel(&activity, with_sensitivity.then_some(&sensitivity), &config)
-        .expect("funnel builds").candidates
+        .expect("funnel builds")
+        .candidates
 }
 
 /// 取身份序列。 / Take the identity sequence.
 fn ids(candidates: &[ConstraintCandidate]) -> Vec<String> {
-    candidates.iter().map(|candidate| candidate.constraint_id.0.clone()).collect()
+    candidates
+        .iter()
+        .map(|candidate| candidate.constraint_id.0.clone())
+        .collect()
 }
 
 /// 默认阈值。 / The default threshold.
@@ -307,13 +347,33 @@ fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         // 1) A/B 分界严格大于。 / The A/B boundary is strictly greater.
         let the_tier_boundary_is_strictly_greater_than_the_threshold = {
-            let at = funnel(&[spec("c1", "Active", Some(THRESHOLD))], THRESHOLD, 32, true);
-            let above = funnel(&[spec("c1", "Active", Some(THRESHOLD * 2.0))], THRESHOLD, 32, true);
-            let below = funnel(&[spec("c1", "Active", Some(THRESHOLD / 2.0))], THRESHOLD, 32, true);
+            let at = funnel(
+                &[spec("c1", "Active", Some(THRESHOLD))],
+                THRESHOLD,
+                32,
+                true,
+            );
+            let above = funnel(
+                &[spec("c1", "Active", Some(THRESHOLD * 2.0))],
+                THRESHOLD,
+                32,
+                true,
+            );
+            let below = funnel(
+                &[spec("c1", "Active", Some(THRESHOLD / 2.0))],
+                THRESHOLD,
+                32,
+                true,
+            );
             // 负对偶按绝对值判。 / A negative dual is judged by magnitude.
-            let negative = funnel(&[spec("c1", "Active", Some(-THRESHOLD * 2.0))], THRESHOLD, 32,
-                true);
-            at[0].tier == CandidateTier::TierB && above[0].tier == CandidateTier::TierA
+            let negative = funnel(
+                &[spec("c1", "Active", Some(-THRESHOLD * 2.0))],
+                THRESHOLD,
+                32,
+                true,
+            );
+            at[0].tier == CandidateTier::TierB
+                && above[0].tier == CandidateTier::TierA
                 && below[0].tier == CandidateTier::TierB
                 && negative[0].tier == CandidateTier::TierA
         };
@@ -321,17 +381,28 @@ fn canonical_findings() -> &'static Findings {
         let both_active_states_share_the_dual_rule = {
             let strong = THRESHOLD * 2.0;
             let active = funnel(&[spec("c1", "Active", Some(strong))], THRESHOLD, 32, true);
-            let nearly = funnel(&[spec("c1", "NearlyActive", Some(strong))], THRESHOLD, 32, true);
+            let nearly = funnel(
+                &[spec("c1", "NearlyActive", Some(strong))],
+                THRESHOLD,
+                32,
+                true,
+            );
             let weak_active = funnel(&[spec("c1", "Active", Some(0.0))], THRESHOLD, 32, true);
-            let weak_nearly = funnel(&[spec("c1", "NearlyActive", Some(0.0))], THRESHOLD, 32, true);
-            active[0].tier == nearly[0].tier && active[0].tier == CandidateTier::TierA
+            let weak_nearly = funnel(
+                &[spec("c1", "NearlyActive", Some(0.0))],
+                THRESHOLD,
+                32,
+                true,
+            );
+            active[0].tier == nearly[0].tier
+                && active[0].tier == CandidateTier::TierA
                 && weak_active[0].tier == weak_nearly[0].tier
                 && weak_active[0].tier == CandidateTier::TierB
         };
         // 3) 只有无 slack 的两个状态到 C。 / Only the two slackless states reach C.
         let only_the_slackless_states_reach_tier_c = {
-            let of = |status: &str| funnel(&[spec("c1", status, None)], THRESHOLD, 32, false)[0]
-                .tier;
+            let of =
+                |status: &str| funnel(&[spec("c1", status, None)], THRESHOLD, 32, false)[0].tier;
             of("Inactive") == CandidateTier::TierC
                 && of("SatisfiedWithoutSlackMetric") == CandidateTier::TierC
                 && of("Violated") == CandidateTier::Unclassified
@@ -339,47 +410,89 @@ fn canonical_findings() -> &'static Findings {
         };
         // 4) 没有灵敏度就没有分层（C 除外）。 / No sensitivity means no tier claim, C excepted.
         let no_sensitivity_means_no_tier_claim = {
-            let bare = funnel(&[spec("c1", "Active", Some(1.0)), spec("c2", "Active", Some(0.0)),
-                spec("c3", "Inactive", None)], THRESHOLD, 32, false);
+            let bare = funnel(
+                &[
+                    spec("c1", "Active", Some(1.0)),
+                    spec("c2", "Active", Some(0.0)),
+                    spec("c3", "Inactive", None),
+                ],
+                THRESHOLD,
+                32,
+                false,
+            );
             // 有对偶也没用：报告缺失时一律未分层。 / Duals do not help: without the report all stay unclassified.
             let tiers: Vec<CandidateTier> = bare.iter().map(|candidate| candidate.tier).collect();
-            tiers == vec![CandidateTier::TierC, CandidateTier::Unclassified,
-                CandidateTier::Unclassified]
-                && bare.iter().all(|candidate| candidate.local_effective.is_none())
+            tiers
+                == vec![
+                    CandidateTier::TierC,
+                    CandidateTier::Unclassified,
+                    CandidateTier::Unclassified,
+                ]
+                && bare
+                    .iter()
+                    .all(|candidate| candidate.local_effective.is_none())
         };
         // 5) 排序：层级 → |dual| 降序 → 身份升序。 / Tier, then dual descending, then identity.
         let the_ordering_is_tier_then_dual_then_identity = {
-            let ordered = funnel(&[
-                spec("z", "Inactive", None),
-                spec("a", "Active", Some(1.0)),
-                spec("b", "Active", Some(5.0)),
-                // 同层级同对偶 → 身份升序。 / Same tier and dual: identity ascending.
-                spec("c", "Active", Some(1.0)),
-                spec("d", "Active", Some(0.0)),
-            ], THRESHOLD, 32, true);
-            ids(&ordered) == vec!["b".to_owned(), "a".to_owned(), "c".to_owned(),
-                "d".to_owned(), "z".to_owned()]
-                && ordered.iter().enumerate()
+            let ordered = funnel(
+                &[
+                    spec("z", "Inactive", None),
+                    spec("a", "Active", Some(1.0)),
+                    spec("b", "Active", Some(5.0)),
+                    // 同层级同对偶 → 身份升序。 / Same tier and dual: identity ascending.
+                    spec("c", "Active", Some(1.0)),
+                    spec("d", "Active", Some(0.0)),
+                ],
+                THRESHOLD,
+                32,
+                true,
+            );
+            ids(&ordered)
+                == vec![
+                    "b".to_owned(),
+                    "a".to_owned(),
+                    "c".to_owned(),
+                    "d".to_owned(),
+                    "z".to_owned(),
+                ]
+                && ordered
+                    .iter()
+                    .enumerate()
                     .all(|(position, candidate)| candidate.priority == position)
         };
         // 6) 短名单先放 A/B。 / The shortlist prefers A/B.
         let the_shortlist_prefers_the_strong_tiers = {
-            let records: Vec<_> = [spec("a", "Active", Some(1.0)), spec("b", "Inactive", None),
-                spec("c", "Violated", None), spec("d", "Active", Some(0.0))]
-                .into_iter().map(|spec| {
-                    activity_of(&spec, status_named(&spec.status).expect("status")) })
-                .collect();
+            let records: Vec<_> = [
+                spec("a", "Active", Some(1.0)),
+                spec("b", "Inactive", None),
+                spec("c", "Violated", None),
+                spec("d", "Active", Some(0.0)),
+            ]
+            .into_iter()
+            .map(|spec| activity_of(&spec, status_named(&spec.status).expect("status")))
+            .collect();
             let activity = activity_report_of(records);
-            let specs = [spec("a", "Active", Some(1.0)), spec("b", "Inactive", None),
-                spec("c", "Violated", None), spec("d", "Active", Some(0.0))];
+            let specs = [
+                spec("a", "Active", Some(1.0)),
+                spec("b", "Inactive", None),
+                spec("c", "Violated", None),
+                spec("d", "Active", Some(0.0)),
+            ];
             let sensitivity = sensitivity_report_of(&specs);
-            let config = CandidateFunnelConfig { dual_threshold: THRESHOLD,
-                default_candidate_limit: 32 };
+            let config = CandidateFunnelConfig {
+                dual_threshold: THRESHOLD,
+                default_candidate_limit: 32,
+            };
             let ranking = build_candidate_funnel(&activity, Some(&sensitivity), &config)
                 .expect("funnel builds");
-            let short = |limit: usize| ranking.shortlist(limit).into_iter()
-                .map(|candidate| candidate.constraint_id.0.clone()).collect::<Vec<_>>();
-            // 名额 2 → 只放 A/B；名额 4 → 再用 C/未分层补满。 
+            let short = |limit: usize| {
+                ranking
+                    .shortlist(limit)
+                    .into_iter()
+                    .map(|candidate| candidate.constraint_id.0.clone())
+                    .collect::<Vec<_>>()
+            };
+            // 名额 2 → 只放 A/B；名额 4 → 再用 C/未分层补满。
             // Two slots take A/B only; four slots fill up with C and unclassified.
             short(2) == vec!["a".to_owned(), "d".to_owned()]
                 && short(4).len() == 4
@@ -391,11 +504,18 @@ fn canonical_findings() -> &'static Findings {
         };
         // 7) local_effective 由漏斗重算。 / The funnel recomputes local effectiveness.
         let the_local_effectiveness_is_recomputed_here = {
-            // 灵敏度报告里写的是 `Some(false)`，漏斗按阈值给出 `Some(true)`。 
+            // 灵敏度报告里写的是 `Some(false)`，漏斗按阈值给出 `Some(true)`。
             // The report says `Some(false)` while the funnel says `Some(true)`.
-            let candidates = funnel(&[spec("c1", "Active", Some(1.0)),
-                spec("c2", "Active", Some(0.0)), spec("c3", "Inactive", None)],
-                THRESHOLD, 32, true);
+            let candidates = funnel(
+                &[
+                    spec("c1", "Active", Some(1.0)),
+                    spec("c2", "Active", Some(0.0)),
+                    spec("c3", "Inactive", None),
+                ],
+                THRESHOLD,
+                32,
+                true,
+            );
             let report = sensitivity_report_of(&[spec("c1", "Active", Some(1.0))]);
             candidates[0].local_effective == Some(true)
                 && candidates[1].local_effective == Some(false)
@@ -405,14 +525,19 @@ fn canonical_findings() -> &'static Findings {
         // 8) 配置的候选上限不被强制。 / The candidate limit is not enforced.
         let the_candidate_limit_is_not_enforced = {
             let many: Vec<FunnelSortCandidateSpec> = (0..5)
-                .map(|index| spec(&format!("c{index}"), "Active", Some(1.0))).collect();
+                .map(|index| spec(&format!("c{index}"), "Active", Some(1.0)))
+                .collect();
             // 上限设 1，漏斗仍返回全部 5 条。 / A limit of one still yields all five candidates.
             let capped = funnel(&many, THRESHOLD, 1, true);
             capped.len() == 5
                 && CandidateFunnelConfig::default().default_candidate_limit == 32
                 && CandidateFunnelConfig::default().validate().is_ok()
-                && CandidateFunnelConfig { dual_threshold: -1.0,
-                    default_candidate_limit: 32 }.validate().is_err()
+                && CandidateFunnelConfig {
+                    dual_threshold: -1.0,
+                    default_candidate_limit: 32,
+                }
+                .validate()
+                .is_err()
         };
         Findings {
             the_tier_boundary_is_strictly_greater_than_the_threshold,
@@ -436,14 +561,25 @@ mod tests {
     }
 
     fn spec(id: &str, status: &str, dual: Option<f64>) -> FunnelSortCandidateSpec {
-        FunnelSortCandidateSpec { id: id.to_owned(), status: status.to_owned(), group: None,
-            dual }
+        FunnelSortCandidateSpec {
+            id: id.to_owned(),
+            status: status.to_owned(),
+            group: None,
+            dual,
+        }
     }
 
     fn request() -> FunnelProbeRequest {
-        FunnelProbeRequest { dual_threshold: None, default_candidate_limit: None,
-            candidates: vec![spec("a", "Active", Some(1.0)), spec("b", "Active", Some(0.0))],
-            shortlist: None, with_sensitivity: None }
+        FunnelProbeRequest {
+            dual_threshold: None,
+            default_candidate_limit: None,
+            candidates: vec![
+                spec("a", "Active", Some(1.0)),
+                spec("b", "Active", Some(0.0)),
+            ],
+            shortlist: None,
+            with_sensitivity: None,
+        }
     }
 
     #[test]
@@ -467,70 +603,134 @@ mod tests {
 
     #[test]
     fn the_tier_boundary_is_strict() {
-        let at = ask(FunnelProbeRequest { dual_threshold: Some(1.0),
-            candidates: vec![spec("c1", "Active", Some(1.0))], ..request() });
+        let at = ask(FunnelProbeRequest {
+            dual_threshold: Some(1.0),
+            candidates: vec![spec("c1", "Active", Some(1.0))],
+            ..request()
+        });
         assert_eq!(at.candidates[0].tier, "B");
-        let above = ask(FunnelProbeRequest { dual_threshold: Some(1.0),
-            candidates: vec![spec("c1", "Active", Some(2.0))], ..request() });
+        let above = ask(FunnelProbeRequest {
+            dual_threshold: Some(1.0),
+            candidates: vec![spec("c1", "Active", Some(2.0))],
+            ..request()
+        });
         assert_eq!(above.candidates[0].tier, "A");
         // 负对偶按绝对值。 / A negative dual is judged by magnitude.
-        let negative = ask(FunnelProbeRequest { dual_threshold: Some(1.0),
-            candidates: vec![spec("c1", "NearlyActive", Some(-2.0))], ..request() });
+        let negative = ask(FunnelProbeRequest {
+            dual_threshold: Some(1.0),
+            candidates: vec![spec("c1", "NearlyActive", Some(-2.0))],
+            ..request()
+        });
         assert_eq!(negative.candidates[0].tier, "A");
     }
 
     #[test]
     fn the_slackless_states_alone_reach_tier_c() {
-        let report = ask(FunnelProbeRequest { candidates: vec![
-            spec("a", "Inactive", None), spec("b", "SatisfiedWithoutSlackMetric", None),
-            spec("c", "Violated", None), spec("d", "Unknown", None)],
-            with_sensitivity: Some(false), ..request() });
+        let report = ask(FunnelProbeRequest {
+            candidates: vec![
+                spec("a", "Inactive", None),
+                spec("b", "SatisfiedWithoutSlackMetric", None),
+                spec("c", "Violated", None),
+                spec("d", "Unknown", None),
+            ],
+            with_sensitivity: Some(false),
+            ..request()
+        });
         assert_eq!(report.tier_c, 2);
         assert_eq!(report.unclassified, 2);
     }
 
     #[test]
     fn no_sensitivity_means_no_tier_claim() {
-        let report = ask(FunnelProbeRequest { candidates: vec![
-            spec("a", "Active", Some(9.0)), spec("b", "Inactive", None)],
-            with_sensitivity: Some(false), ..request() });
+        let report = ask(FunnelProbeRequest {
+            candidates: vec![spec("a", "Active", Some(9.0)), spec("b", "Inactive", None)],
+            with_sensitivity: Some(false),
+            ..request()
+        });
         assert_eq!(report.tier_a, 0);
         assert_eq!(report.tier_b, 0);
         // C 仍按活动性给出，其余一律未分层。 / C still comes from activity; the rest stay unclassified.
         assert_eq!(report.tier_c, 1);
         assert_eq!(report.unclassified, 1);
-        assert!(report.candidates.iter().all(|row| row.local_effective.is_none()));
+        assert!(
+            report
+                .candidates
+                .iter()
+                .all(|row| row.local_effective.is_none())
+        );
     }
 
     #[test]
     fn the_ordering_and_the_shortlist_are_deterministic() {
-        let report = ask(FunnelProbeRequest { shortlist: Some(2), candidates: vec![
-            spec("z", "Inactive", None), spec("a", "Active", Some(1.0)),
-            spec("b", "Active", Some(5.0)), spec("c", "Active", Some(1.0)),
-            spec("d", "Active", Some(0.0))], ..request() });
-        assert_eq!(report.candidates.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
-            vec!["b", "a", "c", "d", "z"]);
-        assert_eq!(report.candidates.iter().map(|row| row.priority).collect::<Vec<_>>(),
-            vec![0, 1, 2, 3, 4]);
+        let report = ask(FunnelProbeRequest {
+            shortlist: Some(2),
+            candidates: vec![
+                spec("z", "Inactive", None),
+                spec("a", "Active", Some(1.0)),
+                spec("b", "Active", Some(5.0)),
+                spec("c", "Active", Some(1.0)),
+                spec("d", "Active", Some(0.0)),
+            ],
+            ..request()
+        });
+        assert_eq!(
+            report
+                .candidates
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["b", "a", "c", "d", "z"]
+        );
+        assert_eq!(
+            report
+                .candidates
+                .iter()
+                .map(|row| row.priority)
+                .collect::<Vec<_>>(),
+            vec![0, 1, 2, 3, 4]
+        );
         // 名额 2 → 只放 A/B。 / Two slots take A/B only.
         assert_eq!(report.shortlist, vec!["b".to_owned(), "a".to_owned()]);
-        let wide = ask(FunnelProbeRequest { shortlist: Some(5), candidates: vec![
-            spec("a", "Active", Some(1.0)), spec("z", "Inactive", None)], ..request() });
+        let wide = ask(FunnelProbeRequest {
+            shortlist: Some(5),
+            candidates: vec![spec("a", "Active", Some(1.0)), spec("z", "Inactive", None)],
+            ..request()
+        });
         assert_eq!(wide.shortlist.len(), 2);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_funnel_probe(&FunnelProbeRequest { candidates: vec![
-            spec("c1", "Nearly", None)], ..request() }).unwrap_err()
-            .message.contains("unknown activity status"));
-        assert!(verify_funnel_probe(&FunnelProbeRequest {
-            candidates: (0..9).map(|index| spec(&format!("c{index}"), "Active", None)).collect(),
-            ..request() }).unwrap_err().message.contains("at most eight candidates"));
+        assert!(
+            verify_funnel_probe(&FunnelProbeRequest {
+                candidates: vec![spec("c1", "Nearly", None)],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown activity status")
+        );
+        assert!(
+            verify_funnel_probe(&FunnelProbeRequest {
+                candidates: (0..9)
+                    .map(|index| spec(&format!("c{index}"), "Active", None))
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight candidates")
+        );
         // 负阈值被配置校验拒。 / A negative threshold is refused by the configuration.
-        assert!(verify_funnel_probe(&FunnelProbeRequest {
-            dual_threshold: Some(-1.0), ..request() }).unwrap_err()
-            .message.contains("finite and non-negative"));
+        assert!(
+            verify_funnel_probe(&FunnelProbeRequest {
+                dual_threshold: Some(-1.0),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("finite and non-negative")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -539,7 +739,10 @@ mod tests {
         let report = ask(request());
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"tierA\""), "{json}");
-        assert!(json.contains("\"theTierBoundaryIsStrictlyGreaterThanTheThreshold\""), "{json}");
+        assert!(
+            json.contains("\"theTierBoundaryIsStrictlyGreaterThanTheThreshold\""),
+            "{json}"
+        );
         assert!(!json.contains("tier_a"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

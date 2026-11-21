@@ -122,7 +122,8 @@ fn direction_name(direction: SortDirection) -> String {
     match direction {
         SortDirection::Asc => "Asc",
         SortDirection::Desc => "Desc",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 空值排序名。 / The null ordering name.
@@ -130,22 +131,35 @@ fn nulls_name(nulls: &NullsOrder) -> String {
     match nulls {
         NullsOrder::NullsFirst => "NullsFirst",
         NullsOrder::NullsLast => "NullsLast",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 造一个排序项。 / Build one sort item.
 fn item_of(spec: &PersistenceSortItemSpec) -> Result<SortItem> {
     let direction = match spec.direction.as_deref() {
         None => SortDirection::Asc,
-        Some(name) => direction_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "persistence sort probe failed validation: unknown direction"))?,
+        Some(name) => direction_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "persistence sort probe failed validation: unknown direction",
+            )
+        })?,
     };
     let nulls = match spec.nulls.as_deref() {
         None => None,
-        Some(name) => Some(nulls_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-            "persistence sort probe failed validation: unknown null ordering"))?),
+        Some(name) => Some(nulls_named(name).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "persistence sort probe failed validation: unknown null ordering",
+            )
+        })?),
     };
-    Ok(SortItem { path: spec.path.as_str().into(), direction, nulls })
+    Ok(SortItem {
+        path: spec.path.as_str().into(),
+        direction,
+        nulls,
+    })
 }
 
 /// 走一遍排序描述探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
@@ -153,31 +167,50 @@ pub fn verify_persistence_sort_probe(
     request: &PersistenceSortProbeRequest,
 ) -> Result<PersistenceSortProbeReport> {
     if request.items.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "persistence sort probe failed validation: \
-            at most eight items are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "persistence sort probe failed validation: \
+            at most eight items are accepted",
+        ));
     }
     let findings = canonical_findings();
     let mut sort = SortBy::empty();
     for spec in &request.items {
         let item = item_of(spec)?;
-        // 每一项都走 `then`，让"纯追加"这一步真的被调用。 
+        // 每一项都走 `then`，让"纯追加"这一步真的被调用。
         // Each item goes through `then`, so the pure-append step really runs.
         sort = sort.then(SortBy { items: vec![item] });
     }
     let probe = match request.probe_direction.as_deref() {
-        None => SortItem { path: "probe".into(), direction: SortDirection::Asc, nulls: None },
+        None => SortItem {
+            path: "probe".into(),
+            direction: SortDirection::Asc,
+            nulls: None,
+        },
         Some(name) => {
-            let direction = direction_named(name).ok_or_else(|| BridgeError::new("InvalidInput",
-                "persistence sort probe failed validation: unknown probe direction"))?;
-            SortItem { path: "probe".into(), direction, nulls: None }
+            let direction = direction_named(name).ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "persistence sort probe failed validation: unknown probe direction",
+                )
+            })?;
+            SortItem {
+                path: "probe".into(),
+                direction,
+                nulls: None,
+            }
         }
     };
     Ok(PersistenceSortProbeReport {
-        items: sort.items.iter().map(|item| PersistenceSortRow {
-            path: item.path.to_string(),
-            direction: direction_name(item.direction),
-            nulls: item.nulls.as_ref().map(nulls_name),
-        }).collect(),
+        items: sort
+            .items
+            .iter()
+            .map(|item| PersistenceSortRow {
+                path: item.path.to_string(),
+                direction: direction_name(item.direction),
+                nulls: item.nulls.as_ref().map(nulls_name),
+            })
+            .collect(),
         empty: sort.is_empty(),
         not_empty: sort.is_not_empty(),
         auto_supported: NullsOrderSupport::Auto.is_supported(&probe),
@@ -188,13 +221,13 @@ pub fn verify_persistence_sort_probe(
         then_does_not_merge_the_same_path: findings.then_does_not_merge_the_same_path,
         the_add_operator_is_then: findings.the_add_operator_is_then,
         emptiness_is_complementary: findings.emptiness_is_complementary,
-        the_support_test_reads_the_direction_only: findings.the_support_test_reads_the_direction_only,
-        the_support_test_ignores_the_nulls_field:
-            findings.the_support_test_ignores_the_nulls_field,
-        the_nulls_constructors_differ_only_by_the_nulls_field:
-            findings.the_nulls_constructors_differ_only_by_the_nulls_field,
-        the_many_constructors_keep_the_input_order:
-            findings.the_many_constructors_keep_the_input_order,
+        the_support_test_reads_the_direction_only: findings
+            .the_support_test_reads_the_direction_only,
+        the_support_test_ignores_the_nulls_field: findings.the_support_test_ignores_the_nulls_field,
+        the_nulls_constructors_differ_only_by_the_nulls_field: findings
+            .the_nulls_constructors_differ_only_by_the_nulls_field,
+        the_many_constructors_keep_the_input_order: findings
+            .the_many_constructors_keep_the_input_order,
     })
 }
 
@@ -215,7 +248,10 @@ struct Findings {
 
 /// 取路径序列。 / Take the path sequence.
 fn paths(sort: &SortBy) -> Vec<String> {
-    sort.items.iter().map(|item| item.path.to_string()).collect()
+    sort.items
+        .iter()
+        .map(|item| item.path.to_string())
+        .collect()
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -317,16 +353,22 @@ mod tests {
         verify_persistence_sort_probe(&request).unwrap()
     }
 
-    fn spec(path: &str, direction: Option<&str>, nulls: Option<&str>)
-        -> PersistenceSortItemSpec
-    {
-        PersistenceSortItemSpec { path: path.to_owned(),
-            direction: direction.map(str::to_owned), nulls: nulls.map(str::to_owned) }
+    fn spec(path: &str, direction: Option<&str>, nulls: Option<&str>) -> PersistenceSortItemSpec {
+        PersistenceSortItemSpec {
+            path: path.to_owned(),
+            direction: direction.map(str::to_owned),
+            nulls: nulls.map(str::to_owned),
+        }
     }
 
     fn request() -> PersistenceSortProbeRequest {
-        PersistenceSortProbeRequest { items: vec![spec("a", Some("Asc"), None),
-            spec("b", Some("Desc"), Some("NullsLast"))], probe_direction: Some("Asc".to_owned()) }
+        PersistenceSortProbeRequest {
+            items: vec![
+                spec("a", Some("Asc"), None),
+                spec("b", Some("Desc"), Some("NullsLast")),
+            ],
+            probe_direction: Some("Asc".to_owned()),
+        }
     }
 
     #[test]
@@ -357,10 +399,14 @@ mod tests {
     #[test]
     fn the_support_test_reads_only_the_direction() {
         let ascending = ask(PersistenceSortProbeRequest {
-            probe_direction: Some("Asc".to_owned()), ..request() });
+            probe_direction: Some("Asc".to_owned()),
+            ..request()
+        });
         assert!(ascending.only_asc_supported);
         let descending = ask(PersistenceSortProbeRequest {
-            probe_direction: Some("Desc".to_owned()), ..request() });
+            probe_direction: Some("Desc".to_owned()),
+            ..request()
+        });
         assert!(!descending.only_asc_supported);
         // Auto / Always / Never 与方向无关。 / The other three do not depend on the direction.
         assert!(descending.auto_supported && descending.always_supported);
@@ -371,7 +417,8 @@ mod tests {
     fn the_same_path_is_never_merged() {
         let report = ask(PersistenceSortProbeRequest {
             items: vec![spec("a", Some("Asc"), None), spec("a", Some("Desc"), None)],
-            ..request() });
+            ..request()
+        });
         assert_eq!(report.items.len(), 2);
         assert_eq!(report.items[1].path, "a");
         assert_eq!(report.items[1].direction, "Desc");
@@ -379,7 +426,10 @@ mod tests {
 
     #[test]
     fn an_empty_descriptor_reports_both_flags() {
-        let report = ask(PersistenceSortProbeRequest { items: Vec::new(), ..request() });
+        let report = ask(PersistenceSortProbeRequest {
+            items: Vec::new(),
+            ..request()
+        });
         assert!(report.empty);
         assert!(!report.not_empty);
         assert!(report.items.is_empty());
@@ -389,18 +439,44 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_persistence_sort_probe(&PersistenceSortProbeRequest {
-            items: (0..9).map(|index| spec(&format!("f{index}"), None, None)).collect(),
-            ..request() }).unwrap_err().message.contains("at most eight items"));
-        assert!(verify_persistence_sort_probe(&PersistenceSortProbeRequest {
-            items: vec![spec("a", Some("Sideways"), None)], ..request() }).unwrap_err()
-            .message.contains("unknown direction"));
-        assert!(verify_persistence_sort_probe(&PersistenceSortProbeRequest {
-            items: vec![spec("a", None, Some("Middle"))], ..request() }).unwrap_err()
-            .message.contains("unknown null ordering"));
-        assert!(verify_persistence_sort_probe(&PersistenceSortProbeRequest {
-            probe_direction: Some("Sideways".to_owned()), ..request() }).unwrap_err()
-            .message.contains("unknown probe direction"));
+        assert!(
+            verify_persistence_sort_probe(&PersistenceSortProbeRequest {
+                items: (0..9)
+                    .map(|index| spec(&format!("f{index}"), None, None))
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight items")
+        );
+        assert!(
+            verify_persistence_sort_probe(&PersistenceSortProbeRequest {
+                items: vec![spec("a", Some("Sideways"), None)],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown direction")
+        );
+        assert!(
+            verify_persistence_sort_probe(&PersistenceSortProbeRequest {
+                items: vec![spec("a", None, Some("Middle"))],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown null ordering")
+        );
+        assert!(
+            verify_persistence_sort_probe(&PersistenceSortProbeRequest {
+                probe_direction: Some("Sideways".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown probe direction")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

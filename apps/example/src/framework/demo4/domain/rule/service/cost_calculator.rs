@@ -1,5 +1,7 @@
 //! 成本计算器 / Cost calculator
-use crate::framework::demo4::domain::task::model::{FlightTaskBunch, FlightTaskRecovery, RecoveryError};
+use crate::framework::demo4::domain::task::model::{
+    FlightTaskBunch, FlightTaskRecovery, RecoveryError,
+};
 
 /// 恢复费用策略；终点贡献可为非可加费用。 / Recovery cost policy; terminal contributions may be nonadditive.
 pub trait RecoveryCostPolicy {
@@ -47,7 +49,11 @@ impl RecoveryCostPolicy for CostCalculator {
         }
         let hours = (activity.time().1 - activity.time().0).as_seconds_f64() / 3600.0;
         let cost = hours * activity.aircraft().cost_per_hour();
-        if cost.is_finite() { Ok(cost) } else { Err(RecoveryError::InvalidCost) }
+        if cost.is_finite() {
+            Ok(cost)
+        } else {
+            Err(RecoveryError::InvalidCost)
+        }
     }
 
     fn terminal_cost(&self, _bunch: &FlightTaskBunch) -> Result<f64, RecoveryError> {

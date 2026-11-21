@@ -1,15 +1,29 @@
 //! BPP2D 的源目录与无损物理排布协议，模型注册委托原领域。 / BPP2D source catalog and lossless physical-layout protocol, delegating model registration to the original domain.
 
-use std::collections::{BTreeMap, BTreeSet};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use ospf_rust_quantities::quantity::Quantity;
-use ospf_rust_quantities::unit::{CTUnit, derived::{Meter, SquareMeter}};
+use crate::{
+    BridgeError, Geometry2d, Geometry2dPlacement, Geometry2dShape, Geometry2dSheet, ModelArtifact,
+    PhysicalQuantity, QuantityUnit, Result, invalid,
+};
 use ospf_rust_core::model::MetaModel;
-use ospf_rust_framework_bpp2d::{application::Bpp2dColumnGenerationInput, domain::{item::model::{ActualItem, ItemId, Layer, SheetType, SheetTypeId},
-    layer_assignment::{Bpp2dAssignmentDemandEntry, Bpp2dAssignmentDemandValue, LayerAssignmentContext, LayerAssignmentModelInput, LayerAssignmentObjectiveConfig, LayerAssignmentStage},
-    layer_generation::{Bpp2dLayerGenerationRequest, LayerGenerationContext}}};
-use crate::{BridgeError, Geometry2d, Geometry2dPlacement, Geometry2dShape, Geometry2dSheet, ModelArtifact, PhysicalQuantity, QuantityUnit, Result, invalid};
+use ospf_rust_framework_bpp2d::{
+    application::Bpp2dColumnGenerationInput,
+    domain::{
+        item::model::{ActualItem, ItemId, Layer, SheetType, SheetTypeId},
+        layer_assignment::{
+            Bpp2dAssignmentDemandEntry, Bpp2dAssignmentDemandValue, LayerAssignmentContext,
+            LayerAssignmentModelInput, LayerAssignmentObjectiveConfig, LayerAssignmentStage,
+        },
+        layer_generation::{Bpp2dLayerGenerationRequest, LayerGenerationContext},
+    },
+};
+use ospf_rust_quantities::quantity::Quantity;
+use ospf_rust_quantities::unit::{
+    CTUnit,
+    derived::{Meter, SquareMeter},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use ts_rs::TS;
 
 pub(crate) const BPP2D_MAX_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const BPP2D_MAX_POOL: usize = 512;
@@ -18,24 +32,43 @@ pub(crate) const BPP2D_TOLERANCE: f64 = 1e-7;
 
 pub(crate) fn count(value: &str) -> Result<u64> {
     let number = value.parse::<u64>().map_err(invalid)?;
-    if number.to_string() != value || number > 9_007_199_254_740_991 { return Err(invalid("BPP2D count must be canonical and within 0..=2^53-1")); }
+    if number.to_string() != value || number > 9_007_199_254_740_991 {
+        return Err(invalid(
+            "BPP2D count must be canonical and within 0..=2^53-1",
+        ));
+    }
     Ok(number)
 }
 
 fn identifier(value: &str) -> Result<()> {
-    if value.trim().is_empty() || value.len() > 256 { return Err(invalid("BPP2D identifiers must contain 1..256 UTF-8 bytes")); }
+    if value.trim().is_empty() || value.len() > 256 {
+        return Err(invalid("BPP2D identifiers must contain 1..256 UTF-8 bytes"));
+    }
     Ok(())
 }
 
 fn unique<'a>(values: impl Iterator<Item = &'a str>) -> Result<()> {
     let mut seen = BTreeSet::new();
-    for value in values { identifier(value)?; if !seen.insert(value) { return Err(invalid("duplicate BPP2D identifier")); } }
+    for value in values {
+        identifier(value)?;
+        if !seen.insert(value) {
+            return Err(invalid("duplicate BPP2D identifier"));
+        }
+    }
     Ok(())
 }
 
 fn area(value: &PhysicalQuantity) -> Result<f64> {
-    let converted = value.quantity()?.to_unit(&SquareMeter::INSTANT).map_err(invalid)?.value;
-    if !converted.is_finite() || converted < 0.0 || (value.value != 0.0 && converted == 0.0) { return Err(invalid("BPP2D requires finite nonnegative square area without underflow")); }
+    let converted = value
+        .quantity()?
+        .to_unit(&SquareMeter::INSTANT)
+        .map_err(invalid)?
+        .value;
+    if !converted.is_finite() || converted < 0.0 || (value.value != 0.0 && converted == 0.0) {
+        return Err(invalid(
+            "BPP2D requires finite nonnegative square area without underflow",
+        ));
+    }
     Ok(converted)
 }
 
@@ -69,7 +102,12 @@ pub struct Bpp2dSheetType {
 
 /// 严格区分件数及面积的需求，不将两种口径混算。 / Demand strictly distinguishing count and area without mixing the two bases.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum Bpp2dDemand {
     /// 精确件数。 / Exact item count.
     Count {
@@ -121,7 +159,13 @@ pub struct Bpp2dObjective {
 
 impl Default for Bpp2dObjective {
     fn default() -> Self {
-        Self { sheet_area_weight: 1.0, sheet_amount_weight: 1e-6, sheet_type_cost_weight: 0.0, sheet_type_costs: BTreeMap::new(), rmp_area_coefficient: 1.0 }
+        Self {
+            sheet_area_weight: 1.0,
+            sheet_amount_weight: 1e-6,
+            sheet_type_cost_weight: 0.0,
+            sheet_type_costs: BTreeMap::new(),
+            rmp_area_coefficient: 1.0,
+        }
     }
 }
 
@@ -147,54 +191,142 @@ impl Bpp2dProblem {
     /// 复用几何量纲 adapter 和领域注册路径；不运行生成器、求解器或宿主时钟。
     /// Reuse geometry dimension adapters and domain registration, without invoking generators, solvers or host clocks.
     pub fn domain(&self) -> Result<Bpp2dColumnGenerationInput> {
-        if self.items.is_empty() || self.items.len() > 64 || self.sheets.is_empty() || self.sheets.len() > 16
-            || self.demands.is_empty() || self.demands.len() > 128 || self.initial_layers.len() > 256 {
+        if self.items.is_empty()
+            || self.items.len() > 64
+            || self.sheets.is_empty()
+            || self.sheets.len() > 16
+            || self.demands.is_empty()
+            || self.demands.len() > 128
+            || self.initial_layers.len() > 256
+        {
             return Err(invalid("invalid BPP2D source shape or size"));
         }
         unique(self.items.iter().map(|item| item.id.as_str()))?;
         unique(self.sheets.iter().map(|sheet| sheet.id.as_str()))?;
         let geometry = Geometry2d::new(QuantityUnit::Meter)?;
-        let items = self.items.iter().map(|item| {
-            if item.name.len() > 256 { return Err(invalid("BPP2D item name exceeds 256 UTF-8 bytes")); }
-            let amount = count(&item.generation_count)?;
-            if amount > BPP2D_MAX_PLACEMENTS as u64 { return Err(invalid("BPP2D generation count exceeds 4096")); }
-            Ok((ActualItem::new(ItemId::new(&item.id), &item.name, geometry.read_shape(&item.shape)?, item.allow_rotate, Quantity::<f64, Meter>::new_ct(0.0)),
-                amount as usize))
-        }).collect::<Result<Vec<_>>>()?;
-        let sheets = self.sheets.iter().map(|sheet| Ok(SheetType::new(geometry.length(&sheet.geometry.width, true)?, geometry.length(&sheet.geometry.height, true)?,
-            Quantity::<f64, Meter>::new_ct(0.0), SheetTypeId::new(&sheet.id)).with_main(sheet.is_main))).collect::<Result<Vec<_>>>()?;
+        let items = self
+            .items
+            .iter()
+            .map(|item| {
+                if item.name.len() > 256 {
+                    return Err(invalid("BPP2D item name exceeds 256 UTF-8 bytes"));
+                }
+                let amount = count(&item.generation_count)?;
+                if amount > BPP2D_MAX_PLACEMENTS as u64 {
+                    return Err(invalid("BPP2D generation count exceeds 4096"));
+                }
+                Ok((
+                    ActualItem::new(
+                        ItemId::new(&item.id),
+                        &item.name,
+                        geometry.read_shape(&item.shape)?,
+                        item.allow_rotate,
+                        Quantity::<f64, Meter>::new_ct(0.0),
+                    ),
+                    amount as usize,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let sheets = self
+            .sheets
+            .iter()
+            .map(|sheet| {
+                Ok(SheetType::new(
+                    geometry.length(&sheet.geometry.width, true)?,
+                    geometry.length(&sheet.geometry.height, true)?,
+                    Quantity::<f64, Meter>::new_ct(0.0),
+                    SheetTypeId::new(&sheet.id),
+                )
+                .with_main(sheet.is_main))
+            })
+            .collect::<Result<Vec<_>>>()?;
         for sheet in &sheets {
             for (item, _) in &items {
                 let bound = sheet.area().value / item.shape.bounding_area().value;
-                if !bound.is_finite() || bound > BPP2D_MAX_PLACEMENTS as f64 { return Err(invalid("BPP2D geometric generation bound exceeds 4096 placements per sheet")); }
+                if !bound.is_finite() || bound > BPP2D_MAX_PLACEMENTS as f64 {
+                    return Err(invalid(
+                        "BPP2D geometric generation bound exceeds 4096 placements per sheet",
+                    ));
+                }
             }
         }
-        let demands = self.demands.iter().map(|demand| Ok(match demand {
-            Bpp2dDemand::Count { item_id, count: amount, upper_bound } => {
-                let mut demand = Bpp2dAssignmentDemandEntry::item_amount(item_id, count(amount)?);
-                if let Some(upper) = upper_bound { demand = demand.with_upper_bound(Bpp2dAssignmentDemandValue::Amount(count(upper)?)); }
-                demand
-            },
-            Bpp2dDemand::Area { item_id, area: amount, upper_bound } => {
-                let mut demand = Bpp2dAssignmentDemandEntry::item_area(item_id, area(amount)?);
-                if let Some(upper) = upper_bound { demand = demand.with_upper_bound(Bpp2dAssignmentDemandValue::Area(area(upper)?)); }
-                demand
-            },
-        })).collect::<Result<Vec<_>>>()?;
+        let demands = self
+            .demands
+            .iter()
+            .map(|demand| {
+                Ok(match demand {
+                    Bpp2dDemand::Count {
+                        item_id,
+                        count: amount,
+                        upper_bound,
+                    } => {
+                        let mut demand =
+                            Bpp2dAssignmentDemandEntry::item_amount(item_id, count(amount)?);
+                        if let Some(upper) = upper_bound {
+                            demand = demand.with_upper_bound(Bpp2dAssignmentDemandValue::Amount(
+                                count(upper)?,
+                            ));
+                        }
+                        demand
+                    }
+                    Bpp2dDemand::Area {
+                        item_id,
+                        area: amount,
+                        upper_bound,
+                    } => {
+                        let mut demand =
+                            Bpp2dAssignmentDemandEntry::item_area(item_id, area(amount)?);
+                        if let Some(upper) = upper_bound {
+                            demand = demand
+                                .with_upper_bound(Bpp2dAssignmentDemandValue::Area(area(upper)?));
+                        }
+                        demand
+                    }
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         let kerf = geometry.length(&self.kerf, false)?;
-        if kerf.value < 0.0 { return Err(invalid("negative BPP2D kerf")); }
+        if kerf.value < 0.0 {
+            return Err(invalid("negative BPP2D kerf"));
+        }
         let request = Bpp2dLayerGenerationRequest::new(0, items).with_kerf(kerf);
         let mut request = Bpp2dLayerGenerationRequest { sheets, ..request };
         request.existing_layers = decode_bpp2d_layers(&request, &demands, &self.initial_layers)?;
         let objective = &self.objective;
-        if objective.sheet_type_costs.keys().any(|id| !self.sheets.iter().any(|sheet| &sheet.id == id)) { return Err(invalid("BPP2D cost references a foreign sheet")); }
-        let objective = LayerAssignmentObjectiveConfig { sheet_area_weight: objective.sheet_area_weight, sheet_amount_weight: objective.sheet_amount_weight,
-            sheet_type_cost_weight: objective.sheet_type_cost_weight, rmp_area_coefficient: objective.rmp_area_coefficient,
-            sheet_type_costs: objective.sheet_type_costs.iter().map(|(id, cost)| (SheetTypeId::new(id), *cost)).collect() };
-        LayerAssignmentContext::new(objective.clone()).register_model(&mut MetaModel::new("bpp2d-source-validation"), LayerAssignmentModelInput {
-            layers: &request.existing_layers, demands: &demands, stage: LayerAssignmentStage::FeasibilityLp,
-        }).map_err(invalid)?;
-        Ok(Bpp2dColumnGenerationInput { request, demands, objective, config: Default::default() })
+        if objective
+            .sheet_type_costs
+            .keys()
+            .any(|id| !self.sheets.iter().any(|sheet| &sheet.id == id))
+        {
+            return Err(invalid("BPP2D cost references a foreign sheet"));
+        }
+        let objective = LayerAssignmentObjectiveConfig {
+            sheet_area_weight: objective.sheet_area_weight,
+            sheet_amount_weight: objective.sheet_amount_weight,
+            sheet_type_cost_weight: objective.sheet_type_cost_weight,
+            rmp_area_coefficient: objective.rmp_area_coefficient,
+            sheet_type_costs: objective
+                .sheet_type_costs
+                .iter()
+                .map(|(id, cost)| (SheetTypeId::new(id), *cost))
+                .collect(),
+        };
+        LayerAssignmentContext::new(objective.clone())
+            .register_model(
+                &mut MetaModel::new("bpp2d-source-validation"),
+                LayerAssignmentModelInput {
+                    layers: &request.existing_layers,
+                    demands: &demands,
+                    stage: LayerAssignmentStage::FeasibilityLp,
+                },
+            )
+            .map_err(invalid)?;
+        Ok(Bpp2dColumnGenerationInput {
+            request,
+            demands,
+            objective,
+            config: Default::default(),
+        })
     }
 }
 
@@ -205,53 +337,136 @@ pub fn decode_bpp2d_layers(
     demands: &[Bpp2dAssignmentDemandEntry],
     layers: &[Bpp2dLayer],
 ) -> Result<Vec<Layer<f64, Meter>>> {
-    if layers.len() > BPP2D_MAX_POOL || layers.iter().map(|layer| layer.placements.len()).sum::<usize>() > BPP2D_MAX_PLACEMENTS {
-        return Err(invalid("BPP2D pool exceeds layer or total-placement limits"));
+    if layers.len() > BPP2D_MAX_POOL
+        || layers
+            .iter()
+            .map(|layer| layer.placements.len())
+            .sum::<usize>()
+            > BPP2D_MAX_PLACEMENTS
+    {
+        return Err(invalid(
+            "BPP2D pool exceeds layer or total-placement limits",
+        ));
     }
     let geometry = Geometry2d::new(QuantityUnit::Meter)?;
-    let output = layers.iter().map(|layer| {
-        let sheet = request.sheets.iter().chain(request.sheet.iter()).find(|sheet| sheet.type_code.as_str() == layer.sheet_id)
-            .ok_or_else(|| invalid("BPP2D layer references a foreign source sheet"))?;
-        Ok(Layer::new(0, "bridge", Some(sheet.clone()), ospf_rust_framework_geometry2d::Sheet2Shape::new(
-            geometry.length(&layer.envelope.width, true)?, geometry.length(&layer.envelope.height, true)?,
-        )).with_units(layer.placements.iter().map(|placement| geometry.read_placement(placement)).collect::<Result<Vec<_>>>()?))
-    }).collect::<Result<Vec<_>>>()?;
-    LayerGenerationContext::new().validate_columns(request, demands, &output).map_err(invalid)?;
+    let output = layers
+        .iter()
+        .map(|layer| {
+            let sheet = request
+                .sheets
+                .iter()
+                .chain(request.sheet.iter())
+                .find(|sheet| sheet.type_code.as_str() == layer.sheet_id)
+                .ok_or_else(|| invalid("BPP2D layer references a foreign source sheet"))?;
+            Ok(Layer::new(
+                0,
+                "bridge",
+                Some(sheet.clone()),
+                ospf_rust_framework_geometry2d::Sheet2Shape::new(
+                    geometry.length(&layer.envelope.width, true)?,
+                    geometry.length(&layer.envelope.height, true)?,
+                ),
+            )
+            .with_units(
+                layer
+                    .placements
+                    .iter()
+                    .map(|placement| geometry.read_placement(placement))
+                    .collect::<Result<Vec<_>>>()?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    LayerGenerationContext::new()
+        .validate_columns(request, demands, &output)
+        .map_err(invalid)?;
     Ok(output)
 }
 
 /// 编码原领域物理排布为米制 DTO；业务来源元数据不作为认证证据。
 /// Encode an original-domain physical layout as a meter-based DTO; business provenance metadata is not authentication evidence.
 pub fn encode_bpp2d_layer(layer: &Layer<f64, Meter>) -> Result<Bpp2dLayer> {
-    let sheet = layer.sheet.as_ref().ok_or_else(|| invalid("BPP2D layer lacks a sheet"))?;
+    let sheet = layer
+        .sheet
+        .as_ref()
+        .ok_or_else(|| invalid("BPP2D layer lacks a sheet"))?;
     let geometry = Geometry2d::new(QuantityUnit::Meter)?;
-    Ok(Bpp2dLayer { sheet_id: sheet.type_code.as_str().into(), envelope: Geometry2dSheet {
-        width: PhysicalQuantity { value: layer.shape.width.value, unit: QuantityUnit::Meter }, height: PhysicalQuantity { value: layer.shape.height.value, unit: QuantityUnit::Meter },
-    }, placements: layer.units.iter().cloned().map(|placement| geometry.write_placement(placement)).collect::<Result<Vec<_>>>()? })
+    Ok(Bpp2dLayer {
+        sheet_id: sheet.type_code.as_str().into(),
+        envelope: Geometry2dSheet {
+            width: PhysicalQuantity {
+                value: layer.shape.width.value,
+                unit: QuantityUnit::Meter,
+            },
+            height: PhysicalQuantity {
+                value: layer.shape.height.value,
+                unit: QuantityUnit::Meter,
+            },
+        },
+        placements: layer
+            .units
+            .iter()
+            .cloned()
+            .map(|placement| geometry.write_placement(placement))
+            .collect::<Result<Vec<_>>>()?,
+    })
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ProblemEnvelope { schema_version: String, problem: Bpp2dProblem }
+struct ProblemEnvelope {
+    schema_version: String,
+    problem: Bpp2dProblem,
+}
 
 /// 编码已验证源问题；整数保持文本，摘要使用独立领域标签。
 /// Encode a validated source problem, retaining integer text and a domain-separated digest.
 pub fn encode_bpp2d_problem(problem: Bpp2dProblem) -> Result<ModelArtifact> {
     problem.domain()?;
-    let model_json = serde_json::to_string(&ProblemEnvelope { schema_version: "1.0".into(), problem }).map_err(invalid)?;
-    if model_json.len() > BPP2D_MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP2D source exceeds 8 MiB")); }
-    let fingerprint = ospf_rust_core::solver::sha256_fingerprint("ospf.bpp2d.problem.v1", model_json.as_bytes()).value;
-    Ok(ModelArtifact { model_json, fingerprint })
+    let model_json = serde_json::to_string(&ProblemEnvelope {
+        schema_version: "1.0".into(),
+        problem,
+    })
+    .map_err(invalid)?;
+    if model_json.len() > BPP2D_MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP2D source exceeds 8 MiB",
+        ));
+    }
+    let fingerprint =
+        ospf_rust_core::solver::sha256_fingerprint("ospf.bpp2d.problem.v1", model_json.as_bytes())
+            .value;
+    Ok(ModelArtifact {
+        model_json,
+        fingerprint,
+    })
 }
 
 /// 复验协议主版本、canonical 原文、指纹及全部源规则。
 /// Revalidate protocol major version, canonical original text, fingerprint and all source rules.
-pub fn decode_bpp2d_problem(artifact: &ModelArtifact) -> Result<(Bpp2dProblem, Bpp2dColumnGenerationInput)> {
-    if artifact.model_json.len() > BPP2D_MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP2D source exceeds 8 MiB")); }
+pub fn decode_bpp2d_problem(
+    artifact: &ModelArtifact,
+) -> Result<(Bpp2dProblem, Bpp2dColumnGenerationInput)> {
+    if artifact.model_json.len() > BPP2D_MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP2D source exceeds 8 MiB",
+        ));
+    }
     let envelope: ProblemEnvelope = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
-    if envelope.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP2D source schema")); }
+    if envelope.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported BPP2D source schema",
+        ));
+    }
     let encoded = encode_bpp2d_problem(envelope.problem.clone())?;
-    if encoded.model_json != artifact.model_json || encoded.fingerprint != artifact.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "BPP2D canonical source or fingerprint mismatch")); }
+    if encoded.model_json != artifact.model_json || encoded.fingerprint != artifact.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "BPP2D canonical source or fingerprint mismatch",
+        ));
+    }
     let domain = envelope.problem.domain()?;
     Ok((envelope.problem, domain))
 }

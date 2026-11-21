@@ -566,18 +566,32 @@ mod tests {
         let right = || ScalarExpression::constant(ExpressionValue::Number(18.0));
 
         let cases = [
-            (BooleanExpression::eq(left(), right()), ComparisonOperator::Eq),
-            (BooleanExpression::ne(left(), right()), ComparisonOperator::Ne),
-            (BooleanExpression::lt(left(), right()), ComparisonOperator::Lt),
-            (BooleanExpression::le(left(), right()), ComparisonOperator::Le),
-            (BooleanExpression::gt(left(), right()), ComparisonOperator::Gt),
-            (BooleanExpression::ge(left(), right()), ComparisonOperator::Ge),
             (
-                BooleanExpression::comparison(
-                    ComparisonOperator::Ge,
-                    left(),
-                    right(),
-                ),
+                BooleanExpression::eq(left(), right()),
+                ComparisonOperator::Eq,
+            ),
+            (
+                BooleanExpression::ne(left(), right()),
+                ComparisonOperator::Ne,
+            ),
+            (
+                BooleanExpression::lt(left(), right()),
+                ComparisonOperator::Lt,
+            ),
+            (
+                BooleanExpression::le(left(), right()),
+                ComparisonOperator::Le,
+            ),
+            (
+                BooleanExpression::gt(left(), right()),
+                ComparisonOperator::Gt,
+            ),
+            (
+                BooleanExpression::ge(left(), right()),
+                ComparisonOperator::Ge,
+            ),
+            (
+                BooleanExpression::comparison(ComparisonOperator::Ge, left(), right()),
                 ComparisonOperator::Ge,
             ),
         ];
@@ -660,10 +674,8 @@ mod tests {
             BooleanExpression::null_check("profile.email", NullCheckType::IsNotNull)
         );
 
-        let custom = BooleanExpression::<ExpressionValue>::custom(
-            "raw",
-            Some("described".to_string()),
-        );
+        let custom =
+            BooleanExpression::<ExpressionValue>::custom("raw", Some("described".to_string()));
         assert_eq!(
             custom,
             BooleanExpression::Custom {
@@ -675,8 +687,7 @@ mod tests {
 
     #[test]
     fn and_or_and_not_constructors_keep_operands() {
-        let and_expression =
-            BooleanExpression::and(vec![age_over_eighteen(), status_active()]);
+        let and_expression = BooleanExpression::and(vec![age_over_eighteen(), status_active()]);
         let or_expression = BooleanExpression::or(vec![age_over_eighteen(), status_active()]);
         let not_expression = BooleanExpression::not_expr(age_over_eighteen());
 
@@ -820,20 +831,24 @@ mod tests {
     #[test]
     fn is_pure_logical_accepts_only_constants_and_logical_nodes() {
         assert!(BooleanExpression::<ExpressionValue>::true_constant().is_pure_logical());
-        assert!(BooleanExpression::and(vec![
-            BooleanExpression::<ExpressionValue>::true_constant(),
-            BooleanExpression::not_expr(BooleanExpression::<ExpressionValue>::false_constant()),
-        ])
-        .is_pure_logical());
+        assert!(
+            BooleanExpression::and(vec![
+                BooleanExpression::<ExpressionValue>::true_constant(),
+                BooleanExpression::not_expr(BooleanExpression::<ExpressionValue>::false_constant()),
+            ])
+            .is_pure_logical()
+        );
 
         assert!(!age_over_eighteen().is_pure_logical());
         assert!(!BooleanExpression::<ExpressionValue>::is_null("a").is_pure_logical());
         assert!(!BooleanExpression::<ExpressionValue>::custom("raw", None).is_pure_logical());
-        assert!(!BooleanExpression::and(vec![
-            BooleanExpression::<ExpressionValue>::true_constant(),
-            age_over_eighteen(),
-        ])
-        .is_pure_logical());
+        assert!(
+            !BooleanExpression::and(vec![
+                BooleanExpression::<ExpressionValue>::true_constant(),
+                age_over_eighteen(),
+            ])
+            .is_pure_logical()
+        );
     }
 
     #[test]
@@ -1106,16 +1121,16 @@ mod tests {
                 deduplicate: false,
                 ..NormalizeConfig::default()
             }),
-            BooleanExpression::And(vec![
-                age_over_eighteen(),
-                age_over_eighteen(),
-            ])
+            BooleanExpression::And(vec![age_over_eighteen(), age_over_eighteen(),])
         );
     }
 
     #[test]
     fn structural_key_is_stable_and_structure_sensitive() {
-        assert_eq!(age_over_eighteen().structural_key(), "Cmp:Gt:Ref:age:Const:18");
+        assert_eq!(
+            age_over_eighteen().structural_key(),
+            "Cmp:Gt:Ref:age:Const:18"
+        );
         assert_eq!(
             BooleanExpression::<ExpressionValue>::true_constant().structural_key(),
             "Const:True"
@@ -1158,7 +1173,10 @@ mod tests {
             "And:Cmp:Gt:Ref:age:Const:18,Cmp:Eq:Ref:status:Const:active"
         );
 
-        assert_eq!(age_over_eighteen().structural_key(), age_over_eighteen().structural_key());
+        assert_eq!(
+            age_over_eighteen().structural_key(),
+            age_over_eighteen().structural_key()
+        );
         assert_ne!(
             age_over_eighteen().structural_key(),
             BooleanExpression::ge(

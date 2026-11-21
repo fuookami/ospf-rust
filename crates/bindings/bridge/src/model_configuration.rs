@@ -160,26 +160,43 @@ const MAX_STATUSES: usize = 4_096;
 
 /// 复核模型配置与构建阶段快照。非法输入是**错误**。
 /// Re-check the model configuration and the building-stage snapshots. Illegal input is an **error**.
-pub fn verify_model_configuration(request: &ModelConfigurationRequest)
-    -> Result<ModelConfigurationReport>
-{
+pub fn verify_model_configuration(
+    request: &ModelConfigurationRequest,
+) -> Result<ModelConfigurationReport> {
     if request.statuses.len() > MAX_STATUSES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "model configuration failed validation: at most {MAX_STATUSES} status snapshots are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "model configuration failed validation: at most {MAX_STATUSES} status snapshots are accepted"
+            ),
+        ));
     }
     // 从**领域默认值**出发，再叠请求里的覆盖项。 / Start from the **domain defaults** and layer the overrides on top.
     let mut basic = BasicModelConfiguration::default();
     basic.name = request.name.trim().to_owned();
-    if let Some(flag) = request.enable_cache { basic.enable_cache = flag; }
-    if let Some(flag) = request.lazy_evaluation { basic.lazy_evaluation = flag; }
+    if let Some(flag) = request.enable_cache {
+        basic.enable_cache = flag;
+    }
+    if let Some(flag) = request.lazy_evaluation {
+        basic.lazy_evaluation = flag;
+    }
     if let Some(policy) = &request.function_expansion_policy {
         basic.function_expansion_policy = parse_policy(policy)?;
     }
-    let mut meta = MetaModelConfiguration { basic, ..MetaModelConfiguration::default() };
-    if let Some(flag) = request.multi_objective { meta.multi_objective = flag; }
+    let mut meta = MetaModelConfiguration {
+        basic,
+        ..MetaModelConfiguration::default()
+    };
+    if let Some(flag) = request.multi_objective {
+        meta.multi_objective = flag;
+    }
     if let Some(count) = request.max_sub_objectives {
-        meta.max_sub_objectives = usize::try_from(count).map_err(|_| BridgeError::new(
-            "InvalidInput", "model configuration failed validation: the objective cap overflowed"))?;
+        meta.max_sub_objectives = usize::try_from(count).map_err(|_| {
+            BridgeError::new(
+                "InvalidInput",
+                "model configuration failed validation: the objective cap overflowed",
+            )
+        })?;
     }
     let policy = meta.basic.function_expansion_policy;
     let mut statuses = Vec::with_capacity(request.statuses.len());
@@ -211,7 +228,11 @@ pub fn verify_model_configuration(request: &ModelConfigurationRequest)
         max_sub_objectives: u32::try_from(meta.max_sub_objectives).unwrap_or(u32::MAX),
         stage_vocabulary: STAGES.iter().map(|(code, _)| (*code).to_owned()).collect(),
         statuses,
-        policy_vocabulary: vec!["eager".to_owned(), "deferredNativeFirst".to_owned(), "auto".to_owned()],
+        policy_vocabulary: vec![
+            "eager".to_owned(),
+            "deferredNativeFirst".to_owned(),
+            "auto".to_owned(),
+        ],
         defaults,
     })
 }
@@ -219,28 +240,50 @@ pub fn verify_model_configuration(request: &ModelConfigurationRequest)
 /// 七个阶段，按领域声明顺序。 / The seven stages in domain declaration order.
 const STAGES: [(&str, ModelBuildingStage); 7] = [
     ("registerTokens", ModelBuildingStage::RegisterTokens),
-    ("registerLinearConstraints", ModelBuildingStage::RegisterLinearConstraints),
-    ("registerQuadraticConstraints", ModelBuildingStage::RegisterQuadraticConstraints),
+    (
+        "registerLinearConstraints",
+        ModelBuildingStage::RegisterLinearConstraints,
+    ),
+    (
+        "registerQuadraticConstraints",
+        ModelBuildingStage::RegisterQuadraticConstraints,
+    ),
     ("registerSymbols", ModelBuildingStage::RegisterSymbols),
     ("flattenLinearModel", ModelBuildingStage::FlattenLinearModel),
-    ("flattenQuadraticModel", ModelBuildingStage::FlattenQuadraticModel),
+    (
+        "flattenQuadraticModel",
+        ModelBuildingStage::FlattenQuadraticModel,
+    ),
     ("buildObjective", ModelBuildingStage::BuildObjective),
 ];
 
 /// 一个快照的结论。 / One snapshot's verdict.
 fn check_status(spec: &BuildingStatusSpec) -> Result<BuildingStatusRow> {
     if spec.model_name.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "model configuration failed validation: status model names must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "model configuration failed validation: status model names must not be blank",
+        ));
     }
-    let index = STAGES.iter().position(|(code, _)| *code == spec.stage).ok_or_else(|| {
-        BridgeError::new("InvalidInput", &format!(
-            "model configuration failed validation: unknown building stage `{}`", spec.stage))
-    })?;
+    let index = STAGES
+        .iter()
+        .position(|(code, _)| *code == spec.stage)
+        .ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "model configuration failed validation: unknown building stage `{}`",
+                    spec.stage
+                ),
+            )
+        })?;
     // 阶段走**领域构造器**，桥接只做标记。 / The stage goes through the **domain constructor**; the bridge labels it.
-    let status = ModelBuildingStatus::new(spec.model_name.trim(), STAGES[index].1,
+    let status = ModelBuildingStatus::new(
+        spec.model_name.trim(),
+        STAGES[index].1,
         usize::try_from(spec.ready).unwrap_or(usize::MAX),
-        usize::try_from(spec.total).unwrap_or(usize::MAX));
+        usize::try_from(spec.total).unwrap_or(usize::MAX),
+    );
     let (kind, progress) = if status.total == 0 {
         // 领域不拦 `total = 0`；这里如实标 `empty` 并给 `undefined` 进度，不凭空给 0。
         // The domain never guards `total = 0`; label it `empty` with an `undefined` progress rather than inventing zero.
@@ -271,8 +314,12 @@ fn parse_policy(text: &str) -> Result<FunctionExpansionPolicy> {
         "eager" => Ok(FunctionExpansionPolicy::Eager),
         "deferredNativeFirst" => Ok(FunctionExpansionPolicy::DeferredNativeFirst),
         "auto" => Ok(FunctionExpansionPolicy::Auto),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "model configuration failed validation: unknown function expansion policy `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "model configuration failed validation: unknown function expansion policy `{other}`"
+            ),
+        )),
     }
 }
 
@@ -290,13 +337,24 @@ mod tests {
     use super::*;
 
     fn status(model: &str, stage: &str, ready: u32, total: u32) -> BuildingStatusSpec {
-        BuildingStatusSpec { model_name: model.to_owned(), stage: stage.to_owned(), ready, total }
+        BuildingStatusSpec {
+            model_name: model.to_owned(),
+            stage: stage.to_owned(),
+            ready,
+            total,
+        }
     }
 
     fn request() -> ModelConfigurationRequest {
-        ModelConfigurationRequest { name: "  plan-1  ".to_owned(), enable_cache: None,
-            lazy_evaluation: None, function_expansion_policy: None, multi_objective: None,
-            max_sub_objectives: None, statuses: Vec::new() }
+        ModelConfigurationRequest {
+            name: "  plan-1  ".to_owned(),
+            enable_cache: None,
+            lazy_evaluation: None,
+            function_expansion_policy: None,
+            multi_objective: None,
+            max_sub_objectives: None,
+            statuses: Vec::new(),
+        }
     }
 
     #[test]
@@ -324,9 +382,11 @@ mod tests {
     fn auto_is_deferred_because_deferred_is_defined_as_not_eager() {
         // 三种策略：只有 `eager` 是 eager；`auto` 与 `deferredNativeFirst` 都在 deferred 一侧。
         // Three policies: only `eager` is eager; both others sit on the deferred side, `auto` included.
-        for (policy, eager, deferred) in [("eager", true, false), ("deferredNativeFirst", false, true),
-            ("auto", false, true)]
-        {
+        for (policy, eager, deferred) in [
+            ("eager", true, false),
+            ("deferredNativeFirst", false, true),
+            ("auto", false, true),
+        ] {
             let mut document = request();
             document.function_expansion_policy = Some(policy.to_owned());
             let report = verify_model_configuration(&document).unwrap();
@@ -388,23 +448,49 @@ mod tests {
         // 未知阶段 / 未知策略 / 空白模型名。 / An unknown stage, an unknown policy, a blank model name.
         let mut bad_stage = request();
         bad_stage.statuses = vec![status("plan", "compile", 1, 2)];
-        assert!(verify_model_configuration(&bad_stage).unwrap_err().message.contains("unknown building stage"));
+        assert!(
+            verify_model_configuration(&bad_stage)
+                .unwrap_err()
+                .message
+                .contains("unknown building stage")
+        );
         let mut bad_policy = request();
         bad_policy.function_expansion_policy = Some("lazy".to_owned());
-        assert!(verify_model_configuration(&bad_policy).unwrap_err().message
-            .contains("unknown function expansion policy"));
+        assert!(
+            verify_model_configuration(&bad_policy)
+                .unwrap_err()
+                .message
+                .contains("unknown function expansion policy")
+        );
         let mut blank_name = request();
         blank_name.statuses = vec![status("   ", "registerTokens", 1, 2)];
-        assert!(verify_model_configuration(&blank_name).unwrap_err().message
-            .contains("status model names must not be blank"));
+        assert!(
+            verify_model_configuration(&blank_name)
+                .unwrap_err()
+                .message
+                .contains("status model names must not be blank")
+        );
         let mut too_many = request();
         too_many.statuses = (0..=MAX_STATUSES)
-            .map(|index| status(&format!("m{index}"), "registerTokens", 0, 1)).collect();
-        assert!(verify_model_configuration(&too_many).unwrap_err().message.contains("at most"));
+            .map(|index| status(&format!("m{index}"), "registerTokens", 0, 1))
+            .collect();
+        assert!(
+            verify_model_configuration(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         // 空请求（只给名字）是合法的。 / A bare request with just a name is legal.
-        let report = verify_model_configuration(&ModelConfigurationRequest { name: "solo".to_owned(),
-            enable_cache: None, lazy_evaluation: None, function_expansion_policy: None,
-            multi_objective: None, max_sub_objectives: None, statuses: Vec::new() }).unwrap();
+        let report = verify_model_configuration(&ModelConfigurationRequest {
+            name: "solo".to_owned(),
+            enable_cache: None,
+            lazy_evaluation: None,
+            function_expansion_policy: None,
+            multi_objective: None,
+            max_sub_objectives: None,
+            statuses: Vec::new(),
+        })
+        .unwrap();
         assert_eq!(report.name, "solo");
         assert!(report.statuses.is_empty());
     }

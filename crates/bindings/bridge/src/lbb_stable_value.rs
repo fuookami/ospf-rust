@@ -32,9 +32,7 @@
 use std::collections::BTreeMap;
 
 use ospf_rust_core::solver::report::StableVariableId;
-use ospf_rust_core::solver::{
-    ProblemStatus, SolveReport, SolveSolution, TerminationReason,
-};
+use ospf_rust_core::solver::{ProblemStatus, SolveReport, SolveSolution, TerminationReason};
 use ospf_rust_framework::solver::logic_based_benders::{
     MasterBinding, MasterVariableBinding, MasterVariableDomain,
 };
@@ -105,9 +103,10 @@ pub struct StableValueReport {
 }
 
 /// 造一份报告。 / Build one report.
-fn report_with(solution: Option<BTreeMap<StableVariableId, f64>>,
-    status: ProblemStatus) -> SolveReport<f64>
-{
+fn report_with(
+    solution: Option<BTreeMap<StableVariableId, f64>>,
+    status: ProblemStatus,
+) -> SolveReport<f64> {
     let mut builder = SolveReport::builder(status, TerminationReason::Completed);
     if let Some(stable_values) = solution {
         let mut built = SolveSolution::<f64>::vector(Vec::new());
@@ -115,16 +114,23 @@ fn report_with(solution: Option<BTreeMap<StableVariableId, f64>>,
         built.objective_value = Some(0.0);
         builder = builder.solution(built);
     }
-    builder.build().unwrap_or_else(|_| SolveReport::builder(ProblemStatus::Unknown,
-        TerminationReason::Completed).build().unwrap_or_else(|error| panic!("{error}")))
+    builder.build().unwrap_or_else(|_| {
+        SolveReport::builder(ProblemStatus::Unknown, TerminationReason::Completed)
+            .build()
+            .unwrap_or_else(|error| panic!("{error}"))
+    })
 }
 
 /// 造一份绑定。 / Build one binding.
 fn binding_of(ids: &[&str]) -> MasterBinding {
     MasterBinding::new(ids.iter().map(|id| MasterVariableBinding {
         id: StableVariableId((*id).to_owned()),
-        domain: MasterVariableDomain::Integer { lower: 0, upper: 10 } }))
-        .expect("probe binding is valid")
+        domain: MasterVariableDomain::Integer {
+            lower: 0,
+            upper: 10,
+        },
+    }))
+    .expect("probe binding is valid")
 }
 
 /// 取一次值，返回 `(值, 消息)`。 / Take one value, returning `(value, message)`.
@@ -138,37 +144,54 @@ fn take(report: &SolveReport<f64>, id: &str, bound: &[&str]) -> (Option<f64>, Op
 
 /// 造一张稳定值表。 / Build a stable-value map.
 fn values(entries: &[(&str, f64)]) -> BTreeMap<StableVariableId, f64> {
-    entries.iter().map(|(id, value)| (StableVariableId((*id).to_owned()), *value)).collect()
+    entries
+        .iter()
+        .map(|(id, value)| (StableVariableId((*id).to_owned()), *value))
+        .collect()
 }
 
 /// 走一次取值。非法输入是**错误**。 / Take one value through the bridge.
 pub fn verify_stable_value(request: &StableValueRequest) -> Result<StableValueReport> {
     if request.stable_values.len() > 64 || request.binding.len() > 64 {
-        return Err(BridgeError::new("InvalidInput",
-            "stable value failed validation: at most 64 stable values and bindings are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "stable value failed validation: at most 64 stable values and bindings are accepted",
+        ));
     }
-    let requested = request.requested.clone()
+    let requested = request
+        .requested
+        .clone()
         .or_else(|| request.stable_values.first().map(|entry| entry.id.clone()));
-    let map = request.stable_values.iter()
+    let map = request
+        .stable_values
+        .iter()
         .map(|entry| (StableVariableId(entry.id.clone()), entry.value))
         .collect::<BTreeMap<_, _>>();
     let report = report_with(request.has_solution.then_some(map), ProblemStatus::Feasible);
-    let bound = request.binding.iter().map(|id| id.as_str()).collect::<Vec<_>>();
+    let bound = request
+        .binding
+        .iter()
+        .map(|id| id.as_str())
+        .collect::<Vec<_>>();
     let bound = if bound.is_empty() { vec!["x"] } else { bound };
     let (value, error) = match requested.as_deref() {
         Some(id) => take(&report, id, &bound),
         None => (None, Some("no requested ID".to_owned())),
     };
     let findings = canonical_findings();
-    Ok(StableValueReport { value, error, requested,
+    Ok(StableValueReport {
+        value,
+        error,
+        requested,
         validate_runs_before_the_lookup: findings.validate_runs_before_the_lookup,
-        a_missing_solution_and_a_missing_id_share_one_message:
-            findings.a_missing_solution_and_a_missing_id_share_one_message,
+        a_missing_solution_and_a_missing_id_share_one_message: findings
+            .a_missing_solution_and_a_missing_id_share_one_message,
         the_message_carries_the_id: findings.the_message_carries_the_id,
         the_value_is_returned_verbatim: findings.the_value_is_returned_verbatim,
         a_zero_value_is_still_returned: findings.a_zero_value_is_still_returned,
         ids_are_matched_exactly: findings.ids_are_matched_exactly,
-        it_ignores_the_binding: findings.it_ignores_the_binding })
+        it_ignores_the_binding: findings.it_ignores_the_binding,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -188,13 +211,15 @@ fn canonical_findings() -> Findings {
     // 1) 先 `validate()`：不可行却带解的报告会被校验挡下（值存在也取不到）。
     // 1) `validate()` first: an infeasible report carrying an incumbent is refused even though the value exists.
     let validate_runs_before_the_lookup = {
-        // 先造一份自洽报告，再把结论改成不可行——`validate()` 会拒绝"不可行却带解"。 
+        // 先造一份自洽报告，再把结论改成不可行——`validate()` 会拒绝"不可行却带解"。
         // Build a consistent report and then flip the status: `validate()` refuses an infeasible report with an incumbent.
         let mut broken = report_with(Some(values(&[("x", 1.0)])), ProblemStatus::Feasible);
         broken.problem_status = ProblemStatus::Infeasible;
         let (value, error) = take(&broken, "x", &["x"]);
-        value.is_none() && error.is_some_and(|message| message.contains("incumbent")
-            && !message.contains("missing stable variable"))
+        value.is_none()
+            && error.is_some_and(|message| {
+                message.contains("incumbent") && !message.contains("missing stable variable")
+            })
     };
     // 2) 缺解与缺 ID 共用一条消息。 / A missing solution and a missing ID share one message.
     let a_missing_solution_and_a_missing_id_share_one_message = {
@@ -204,8 +229,10 @@ fn canonical_findings() -> Findings {
         // 两次请求同一个 ID，消息才能逐字比较。 / Request the same ID twice so the messages compare verbatim.
         let (no_solution_value, no_solution_error) = take(&without_solution, "ghost", &["x"]);
         let (missing_id_value, missing_id_error) = take(&with_solution, "ghost", &["x"]);
-        no_solution_value.is_none() && missing_id_value.is_none()
-            && no_solution_error.is_some() && no_solution_error == missing_id_error
+        no_solution_value.is_none()
+            && missing_id_value.is_none()
+            && no_solution_error.is_some()
+            && no_solution_error == missing_id_error
     };
     // 3) 消息带 ID 原文。 / The message carries the ID verbatim.
     let the_message_carries_the_id = {
@@ -213,7 +240,7 @@ fn canonical_findings() -> Findings {
         let (_, error) = take(&report, "ghost-name", &["x"]);
         error.is_some_and(|message| message.contains("missing stable variable ghost-name"))
     };
-    // 4) 值原样返回：整数绑定上取到 2.5 也照给。 
+    // 4) 值原样返回：整数绑定上取到 2.5 也照给。
     // 4) The value comes back verbatim: a 2.5 on an integer binding is returned.
     let the_value_is_returned_verbatim = {
         let report = report_with(Some(values(&[("x", 2.5)])), ProblemStatus::Feasible);
@@ -229,19 +256,26 @@ fn canonical_findings() -> Findings {
         let report = report_with(Some(values(&[("x", 1.0)])), ProblemStatus::Feasible);
         let (trimmed_value, trimmed_error) = take(&report, " x", &["x"]);
         let (exact_value, _) = take(&report, "x", &["x"]);
-        trimmed_value.is_none() && trimmed_error.is_some() && exact_value == Some(1.0)
+        trimmed_value.is_none()
+            && trimmed_error.is_some()
+            && exact_value == Some(1.0)
             && take(&report, "X", &["x"]).0.is_none()
     };
-    // 7) 完全不看绑定：绑定外的 ID 也能取到值。 
+    // 7) 完全不看绑定：绑定外的 ID 也能取到值。
     // 7) The binding is ignored: an ID outside it still returns a value.
     let it_ignores_the_binding = {
         let report = report_with(Some(values(&[("ghost", 7.0)])), ProblemStatus::Feasible);
         take(&report, "ghost", &["x"]) == (Some(7.0), None)
     };
-    Findings { validate_runs_before_the_lookup,
-        a_missing_solution_and_a_missing_id_share_one_message, the_message_carries_the_id,
-        the_value_is_returned_verbatim, a_zero_value_is_still_returned, ids_are_matched_exactly,
-        it_ignores_the_binding }
+    Findings {
+        validate_runs_before_the_lookup,
+        a_missing_solution_and_a_missing_id_share_one_message,
+        the_message_carries_the_id,
+        the_value_is_returned_verbatim,
+        a_zero_value_is_still_returned,
+        ids_are_matched_exactly,
+        it_ignores_the_binding,
+    }
 }
 
 #[cfg(test)]
@@ -250,9 +284,14 @@ mod tests {
 
     fn request() -> StableValueRequest {
         StableValueRequest {
-            stable_values: vec![StableValueEntry { id: "x".to_owned(), value: 3.0 }],
-            has_solution: true, requested: Some("x".to_owned()),
-            binding: vec!["x".to_owned()] }
+            stable_values: vec![StableValueEntry {
+                id: "x".to_owned(),
+                value: 3.0,
+            }],
+            has_solution: true,
+            requested: Some("x".to_owned()),
+            binding: vec!["x".to_owned()],
+        }
     }
 
     #[test]
@@ -272,34 +311,61 @@ mod tests {
 
     #[test]
     fn a_missing_id_reports_the_id() {
-        let report = verify_stable_value(&StableValueRequest { requested: Some("ghost".to_owned()),
-            ..request() }).unwrap();
+        let report = verify_stable_value(&StableValueRequest {
+            requested: Some("ghost".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.value, None);
-        assert!(report.error.as_deref().unwrap_or_default()
-            .contains("missing stable variable ghost"));
+        assert!(
+            report
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("missing stable variable ghost")
+        );
     }
 
     #[test]
     fn a_report_without_a_solution_falls_into_the_missing_id_message() {
-        // `Feasible` 无解**通过** `validate()`，于是落到"缺 ID"那条消息上。 
+        // `Feasible` 无解**通过** `validate()`，于是落到"缺 ID"那条消息上。
         // A solution-less `Feasible` report **passes** `validate()`, so it lands on the missing-ID message.
-        let report = verify_stable_value(&StableValueRequest { has_solution: false,
-            ..request() }).unwrap();
+        let report = verify_stable_value(&StableValueRequest {
+            has_solution: false,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.value, None);
-        assert!(report.error.as_deref().unwrap_or_default()
-            .contains("missing stable variable x"));
+        assert!(
+            report
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("missing stable variable x")
+        );
     }
 
     #[test]
     fn exact_ids_and_zero_values() {
         let spaced = verify_stable_value(&StableValueRequest {
-            stable_values: vec![StableValueEntry { id: "x".to_owned(), value: 1.0 }],
-            requested: Some(" x".to_owned()), ..request() }).unwrap();
+            stable_values: vec![StableValueEntry {
+                id: "x".to_owned(),
+                value: 1.0,
+            }],
+            requested: Some(" x".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(spaced.value, None);
         assert!(spaced.error.is_some());
         let zero = verify_stable_value(&StableValueRequest {
-            stable_values: vec![StableValueEntry { id: "x".to_owned(), value: 0.0 }],
-            ..request() }).unwrap();
+            stable_values: vec![StableValueEntry {
+                id: "x".to_owned(),
+                value: 0.0,
+            }],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(zero.value, Some(0.0));
         assert_eq!(zero.error, None);
     }
@@ -307,32 +373,61 @@ mod tests {
     #[test]
     fn the_binding_does_not_gate_the_lookup() {
         let report = verify_stable_value(&StableValueRequest {
-            stable_values: vec![StableValueEntry { id: "ghost".to_owned(), value: 7.0 }],
+            stable_values: vec![StableValueEntry {
+                id: "ghost".to_owned(),
+                value: 7.0,
+            }],
             requested: Some("ghost".to_owned()),
-            binding: vec!["x".to_owned()], ..request() }).unwrap();
+            binding: vec!["x".to_owned()],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.value, Some(7.0));
         assert_eq!(report.error, None);
     }
 
     #[test]
     fn the_request_defaults_to_the_first_entry() {
-        let report = verify_stable_value(&StableValueRequest { requested: None,
-            ..request() }).unwrap();
+        let report = verify_stable_value(&StableValueRequest {
+            requested: None,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.requested.as_deref(), Some("x"));
         assert_eq!(report.value, Some(3.0));
         let empty = verify_stable_value(&StableValueRequest {
-            stable_values: Vec::new(), requested: None, ..request() }).unwrap();
+            stable_values: Vec::new(),
+            requested: None,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(empty.requested, None);
-        assert!(empty.error.as_deref().unwrap_or_default().contains("no requested ID"));
+        assert!(
+            empty
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("no requested ID")
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
         let too_many = StableValueRequest {
-            stable_values: (0..65).map(|index| StableValueEntry { id: format!("v{index}"),
-                value: 0.0 }).collect(), ..request() };
-        assert!(verify_stable_value(&too_many).unwrap_err().message
-            .contains("at most 64 stable values"));
+            stable_values: (0..65)
+                .map(|index| StableValueEntry {
+                    id: format!("v{index}"),
+                    value: 0.0,
+                })
+                .collect(),
+            ..request()
+        };
+        assert!(
+            verify_stable_value(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 64 stable values")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

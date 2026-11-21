@@ -134,10 +134,8 @@ impl Csp2dProblem {
     /// 产品编号到产品的映射 / Product identifier to product map
     pub fn products_by_id(
         &self,
-    ) -> std::collections::BTreeMap<
-        crate::domain::material::ProductId2,
-        &Product2<f64, Meter>,
-    > {
+    ) -> std::collections::BTreeMap<crate::domain::material::ProductId2, &Product2<f64, Meter>>
+    {
         self.products
             .iter()
             .map(|product| (product.id.clone(), product))
@@ -207,10 +205,7 @@ impl Csp2dProblem {
 }
 
 /// 由产品编号与件数构造需求 / Build a demand from a product identifier and a piece count
-pub fn demand_of(
-    product: Product2<f64, Meter>,
-    amount: u64,
-) -> ProductDemand2<f64, Meter> {
+pub fn demand_of(product: Product2<f64, Meter>, amount: u64) -> ProductDemand2<f64, Meter> {
     ProductDemand2::amount(product, amount)
 }
 

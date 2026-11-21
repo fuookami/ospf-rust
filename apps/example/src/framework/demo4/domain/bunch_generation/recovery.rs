@@ -1,14 +1,23 @@
 //! 无损恢复束的网络路径桥接，不拥有或求解主模型。 / Network-path bridge for lossless recovery bunches, without owning or solving the master model.
 
+use crate::framework::demo4::domain::rule::service::{
+    BunchRecoveryRules, CostCalculator, DefaultRecoveryTransitionPolicy, FeasibilityJudger,
+    RecoveryCostPolicy, RecoveryTransitionPolicy,
+};
+use crate::framework::demo4::domain::task::model::{Aircraft, FlightTaskBunch, FlightTaskRecovery};
+use ospf_rust_framework::model::ColumnGenerationScope;
+use ospf_rust_framework_gantt_network::{
+    NetworkBunchGenerationContext, NetworkBunchGenerationResult,
+};
+use ospf_rust_framework_network_scheduling::domain::path::{
+    PathPolicy, PathProblem, PathSearchBudget, PathTrace,
+};
+use ospf_rust_framework_network_scheduling::infrastructure::{
+    NetworkArc, NetworkGraph, NetworkNode,
+};
+use ospf_rust_framework_network_scheduling::{NetworkSchedulingError, Result};
 use std::cmp::Ordering;
 use std::collections::HashSet;
-use ospf_rust_framework::model::ColumnGenerationScope;
-use ospf_rust_framework_gantt_network::{NetworkBunchGenerationContext, NetworkBunchGenerationResult};
-use ospf_rust_framework_network_scheduling::{NetworkSchedulingError, Result};
-use ospf_rust_framework_network_scheduling::domain::path::{PathPolicy, PathProblem, PathSearchBudget, PathTrace};
-use ospf_rust_framework_network_scheduling::infrastructure::{NetworkArc, NetworkGraph, NetworkNode};
-use crate::framework::demo4::domain::rule::service::{BunchRecoveryRules, CostCalculator, DefaultRecoveryTransitionPolicy, FeasibilityJudger, RecoveryCostPolicy, RecoveryTransitionPolicy};
-use crate::framework::demo4::domain::task::model::{Aircraft, FlightTaskBunch, FlightTaskRecovery};
 
 /// 同一原任务可有多个恢复候选；稳定候选 ID 必须唯一。 / Multiple recovery candidates may refer to one original task; stable candidate IDs must be unique.
 #[derive(Debug, Clone)]
@@ -85,7 +94,14 @@ impl RecoveryBunchGenerationContext {
         F: Fn(&FlightTaskBunch) -> bool,
     {
         let graph = recovery_graph(request)?;
-        let mut problem = PathProblem::new(&graph, RecoveryPathPolicy { request, accepts: &accepts, transition: policy });
+        let mut problem = PathProblem::new(
+            &graph,
+            RecoveryPathPolicy {
+                request,
+                accepts: &accepts,
+                transition: policy,
+            },
+        );
         problem.starts = vec!["source".into()];
         problem.terminals = ["sink".into()].into();
         problem.options.maximum_results = request.maximum_results;
@@ -102,35 +118,68 @@ impl RecoveryBunchGenerationContext {
     }
 }
 
-fn recovery_graph<'a, C>(request: &RecoveryPathRequest<'a, C>) -> Result<NetworkGraph<Option<&'a RecoveryActivityCandidate>, ()>> {
+fn recovery_graph<'a, C>(
+    request: &RecoveryPathRequest<'a, C>,
+) -> Result<NetworkGraph<Option<&'a RecoveryActivityCandidate>, ()>> {
     let mut ids = HashSet::new();
-    if request.aircraft.reg_no.0.is_empty() || request.scope.groups != [request.aircraft.reg_no.0.clone()].into()
+    if request.aircraft.reg_no.0.is_empty()
+        || request.scope.groups != [request.aircraft.reg_no.0.clone()].into()
         || !request.scope.executor_slots.is_empty()
     {
-        return Err(NetworkSchedulingError::validation("recovery path scope must describe exactly one unslotted aircraft"));
+        return Err(NetworkSchedulingError::validation(
+            "recovery path scope must describe exactly one unslotted aircraft",
+        ));
     }
-    let mut nodes = vec![NetworkNode::new("source", None), NetworkNode::new("sink", None)];
+    let mut nodes = vec![
+        NetworkNode::new("source", None),
+        NetworkNode::new("sink", None),
+    ];
     let mut arcs = vec![NetworkArc::new("idle", "source", "sink", ())];
     for candidate in request.candidates {
         if candidate.id.is_empty() || !ids.insert(candidate.id.as_str()) {
-            return Err(NetworkSchedulingError::validation(format!("empty or duplicate recovery candidate {}", candidate.id)));
+            return Err(NetworkSchedulingError::validation(format!(
+                "empty or duplicate recovery candidate {}",
+                candidate.id
+            )));
         }
-        if !candidate.recovery.aircraft().same_configuration(request.aircraft) {
-            return Err(NetworkSchedulingError::validation(format!("recovery aircraft mismatch {}", candidate.id)));
+        if !candidate
+            .recovery
+            .aircraft()
+            .same_configuration(request.aircraft)
+        {
+            return Err(NetworkSchedulingError::validation(format!(
+                "recovery aircraft mismatch {}",
+                candidate.id
+            )));
         }
         let id = format!("activity:{}", candidate.id);
         nodes.push(NetworkNode::new(id.clone(), Some(candidate)));
-        arcs.push(NetworkArc::new(format!("start:{}", candidate.id), "source", id.clone(), ()));
-        arcs.push(NetworkArc::new(format!("finish:{}", candidate.id), id, "sink", ()));
+        arcs.push(NetworkArc::new(
+            format!("start:{}", candidate.id),
+            "source",
+            id.clone(),
+            (),
+        ));
+        arcs.push(NetworkArc::new(
+            format!("finish:{}", candidate.id),
+            id,
+            "sink",
+            (),
+        ));
     }
     for from in request.candidates {
         for to in request.candidates {
-            if from.id != to.id && from.recovery.route().arr == to.recovery.route().dep
+            if from.id != to.id
+                && from.recovery.route().arr == to.recovery.route().dep
                 && from.recovery.time().1 <= to.recovery.time().0
             {
                 // 序号而非用户字符串拼接形成弧身份，避免分隔符碰撞。 / Use ordinal arc identities to avoid delimiter collisions in user IDs.
-                arcs.push(NetworkArc::new(format!("connection:{}", arcs.len()),
-                    format!("activity:{}", from.id), format!("activity:{}", to.id), ()));
+                arcs.push(NetworkArc::new(
+                    format!("connection:{}", arcs.len()),
+                    format!("activity:{}", from.id),
+                    format!("activity:{}", to.id),
+                    (),
+                ));
             }
         }
     }
@@ -149,7 +198,10 @@ where
     C: RecoveryCostPolicy,
     F: Fn(&FlightTaskBunch) -> bool,
 {
-    fn start(&self, _: &NetworkNode<Option<&'c RecoveryActivityCandidate>>) -> Result<Option<RecoveryBunchCandidate>> {
+    fn start(
+        &self,
+        _: &NetworkNode<Option<&'c RecoveryActivityCandidate>>,
+    ) -> Result<Option<RecoveryBunchCandidate>> {
         let bunch = FlightTaskBunch::new("idle".into(), self.request.aircraft.clone(), Vec::new())
             .map_err(NetworkSchedulingError::dependency)?;
         Ok(Some(RecoveryBunchCandidate { bunch, cost: 0.0 }))
@@ -161,24 +213,47 @@ where
         _: &NetworkArc<()>,
         destination: &NetworkNode<Option<&'c RecoveryActivityCandidate>>,
     ) -> Result<Option<RecoveryBunchCandidate>> {
-        let Some(candidate) = &destination.payload else { return Ok(Some(state.clone())); };
-        if state.bunch.contains(&candidate.recovery.original().plan.id) { return Ok(None); }
-        let id = format!("{}:{}:{}", state.bunch.id(), candidate.id.len(), candidate.id);
-        let bunch = state.bunch.append(id, candidate.recovery.clone())
+        let Some(candidate) = &destination.payload else {
+            return Ok(Some(state.clone()));
+        };
+        if state.bunch.contains(&candidate.recovery.original().plan.id) {
+            return Ok(None);
+        }
+        let id = format!(
+            "{}:{}:{}",
+            state.bunch.id(),
+            candidate.id.len(),
+            candidate.id
+        );
+        let bunch = state
+            .bunch
+            .append(id, candidate.recovery.clone())
             .map_err(NetworkSchedulingError::dependency)?;
         Ok(Some(RecoveryBunchCandidate { bunch, cost: 0.0 }))
     }
 
-    fn finish(&self, trace: &PathTrace<'_, Option<&'c RecoveryActivityCandidate>, (), RecoveryBunchCandidate>) -> Result<Option<RecoveryBunchCandidate>> {
-        let Some(state) = trace.states.last() else { return Ok(None); };
-        if !(self.accepts)(&state.bunch) || !FeasibilityJudger.judge_bunch_with_policy(&state.bunch, &self.request.rules, self.transition)
-            .map_err(NetworkSchedulingError::dependency)?.feasible
+    fn finish(
+        &self,
+        trace: &PathTrace<'_, Option<&'c RecoveryActivityCandidate>, (), RecoveryBunchCandidate>,
+    ) -> Result<Option<RecoveryBunchCandidate>> {
+        let Some(state) = trace.states.last() else {
+            return Ok(None);
+        };
+        if !(self.accepts)(&state.bunch)
+            || !FeasibilityJudger
+                .judge_bunch_with_policy(&state.bunch, &self.request.rules, self.transition)
+                .map_err(NetworkSchedulingError::dependency)?
+                .feasible
         {
             return Ok(None);
         }
-        let cost = CostCalculator.calculate_bunch(&state.bunch, self.request.cost)
+        let cost = CostCalculator
+            .calculate_bunch(&state.bunch, self.request.cost)
             .map_err(NetworkSchedulingError::dependency)?;
-        Ok(Some(RecoveryBunchCandidate { bunch: state.bunch.clone(), cost }))
+        Ok(Some(RecoveryBunchCandidate {
+            bunch: state.bunch.clone(),
+            cost,
+        }))
     }
 
     fn validate(
@@ -186,19 +261,34 @@ where
         trace: &PathTrace<'_, Option<&'c RecoveryActivityCandidate>, (), RecoveryBunchCandidate>,
         finished: &RecoveryBunchCandidate,
     ) -> Result<bool> {
-        let activities = trace.nodes.iter().filter_map(|node| node.payload.as_ref())
-            .map(|candidate| candidate.recovery.clone()).collect();
-        let reconstructed = FlightTaskBunch::new(finished.bunch.id().into(), self.request.aircraft.clone(), activities)
+        let activities = trace
+            .nodes
+            .iter()
+            .filter_map(|node| node.payload.as_ref())
+            .map(|candidate| candidate.recovery.clone())
+            .collect();
+        let reconstructed = FlightTaskBunch::new(
+            finished.bunch.id().into(),
+            self.request.aircraft.clone(),
+            activities,
+        )
+        .map_err(NetworkSchedulingError::dependency)?;
+        let cost = CostCalculator
+            .calculate_bunch(&reconstructed, self.request.cost)
             .map_err(NetworkSchedulingError::dependency)?;
-        let cost = CostCalculator.calculate_bunch(&reconstructed, self.request.cost)
-            .map_err(NetworkSchedulingError::dependency)?;
-        Ok(cost == finished.cost && reconstructed.task_ids().eq(finished.bunch.task_ids()) && (self.accepts)(&reconstructed)
-            && FeasibilityJudger.judge_bunch_with_policy(&reconstructed, &self.request.rules, self.transition)
-                .map_err(NetworkSchedulingError::dependency)?.feasible)
+        Ok(cost == finished.cost
+            && reconstructed.task_ids().eq(finished.bunch.task_ids())
+            && (self.accepts)(&reconstructed)
+            && FeasibilityJudger
+                .judge_bunch_with_policy(&reconstructed, &self.request.rules, self.transition)
+                .map_err(NetworkSchedulingError::dependency)?
+                .feasible)
     }
 
     fn compare(&self, left: &RecoveryBunchCandidate, right: &RecoveryBunchCandidate) -> Ordering {
-        left.cost.total_cmp(&right.cost).then_with(|| left.bunch.id().cmp(right.bunch.id()))
+        left.cost
+            .total_cmp(&right.cost)
+            .then_with(|| left.bunch.id().cmp(right.bunch.id()))
     }
 }
 
@@ -208,12 +298,16 @@ pub(crate) mod tests {
 
     struct LegacyPolicy<'a, 'b, C, F>(RecoveryPathPolicy<'a, 'b, C, F>);
 
-    impl<'c, C, F> PathPolicy<Option<&'c RecoveryActivityCandidate>, (), RecoveryBunchCandidate> for LegacyPolicy<'_, '_, C, F>
+    impl<'c, C, F> PathPolicy<Option<&'c RecoveryActivityCandidate>, (), RecoveryBunchCandidate>
+        for LegacyPolicy<'_, '_, C, F>
     where
         C: RecoveryCostPolicy,
         F: Fn(&FlightTaskBunch) -> bool,
     {
-        fn start(&self, node: &NetworkNode<Option<&'c RecoveryActivityCandidate>>) -> Result<Option<RecoveryBunchCandidate>> {
+        fn start(
+            &self,
+            node: &NetworkNode<Option<&'c RecoveryActivityCandidate>>,
+        ) -> Result<Option<RecoveryBunchCandidate>> {
             self.0.start(node)
         }
 
@@ -223,30 +317,58 @@ pub(crate) mod tests {
             _: &NetworkArc<()>,
             destination: &NetworkNode<Option<&'c RecoveryActivityCandidate>>,
         ) -> Result<Option<RecoveryBunchCandidate>> {
-            let Some(candidate) = &destination.payload else { return Ok(Some(state.clone())); };
-            if state.bunch.contains(&candidate.recovery.original().plan.id) { return Ok(None); }
+            let Some(candidate) = &destination.payload else {
+                return Ok(Some(state.clone()));
+            };
+            if state.bunch.contains(&candidate.recovery.original().plan.id) {
+                return Ok(None);
+            }
             let mut activities = state.bunch.activities().to_vec();
             activities.push(candidate.recovery.clone());
-            let id = format!("{}:{}:{}", state.bunch.id(), candidate.id.len(), candidate.id);
+            let id = format!(
+                "{}:{}:{}",
+                state.bunch.id(),
+                candidate.id.len(),
+                candidate.id
+            );
             let bunch = FlightTaskBunch::new(id, self.0.request.aircraft.clone(), activities)
                 .map_err(NetworkSchedulingError::dependency)?;
             Ok(Some(RecoveryBunchCandidate { bunch, cost: 0.0 }))
         }
 
-        fn finish(&self, trace: &PathTrace<'_, Option<&'c RecoveryActivityCandidate>, (), RecoveryBunchCandidate>) -> Result<Option<RecoveryBunchCandidate>> {
+        fn finish(
+            &self,
+            trace: &PathTrace<
+                '_,
+                Option<&'c RecoveryActivityCandidate>,
+                (),
+                RecoveryBunchCandidate,
+            >,
+        ) -> Result<Option<RecoveryBunchCandidate>> {
             self.0.finish(trace)
         }
 
         fn validate(
             &self,
-            trace: &PathTrace<'_, Option<&'c RecoveryActivityCandidate>, (), RecoveryBunchCandidate>,
+            trace: &PathTrace<
+                '_,
+                Option<&'c RecoveryActivityCandidate>,
+                (),
+                RecoveryBunchCandidate,
+            >,
             finished: &RecoveryBunchCandidate,
         ) -> Result<bool> {
             self.0.validate(trace, finished)
         }
 
-        fn compare(&self, left: &RecoveryBunchCandidate, right: &RecoveryBunchCandidate) -> Ordering {
-            left.cost.total_cmp(&right.cost).then_with(|| left.bunch.id().cmp(right.bunch.id()))
+        fn compare(
+            &self,
+            left: &RecoveryBunchCandidate,
+            right: &RecoveryBunchCandidate,
+        ) -> Ordering {
+            left.cost
+                .total_cmp(&right.cost)
+                .then_with(|| left.bunch.id().cmp(right.bunch.id()))
         }
     }
 
@@ -261,12 +383,24 @@ pub(crate) mod tests {
         F: Fn(&FlightTaskBunch) -> bool,
     {
         let graph = recovery_graph(request)?;
-        let mut problem = PathProblem::new(&graph, LegacyPolicy(RecoveryPathPolicy { request, accepts: &accepts, transition }));
+        let mut problem = PathProblem::new(
+            &graph,
+            LegacyPolicy(RecoveryPathPolicy {
+                request,
+                accepts: &accepts,
+                transition,
+            }),
+        );
         problem.starts = vec!["source".into()];
         problem.terminals = ["sink".into()].into();
         problem.options.maximum_results = request.maximum_results;
-        let mut result = NetworkBunchGenerationContext::default().generate(&problem, budget, request.scope.clone(),
-            |path, _| Ok(Some(path.state.clone())), |_| Ok(false))?;
+        let mut result = NetworkBunchGenerationContext::default().generate(
+            &problem,
+            budget,
+            request.scope.clone(),
+            |path, _| Ok(Some(path.state.clone())),
+            |_| Ok(false),
+        )?;
         result.batch.no_improving_columns = None;
         Ok(result)
     }

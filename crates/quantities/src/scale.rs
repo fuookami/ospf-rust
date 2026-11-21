@@ -705,7 +705,10 @@ mod tests {
                         BigDecimal::from(1),
                     ));
                 }
-                let lhs = Scale { scales, value: OnceLock::new() };
+                let lhs = Scale {
+                    scales,
+                    value: OnceLock::new(),
+                };
                 let rhs = Scale::from_int(2);
                 let expected = if divide { &lhs / &rhs } else { &lhs * &rhs };
                 let _ = lhs.value();
@@ -726,8 +729,18 @@ mod tests {
                 assert_eq!(result.value(), expected.value());
                 assert_eq!(rhs.scales.len(), 1);
                 assert_eq!(rhs.scales[0].exponent, BigDecimal::from(1));
-                assert!(result.scales.iter().all(|factor| factor.exponent != BigDecimal::from(0)));
-                assert!(result.scales.windows(2).all(|pair| pair[0].base <= pair[1].base));
+                assert!(
+                    result
+                        .scales
+                        .iter()
+                        .all(|factor| factor.exponent != BigDecimal::from(0))
+                );
+                assert!(
+                    result
+                        .scales
+                        .windows(2)
+                        .all(|pair| pair[0].base <= pair[1].base)
+                );
                 assert_eq!(result.scales.len(), if divide { 1 } else { 2 });
             }
         }

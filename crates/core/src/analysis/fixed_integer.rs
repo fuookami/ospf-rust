@@ -15,11 +15,9 @@ use crate::model::constraint_programming::ConstraintProgrammingSnapshot;
 use crate::model::intermediate::LinearTriadModel;
 use crate::solver::audit::{evaluate_linear_solution, linear_model_mapping};
 use crate::solver::constraint_programming::mip::{
-    lower_constraint_programming, MipLoweringResult, MipRowOrigin,
+    MipLoweringResult, MipRowOrigin, lower_constraint_programming,
 };
-use crate::solver::fingerprint::{
-    linear_model_fingerprint, solver_descriptor_fingerprint,
-};
+use crate::solver::fingerprint::{linear_model_fingerprint, solver_descriptor_fingerprint};
 use crate::solver::report::{ProblemStatus, SolveReport, TerminationReason};
 use crate::solver::{LinearSolver, StableConstraintId, StableVariableId};
 use crate::variable::VariableType;
@@ -568,12 +566,10 @@ impl FixedIntegerLpSensitivityAnalyzer {
             && crate::solver::require_infeasibility_certificate(report).is_ok();
         let final_status = match report.problem_status {
             ProblemStatus::Feasible => status,
-            ProblemStatus::Infeasible => {
-                AnalysisStatus::from_problem_status_with_proof(
-                    ProblemStatus::Infeasible,
-                    infeasibility_proven,
-                )
-            }
+            ProblemStatus::Infeasible => AnalysisStatus::from_problem_status_with_proof(
+                ProblemStatus::Infeasible,
+                infeasibility_proven,
+            ),
             ProblemStatus::Unknown
             | ProblemStatus::Unbounded
             | ProblemStatus::InfeasibleOrUnbounded => AnalysisStatus::Unknown,
@@ -697,7 +693,8 @@ impl FixedIntegerLpSensitivityAnalyzer {
         let derived = self.derive_model(&model, &incumbent)?;
         derived.validate()?;
         let report = solver.solve_linear_report(derived.model())?;
-        let analysis = self.analyze_report(&model, &incumbent, &derived, baseline_objective, &report)?;
+        let analysis =
+            self.analyze_report(&model, &incumbent, &derived, baseline_objective, &report)?;
 
         let cp_activity = ConstraintActivityAnalyzer::default()
             .analyze_cp(snapshot, fixed_values)
@@ -958,7 +955,8 @@ mod tests {
         }
     }
 
-    fn model() -> LinearTriadModel {        let mut basic = BasicLinearTriadModel::new("fixed-lp");
+    fn model() -> LinearTriadModel {
+        let mut basic = BasicLinearTriadModel::new("fixed-lp");
         let integer = ContinuousVariableItem::auto("integer");
         let continuous = ContinuousVariableItem::auto("continuous");
         basic.add_variable_with_bounds(
@@ -1112,10 +1110,8 @@ mod tests {
             "every generated row must carry the original CP constraint as its origin"
         );
 
-        let fixed_values = BTreeMap::from([
-            (x.stable_id.clone(), 3_i64),
-            (y.stable_id.clone(), 4_i64),
-        ]);
+        let fixed_values =
+            BTreeMap::from([(x.stable_id.clone(), 3_i64), (y.stable_id.clone(), 4_i64)]);
         let report = FixedIntegerLpSensitivityAnalyzer::default()
             .analyze_constraint_programming(&DualSolver, &snapshot, &fixed_values, 7.0)
             .expect("CP sensitivity report");
@@ -1164,7 +1160,8 @@ mod tests {
     }
 
     #[test]
-    fn explicit_cache_avoids_duplicate_entries() {        let model = model();
+    fn explicit_cache_avoids_duplicate_entries() {
+        let model = model();
         let analyzer = FixedIntegerLpSensitivityAnalyzer::default();
         let mut cache = FixedIntegerLpSensitivityCache::new();
         analyzer

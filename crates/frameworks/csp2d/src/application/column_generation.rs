@@ -1,15 +1,20 @@
 //! 原生报告驱动 CSP2D 列生成；受限主问题结论不提升为源问题全局证明。 / Native report-driven CSP2D column generation; restricted-master conclusions are not promoted to global source proofs.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-use ospf_rust_quantities::unit::derived::Meter;
+use crate::application::report_solver::{
+    Csp2dExecutionOptions, Csp2dMasterResult, Csp2dNativeBackend,
+};
+use crate::domain::material::CuttingPlan2;
+use crate::domain::pattern_generation::catalog::{ColumnCatalog, PatternColumnKey, invalid};
+use crate::domain::pattern_generation::{PatternGenerationRequest2, PatternGenerator2};
+use crate::domain::produce::{
+    Csp2dMasterDemand, ProduceContext, ProduceModelInput, ProduceObjective, ProducePricingInput,
+    ProduceStage,
+};
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::solver::{LinearSolver, ProblemStatus, TerminationReason};
-use crate::application::report_solver::{Csp2dExecutionOptions, Csp2dMasterResult, Csp2dNativeBackend};
-use crate::domain::material::CuttingPlan2;
-use crate::domain::pattern_generation::{PatternGenerationRequest2, PatternGenerator2};
-use crate::domain::pattern_generation::catalog::{ColumnCatalog, PatternColumnKey, invalid};
-use crate::domain::produce::{Csp2dMasterDemand, ProduceContext, ProduceModelInput, ProduceObjective, ProducePricingInput, ProduceStage};
+use ospf_rust_quantities::unit::derived::Meter;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// 列池与候选观察预算，不是任意用户生成器的抢占或硬内存配额。 / Pool/candidate observation budgets, not preemption or hard memory quotas for arbitrary user generators.
 #[derive(Debug, Clone)]
@@ -28,7 +33,13 @@ pub struct Csp2dColumnGenerationConfig {
 
 impl Default for Csp2dColumnGenerationConfig {
     fn default() -> Self {
-        Self { iteration_limit: 20, max_candidates_per_iteration: 32, column_limit: 10_000, final_integer_enabled: true, reduced_cost_tolerance: 1e-6 }
+        Self {
+            iteration_limit: 20,
+            max_candidates_per_iteration: 32,
+            column_limit: 10_000,
+            final_integer_enabled: true,
+            reduced_cost_tolerance: 1e-6,
+        }
     }
 }
 
@@ -49,39 +60,82 @@ pub struct Csp2dColumnGenerationInput {
 
 impl Csp2dColumnGenerationInput {
     /// 运行时无关的源目录／物理列／模型校验，不启动生成器、后端或时钟。 / Runtime-independent source/physical-column/model validation without generators, backends or clocks.
-    pub fn validate(&self) -> ospf_rust_core::Result<()> { self.prepare().map(|_| ()) }
+    pub fn validate(&self) -> ospf_rust_core::Result<()> {
+        self.prepare().map(|_| ())
+    }
 
     /// 按当前源目录、需求及目标复验完整候选池，不声称其用量满足需求。 / Revalidate a complete pool against current sources/demands/objective, without claiming any usage satisfies demand.
-    pub fn validate_columns(&self, columns: &[CuttingPlan2<f64, Meter>]) -> ospf_rust_core::Result<()> {
+    pub fn validate_columns(
+        &self,
+        columns: &[CuttingPlan2<f64, Meter>],
+    ) -> ospf_rust_core::Result<()> {
         let catalog = ColumnCatalog::new(&self.requests)?;
         catalog.require_demands(&self.demands)?;
         catalog.keys(columns)?;
         let master = catalog.master(columns, &self.demands);
-        ProduceContext { objective: self.objective.clone() }.register_model(&mut MetaModel::new("csp2d-column-validation"),
-            ProduceModelInput { master: &master, stage: ProduceStage::FeasibilityLp, kerf: catalog.kerf() })?;
+        ProduceContext {
+            objective: self.objective.clone(),
+        }
+        .register_model(
+            &mut MetaModel::new("csp2d-column-validation"),
+            ProduceModelInput {
+                master: &master,
+                stage: ProduceStage::FeasibilityLp,
+                kerf: catalog.kerf(),
+            },
+        )?;
         Ok(())
     }
 
     /// 按原顺序返回默认行语义下的物理身份，保留重复位置；不包含方案名或生成来源。 / Return physical identities in original order under default-row semantics, retaining duplicate positions and excluding plan names/generator provenance.
-    pub fn column_keys(&self, columns: &[CuttingPlan2<f64, Meter>]) -> ospf_rust_core::Result<Vec<PatternColumnKey>> {
+    pub fn column_keys(
+        &self,
+        columns: &[CuttingPlan2<f64, Meter>],
+    ) -> ospf_rust_core::Result<Vec<PatternColumnKey>> {
         let catalog = ColumnCatalog::new(&self.requests)?;
         catalog.require_demands(&self.demands)?;
-        columns.iter().map(|column| catalog.validate(column)).collect()
+        columns
+            .iter()
+            .map(|column| catalog.validate(column))
+            .collect()
     }
 
-    fn prepare(&self) -> ospf_rust_core::Result<(ColumnCatalog<'_>, ProduceContext, BTreeSet<PatternColumnKey>)> {
+    fn prepare(
+        &self,
+    ) -> ospf_rust_core::Result<(
+        ColumnCatalog<'_>,
+        ProduceContext,
+        BTreeSet<PatternColumnKey>,
+    )> {
         let config = &self.config;
-        if config.iteration_limit > 100_000 || config.max_candidates_per_iteration == 0 || config.max_candidates_per_iteration > 100_000
-            || config.column_limit == 0 || config.column_limit > 100_000 || self.initial_columns.len() > config.column_limit
-            || !config.reduced_cost_tolerance.is_finite() || config.reduced_cost_tolerance < 0.0 {
-            return Err(invalid("invalid CSP2D column-generation limits or reduced-cost tolerance"));
+        if config.iteration_limit > 100_000
+            || config.max_candidates_per_iteration == 0
+            || config.max_candidates_per_iteration > 100_000
+            || config.column_limit == 0
+            || config.column_limit > 100_000
+            || self.initial_columns.len() > config.column_limit
+            || !config.reduced_cost_tolerance.is_finite()
+            || config.reduced_cost_tolerance < 0.0
+        {
+            return Err(invalid(
+                "invalid CSP2D column-generation limits or reduced-cost tolerance",
+            ));
         }
         let catalog = ColumnCatalog::new(&self.requests)?;
         catalog.require_demands(&self.demands)?;
         let keys = catalog.keys(&self.initial_columns)?;
-        let context = ProduceContext { objective: self.objective.clone() };
+        let context = ProduceContext {
+            objective: self.objective.clone(),
+        };
         let initial = catalog.master(&self.initial_columns, &self.demands);
-        context.register_model(&mut MetaModel::new("csp2d-preflight"), ProduceModelInput { master: &initial, stage: ProduceStage::FeasibilityLp, kerf: catalog.kerf() })?;
+        context.register_model(
+            &mut MetaModel::new("csp2d-preflight"),
+            ProduceModelInput {
+                master: &initial,
+                stage: ProduceStage::FeasibilityLp,
+                kerf: catalog.kerf(),
+            },
+        )?;
         Ok((catalog, context, keys))
     }
 }
@@ -145,9 +199,13 @@ pub struct Csp2dColumnGenerationResult {
 }
 
 fn halted(backend: &Csp2dNativeBackend) -> Option<Csp2dColumnGenerationStop> {
-    if backend.is_cancelled() { Some(Csp2dColumnGenerationStop::Cancelled) }
-    else if backend.remaining_time().is_zero() { Some(Csp2dColumnGenerationStop::TimeLimit) }
-    else { None }
+    if backend.is_cancelled() {
+        Some(Csp2dColumnGenerationStop::Cancelled)
+    } else if backend.remaining_time().is_zero() {
+        Some(Csp2dColumnGenerationStop::TimeLimit)
+    } else {
+        None
+    }
 }
 
 fn terminal(result: &Csp2dMasterResult) -> Option<Csp2dColumnGenerationStop> {
@@ -169,7 +227,14 @@ fn solve_stage(
 ) -> ospf_rust_core::Result<Csp2dMasterResult> {
     let mut model = MetaModel::new("csp2d-column-generation");
     let master = catalog.master(columns, &input.demands);
-    let registration = context.register_model(&mut model, ProduceModelInput { master: &master, stage, kerf: catalog.kerf() })?;
+    let registration = context.register_model(
+        &mut model,
+        ProduceModelInput {
+            master: &master,
+            stage,
+            kerf: catalog.kerf(),
+        },
+    )?;
     backend.solve_master(&model, &registration)
 }
 
@@ -189,73 +254,166 @@ pub fn solve_csp2d_column_generation(
     let config = &input.config;
     let (catalog, context, mut keys) = input.prepare()?;
     let mut output = Csp2dColumnGenerationResult {
-        columns: input.initial_columns.clone(), stages: Vec::new(), iterations: Vec::new(),
-        stop: Csp2dColumnGenerationStop::MasterStopped, final_stage: None, candidate_complete: false,
+        columns: input.initial_columns.clone(),
+        stages: Vec::new(),
+        iterations: Vec::new(),
+        stop: Csp2dColumnGenerationStop::MasterStopped,
+        final_stage: None,
+        candidate_complete: false,
     };
-    let mut stage = if output.columns.is_empty() { ProduceStage::FeasibilityLp } else { ProduceStage::Rmp };
+    let mut stage = if output.columns.is_empty() {
+        ProduceStage::FeasibilityLp
+    } else {
+        ProduceStage::Rmp
+    };
     let mut recovered_pool = None;
     output.stop = loop {
-        if let Some(stop) = halted(&backend) { break stop; }
-        if output.stages.len() >= report_limit { break Csp2dColumnGenerationStop::ReportLimit; }
+        if let Some(stop) = halted(&backend) {
+            break stop;
+        }
+        if output.stages.len() >= report_limit {
+            break Csp2dColumnGenerationStop::ReportLimit;
+        }
         let result = solve_stage(&backend, &context, &catalog, input, &output.columns, stage)?;
         let stage_index = output.stages.len();
-        output.stages.push(Csp2dColumnGenerationStage { pool_size: output.columns.len(), result: result.clone() });
-        if let Some(stop) = terminal(&result).or_else(|| halted(&backend)) { break stop; }
+        output.stages.push(Csp2dColumnGenerationStage {
+            pool_size: output.columns.len(),
+            result: result.clone(),
+        });
+        if let Some(stop) = terminal(&result).or_else(|| halted(&backend)) {
+            break stop;
+        }
         if result.stage_report.report.problem_status == ProblemStatus::Infeasible {
-            if stage == ProduceStage::Rmp && recovered_pool != Some(output.columns.len()) { stage = ProduceStage::FeasibilityLp; continue; }
+            if stage == ProduceStage::Rmp && recovered_pool != Some(output.columns.len()) {
+                stage = ProduceStage::FeasibilityLp;
+                continue;
+            }
             break Csp2dColumnGenerationStop::MasterStopped;
         }
-        let Some(prices) = result.shadow_prices.as_ref() else { break Csp2dColumnGenerationStop::MasterStopped; };
+        let Some(prices) = result.shadow_prices.as_ref() else {
+            break Csp2dColumnGenerationStop::MasterStopped;
+        };
         // 归一化目标很小不代表原单位短缺为零，不能据此绕过恢复阶段。 / A tiny normalized objective does not imply zero original-unit deficits and must not bypass recovery.
-        if stage == ProduceStage::FeasibilityLp && result.deficits.as_ref().is_some_and(|values| values.iter().all(|value| value.abs() <= backend.tolerance())) {
-            recovered_pool = Some(output.columns.len()); stage = ProduceStage::Rmp; continue;
+        if stage == ProduceStage::FeasibilityLp
+            && result.deficits.as_ref().is_some_and(|values| {
+                values
+                    .iter()
+                    .all(|value| value.abs() <= backend.tolerance())
+            })
+        {
+            recovered_pool = Some(output.columns.len());
+            stage = ProduceStage::Rmp;
+            continue;
         }
-        if output.iterations.len() >= config.iteration_limit { break Csp2dColumnGenerationStop::IterationLimit; }
-        if output.columns.len() >= config.column_limit { break Csp2dColumnGenerationStop::ColumnLimit; }
+        if output.iterations.len() >= config.iteration_limit {
+            break Csp2dColumnGenerationStop::IterationLimit;
+        }
+        if output.columns.len() >= config.column_limit {
+            break Csp2dColumnGenerationStop::ColumnLimit;
+        }
         let mut improving = Vec::new();
         let mut evaluated = 0usize;
         for source in &input.requests {
             for generator in generators {
                 let remaining = config.max_candidates_per_iteration - evaluated;
-                if remaining == 0 { break; }
-                if let Some(stop) = halted(&backend) { return Ok(Csp2dColumnGenerationResult { stop, ..output }); }
-                let mut request = catalog.generation_request(source, &output.columns, prices, output.iterations.len(), remaining)?;
+                if remaining == 0 {
+                    break;
+                }
+                if let Some(stop) = halted(&backend) {
+                    return Ok(Csp2dColumnGenerationResult { stop, ..output });
+                }
+                let mut request = catalog.generation_request(
+                    source,
+                    &output.columns,
+                    prices,
+                    output.iterations.len(),
+                    remaining,
+                )?;
                 request.waste_weight = Some(input.objective.waste_weight);
                 let candidates = generator.generate(&request);
-                if let Some(stop) = halted(&backend) { return Ok(Csp2dColumnGenerationResult { stop, ..output }); }
+                if let Some(stop) = halted(&backend) {
+                    return Ok(Csp2dColumnGenerationResult { stop, ..output });
+                }
                 for pattern in candidates.into_iter().take(remaining) {
-                    if let Some(stop) = halted(&backend) { return Ok(Csp2dColumnGenerationResult { stop, ..output }); }
+                    if let Some(stop) = halted(&backend) {
+                        return Ok(Csp2dColumnGenerationResult { stop, ..output });
+                    }
                     let column = CuttingPlan2::from_pattern(pattern);
                     let key = catalog.validate(&column)?;
-                    let cost = context.reduced_cost(ProducePricingInput { candidate: &column, demands: &input.demands, prices, stage })?;
+                    let cost = context.reduced_cost(ProducePricingInput {
+                        candidate: &column,
+                        demands: &input.demands,
+                        prices,
+                        stage,
+                    })?;
                     evaluated += 1;
-                    if cost < -config.reduced_cost_tolerance && !keys.contains(&key) { improving.push((cost, key, column)); }
+                    if cost < -config.reduced_cost_tolerance && !keys.contains(&key) {
+                        improving.push((cost, key, column));
+                    }
                 }
             }
         }
         improving.sort_by(|left, right| left.0.total_cmp(&right.0));
-        if let Some(stop) = halted(&backend) { break stop; }
+        if let Some(stop) = halted(&backend) {
+            break stop;
+        }
         let mut iteration = Csp2dPricingIteration {
-            stage_index, candidates_evaluated: evaluated, candidate_limit_reached: evaluated == config.max_candidates_per_iteration, added_columns: Vec::new(),
+            stage_index,
+            candidates_evaluated: evaluated,
+            candidate_limit_reached: evaluated == config.max_candidates_per_iteration,
+            added_columns: Vec::new(),
         };
         for (cost, key, column) in improving {
-            if output.columns.len() >= config.column_limit { break; }
-            if keys.insert(key) { iteration.added_columns.push((output.columns.len(), cost)); output.columns.push(column); }
+            if output.columns.len() >= config.column_limit {
+                break;
+            }
+            if keys.insert(key) {
+                iteration.added_columns.push((output.columns.len(), cost));
+                output.columns.push(column);
+            }
         }
         let added = !iteration.added_columns.is_empty();
         output.iterations.push(iteration);
-        if !added { break Csp2dColumnGenerationStop::NoImprovingColumns; }
+        if !added {
+            break Csp2dColumnGenerationStop::NoImprovingColumns;
+        }
     };
-    if config.final_integer_enabled && !matches!(output.stop, Csp2dColumnGenerationStop::MasterStopped | Csp2dColumnGenerationStop::TimeLimit | Csp2dColumnGenerationStop::Cancelled | Csp2dColumnGenerationStop::ReportLimit) {
-        if let Some(stop) = halted(&backend) { output.stop = stop; }
-        else if output.stages.len() >= report_limit { output.stop = Csp2dColumnGenerationStop::ReportLimit; }
-        else {
-            let result = solve_stage(&backend, &context, &catalog, input, &output.columns, ProduceStage::Integer)?;
-            if result.usages.as_ref().is_some_and(|values| values.iter().any(|value| *value > 9_007_199_254_740_991.0)) {
-                return Err(invalid("CSP2D final usages exceed the exact solver-integer range"));
+    if config.final_integer_enabled
+        && !matches!(
+            output.stop,
+            Csp2dColumnGenerationStop::MasterStopped
+                | Csp2dColumnGenerationStop::TimeLimit
+                | Csp2dColumnGenerationStop::Cancelled
+                | Csp2dColumnGenerationStop::ReportLimit
+        )
+    {
+        if let Some(stop) = halted(&backend) {
+            output.stop = stop;
+        } else if output.stages.len() >= report_limit {
+            output.stop = Csp2dColumnGenerationStop::ReportLimit;
+        } else {
+            let result = solve_stage(
+                &backend,
+                &context,
+                &catalog,
+                input,
+                &output.columns,
+                ProduceStage::Integer,
+            )?;
+            if result
+                .usages
+                .as_ref()
+                .is_some_and(|values| values.iter().any(|value| *value > 9_007_199_254_740_991.0))
+            {
+                return Err(invalid(
+                    "CSP2D final usages exceed the exact solver-integer range",
+                ));
             }
             output.final_stage = Some(output.stages.len());
-            output.stages.push(Csp2dColumnGenerationStage { pool_size: output.columns.len(), result });
+            output.stages.push(Csp2dColumnGenerationStage {
+                pool_size: output.columns.len(),
+                result,
+            });
         }
     }
     Ok(output)

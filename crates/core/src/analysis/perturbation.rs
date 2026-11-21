@@ -13,9 +13,7 @@ use crate::error::{CoreError, Result, SolverError};
 use crate::model::ObjectiveCategory;
 use crate::model::intermediate::LinearTriadModel;
 use crate::solver::audit::{evaluate_linear_solution, linear_model_mapping};
-use crate::solver::fingerprint::{
-    linear_model_fingerprint, solver_descriptor_fingerprint,
-};
+use crate::solver::fingerprint::{linear_model_fingerprint, solver_descriptor_fingerprint};
 use crate::solver::report::{ProblemStatus, SolveReport, TerminationReason};
 use crate::solver::{LinearSolver, StableConstraintId};
 
@@ -561,12 +559,7 @@ impl ConstraintPerturbationAnalyzer {
                     unavailable_reason = Some("perturbation solve budget was exhausted".to_owned());
                     break;
                 }
-                let observation = self.solve_perturbation(
-                    solver,
-                    baseline,
-                    row,
-                    *delta,
-                )?;
+                let observation = self.solve_perturbation(solver, baseline, row, *delta)?;
                 solve_count = solve_count.saturating_add(1);
                 observations.push(observation);
             }
@@ -646,7 +639,12 @@ impl ConstraintPerturbationAnalyzer {
         policy: &ConstraintPerturbationPolicy,
         progress: AdaptiveProgress<'_>,
     ) -> Result<Vec<f64>> {
-        let AdaptiveProgress { observations, solve_count, started, unavailable_reason } = progress;
+        let AdaptiveProgress {
+            observations,
+            solve_count,
+            started,
+            unavailable_reason,
+        } = progress;
         config.validate()?;
         let mut deltas = Vec::new();
         let mut delta = config.initial_delta;
@@ -657,12 +655,8 @@ impl ConstraintPerturbationAnalyzer {
                 *unavailable_reason = Some("adaptive perturbation budget was exhausted".to_owned());
                 break;
             }
-            let observation = self.solve_perturbation(
-                solver,
-                baseline,
-                row,
-                delta.min(config.max_delta),
-            )?;
+            let observation =
+                self.solve_perturbation(solver, baseline, row, delta.min(config.max_delta))?;
             *solve_count = solve_count.saturating_add(1);
             let improved = observation.improved;
             deltas.push(observation.delta);
@@ -694,12 +688,7 @@ impl ConstraintPerturbationAnalyzer {
                 && can_solve(policy, started, *solve_count)
             {
                 let middle = lower + (upper - lower) / 2.0;
-                let observation = self.solve_perturbation(
-                    solver,
-                    baseline,
-                    row,
-                    middle,
-                )?;
+                let observation = self.solve_perturbation(solver, baseline, row, middle)?;
                 *solve_count = solve_count.saturating_add(1);
                 match observation.improved {
                     Some(true) => upper = middle,

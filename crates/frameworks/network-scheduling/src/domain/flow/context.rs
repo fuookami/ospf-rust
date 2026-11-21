@@ -62,7 +62,11 @@ pub struct FlowRegistration {
 }
 
 impl Default for FlowRegistration {
-    fn default() -> Self { Self { minimize_cost: true } }
+    fn default() -> Self {
+        Self {
+            minimize_cost: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +87,8 @@ where
             extensions: Vec::new(),
             registration: RegistrationStage::Empty,
             registered_model: None,
-            name: "flow".into(), options: None,
+            name: "flow".into(),
+            options: None,
         }
     }
 
@@ -97,7 +102,8 @@ where
             extensions,
             registration: RegistrationStage::Empty,
             registered_model: None,
-            name: "flow".into(), options: None,
+            name: "flow".into(),
+            options: None,
         }
     }
 
@@ -133,7 +139,9 @@ where
     pub fn with_name(mut self, name: impl Into<String>) -> Result<Self> {
         let name = name.into();
         if self.registered_model.is_some() || name.is_empty() {
-            return Err(crate::error::NetworkSchedulingError::contract("流名称非法或已注册 / invalid flow name or already registered"));
+            return Err(crate::error::NetworkSchedulingError::contract(
+                "流名称非法或已注册 / invalid flow name or already registered",
+            ));
         }
         self.name = name;
         Ok(self)
@@ -152,8 +160,12 @@ where
         let result = model.transaction(|model| {
             self.bind_model(model)?;
             if self.registration == RegistrationStage::Complete {
-                return if self.options == Some(options) { Ok(()) } else {
-                    Err(crate::error::NetworkSchedulingError::contract("流重复注册选项不一致 / inconsistent repeated flow-registration options"))
+                return if self.options == Some(options) {
+                    Ok(())
+                } else {
+                    Err(crate::error::NetworkSchedulingError::contract(
+                        "流重复注册选项不一致 / inconsistent repeated flow-registration options",
+                    ))
                 };
             }
             if self.registration == RegistrationStage::Empty {
@@ -167,7 +179,8 @@ where
             capacity.name = format!("{}_capacity", self.name);
             capacity.apply(model, &self.aggregation)?;
             if options.minimize_cost {
-                let mut objective = MinCostFlowObjectivePipeline::new(self.aggregation.graph.clone());
+                let mut objective =
+                    MinCostFlowObjectivePipeline::new(self.aggregation.graph.clone());
                 objective.name = format!("{}_cost", self.name);
                 objective.apply(model, &self.aggregation)?;
             }
@@ -223,7 +236,9 @@ where
 
     /// 提取扩展结果生命周期 / Extract the extension result lifecycle.
     pub fn extract_solution(&mut self, model: &MetaModel<f64>) -> Result<FlowSolution<V>> {
-        if self.registration != RegistrationStage::Complete || self.registered_model != Some(model.model_identity()) {
+        if self.registration != RegistrationStage::Complete
+            || self.registered_model != Some(model.model_identity())
+        {
             return Err(crate::error::NetworkSchedulingError::contract(
                 "流模型未完整注册或模型身份不匹配 / flow model is not fully registered or has a different identity",
             ));

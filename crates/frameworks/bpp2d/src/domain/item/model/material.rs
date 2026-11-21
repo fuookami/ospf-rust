@@ -134,12 +134,7 @@ pub fn raw_material<V, U: UnitTrait>(
     name: impl Into<String>,
     weight: Quantity<V, U>,
 ) -> Material<V, U> {
-    Material::new(
-        material_no(no),
-        MaterialType::RawMaterial,
-        name,
-        weight,
-    )
+    Material::new(material_no(no), MaterialType::RawMaterial, name, weight)
 }
 
 /// 创建半成品 / Create a semi-finished product
@@ -162,10 +157,5 @@ pub fn finished_material<V, U: UnitTrait>(
     name: impl Into<String>,
     weight: Quantity<V, U>,
 ) -> Material<V, U> {
-    Material::new(
-        material_no(no),
-        MaterialType::FinishedProduct,
-        name,
-        weight,
-    )
+    Material::new(material_no(no), MaterialType::FinishedProduct, name, weight)
 }

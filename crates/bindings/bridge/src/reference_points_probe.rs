@@ -109,7 +109,9 @@ fn lattice_count(objective_amount: u32, divisions: u32) -> u64 {
         return 0;
     }
     // 组合数用 u128 中间量，避免 `u64` 溢出。 / Use a u128 intermediate so `u64` cannot overflow.
-    let n = u128::from(divisions).saturating_add(u128::from(objective_amount)).saturating_sub(1);
+    let n = u128::from(divisions)
+        .saturating_add(u128::from(objective_amount))
+        .saturating_sub(1);
     let m = u128::from(objective_amount).saturating_sub(1);
     // `C(n, m) = C(n, n - m)`：取较小的那个迭代。 / Iterate the smaller of `m` and `n - m`.
     let k = m.min(n.saturating_sub(m));
@@ -129,46 +131,79 @@ fn sums_to_one(point: &[f64]) -> bool {
 /// 走一遍参考点探针。非法输入是**错误**。 / Walk the reference-points probe.
 pub fn verify_reference_points(request: &ReferencePointsRequest) -> Result<ReferencePointsReport> {
     if request.objective_amount > 8 {
-        return Err(BridgeError::new("InvalidInput",
-            "reference points failed validation: at most 8 objectives are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "reference points failed validation: at most 8 objectives are accepted",
+        ));
     }
     if request.divisions > 16 {
-        return Err(BridgeError::new("InvalidInput",
-            "reference points failed validation: at most 16 divisions are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "reference points failed validation: at most 16 divisions are accepted",
+        ));
     }
     let counted = lattice_count(request.objective_amount, request.divisions);
     if counted > 512 {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "reference points failed validation: {counted} reference points exceed the 512-point cap")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "reference points failed validation: {counted} reference points exceed the 512-point cap"
+            ),
+        ));
     }
     if request.pairs.len() > 32 {
-        return Err(BridgeError::new("InvalidInput",
-            "reference points failed validation: at most 32 pairs are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "reference points failed validation: at most 32 pairs are accepted",
+        ));
     }
     for spec in &request.pairs {
         if spec.objectives.len() > 8 || spec.reference.len() > 8 {
-            return Err(BridgeError::new("InvalidInput",
-                "reference points failed validation: at most 8 axes per pair are accepted"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "reference points failed validation: at most 8 axes per pair are accepted",
+            ));
         }
-        if spec.objectives.iter().chain(spec.reference.iter()).any(|value| !value.is_finite()) {
-            return Err(BridgeError::new("InvalidInput", "reference points failed validation: \
-                non-finite values cannot cross the boundary"));
+        if spec
+            .objectives
+            .iter()
+            .chain(spec.reference.iter())
+            .any(|value| !value.is_finite())
+        {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "reference points failed validation: \
+                non-finite values cannot cross the boundary",
+            ));
         }
     }
     let findings = canonical_findings();
-    let amount = usize::try_from(request.objective_amount)
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "reference points failed validation: objective amount overflow"))?;
-    let divisions = usize::try_from(request.divisions)
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "reference points failed validation: division count overflow"))?;
+    let amount = usize::try_from(request.objective_amount).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "reference points failed validation: objective amount overflow",
+        )
+    })?;
+    let divisions = usize::try_from(request.divisions).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "reference points failed validation: division count overflow",
+        )
+    })?;
     let points = ReferencePoints::das_dennis(amount, divisions);
     let every_point_sums_to_one = points.iter().all(|point| sums_to_one(point));
-    let pairs = request.pairs.iter().map(|spec| {
-        let distance = ReferencePoints::perpendicular_distance(&spec.objectives, &spec.reference);
-        ReferencePairView { infinite: !distance.is_finite(),
-            distance: distance.is_finite().then_some(distance) }
-    }).collect::<Vec<_>>();
+    let pairs = request
+        .pairs
+        .iter()
+        .map(|spec| {
+            let distance =
+                ReferencePoints::perpendicular_distance(&spec.objectives, &spec.reference);
+            ReferencePairView {
+                infinite: !distance.is_finite(),
+                distance: distance.is_finite().then_some(distance),
+            }
+        })
+        .collect::<Vec<_>>();
     Ok(ReferencePointsReport {
         objective_amount: request.objective_amount,
         divisions: request.divisions,
@@ -177,21 +212,21 @@ pub fn verify_reference_points(request: &ReferencePointsRequest) -> Result<Refer
         points,
         every_point_sums_to_one,
         pairs,
-        the_point_count_follows_the_simplex_lattice:
-            findings.the_point_count_follows_the_simplex_lattice,
-        an_illegal_dimension_yields_an_empty_list:
-            findings.an_illegal_dimension_yields_an_empty_list,
-        one_objective_collapses_to_the_unit_point:
-            findings.one_objective_collapses_to_the_unit_point,
+        the_point_count_follows_the_simplex_lattice: findings
+            .the_point_count_follows_the_simplex_lattice,
+        an_illegal_dimension_yields_an_empty_list: findings
+            .an_illegal_dimension_yields_an_empty_list,
+        one_objective_collapses_to_the_unit_point: findings
+            .one_objective_collapses_to_the_unit_point,
         every_point_sums_to_one_measured: findings.every_point_sums_to_one_measured,
-        the_order_is_lexicographic_in_the_first_coordinate:
-            findings.the_order_is_lexicographic_in_the_first_coordinate,
-        the_distance_ignores_objectives_beyond_the_reference:
-            findings.the_distance_ignores_objectives_beyond_the_reference,
-        a_missing_objective_or_a_zero_reference_is_infinite:
-            findings.a_missing_objective_or_a_zero_reference_is_infinite,
-        the_distance_is_invariant_to_reference_scaling:
-            findings.the_distance_is_invariant_to_reference_scaling,
+        the_order_is_lexicographic_in_the_first_coordinate: findings
+            .the_order_is_lexicographic_in_the_first_coordinate,
+        the_distance_ignores_objectives_beyond_the_reference: findings
+            .the_distance_ignores_objectives_beyond_the_reference,
+        a_missing_objective_or_a_zero_reference_is_infinite: findings
+            .a_missing_objective_or_a_zero_reference_is_infinite,
+        the_distance_is_invariant_to_reference_scaling: findings
+            .the_distance_is_invariant_to_reference_scaling,
     })
 }
 
@@ -212,28 +247,30 @@ struct Findings {
 fn canonical_findings() -> Findings {
     // 1) 点数就是单纯形格点数。 / The point count is the simplex lattice count.
     let the_point_count_follows_the_simplex_lattice = {
-        // `(2,4)=5`、`(3,4)=15`、`(2,1)=2`、`(4,2)=10`——四组都对着格点公式。 
+        // `(2,4)=5`、`(3,4)=15`、`(2,1)=2`、`(4,2)=10`——四组都对着格点公式。
         // (2,4)=5, (3,4)=15, (2,1)=2 and (4,2)=10, all matching the lattice formula.
         ReferencePoints::das_dennis(2, 4).len() == 5
             && ReferencePoints::das_dennis(3, 4).len() == 15
             && ReferencePoints::das_dennis(2, 1).len() == 2
             && ReferencePoints::das_dennis(4, 2).len() == 10
-            && lattice_count(3, 4) == 15 && lattice_count(4, 2) == 10
+            && lattice_count(3, 4) == 15
+            && lattice_count(4, 2) == 10
     };
     // 2) 非法维度给空表。 / An illegal dimension yields an empty list.
     let an_illegal_dimension_yields_an_empty_list = {
-        // 两个维度都可能为 0；一个目标配 0 分割也是空（`share / divisions` 会除零）。 
+        // 两个维度都可能为 0；一个目标配 0 分割也是空（`share / divisions` 会除零）。
         // Either dimension can be zero, and one objective with zero divisions is also empty because the constructor
         // would divide by zero.
         ReferencePoints::das_dennis(0, 4).is_empty()
             && ReferencePoints::das_dennis(3, 0).is_empty()
             && ReferencePoints::das_dennis(0, 0).is_empty()
             && ReferencePoints::das_dennis(1, 0).is_empty()
-            && lattice_count(0, 4) == 0 && lattice_count(1, 0) == 0
+            && lattice_count(0, 4) == 0
+            && lattice_count(1, 0) == 0
     };
     // 3) 一个目标必塌成单位点。 / One objective collapses to the unit point.
     let one_objective_collapses_to_the_unit_point = {
-        // 分割数只影响坐标格点，一个目标时只有 `divisions / divisions`。 
+        // 分割数只影响坐标格点，一个目标时只有 `divisions / divisions`。
         // The division count only shapes the lattice; with one objective the only point is `divisions / divisions`.
         [1_usize, 2, 5, 16].iter().all(|divisions| {
             let points = ReferencePoints::das_dennis(1, *divisions);
@@ -242,29 +279,33 @@ fn canonical_findings() -> Findings {
     };
     // 4) 每个点坐标和为 1。 / Every point's coordinates sum to one.
     let every_point_sums_to_one_measured = {
-        [(2_usize, 4_usize), (3, 4), (4, 3), (5, 2)].iter().all(|(amount, divisions)| {
-            ReferencePoints::das_dennis(*amount, *divisions).iter()
-                .all(|point| point.len() == *amount && sums_to_one(point))
-        })
+        [(2_usize, 4_usize), (3, 4), (4, 3), (5, 2)]
+            .iter()
+            .all(|(amount, divisions)| {
+                ReferencePoints::das_dennis(*amount, *divisions)
+                    .iter()
+                    .all(|point| point.len() == *amount && sums_to_one(point))
+            })
     };
     // 5) 顺序按首坐标字典序。 / The order is lexicographic in the first coordinate.
     let the_order_is_lexicographic_in_the_first_coordinate = {
         let points = ReferencePoints::das_dennis(2, 4);
-        // 首坐标从 0 递增到 1，同首坐标内第二坐标递增。 
+        // 首坐标从 0 递增到 1，同首坐标内第二坐标递增。
         // The first coordinate ascends from 0 to 1 and the second ascends inside each first coordinate.
         let firsts = points.iter().map(|point| point[0]).collect::<Vec<_>>();
         let ascending = firsts.windows(2).all(|window| window[0] <= window[1]);
-        // `(2,4)` 的点是 `[0,1],[0.25,0.75],...,[1,0]`，同首坐标只有两两比较。 
+        // `(2,4)` 的点是 `[0,1],[0.25,0.75],...,[1,0]`，同首坐标只有两两比较。
         // The (2,4) points run from `[0,1]` to `[1,0]`; equal first coordinates compare on the second.
         ascending
             && points[0] == vec![0.0, 1.0]
             && points[points.len() - 1] == vec![1.0, 0.0]
-            && points.windows(2).all(|window|
-                window[0][0] < window[1][0] || window[0][1] < window[1][1])
+            && points
+                .windows(2)
+                .all(|window| window[0][0] < window[1][0] || window[0][1] < window[1][1])
     };
     // 6) 距离忽略参考方向之外的维度。 / The distance ignores objectives beyond the reference.
     let the_distance_ignores_objectives_beyond_the_reference = {
-        // 参考方向只有一维：第二维无论多大都不影响。 
+        // 参考方向只有一维：第二维无论多大都不影响。
         // The reference has one axis only, so the second objective cannot matter no matter how large.
         let small = ReferencePoints::perpendicular_distance(&[1.0, 0.0], &[1.0]);
         let large = ReferencePoints::perpendicular_distance(&[1.0, 1.0e9], &[1.0]);
@@ -272,7 +313,7 @@ fn canonical_findings() -> Findings {
     };
     // 7) 缺目标或零参考都是无穷。 / A missing objective or a zero reference is infinite.
     let a_missing_objective_or_a_zero_reference_is_infinite = {
-        // 目标比参考短 → `get()` 取不到 → 无穷。 
+        // 目标比参考短 → `get()` 取不到 → 无穷。
         // A shorter objective vector misses `get()` and turns infinite.
         ReferencePoints::perpendicular_distance(&[1.0], &[1.0, 0.0]).is_infinite()
             // 零参考方向 → 范数 <= 1e-12 → 无穷。 
@@ -286,7 +327,7 @@ fn canonical_findings() -> Findings {
     };
     // 8) 距离对参考方向的尺度不变。 / The distance is invariant to reference scaling.
     let the_distance_is_invariant_to_reference_scaling = {
-        // 投影按 `reference_norm` 归一，所以 `[1,0]` 与 `[2,0]`（乃至 `[100,0]`）同值。 
+        // 投影按 `reference_norm` 归一，所以 `[1,0]` 与 `[2,0]`（乃至 `[100,0]`）同值。
         // The projection divides by `reference_norm`, so `[1,0]`, `[2,0]` and even `[100,0]` agree.
         let unit = ReferencePoints::perpendicular_distance(&[1.0, 1.0], &[1.0, 0.0]);
         let doubled = ReferencePoints::perpendicular_distance(&[1.0, 1.0], &[2.0, 0.0]);
@@ -294,7 +335,8 @@ fn canonical_findings() -> Findings {
         // 斜方向的等比缩放也一样。 / A diagonal direction scales the same way.
         let diagonal = ReferencePoints::perpendicular_distance(&[3.0, 1.0], &[1.0, 1.0]);
         let diagonal_scaled = ReferencePoints::perpendicular_distance(&[3.0, 1.0], &[5.0, 5.0]);
-        (unit - doubled).abs() < 1.0e-12 && (unit - scaled).abs() < 1.0e-12
+        (unit - doubled).abs() < 1.0e-12
+            && (unit - scaled).abs() < 1.0e-12
             && (unit - 1.0).abs() < 1.0e-12
             && (diagonal - diagonal_scaled).abs() < 1.0e-12
     };
@@ -315,7 +357,11 @@ mod tests {
     use super::*;
 
     fn request() -> ReferencePointsRequest {
-        ReferencePointsRequest { objective_amount: 3, divisions: 4, pairs: Vec::new() }
+        ReferencePointsRequest {
+            objective_amount: 3,
+            divisions: 4,
+            pairs: Vec::new(),
+        }
     }
 
     #[test]
@@ -341,8 +387,12 @@ mod tests {
     #[test]
     fn an_illegal_dimension_gives_an_empty_list() {
         for (amount, divisions) in [(0_u32, 4_u32), (3, 0), (0, 0), (1, 0)] {
-            let report = verify_reference_points(&ReferencePointsRequest { objective_amount: amount,
-                divisions, pairs: Vec::new() }).unwrap();
+            let report = verify_reference_points(&ReferencePointsRequest {
+                objective_amount: amount,
+                divisions,
+                pairs: Vec::new(),
+            })
+            .unwrap();
             assert_eq!(report.point_count, 0, "({amount},{divisions})");
             assert!(report.points.is_empty(), "({amount},{divisions})");
             // 空表的"和为 1"是空洞为真。 / The empty list satisfies "sums to one" vacuously.
@@ -353,8 +403,12 @@ mod tests {
     #[test]
     fn one_objective_collapses_to_the_unit_point() {
         for divisions in [1_u32, 2, 5, 16] {
-            let report = verify_reference_points(&ReferencePointsRequest { objective_amount: 1,
-                divisions, pairs: Vec::new() }).unwrap();
+            let report = verify_reference_points(&ReferencePointsRequest {
+                objective_amount: 1,
+                divisions,
+                pairs: Vec::new(),
+            })
+            .unwrap();
             assert_eq!(report.point_count, 1, "{divisions}");
             assert_eq!(report.points, vec![vec![1.0]], "{divisions}");
         }
@@ -362,26 +416,50 @@ mod tests {
 
     #[test]
     fn the_first_point_is_the_last_corner_for_two_objectives() {
-        let report = verify_reference_points(&ReferencePointsRequest { objective_amount: 2,
-            divisions: 4, pairs: Vec::new() }).unwrap();
+        let report = verify_reference_points(&ReferencePointsRequest {
+            objective_amount: 2,
+            divisions: 4,
+            pairs: Vec::new(),
+        })
+        .unwrap();
         assert_eq!(report.point_count, 5);
         assert_eq!(report.points[0], vec![0.0, 1.0]);
         assert_eq!(report.points[4], vec![1.0, 0.0]);
-        // 逐项递增：首坐标或第二坐标单调上升。 
+        // 逐项递增：首坐标或第二坐标单调上升。
         // Each step increases either the first or the second coordinate.
-        assert!(report.points.windows(2).all(|window|
-            window[0][0] < window[1][0] || window[0][1] < window[1][1]));
+        assert!(
+            report
+                .points
+                .windows(2)
+                .all(|window| window[0][0] < window[1][0] || window[0][1] < window[1][1])
+        );
     }
 
     #[test]
     fn distances_are_finite_or_explicitly_infinite() {
-        let report = verify_reference_points(&ReferencePointsRequest { objective_amount: 2,
-            divisions: 4, pairs: vec![
-                ReferencePairSpec { objectives: vec![1.0, 1.0], reference: vec![1.0, 0.0] },
-                ReferencePairSpec { objectives: vec![1.0, 1.0], reference: vec![0.0, 0.0] },
-                ReferencePairSpec { objectives: vec![1.0], reference: vec![1.0, 0.0] },
-                ReferencePairSpec { objectives: vec![1.0, 1.0], reference: vec![1.0, 1.0] },
-            ] }).unwrap();
+        let report = verify_reference_points(&ReferencePointsRequest {
+            objective_amount: 2,
+            divisions: 4,
+            pairs: vec![
+                ReferencePairSpec {
+                    objectives: vec![1.0, 1.0],
+                    reference: vec![1.0, 0.0],
+                },
+                ReferencePairSpec {
+                    objectives: vec![1.0, 1.0],
+                    reference: vec![0.0, 0.0],
+                },
+                ReferencePairSpec {
+                    objectives: vec![1.0],
+                    reference: vec![1.0, 0.0],
+                },
+                ReferencePairSpec {
+                    objectives: vec![1.0, 1.0],
+                    reference: vec![1.0, 1.0],
+                },
+            ],
+        })
+        .unwrap();
         assert_eq!(report.pairs[0].distance, Some(1.0));
         assert!(!report.pairs[0].infinite);
         // 零参考 → 无穷。 / A zero reference is infinite.
@@ -394,12 +472,25 @@ mod tests {
 
     #[test]
     fn the_distance_is_scale_invariant_and_truncating() {
-        let report = verify_reference_points(&ReferencePointsRequest { objective_amount: 2,
-            divisions: 4, pairs: vec![
-                ReferencePairSpec { objectives: vec![1.0, 1.0], reference: vec![1.0, 0.0] },
-                ReferencePairSpec { objectives: vec![1.0, 1.0], reference: vec![2.0, 0.0] },
-                ReferencePairSpec { objectives: vec![1.0, 900.0], reference: vec![1.0] },
-            ] }).unwrap();
+        let report = verify_reference_points(&ReferencePointsRequest {
+            objective_amount: 2,
+            divisions: 4,
+            pairs: vec![
+                ReferencePairSpec {
+                    objectives: vec![1.0, 1.0],
+                    reference: vec![1.0, 0.0],
+                },
+                ReferencePairSpec {
+                    objectives: vec![1.0, 1.0],
+                    reference: vec![2.0, 0.0],
+                },
+                ReferencePairSpec {
+                    objectives: vec![1.0, 900.0],
+                    reference: vec![1.0],
+                },
+            ],
+        })
+        .unwrap();
         assert_eq!(report.pairs[0].distance, report.pairs[1].distance);
         // 参考只有一维 → 第二维不参与，距离为 0。 / One reference axis means the second objective never counts.
         assert_eq!(report.pairs[2].distance, Some(0.0));
@@ -407,26 +498,76 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_reference_points(&ReferencePointsRequest { objective_amount: 9,
-            divisions: 4, pairs: Vec::new() }).unwrap_err()
-            .message.contains("at most 8 objectives"));
-        assert!(verify_reference_points(&ReferencePointsRequest { objective_amount: 3,
-            divisions: 17, pairs: Vec::new() }).unwrap_err()
-            .message.contains("at most 16 divisions"));
-        // 8 个目标 × 16 分割 = C(23,7) = 245157 → 超过 512 点上限。 
+        assert!(
+            verify_reference_points(&ReferencePointsRequest {
+                objective_amount: 9,
+                divisions: 4,
+                pairs: Vec::new()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 8 objectives")
+        );
+        assert!(
+            verify_reference_points(&ReferencePointsRequest {
+                objective_amount: 3,
+                divisions: 17,
+                pairs: Vec::new()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 divisions")
+        );
+        // 8 个目标 × 16 分割 = C(23,7) = 245157 → 超过 512 点上限。
         // 8 objectives over 16 divisions give C(23,7) = 245157 points, far past the 512-point cap.
-        assert!(verify_reference_points(&ReferencePointsRequest { objective_amount: 8,
-            divisions: 16, pairs: Vec::new() }).unwrap_err()
-            .message.contains("exceed the 512-point cap"));
-        assert!(verify_reference_points(&ReferencePointsRequest { pairs: (0..33)
-            .map(|_| ReferencePairSpec { objectives: vec![1.0], reference: vec![1.0] }).collect(),
-            ..request() }).unwrap_err().message.contains("at most 32 pairs"));
-        assert!(verify_reference_points(&ReferencePointsRequest { pairs: vec![
-            ReferencePairSpec { objectives: vec![f64::INFINITY], reference: vec![1.0] }],
-            ..request() }).unwrap_err().message.contains("non-finite values"));
-        assert!(verify_reference_points(&ReferencePointsRequest { pairs: vec![
-            ReferencePairSpec { objectives: vec![1.0; 9], reference: vec![1.0] }],
-            ..request() }).unwrap_err().message.contains("at most 8 axes"));
+        assert!(
+            verify_reference_points(&ReferencePointsRequest {
+                objective_amount: 8,
+                divisions: 16,
+                pairs: Vec::new()
+            })
+            .unwrap_err()
+            .message
+            .contains("exceed the 512-point cap")
+        );
+        assert!(
+            verify_reference_points(&ReferencePointsRequest {
+                pairs: (0..33)
+                    .map(|_| ReferencePairSpec {
+                        objectives: vec![1.0],
+                        reference: vec![1.0]
+                    })
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 32 pairs")
+        );
+        assert!(
+            verify_reference_points(&ReferencePointsRequest {
+                pairs: vec![ReferencePairSpec {
+                    objectives: vec![f64::INFINITY],
+                    reference: vec![1.0]
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite values")
+        );
+        assert!(
+            verify_reference_points(&ReferencePointsRequest {
+                pairs: vec![ReferencePairSpec {
+                    objectives: vec![1.0; 9],
+                    reference: vec![1.0]
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 8 axes")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -436,7 +577,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"pointCount\""), "{json}");
         assert!(json.contains("\"axisWidth\""), "{json}");
-        assert!(json.contains("\"thePointCountFollowsTheSimplexLattice\""), "{json}");
+        assert!(
+            json.contains("\"thePointCountFollowsTheSimplexLattice\""),
+            "{json}"
+        );
         assert!(!json.contains("point_count"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

@@ -141,19 +141,48 @@ mod tests {
     #[test]
     fn test_si_velocity_symbols_and_names() {
         // SI 速度单位的符号与名称 / Symbols and names of SI velocity units
-        assert_symbol_and_name::<MeterPerSecond>("m/s", "meter per second", "米每秒 / meter per second");
-        assert_symbol_and_name::<CentimeterPerSecond>("cm/s", "centimeter per second", "厘米每秒 / centimeter per second");
-        assert_symbol_and_name::<KilometerPerSecond>("km/s", "kilometer per second", "千米每秒 / kilometer per second");
-        assert_symbol_and_name::<KilometersPerSecond>("km/s", "kilometers per second", "千米每秒别名 / kilometers per second alias");
-        assert_symbol_and_name::<KilometerPerHour>("km/h", "kilometer per hour", "千米每小时 / kilometer per hour");
+        assert_symbol_and_name::<MeterPerSecond>(
+            "m/s",
+            "meter per second",
+            "米每秒 / meter per second",
+        );
+        assert_symbol_and_name::<CentimeterPerSecond>(
+            "cm/s",
+            "centimeter per second",
+            "厘米每秒 / centimeter per second",
+        );
+        assert_symbol_and_name::<KilometerPerSecond>(
+            "km/s",
+            "kilometer per second",
+            "千米每秒 / kilometer per second",
+        );
+        assert_symbol_and_name::<KilometersPerSecond>(
+            "km/s",
+            "kilometers per second",
+            "千米每秒别名 / kilometers per second alias",
+        );
+        assert_symbol_and_name::<KilometerPerHour>(
+            "km/h",
+            "kilometer per hour",
+            "千米每小时 / kilometer per hour",
+        );
     }
 
     #[test]
     fn test_si_velocity_conversion_to_meter_per_second() {
         // SI 速度单位到米每秒的换算系数 / Conversion factors of SI velocity units to meter per second
-        assert_factor_exact::<MeterPerSecond, MeterPerSecond>("1", "米每秒到米每秒 / meter per second to meter per second");
-        assert_factor_exact::<CentimeterPerSecond, MeterPerSecond>("0.01", "厘米每秒到米每秒 / centimeter per second to meter per second");
-        assert_factor_exact::<KilometerPerSecond, MeterPerSecond>("1000", "千米每秒到米每秒 / kilometer per second to meter per second");
+        assert_factor_exact::<MeterPerSecond, MeterPerSecond>(
+            "1",
+            "米每秒到米每秒 / meter per second to meter per second",
+        );
+        assert_factor_exact::<CentimeterPerSecond, MeterPerSecond>(
+            "0.01",
+            "厘米每秒到米每秒 / centimeter per second to meter per second",
+        );
+        assert_factor_exact::<KilometerPerSecond, MeterPerSecond>(
+            "1000",
+            "千米每秒到米每秒 / kilometer per second to meter per second",
+        );
     }
 
     #[test]
@@ -169,24 +198,49 @@ mod tests {
     #[test]
     fn test_kilometers_per_second_alias() {
         // KilometersPerSecond 是 KilometerPerSecond 的等价单位 / KilometersPerSecond is an equivalent unit of KilometerPerSecond
-        assert_scale_equals::<KilometersPerSecond, KilometerPerSecond>("千米每秒别名 / kilometers per second alias");
-        assert_factor_exact::<KilometersPerSecond, KilometerPerSecond>("1", "千米每秒别名换算 / kilometers per second alias factor");
+        assert_scale_equals::<KilometersPerSecond, KilometerPerSecond>(
+            "千米每秒别名 / kilometers per second alias",
+        );
+        assert_factor_exact::<KilometersPerSecond, KilometerPerSecond>(
+            "1",
+            "千米每秒别名换算 / kilometers per second alias factor",
+        );
     }
 
     #[test]
     fn test_imperial_velocity_symbols_and_names() {
         // 英制速度单位的符号与名称 / Symbols and names of imperial velocity units
-        assert_symbol_and_name::<InchPerSecond>("ips", "inch per second", "英寸每秒 / inch per second");
-        assert_symbol_and_name::<FootPerSecond>("fps", "foot per second", "英尺每秒 / foot per second");
+        assert_symbol_and_name::<InchPerSecond>(
+            "ips",
+            "inch per second",
+            "英寸每秒 / inch per second",
+        );
+        assert_symbol_and_name::<FootPerSecond>(
+            "fps",
+            "foot per second",
+            "英尺每秒 / foot per second",
+        );
         assert_symbol_and_name::<MilePerHour>("mph", "mile per hour", "英里每小时 / mile per hour");
     }
 
     #[test]
     fn test_imperial_velocity_conversion_to_meter_per_second() {
         // 英制速度单位到米每秒的换算系数 / Conversion factors of imperial velocity units to meter per second
-        assert_factor_relative::<InchPerSecond, MeterPerSecond>("0.0254", FUZZ, "英寸每秒到米每秒 / inch per second to meter per second");
-        assert_factor_relative::<FootPerSecond, MeterPerSecond>("0.3048", FUZZ, "英尺每秒到米每秒 / foot per second to meter per second");
-        assert_factor_relative::<MilePerHour, MeterPerSecond>("0.44704", FUZZ, "英里每小时到米每秒 / mile per hour to meter per second");
+        assert_factor_relative::<InchPerSecond, MeterPerSecond>(
+            "0.0254",
+            FUZZ,
+            "英寸每秒到米每秒 / inch per second to meter per second",
+        );
+        assert_factor_relative::<FootPerSecond, MeterPerSecond>(
+            "0.3048",
+            FUZZ,
+            "英尺每秒到米每秒 / foot per second to meter per second",
+        );
+        assert_factor_relative::<MilePerHour, MeterPerSecond>(
+            "0.44704",
+            FUZZ,
+            "英里每小时到米每秒 / mile per hour to meter per second",
+        );
         assert_factor_relative::<MilePerHour, FootPerSecond>(
             "1.4666666666666666666666666666666666666666666666667",
             FUZZ,
@@ -217,18 +271,30 @@ mod tests {
         // Knot is a velocity unit (L·T^-1) while nautical mile is a length unit (L); they are not inter-convertible
         assert!(Knot::conversion_factor_to::<NauticalMile>().is_none());
         use crate::unit::CTUnitDiv;
-        assert_scale_equals::<Knot, CTUnitDiv<NauticalMile, Hour>>("国际节分解 / international knot decomposition");
+        assert_scale_equals::<Knot, CTUnitDiv<NauticalMile, Hour>>(
+            "国际节分解 / international knot decomposition",
+        );
         assert_factor_exact::<NauticalMile, Meter>("1852", "海里到米 / nautical mile to meter");
     }
 
     #[test]
     fn test_national_knots_follow_national_nautical_miles() {
         // 各国节单位定义为对应海里除以小时 / Each national knot is defined as the corresponding nautical mile divided by hour
-        assert_scale_equals::<Knot, CTUnitDiv<NauticalMile, Hour>>("国际节分解 / international knot decomposition");
-        assert_scale_equals::<FRKnot, CTUnitDiv<FRNauticalMile, Hour>>("法国节分解 / fr knot decomposition");
-        assert_scale_equals::<UKKnot, CTUnitDiv<UKNauticalMile, Hour>>("英国节分解 / uk knot decomposition");
-        assert_scale_equals::<RUKnot, CTUnitDiv<RUNauticalMile, Hour>>("俄罗斯节分解 / ru knot decomposition");
-        assert_scale_equals::<USKnot, CTUnitDiv<USNauticalMile, Hour>>("美国节分解 / us knot decomposition");
+        assert_scale_equals::<Knot, CTUnitDiv<NauticalMile, Hour>>(
+            "国际节分解 / international knot decomposition",
+        );
+        assert_scale_equals::<FRKnot, CTUnitDiv<FRNauticalMile, Hour>>(
+            "法国节分解 / fr knot decomposition",
+        );
+        assert_scale_equals::<UKKnot, CTUnitDiv<UKNauticalMile, Hour>>(
+            "英国节分解 / uk knot decomposition",
+        );
+        assert_scale_equals::<RUKnot, CTUnitDiv<RUNauticalMile, Hour>>(
+            "俄罗斯节分解 / ru knot decomposition",
+        );
+        assert_scale_equals::<USKnot, CTUnitDiv<USNauticalMile, Hour>>(
+            "美国节分解 / us knot decomposition",
+        );
         assert_factor_relative::<FRKnot, MeterPerSecond>(
             "0.51479722222222222222222222222222222222222222222222",
             FUZZ,
@@ -261,19 +327,29 @@ mod tests {
     #[test]
     fn test_mach_equals_340_point_3_meter_per_second() {
         // 马赫取近似音速 340.3 米每秒 / Mach uses an approximate speed of sound of 340.3 meters per second
-        assert_factor_relative::<Mach, MeterPerSecond>("340.3", FUZZ, "马赫到米每秒 / mach to meter per second");
+        assert_factor_relative::<Mach, MeterPerSecond>(
+            "340.3",
+            FUZZ,
+            "马赫到米每秒 / mach to meter per second",
+        );
     }
 
     #[test]
     fn test_light_speed_equals_exact_vacuum_light_speed() {
         // 光速等于真空光速 299792458 米每秒 / Light speed equals the vacuum speed of light 299792458 meters per second
-        assert_factor_exact::<LightSpeed, MeterPerSecond>("299792458", "光速到米每秒 / light speed to meter per second");
+        assert_factor_exact::<LightSpeed, MeterPerSecond>(
+            "299792458",
+            "光速到米每秒 / light speed to meter per second",
+        );
     }
 
     #[test]
     fn test_velocity_dimension_symbol_and_domain() {
         // 速度量纲符号为 L·T^-1，取值域为连续 / Velocity dimension symbol is L·T^-1 and the domain is continuous
-        assert_dimension_symbol::<MeterPerSecond>("L·T^-1", "米每秒量纲 / meter per second dimension");
+        assert_dimension_symbol::<MeterPerSecond>(
+            "L·T^-1",
+            "米每秒量纲 / meter per second dimension",
+        );
         assert_domain::<MeterPerSecond>(
             crate::dimension::derived_quantity::QuantityDomain::Continuous,
             "米每秒取值域 / meter per second domain",
@@ -284,17 +360,26 @@ mod tests {
     fn test_velocity_units_share_dimension() {
         // 所有速度单位共享速度量纲 / All velocity units share the velocity dimension
         assert_same_dimension::<MeterPerSecond, Knot>("米每秒与节 / meter per second vs knot");
-        assert_same_dimension::<MeterPerSecond, LightSpeed>("米每秒与光速 / meter per second vs light speed");
-        assert_different_dimension::<MeterPerSecond, Meter>("米每秒与米 / meter per second vs meter");
-        assert_different_dimension::<MeterPerSecond, super::super::acceleration::MeterPerSecondSquared>(
-            "米每秒与米每二次方秒 / meter per second vs meter per second squared",
+        assert_same_dimension::<MeterPerSecond, LightSpeed>(
+            "米每秒与光速 / meter per second vs light speed",
         );
+        assert_different_dimension::<MeterPerSecond, Meter>(
+            "米每秒与米 / meter per second vs meter",
+        );
+        assert_different_dimension::<
+            MeterPerSecond,
+            super::super::acceleration::MeterPerSecondSquared,
+        >("米每秒与米每二次方秒 / meter per second vs meter per second squared");
     }
 
     #[test]
     fn test_velocity_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<KilometerPerHour>("km/h", "kilometer per hour", "千米每小时实例 / kilometer per hour instance");
+        assert_instance_symbol_and_name::<KilometerPerHour>(
+            "km/h",
+            "kilometer per hour",
+            "千米每小时实例 / kilometer per hour instance",
+        );
         assert_instance_symbol_and_name::<Knot>("kn", "knot", "节实例 / knot instance");
     }
 }

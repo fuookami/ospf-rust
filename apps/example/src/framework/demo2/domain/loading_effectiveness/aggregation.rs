@@ -28,13 +28,21 @@ impl LoadingEffectivenessAggregation {
         let mut scopes = BTreeMap::<&str, Vec<(i32, usize)>>::new();
         for (p, position) in context.request.positions.iter().enumerate() {
             let input = &context.request.loading.positions[&position.name];
-            scopes.entry(&input.loading_order_scope).or_default().push((input.loading_order, p));
+            scopes
+                .entry(&input.loading_order_scope)
+                .or_default()
+                .push((input.loading_order, p));
         }
         let mut early_positions = Vec::new();
         for positions in scopes.values_mut() {
             positions.sort_unstable();
             let threshold = positions[(positions.len() - 1) / 2].0;
-            early_positions.extend(positions.iter().filter(|(order, _)| *order <= threshold).map(|(_, p)| *p));
+            early_positions.extend(
+                positions
+                    .iter()
+                    .filter(|(order, _)| *order <= threshold)
+                    .map(|(_, p)| *p),
+            );
         }
         Self {
             big_m: context.request.positions.len() as f64,

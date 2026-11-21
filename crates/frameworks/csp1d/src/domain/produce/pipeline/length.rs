@@ -52,23 +52,21 @@ impl<V: SolveValue> Pipeline<MetaModel<f64>> for LengthConstraintPipeline<V> {
                     .assigned_length_lower_bound
                     .get(product_id)
                     .and_then(to_f64),
+            ) && let Err(error) = model.add_linear_constraint_with_metadata(
+                &[(variable, 1.0)],
+                ConstraintRelation::GreaterEqual,
+                bound,
+                &format!("assigned_length_lower_bound_{demand_index}"),
+                self.group.clone().map(Arc::new),
+                false,
+                0,
+                None,
             ) {
-                if let Err(error) = model.add_linear_constraint_with_metadata(
-                    &[(variable, 1.0)],
-                    ConstraintRelation::GreaterEqual,
-                    bound,
-                    &format!("assigned_length_lower_bound_{demand_index}"),
-                    self.group.clone().map(Arc::new),
-                    false,
-                    0,
-                    None,
-                ) {
-                    log::warn!(
-                        "Failed to register assigned length lower bound {}: {:?}",
-                        demand_index,
-                        error
-                    );
-                }
+                log::warn!(
+                    "Failed to register assigned length lower bound {}: {:?}",
+                    demand_index,
+                    error
+                );
             }
             if let (Some(variable), Some(bound)) = (
                 assigned_variable,
@@ -77,23 +75,21 @@ impl<V: SolveValue> Pipeline<MetaModel<f64>> for LengthConstraintPipeline<V> {
                     .assigned_length_upper_bound
                     .get(product_id)
                     .and_then(to_f64),
+            ) && let Err(error) = model.add_linear_constraint_with_metadata(
+                &[(variable, 1.0)],
+                ConstraintRelation::LessEqual,
+                bound,
+                &format!("assigned_length_upper_bound_{demand_index}"),
+                self.group.clone().map(Arc::new),
+                false,
+                0,
+                None,
             ) {
-                if let Err(error) = model.add_linear_constraint_with_metadata(
-                    &[(variable, 1.0)],
-                    ConstraintRelation::LessEqual,
-                    bound,
-                    &format!("assigned_length_upper_bound_{demand_index}"),
-                    self.group.clone().map(Arc::new),
-                    false,
-                    0,
-                    None,
-                ) {
-                    log::warn!(
-                        "Failed to register assigned length upper bound {}: {:?}",
-                        demand_index,
-                        error
-                    );
-                }
+                log::warn!(
+                    "Failed to register assigned length upper bound {}: {:?}",
+                    demand_index,
+                    error
+                );
             }
             if let (Some(variable), Some(bound)) = (
                 over_variable,
@@ -102,23 +98,21 @@ impl<V: SolveValue> Pipeline<MetaModel<f64>> for LengthConstraintPipeline<V> {
                     .over_length_upper_bound
                     .get(product_id)
                     .and_then(to_f64),
+            ) && let Err(error) = model.add_linear_constraint_with_metadata(
+                &[(variable, 1.0)],
+                ConstraintRelation::LessEqual,
+                bound,
+                &format!("over_length_bound_{demand_index}"),
+                self.group.clone().map(Arc::new),
+                false,
+                0,
+                None,
             ) {
-                if let Err(error) = model.add_linear_constraint_with_metadata(
-                    &[(variable, 1.0)],
-                    ConstraintRelation::LessEqual,
-                    bound,
-                    &format!("over_length_bound_{demand_index}"),
-                    self.group.clone().map(Arc::new),
-                    false,
-                    0,
-                    None,
-                ) {
-                    log::warn!(
-                        "Failed to register over length bound {}: {:?}",
-                        demand_index,
-                        error
-                    );
-                }
+                log::warn!(
+                    "Failed to register over length bound {}: {:?}",
+                    demand_index,
+                    error
+                );
             }
             let Some(max_over_length) = demand
                 .product

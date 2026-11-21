@@ -4,11 +4,11 @@
 //! War strategy (WarSO), energy valley (EVO), and germinal centre (GCO). All three treat the rank as quality: earlier
 //! individuals are closer to the optimum.
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::unit;
+use ospf_rust_core::model::callback::Solution;
 
 use super::{SolutionUpdate, clamp_at, read_values, width_of, write_values};
 
@@ -249,11 +249,7 @@ where
                     let position = to_f64(&current[dim]);
                     let contraction = unit(entropy) * (centroid[dim] - position);
                     let mutation = self.mutation_scale * (unit(entropy) * 2.0 - 1.0) * width;
-                    child.push(clamp_at(
-                        model,
-                        dim,
-                        position + contraction + mutation,
-                    ));
+                    child.push(clamp_at(model, dim, position + contraction + mutation));
                 }
                 write_values(model, child)
             })
@@ -266,8 +262,8 @@ mod tests {
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::{EnergyValleyUpdate, GerminalCenterUpdate, WarStrategyUpdate};
 
     fn setup() -> (

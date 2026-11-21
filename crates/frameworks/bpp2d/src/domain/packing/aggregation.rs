@@ -11,7 +11,7 @@ use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::concept::UnitTrait;
 use ospf_rust_quantities::unit::physical_unit::CTUnit;
 
-use crate::domain::item::model::{BatchNo, ItemId, Layer, MaterialKey, SheetType, SheetLayer};
+use crate::domain::item::model::{BatchNo, ItemId, Layer, MaterialKey, SheetLayer, SheetType};
 use crate::domain::packing::service::free_space_analyzer::Remnant2;
 
 // ============================================================================
@@ -228,9 +228,7 @@ where
 }
 
 /// 由已装箱层收集全部物品 / Collect every item from the packed layers
-pub fn flatten_packed_items<V, U: UnitTrait>(
-    layers: &[PackedLayer<V, U>],
-) -> Vec<PackedItem<V, U>>
+pub fn flatten_packed_items<V, U: UnitTrait>(layers: &[PackedLayer<V, U>]) -> Vec<PackedItem<V, U>>
 where
     V: Clone,
     U: UnitTrait + Clone,

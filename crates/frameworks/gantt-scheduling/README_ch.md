@@ -44,6 +44,10 @@
 
 普通 MILP、RMP LP 和 final MILP 尽量共享 context 与 iterative compilation 入口，用于注册、加列、shadow-price 提取和 solution extraction。
 
+`materialize_gantt_triad` 控制校验顺序、默认边界、松弛、变量引用检查和快照装配。
+其宿主 `GanttTriadRuntime` 提供对象访问、集合、数值比较、回调与结果构造；该接口
+不选择求解器，也不修改源模型。
+
 ## 核心概念
 
 1. task 是可排程工作单元，包含 executor、time、duration、status 和可选 multi-step dependency graph。
@@ -67,6 +71,7 @@
 | `domain::bunch_generation::{SlotBasedBunchGenerator, BunchFeasibilityPolicy, BunchTaskCandidate, CapacityIntermediateValues}` | pricing 与 feasibility 扩展面。 | migration |
 | `application::service::{create_bunch_branch_and_price, create_slot_bunch_branch_and_price, search_bunch_branch_and_price_with_fresh_model, search_bunch_branch_and_price_with_hooks}` | application helper constructor、slot capacity pre-solving 和 search 入口。 | migration |
 | `application::algorithm::{BranchAndPriceTreeSearch, StrongBranchingStrategy, BranchCutCallback, BranchNodeCallback}` | 隔离 branch-and-price tree search hook。 | migration |
+| `application::algorithm::{GanttTriadRuntime, materialize_gantt_triad, gantt_triad_upper_bound}` | 通过宿主协议有序校验和物化线性快照。 | migration |
 | `domain::common::GanttDynamicModelLifecycle` | shared framework dynamic lifecycle 的兼容 alias。 | migration |
 | `infrastructure::{CalendarPolicy, CompositeCalendarPolicy}` | calendar 扩展 policy surface。 | migration |
 
@@ -194,6 +199,30 @@ cargo check -p ospf-rust-framework-gantt-scheduling --features serde
 ```
 
 ## 当前边界
+
+`extract_bunch_schedule` 按顺序检查模型和求解器，选择有限列或编译模型恢复
+路径，并通过宿主协议装配返回快照。取消参数校验由调用方边界负责。
+
+`route_task_schedule` 控制任务提取时的模型与问题注册、求解器结果、取消状态、
+活跃列选择以及有限列或编译模型分支。时限、取消类型和进度回调可调用性仍由
+Python 公开边界校验。
+
+`publish_bunch_solutions` 选择有限列或编译模型路径，并按顺序检查结果和
+发布束方案快照。宿主运行时提供求解调用、迭代、对象构造和错误协议；该入口
+不证明定价域完整性或全局最优性。
+
+`recover_finite_bunch` 按既定顺序校验报告、检查选中列的任务覆盖、恢复排程并
+发布结果快照。`finite_bunch_task_uncovered` 通过宿主迭代、哈希和相等协议
+逐任务重建覆盖集合。这些操作仅针对给定的有限列，不证明定价域完整性或连续日历。
+
+`prepare_task_shadow_input` 按顺序校验任务数和约束索引，再按约束名称顺序准备对偶值。
+`TaskShadowInputRuntime` 提供宿主集合、数值和惰性回调协议，并保留宿主错误。
+此输入准备不证明对偶证书的来源。
+
+`refresh_task_shadow_prices` 按既定顺序选择模型与求解器、保存求解前快照、
+检查取消及 LP 状态和证书、验证源行、选择任务数并发布价格。
+`TaskShadowSolveRuntime` 提供宿主的求解器、对象和结果协议；价格发布仍依赖
+调用方验证证书与模型身份。
 
 `BunchBranchAndPriceAlgorithm::run_report` 复用同一循环，保留初始不可行、限时无 incumbent、取消和中断的
 结构化报告；后端/数值技术失败及非法 incumbent 仍返回错误。报告最多覆盖当前有限主问题，不自动成为完整定价域证明。

@@ -13,9 +13,8 @@ use ospf_rust_core::model::{ConstraintRelation, ObjectiveCategory};
 use ospf_rust_core::solver::constraint_programming::ConstraintProgrammingCheckpointArtifact;
 use ospf_rust_core::solver::{
     AuditFingerprint, CancellationOrigin, CancellationRecord, ProblemStatus, SolveCheckpoint,
-    SolveCheckpointArtifact, SolveReport,
-    SolverOutput, SolverProvenance, SolverStatus, TerminationReason, sha256_fingerprint,
-    stable_element_id,
+    SolveCheckpointArtifact, SolveReport, SolverOutput, SolverProvenance, SolverStatus,
+    TerminationReason, normalized_f64_identity_bits, sha256_fingerprint, stable_element_id,
 };
 use ospf_rust_core::variable::VariableType;
 use sha2::{Digest, Sha256};
@@ -599,9 +598,7 @@ fn wire_metadata(metadata: &BTreeMap<String, String>) -> BTreeMap<String, String
 /// checkpoint's identity; including it in a whole-struct comparison would make "storage side gained the
 /// bookkeeping while materializing" necessarily differ from "request side never carried it", turning a
 /// matching identity into a mismatch.
-pub(crate) fn strip_identity_bookkeeping(
-    checkpoint: &SolveCheckpoint,
-) -> SolveCheckpoint {
+pub(crate) fn strip_identity_bookkeeping(checkpoint: &SolveCheckpoint) -> SolveCheckpoint {
     let mut normalized = checkpoint.clone();
     for key in RESERVED_IDENTITY_METADATA_KEYS {
         normalized.metadata.remove(key);
@@ -838,7 +835,10 @@ impl RemoteCheckpointArtifactDto {
         let residual = serde_json::to_string(&residual).map_err(|error| {
             RemoteSolverError::new(
                 super::domain::RemoteSolverErrorCode::CheckpointExportFailed,
-                format!("failed to encode Rust checkpoint residual metadata: {}", error),
+                format!(
+                    "failed to encode Rust checkpoint residual metadata: {}",
+                    error
+                ),
             )
         })?;
         let mut dto = Self {
@@ -913,10 +913,7 @@ impl RemoteCheckpointArtifactDto {
         // Invalid UTF-8 state is kept in the residual metadata and the snapshot field remains a
         // JSON string, which preserves the Kotlin envelope's scalar type.
         if !artifact.state.is_ascii() && std::str::from_utf8(&artifact.state).is_err() {
-            dto.snapshot_json = format!(
-                "{}binary-state",
-                RUST_CHECKPOINT_RESIDUAL_METADATA_PREFIX
-            );
+            dto.snapshot_json = format!("{}binary-state", RUST_CHECKPOINT_RESIDUAL_METADATA_PREFIX);
         }
         dto.model_fingerprint = hex_sha256(dto.snapshot_json.as_bytes());
         dto.integrity_sha256 = dto.digest()?;
@@ -951,7 +948,10 @@ impl RemoteCheckpointArtifactDto {
         }
         for (field, value) in [
             ("checkpointId", self.checkpoint_id.as_str()),
-            ("identitySchemaVersion", self.identity_schema_version.as_str()),
+            (
+                "identitySchemaVersion",
+                self.identity_schema_version.as_str(),
+            ),
             ("identityNamespace", self.identity_namespace.as_str()),
             ("modelName", self.model_name.as_str()),
             ("modelFingerprint", self.model_fingerprint.as_str()),
@@ -1038,7 +1038,8 @@ impl RemoteCheckpointArtifactDto {
             .collect();
         let checkpoint = SolveCheckpoint::new(
             self.run_id.unwrap_or_default(),
-            self.attempt_id.unwrap_or_else(|| self.checkpoint_id.clone()),
+            self.attempt_id
+                .unwrap_or_else(|| self.checkpoint_id.clone()),
             self.parent_checkpoint_id,
             residual
                 .as_ref()
@@ -1359,11 +1360,15 @@ pub fn serialize_linear_model(model: &LinearTriadModel) -> SerializedLinearModel
                 &[
                     &model.basic.name,
                     &format!("{:?}", model.objective_category),
+                    &format!(
+                        "{:016x}",
+                        normalized_f64_identity_bits(model.objective_constant)
+                    ),
                 ],
             ),
             category: serialize_objective_category(model.objective_category),
             cells: serialize_linear_objective_cells(&model.c),
-            constant: 0.0,
+            constant: model.objective_constant,
         },
     }
 }
@@ -2537,7 +2542,7 @@ mod tests {
             None,
         );
         let mut model = LinearTriadModel::from_basic(basic);
-        model.set_objective(vec![3.0, 0.0], ObjectiveCategory::Maximum);
+        model.set_objective_with_constant(vec![3.0, 0.0], ObjectiveCategory::Maximum, 5.0);
 
         let serialized = serialize_linear_model(&model);
 
@@ -2573,6 +2578,7 @@ mod tests {
         );
         assert!(!serialized.objective.stable_id.is_empty());
         assert_eq!(serialized.objective.cells.len(), 1);
+        assert_eq!(serialized.objective.constant, 5.0);
 
         let encoded = serde_json::to_vec(&serialized).expect("model JSON should encode");
         let decoded: SerializedLinearModel =
@@ -2856,7 +2862,10 @@ mod tests {
             strip_identity_bookkeeping(&artifact.checkpoint)
         );
         assert_eq!(restored.state, artifact.state);
-        assert_eq!(restored.checkpoint.state_digest, artifact.checkpoint.state_digest);
+        assert_eq!(
+            restored.checkpoint.state_digest,
+            artifact.checkpoint.state_digest
+        );
 
         let legacy_expectation = CheckpointResumeExpectation {
             run_id: artifact.checkpoint.run_id.clone(),
@@ -2907,7 +2916,10 @@ mod tests {
         // directly on the DTO fields, not inside a reserved `assumptions` payload.
         assert_eq!(dto.cancellation_chain.len(), 2);
         assert_eq!(dto.cancellation_chain[0].origin, "remoteStop");
-        assert_eq!(dto.cancellation_chain[0].requested_at_epoch_ms, 1700000000001);
+        assert_eq!(
+            dto.cancellation_chain[0].requested_at_epoch_ms,
+            1700000000001
+        );
         assert_eq!(
             dto.cancellation_chain[0].reason.as_deref(),
             Some("remote dispatcher stopped the attempt")
@@ -2924,7 +2936,10 @@ mod tests {
         assert_eq!(provenance.random_seed, Some(1700000000123));
         assert_eq!(provenance.deterministic, Some(true));
         assert_eq!(
-            provenance.requested_configuration.keys().collect::<Vec<_>>(),
+            provenance
+                .requested_configuration
+                .keys()
+                .collect::<Vec<_>>(),
             vec!["threads", "timeLimit"]
         );
 
@@ -3017,10 +3032,16 @@ mod tests {
         let error = dto
             .validate()
             .expect_err("legacy 2.0 envelope must be rejected");
-        assert_eq!(error.code, RemoteSolverErrorCode::UnsupportedProtocolVersion);
+        assert_eq!(
+            error.code,
+            RemoteSolverErrorCode::UnsupportedProtocolVersion
+        );
         let error = checkpoint_artifact_from_json(bytes)
             .expect_err("legacy 2.0 envelope must not materialize");
-        assert_eq!(error.code, RemoteSolverErrorCode::UnsupportedProtocolVersion);
+        assert_eq!(
+            error.code,
+            RemoteSolverErrorCode::UnsupportedProtocolVersion
+        );
     }
 
     #[tokio::test]

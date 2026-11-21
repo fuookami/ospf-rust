@@ -810,6 +810,7 @@ impl LPExportableModel for LinearTriadModel {
             .collect();
         let (objective_terms, objective_constant) =
             apply_fixed_to_linear_terms(&objective_terms, options);
+        let objective_constant = objective_constant + self.objective_constant;
         output.push_str(&format!(
             "  obj: {}\n",
             format_linear_expression(&objective_terms, &var_names, objective_constant)

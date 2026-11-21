@@ -121,14 +121,18 @@ struct SchemaResolver<'a>(&'a [PredicateFieldMapping]);
 
 impl DiagnosticPersistenceFieldResolver<String> for SchemaResolver<'_> {
     fn resolve_detailed(&self, path: &PropertyPath) -> PersistenceFieldResolution<String> {
-        let mut candidates = self.0.iter()
+        let mut candidates = self
+            .0
+            .iter()
             .filter(|mapping| mapping.path.trim() == path.value())
             .map(|mapping| mapping.backend_field.clone())
             .collect::<Vec<_>>();
         candidates.sort();
         candidates.dedup();
         match candidates.len() {
-            0 => PersistenceFieldResolution::Missing { path: path.value().to_owned() },
+            0 => PersistenceFieldResolution::Missing {
+                path: path.value().to_owned(),
+            },
             1 => PersistenceFieldResolution::Resolved(candidates.remove(0)),
             _ => PersistenceFieldResolution::Ambiguous {
                 path: path.value().to_owned(),
@@ -145,46 +149,79 @@ const MAX_PROBES: usize = 4_096;
 
 /// 解析 predicate schema 里的字段映射并探测路径。非法输入是**错误**。
 /// Resolve the field mappings of a predicate schema and probe paths. Illegal input is an **error**.
-pub fn verify_predicate_field_resolution(request: &PredicateFieldResolutionRequest)
-    -> Result<PredicateFieldResolutionReport>
-{
+pub fn verify_predicate_field_resolution(
+    request: &PredicateFieldResolutionRequest,
+) -> Result<PredicateFieldResolutionReport> {
     if request.schema_name.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "predicate field resolution failed validation: the schema name must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "predicate field resolution failed validation: the schema name must not be blank",
+        ));
     }
     if request.mappings.len() > MAX_MAPPINGS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "predicate field resolution failed validation: at most {MAX_MAPPINGS} mappings are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "predicate field resolution failed validation: at most {MAX_MAPPINGS} mappings are accepted"
+            ),
+        ));
     }
     if request.probes.len() > MAX_PROBES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "predicate field resolution failed validation: at most {MAX_PROBES} probes are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "predicate field resolution failed validation: at most {MAX_PROBES} probes are accepted"
+            ),
+        ));
     }
     for mapping in &request.mappings {
         if mapping.backend_field.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "predicate field resolution failed validation: backend fields must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "predicate field resolution failed validation: backend fields must not be blank",
+            ));
         }
     }
     // 用**领域构建器**堆出 schema，映射表从它读回来（不是自己再造一份）。
     // Build the schema with the **domain builder** and read the mapping table back from it.
     let mut schema = PredicateSchema::<String>::new(request.schema_name.trim());
     for mapping in &request.mappings {
-        schema = schema.with_field(PropertyPath::parse(&mapping.path), mapping.backend_field.clone());
+        schema = schema.with_field(
+            PropertyPath::parse(&mapping.path),
+            mapping.backend_field.clone(),
+        );
     }
-    let fields = schema.fields().iter()
-        .map(|field| PredicateFieldMapping { path: field.path.value().to_owned(),
-            backend_field: field.backend_field.clone() })
+    let fields = schema
+        .fields()
+        .iter()
+        .map(|field| PredicateFieldMapping {
+            path: field.path.value().to_owned(),
+            backend_field: field.backend_field.clone(),
+        })
         .collect::<Vec<_>>();
     let resolver = SchemaResolver(&fields);
     let describe = |path_text: &str| describe_path(path_text, &resolver);
-    let mappings = fields.iter().map(|field| describe(&field.path)).collect::<Vec<_>>();
-    let probes = request.probes.iter().map(|probe| describe(probe)).collect::<Vec<_>>();
-    let mut ambiguous_paths = fields.iter()
+    let mappings = fields
+        .iter()
+        .map(|field| describe(&field.path))
+        .collect::<Vec<_>>();
+    let probes = request
+        .probes
+        .iter()
+        .map(|probe| describe(probe))
+        .collect::<Vec<_>>();
+    let mut ambiguous_paths = fields
+        .iter()
         .map(|field| field.path.clone())
-        .filter(|path| fields.iter().filter(|field| &field.path == path)
-            .map(|field| field.backend_field.as_str())
-            .collect::<std::collections::BTreeSet<_>>().len() > 1)
+        .filter(|path| {
+            fields
+                .iter()
+                .filter(|field| &field.path == path)
+                .map(|field| field.backend_field.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                > 1
+        })
         .collect::<Vec<_>>();
     ambiguous_paths.sort();
     ambiguous_paths.dedup();
@@ -194,39 +231,58 @@ pub fn verify_predicate_field_resolution(request: &PredicateFieldResolutionReque
         mappings,
         probes,
         ambiguous_paths,
-        reachable_resolutions: vec!["resolved".to_owned(), "missing".to_owned(),
-            "ambiguous".to_owned()],
+        reachable_resolutions: vec![
+            "resolved".to_owned(),
+            "missing".to_owned(),
+            "ambiguous".to_owned(),
+        ],
     })
 }
 
 /// 描述一条路径：词汇事实 + 解析结论。 / Describe one path: vocabulary facts plus the resolution.
-fn describe_path(path_text: &str, resolver: &impl DiagnosticPersistenceFieldResolver<String>)
-    -> PredicateFieldProbeReport
-{
+fn describe_path(
+    path_text: &str,
+    resolver: &impl DiagnosticPersistenceFieldResolver<String>,
+) -> PredicateFieldProbeReport {
     let trimmed = PropertyPath::parse(path_text);
     let valid_identifiers = PropertyPath::try_parse(path_text).is_ok();
     let (resolution, backend_field, candidates) = match resolver.resolve_detailed(&trimmed) {
-        PersistenceFieldResolution::Resolved(field) => ("resolved".to_owned(), Some(field), Vec::new()),
+        PersistenceFieldResolution::Resolved(field) => {
+            ("resolved".to_owned(), Some(field), Vec::new())
+        }
         PersistenceFieldResolution::Missing { path } => {
             debug_assert_eq!(path, trimmed.value());
             ("missing".to_owned(), None, Vec::new())
         }
-        PersistenceFieldResolution::Ambiguous { candidates, .. } =>
-            ("ambiguous".to_owned(), None, candidates),
+        PersistenceFieldResolution::Ambiguous { candidates, .. } => {
+            ("ambiguous".to_owned(), None, candidates)
+        }
         // 静态映射不产生这个变体；真出现了要**明说**而不是装成 `missing`。
         // A static mapping never produces this variant; if it ever appears, say so instead of posing as `missing`.
         PersistenceFieldResolution::InvalidConfiguration { reason } => {
-            return PredicateFieldProbeReport { path: path_text.to_owned(),
-                trimmed: trimmed.value().to_owned(), valid_identifiers, segments: Vec::new(),
-                depth: 0, root: None, leaf: None, resolution: "invalidConfiguration".to_owned(),
-                backend_field: None, candidates: vec![reason] };
+            return PredicateFieldProbeReport {
+                path: path_text.to_owned(),
+                trimmed: trimmed.value().to_owned(),
+                valid_identifiers,
+                segments: Vec::new(),
+                depth: 0,
+                root: None,
+                leaf: None,
+                resolution: "invalidConfiguration".to_owned(),
+                backend_field: None,
+                candidates: vec![reason],
+            };
         }
     };
     PredicateFieldProbeReport {
         path: path_text.to_owned(),
         trimmed: trimmed.value().to_owned(),
         valid_identifiers,
-        segments: trimmed.segments().iter().map(|segment| (*segment).to_owned()).collect(),
+        segments: trimmed
+            .segments()
+            .iter()
+            .map(|segment| (*segment).to_owned())
+            .collect(),
         depth: u32::try_from(trimmed.depth()).unwrap_or(u32::MAX),
         root: trimmed.root().map(str::to_owned),
         leaf: trimmed.leaf().map(str::to_owned),
@@ -241,7 +297,10 @@ mod tests {
     use super::*;
 
     fn mapping(path: &str, backend: &str) -> PredicateFieldMapping {
-        PredicateFieldMapping { path: path.to_owned(), backend_field: backend.to_owned() }
+        PredicateFieldMapping {
+            path: path.to_owned(),
+            backend_field: backend.to_owned(),
+        }
     }
 
     /// 一份含**歧义路径**、**重复同字段**与**非标识符路径**的映射表。
@@ -257,8 +316,15 @@ mod tests {
                 mapping("name", "orders.name"),
                 mapping("a b", "orders.a_b"),
             ],
-            probes: vec!["id".to_owned(), "status".to_owned(), " nope ".to_owned(),
-                "a b".to_owned(), "a..b".to_owned(), String::new(), "a.b.c".to_owned()],
+            probes: vec![
+                "id".to_owned(),
+                "status".to_owned(),
+                " nope ".to_owned(),
+                "a b".to_owned(),
+                "a..b".to_owned(),
+                String::new(),
+                "a.b.c".to_owned(),
+            ],
         }
     }
 
@@ -268,8 +334,13 @@ mod tests {
         // schema 名称走领域构建器，会被裁空白。 / The schema name goes through the domain builder and is trimmed.
         assert_eq!(report.schema_name, "orders");
         assert_eq!(report.mapping_count, 6);
-        let probe = |path: &str| report.probes.iter().find(|item| item.path == path)
-            .unwrap_or_else(|| panic!("probe {path}"));
+        let probe = |path: &str| {
+            report
+                .probes
+                .iter()
+                .find(|item| item.path == path)
+                .unwrap_or_else(|| panic!("probe {path}"))
+        };
         // 普通路径：解析到后端字段。 / An ordinary path resolves to its backend field.
         let id = probe("id");
         assert_eq!(id.trimmed, "id");
@@ -285,7 +356,10 @@ mod tests {
         let status = probe("status");
         assert_eq!(status.resolution, "ambiguous");
         assert_eq!(status.backend_field, None);
-        assert_eq!(status.candidates, vec!["legacy.status".to_owned(), "orders.status".to_owned()]);
+        assert_eq!(
+            status.candidates,
+            vec!["legacy.status".to_owned(), "orders.status".to_owned()]
+        );
         // 空白被裁掉，剩余部分查表；查不到 → missing。 / Whitespace is trimmed before the lookup; no match is missing.
         let nope = probe(" nope ");
         assert_eq!(nope.trimmed, "nope");
@@ -302,7 +376,10 @@ mod tests {
         let empty_segment = probe("a..b");
         assert_eq!(empty_segment.trimmed, "a..b");
         assert!(!empty_segment.valid_identifiers);
-        assert_eq!(empty_segment.segments, vec!["a".to_owned(), String::new(), "b".to_owned()]);
+        assert_eq!(
+            empty_segment.segments,
+            vec!["a".to_owned(), String::new(), "b".to_owned()]
+        );
         assert_eq!(empty_segment.depth, 3);
         assert_eq!(empty_segment.resolution, "missing");
         let empty = probe("");
@@ -315,7 +392,10 @@ mod tests {
         assert_eq!(empty.resolution, "missing");
         // 深路径的根/叶。 / Root and leaf of a deep path.
         let deep = probe("a.b.c");
-        assert_eq!(deep.segments, vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]);
+        assert_eq!(
+            deep.segments,
+            vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]
+        );
         assert_eq!(deep.depth, 3);
         assert_eq!(deep.root.as_deref(), Some("a"));
         assert_eq!(deep.leaf.as_deref(), Some("c"));
@@ -325,14 +405,24 @@ mod tests {
     fn repeated_identical_mappings_are_not_ambiguous_but_different_ones_are() {
         let report = verify_predicate_field_resolution(&request()).unwrap();
         // `name` 映射了两次但**同一个**后端字段：不是歧义。 / `name` repeats the **same** field: not ambiguous.
-        let name = report.mappings.iter().find(|item| item.trimmed == "name").unwrap();
+        let name = report
+            .mappings
+            .iter()
+            .find(|item| item.trimmed == "name")
+            .unwrap();
         assert_eq!(name.resolution, "resolved");
         assert_eq!(name.backend_field.as_deref(), Some("orders.name"));
         // 只有 `status` 是真歧义路径。 / Only `status` is a genuinely ambiguous path.
         assert_eq!(report.ambiguous_paths, vec!["status".to_owned()]);
         // `InvalidConfiguration` 不可达，如实只列三种。 / `InvalidConfiguration` is unreachable, so only three are listed.
-        assert_eq!(report.reachable_resolutions, vec!["resolved".to_owned(), "missing".to_owned(),
-            "ambiguous".to_owned()]);
+        assert_eq!(
+            report.reachable_resolutions,
+            vec![
+                "resolved".to_owned(),
+                "missing".to_owned(),
+                "ambiguous".to_owned()
+            ]
+        );
         // 逐条映射也带词汇事实。 / Each mapping carries its vocabulary facts too.
         assert!(report.mappings.iter().all(|item| !item.path.is_empty()));
         assert_eq!(report.mappings.len(), report.mapping_count as usize);
@@ -342,23 +432,45 @@ mod tests {
     fn blank_names_and_caps_are_refused() {
         let mut blank_schema = request();
         blank_schema.schema_name = "   ".to_owned();
-        assert!(verify_predicate_field_resolution(&blank_schema).unwrap_err().message
-            .contains("schema name must not be blank"));
+        assert!(
+            verify_predicate_field_resolution(&blank_schema)
+                .unwrap_err()
+                .message
+                .contains("schema name must not be blank")
+        );
         let mut blank_field = request();
         blank_field.mappings = vec![mapping("id", "  ")];
-        assert!(verify_predicate_field_resolution(&blank_field).unwrap_err().message
-            .contains("backend fields must not be blank"));
+        assert!(
+            verify_predicate_field_resolution(&blank_field)
+                .unwrap_err()
+                .message
+                .contains("backend fields must not be blank")
+        );
         let mut too_many = request();
-        too_many.mappings = (0..=MAX_MAPPINGS).map(|index| mapping(&format!("f{index}"), "c")).collect();
-        assert!(verify_predicate_field_resolution(&too_many).unwrap_err().message
-            .contains("at most"));
+        too_many.mappings = (0..=MAX_MAPPINGS)
+            .map(|index| mapping(&format!("f{index}"), "c"))
+            .collect();
+        assert!(
+            verify_predicate_field_resolution(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         let mut too_many_probes = request();
         too_many_probes.probes = (0..=MAX_PROBES).map(|index| format!("p{index}")).collect();
-        assert!(verify_predicate_field_resolution(&too_many_probes).unwrap_err().message
-            .contains("at most"));
+        assert!(
+            verify_predicate_field_resolution(&too_many_probes)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         // 空映射 + 空探针：合法，全空。 / An empty mapping and no probes: legal and empty.
         let report = verify_predicate_field_resolution(&PredicateFieldResolutionRequest {
-            schema_name: "s".to_owned(), mappings: Vec::new(), probes: Vec::new() }).unwrap();
+            schema_name: "s".to_owned(),
+            mappings: Vec::new(),
+            probes: Vec::new(),
+        })
+        .unwrap();
         assert_eq!(report.mapping_count, 0);
         assert!(report.mappings.is_empty());
         assert!(report.probes.is_empty());

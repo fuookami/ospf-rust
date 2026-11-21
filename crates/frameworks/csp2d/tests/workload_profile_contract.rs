@@ -2,20 +2,20 @@
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
     use ospf_rust_base::error::Ret;
-    use ospf_rust_quantities::quantity::Quantity;
-    use ospf_rust_quantities::unit::derived::Meter;
     use ospf_rust_core::solver::config::SolverConfig;
     use ospf_rust_framework_csp2d::application::{
-        Csp2dHeuristicMasterSolver, Csp2dMasterSolveResult, Csp2dMasterSolver,
-        Csp2dProblem, Csp2dSolution, Csp2dSolvers, Csp2dTerminationReason,
+        Csp2dHeuristicMasterSolver, Csp2dMasterSolveResult, Csp2dMasterSolver, Csp2dProblem,
+        Csp2dSolution, Csp2dSolvers, Csp2dTerminationReason,
     };
     use ospf_rust_framework_csp2d::domain::material::{
         DemandMode2, Material2, Product2, ProductDemand2, material_id2, product_id2,
     };
     use ospf_rust_framework_csp2d::domain::produce::Csp2dMasterProblem;
     use ospf_rust_framework_csp2d::infrastructure::error::solving_error;
+    use ospf_rust_quantities::quantity::Quantity;
+    use ospf_rust_quantities::unit::derived::Meter;
+    use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Copy, Debug)]
     enum Reply {
@@ -42,7 +42,10 @@ mod tests {
 
     impl RecordingSolver {
         fn new(reply: Reply) -> Self {
-            Self { reply, observations: Mutex::new(Vec::new()) }
+            Self {
+                reply,
+                observations: Mutex::new(Vec::new()),
+            }
         }
 
         fn observations(&self) -> Vec<Observation> {
@@ -51,7 +54,9 @@ mod tests {
     }
 
     impl Csp2dMasterSolver for RecordingSolver {
-        fn name(&self) -> &str { "workload-recording" }
+        fn name(&self) -> &str {
+            "workload-recording"
+        }
 
         fn solve_master(&self, master: &Csp2dMasterProblem) -> Ret<Csp2dMasterSolveResult> {
             let call = {
@@ -59,10 +64,17 @@ mod tests {
                 observations.push(Observation {
                     plans: master.assignment.len(),
                     demands: master.demands.len(),
-                    area_demands: master.demands.iter()
-                        .filter(|demand| demand.mode == DemandMode2::Area).count(),
-                    placements: master.assignment.plans.iter()
-                        .map(|plan| plan.pattern.placements.len()).sum(),
+                    area_demands: master
+                        .demands
+                        .iter()
+                        .filter(|demand| demand.mode == DemandMode2::Area)
+                        .count(),
+                    placements: master
+                        .assignment
+                        .plans
+                        .iter()
+                        .map(|plan| plan.pattern.placements.len())
+                        .sum(),
                 });
                 observations.len()
             };
@@ -70,11 +82,13 @@ mod tests {
             match self.reply {
                 Reply::NonDeliverable => Ok(Csp2dMasterSolveResult::infeasible()),
                 Reply::WrongLength => Ok(Csp2dMasterSolveResult::optimal(
-                    vec![0.0; master.assignment.len() + 1], None,
+                    vec![0.0; master.assignment.len() + 1],
+                    None,
                 )),
                 Reply::Error => Err(solving_error("injected observation failure")),
                 Reply::ZeroThenDelegate if call == 1 => Ok(Csp2dMasterSolveResult::optimal(
-                    vec![0.0; master.assignment.len()], None,
+                    vec![0.0; master.assignment.len()],
+                    None,
                 )),
                 _ => Csp2dHeuristicMasterSolver::new().solve_master(master),
             }
@@ -82,14 +96,13 @@ mod tests {
     }
 
     #[derive(Clone, Copy, Debug)]
-    enum Path { Milp, ColumnGeneration }
+    enum Path {
+        Milp,
+        ColumnGeneration,
+    }
 
     impl Path {
-        fn solve(
-            self,
-            service: &Csp2dSolvers,
-            problem: Csp2dProblem,
-        ) -> Ret<Csp2dSolution> {
+        fn solve(self, service: &Csp2dSolvers, problem: Csp2dProblem) -> Ret<Csp2dSolution> {
             match self {
                 Self::Milp => service.solve_milp(problem),
                 Self::ColumnGeneration => service.solve_column_generation(problem),
@@ -97,7 +110,9 @@ mod tests {
         }
     }
 
-    fn meters(value: f64) -> Quantity<f64, Meter> { Quantity::new_ct(value) }
+    fn meters(value: f64) -> Quantity<f64, Meter> {
+        Quantity::new_ct(value)
+    }
 
     fn problem() -> Csp2dProblem {
         Csp2dProblem::single(
@@ -114,27 +129,55 @@ mod tests {
         area.demands = vec![ProductDemand2::area(area.products[0].clone(), 40.0)];
         let mut multi = single.clone();
         multi.materials.push(Material2::sheet(
-            material_id2("m2"), "small", meters(6.0), meters(4.0), 100,
+            material_id2("m2"),
+            "small",
+            meters(6.0),
+            meters(4.0),
+            100,
         ));
         let mut mixed = single.clone();
         let product = Product2::new(product_id2("b"), "b", meters(1.0), meters(2.0));
         mixed.products.push(product.clone());
         mixed.demands.push(ProductDemand2::area(product, 20.0));
-        vec![("amount", single), ("area", area), ("multi_material", multi), ("mixed", mixed)]
+        vec![
+            ("amount", single),
+            ("area", area),
+            ("multi_material", multi),
+            ("mixed", mixed),
+        ]
     }
 
     fn assert_same(actual: &Csp2dSolution, expected: &Csp2dSolution) {
-        let usage = |solution: &Csp2dSolution| solution.usage.iter()
-            .map(|(plan, amount)| (plan.identity_key(), *amount)).collect::<Vec<_>>();
+        let usage = |solution: &Csp2dSolution| {
+            solution
+                .usage
+                .iter()
+                .map(|(plan, amount)| (plan.identity_key(), *amount))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(usage(actual), usage(expected));
         assert_eq!(actual.coverage, expected.coverage);
         assert_eq!(actual.material_usage, expected.material_usage);
         assert_eq!(actual.fully_covered, expected.fully_covered);
         assert_eq!(actual.termination, expected.termination);
-        assert_eq!(actual.total_waste_area().to_bits(), expected.total_waste_area().to_bits());
-        let iterations = |solution: &Csp2dSolution| solution.iterations.iter()
-            .map(|entry| (entry.iteration, entry.plan_count, entry.added_plan_count, entry.covered))
-            .collect::<Vec<_>>();
+        assert_eq!(
+            actual.total_waste_area().to_bits(),
+            expected.total_waste_area().to_bits()
+        );
+        let iterations = |solution: &Csp2dSolution| {
+            solution
+                .iterations
+                .iter()
+                .map(|entry| {
+                    (
+                        entry.iteration,
+                        entry.plan_count,
+                        entry.added_plan_count,
+                        entry.covered,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
         assert_eq!(iterations(actual), iterations(expected));
     }
 
@@ -153,8 +196,15 @@ mod tests {
                     Path::ColumnGeneration => actual.iterations.len() + 1,
                 };
                 assert_eq!(observations.len(), calls);
-                assert!(observations.iter().all(|entry| entry.plans > 0 && entry.demands > 0));
-                println!("WORKLOAD case={case} path={path:?} reply=Delegate master_calls={calls} iterations={} observations={observations:?}", actual.iterations.len());
+                assert!(
+                    observations
+                        .iter()
+                        .all(|entry| entry.plans > 0 && entry.demands > 0)
+                );
+                println!(
+                    "WORKLOAD case={case} path={path:?} reply=Delegate master_calls={calls} iterations={} observations={observations:?}",
+                    actual.iterations.len()
+                );
             }
         }
     }
@@ -174,7 +224,9 @@ mod tests {
                     Path::ColumnGeneration => actual.iterations.len() + 1,
                 };
                 assert_eq!(observations.len(), calls);
-                println!("WORKLOAD case=fallback path={path:?} reply={reply:?} master_calls={calls} observations={observations:?}");
+                println!(
+                    "WORKLOAD case=fallback path={path:?} reply={reply:?} master_calls={calls} observations={observations:?}"
+                );
             }
         }
     }
@@ -207,7 +259,10 @@ mod tests {
         assert!(observations.len() >= 2);
         assert!(!result.iterations[0].covered);
         assert!(result.fully_covered);
-        println!("WORKLOAD case=stateful path=ColumnGeneration master_calls={} observations={observations:?}", observations.len());
+        println!(
+            "WORKLOAD case=stateful path=ColumnGeneration master_calls={} observations={observations:?}",
+            observations.len()
+        );
     }
 
     #[test]
@@ -228,9 +283,9 @@ mod tests {
         let service = Csp2dSolvers::new().with_master_solver(recorder.clone());
         let expected = Csp2dSolvers::new().solve_milp(problem()).unwrap();
         std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..4).map(|_| scope.spawn(|| {
-                service.solve_milp(problem()).unwrap()
-            })).collect();
+            let handles: Vec<_> = (0..4)
+                .map(|_| scope.spawn(|| service.solve_milp(problem()).unwrap()))
+                .collect();
             for handle in handles {
                 assert_same(&handle.join().unwrap(), &expected);
             }
@@ -246,10 +301,17 @@ mod tests {
         let unset = SolverConfig::new("workload-observation");
         assert_eq!(unset.threads, None);
         let recommended = SolverConfig::recommended_defaults("workload-observation");
-        assert!(recommended.threads.is_some_and(|count| count > 0 && count <= 32));
+        assert!(
+            recommended
+                .threads
+                .is_some_and(|count| count > 0 && count <= 32)
+        );
         let explicit = unset.with_threads(2).with_recommended_defaults();
         assert_eq!(explicit.threads, Some(2));
         // 这里只检查配置，不启动原生求解器或把配置数当成活跃线程数。 / Inspect configuration only; do not launch native solvers or equate configured and active threads.
-        println!("WORKLOAD_CPU available={available} unset=None recommended={:?} explicit={:?} scope=per_solver_config", recommended.threads, explicit.threads);
+        println!(
+            "WORKLOAD_CPU available={available} unset=None recommended={:?} explicit={:?} scope=per_solver_config",
+            recommended.threads, explicit.threads
+        );
     }
 }

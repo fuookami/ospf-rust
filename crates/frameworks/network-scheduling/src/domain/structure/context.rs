@@ -1,17 +1,23 @@
 //! 结构建模、事务回滚与下游 pipeline 入口。 / Structure modeling, transaction rollback and downstream pipeline entry point.
 
-use std::fmt::Debug;
-use std::sync::Arc;
-use ospf_rust_quantities::unit::UnitConversionValue;
+use super::{NetworkStructureAggregation, NetworkStructureProblem, NetworkStructureSolution};
+use crate::error::{NetworkSchedulingError, Result};
 use ospf_rust_core::model::{MetaModel, ObjectiveCategory};
 use ospf_rust_core::solver::value::SolveValue;
-use crate::error::{NetworkSchedulingError, Result};
-use super::{NetworkStructureAggregation, NetworkStructureProblem, NetworkStructureSolution};
+use ospf_rust_quantities::unit::UnitConversionValue;
+use std::fmt::Debug;
+use std::sync::Arc;
 
 /// 每 context 的结构业务扩展，不跨模型共享注册态。 / Per-context structure extension without cross-model registration state.
-pub trait NetworkStructurePipeline<V: SolveValue + UnitConversionValue>: Debug + Send + Sync {
+pub trait NetworkStructurePipeline<V: SolveValue + UnitConversionValue>:
+    Debug + Send + Sync
+{
     /// 用树、建设和分区表达式追加业务规则。 / Append business rules using tree, construction and partition expressions.
-    fn register(&self, model: &mut MetaModel<f64>, aggregation: &NetworkStructureAggregation<V>) -> Result<()>;
+    fn register(
+        &self,
+        model: &mut MetaModel<f64>,
+        aggregation: &NetworkStructureAggregation<V>,
+    ) -> Result<()>;
 }
 
 /// 同模型重复注册必须保持一致的选项。 / Options that must agree across repeated registration in one model.
@@ -22,7 +28,11 @@ pub struct NetworkStructureRegistration {
 }
 
 impl Default for NetworkStructureRegistration {
-    fn default() -> Self { Self { minimize_construction_cost: true } }
+    fn default() -> Self {
+        Self {
+            minimize_construction_cost: true,
+        }
+    }
 }
 
 /// 根树与设施资格归属的事务式建模入口。 / Transactional modeling entry point for rooted trees and eligible facility ownership.
@@ -38,16 +48,25 @@ impl<V: SolveValue + UnitConversionValue> NetworkStructureContext<V> {
     /// 从不可变问题创建独立 context。 / Create an independent context from an immutable problem.
     pub fn new(problem: NetworkStructureProblem<V>, name: impl Into<String>) -> Result<Self> {
         let name = name.into();
-        Ok(Self { aggregation: NetworkStructureAggregation::new(problem, &name)?, name, pipelines: Vec::new(), binding: None })
+        Ok(Self {
+            aggregation: NetworkStructureAggregation::new(problem, &name)?,
+            name,
+            pipelines: Vec::new(),
+            binding: None,
+        })
     }
 
     /// 公开只读聚合供下游追加模型组件。 / Expose a read-only aggregation for downstream model components.
-    pub fn aggregation(&self) -> &NetworkStructureAggregation<V> { &self.aggregation }
+    pub fn aggregation(&self) -> &NetworkStructureAggregation<V> {
+        &self.aggregation
+    }
 
     /// 在注册前追加业务 pipeline。 / Append a business pipeline before registration.
     pub fn add_pipeline(&mut self, pipeline: Arc<dyn NetworkStructurePipeline<V>>) -> Result<()> {
         if self.binding.is_some() {
-            return Err(NetworkSchedulingError::contract("注册后不能追加结构管道 / cannot append a structure pipeline after registration"));
+            return Err(NetworkSchedulingError::contract(
+                "注册后不能追加结构管道 / cannot append a structure pipeline after registration",
+            ));
         }
         self.pipelines.push(pipeline);
         Ok(())
@@ -60,17 +79,26 @@ impl<V: SolveValue + UnitConversionValue> NetworkStructureContext<V> {
         options: NetworkStructureRegistration,
     ) -> Result<()> {
         if let Some(binding) = self.binding {
-            return if binding == (model.model_identity(), options) { Ok(()) } else {
-                Err(NetworkSchedulingError::contract("结构模型或重复注册选项不匹配 / structure model or repeated-registration options mismatch"))
+            return if binding == (model.model_identity(), options) {
+                Ok(())
+            } else {
+                Err(NetworkSchedulingError::contract(
+                    "结构模型或重复注册选项不匹配 / structure model or repeated-registration options mismatch",
+                ))
             };
         }
         let mut next = self.aggregation.clone();
         model.transaction(|model| {
             next.register(model, &self.name)?;
-            for pipeline in &self.pipelines { pipeline.register(model, &next)?; }
+            for pipeline in &self.pipelines {
+                pipeline.register(model, &next)?;
+            }
             if options.minimize_construction_cost {
                 model.set_objective_category(ObjectiveCategory::Minimum);
-                model.add_linear_objective(next.cost_expression(), &format!("{}_construction_cost", self.name));
+                model.add_linear_objective(
+                    next.cost_expression(),
+                    &format!("{}_construction_cost", self.name),
+                );
             }
             Ok(())
         })?;
@@ -82,7 +110,9 @@ impl<V: SolveValue + UnitConversionValue> NetworkStructureContext<V> {
     /// 生产入口独立复核二元性、深度、根路径、资格、配额与建设选择。 / Production entry independently validates binary choices, depths, root paths, eligibility, quotas and construction.
     pub fn extract_solution(&self, model: &MetaModel<f64>) -> Result<NetworkStructureSolution<V>> {
         if self.binding.map(|binding| binding.0) != Some(model.model_identity()) {
-            return Err(NetworkSchedulingError::contract("结构模型未注册或身份不匹配 / unregistered structure model or identity mismatch"));
+            return Err(NetworkSchedulingError::contract(
+                "结构模型未注册或身份不匹配 / unregistered structure model or identity mismatch",
+            ));
         }
         self.aggregation.extract(model)
     }

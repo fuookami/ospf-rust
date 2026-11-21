@@ -18,11 +18,21 @@ mod error;
 mod expr;
 mod lexer;
 mod parser;
+mod python_number_parser;
+mod python_polynomial;
 
 pub use error::{ParseError, ParseResult};
 pub use expr::{Expr, ExprKind};
 pub use lexer::{Lexer, Token};
 pub use parser::Parser;
+pub use python_number_parser::{
+    NumberCodePoint, parse_python_float_code_points, parse_python_integer_code_points,
+};
+pub use python_polynomial::{
+    PolynomialCodePoint, PolynomialParseError, PolynomialTerm, PolynomialTextSpan, PolynomialToken,
+    PolynomialTokenKind, parse_python_polynomial_code_points,
+    tokenize_python_polynomial_code_points,
+};
 
 use std::fmt::Debug;
 use std::ops::{Add, Mul, Neg, Sub};

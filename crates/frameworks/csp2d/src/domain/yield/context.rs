@@ -71,11 +71,7 @@ impl YieldContext {
     /// `coverage` 与 `demands` 同序：前者是各产品的覆盖量，后者是需求量。
     /// `coverage` and `demands` share the same order: the former is the covered amount per product and the
     /// latter the demanded amount.
-    pub fn analyze(
-        &self,
-        demands: &[(ProductId2, f64)],
-        coverage: &[f64],
-    ) -> Csp2dYieldResult {
+    pub fn analyze(&self, demands: &[(ProductId2, f64)], coverage: &[f64]) -> Csp2dYieldResult {
         let mut metrics = Vec::new();
         let mut total_under = 0.0;
         let mut total_over = 0.0;

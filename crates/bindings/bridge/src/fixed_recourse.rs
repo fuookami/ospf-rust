@@ -1,12 +1,16 @@
 //! 固定连续追索的类型化配置与无损结果 / Typed fixed-continuous-recourse configuration and lossless results.
 
-use std::collections::{BTreeMap, BTreeSet};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use ospf_rust_core::model::{LinearModelSnapshot, MetaModel, ObjectiveCategory};
-use ospf_rust_core::solver::{CURRENT_SOLVE_REPORT_SCHEMA_VERSION, ProblemStatus, SolveReport, TerminationReason};
-use ospf_rust_framework::solver::{FixedRecourseResult, LinearBendersPartitionOptions, LinearBendersStage};
 use crate::{BridgeError, ModelArtifact, NativeBackend, Result, decode_meta_model, invalid};
+use ospf_rust_core::model::{LinearModelSnapshot, MetaModel, ObjectiveCategory};
+use ospf_rust_core::solver::{
+    CURRENT_SOLVE_REPORT_SCHEMA_VERSION, ProblemStatus, SolveReport, TerminationReason,
+};
+use ospf_rust_framework::solver::{
+    FixedRecourseResult, LinearBendersPartitionOptions, LinearBendersStage,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use ts_rs::TS;
 
 /// 源变量的原生阶段 / Native stage of a source variable.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
@@ -51,13 +55,31 @@ pub struct FixedRecourseOptions {
 impl FixedRecourseOptions {
     /// 校验工作量和独立阶段声明 / Validate work bounds and distinct stage declarations.
     pub fn validate(&self) -> Result<()> {
-        if self.iteration_limit.is_some_and(|limit| limit == 0 || limit > 10_000)
-            || self.tolerance.is_some_and(|value| !value.is_finite() || value <= 0.0 || value >= 0.5) {
-            return Err(invalid("invalid fixed-recourse iteration limit or tolerance"));
+        if self
+            .iteration_limit
+            .is_some_and(|limit| limit == 0 || limit > 10_000)
+            || self
+                .tolerance
+                .is_some_and(|value| !value.is_finite() || value <= 0.0 || value >= 0.5)
+        {
+            return Err(invalid(
+                "invalid fixed-recourse iteration limit or tolerance",
+            ));
         }
         if let Some(stages) = &self.stages {
-            if stages.len() > 100_000 { return Err(BridgeError::new("PayloadTooLarge", "too many staged variables")); }
-            if stages.iter().map(|stage| stage.variable_index).collect::<BTreeSet<_>>().len() != stages.len() {
+            if stages.len() > 100_000 {
+                return Err(BridgeError::new(
+                    "PayloadTooLarge",
+                    "too many staged variables",
+                ));
+            }
+            if stages
+                .iter()
+                .map(|stage| stage.variable_index)
+                .collect::<BTreeSet<_>>()
+                .len()
+                != stages.len()
+            {
                 return Err(invalid("duplicate fixed-recourse variable stage"));
             }
         }
@@ -65,15 +87,27 @@ impl FixedRecourseOptions {
     }
 
     /// 仅在源模型验证后把索引映射为本实例的真实变量身份 / Map indices to this instance's real variable identities only after source-model validation.
-    pub fn partition_options(&self, source: &MetaModel<f64>) -> Result<LinearBendersPartitionOptions> {
+    pub fn partition_options(
+        &self,
+        source: &MetaModel<f64>,
+    ) -> Result<LinearBendersPartitionOptions> {
         self.validate()?;
         let mut stages = BTreeMap::new();
         for entry in self.stages.iter().flatten() {
-            let variable = source.tokens().get(entry.variable_index as usize).ok_or_else(|| invalid("unknown staged source-variable index"))?.id();
-            stages.insert(variable, match entry.stage {
-                FixedRecourseStage::Master => LinearBendersStage::Master,
-                FixedRecourseStage::ContinuousRecourse => LinearBendersStage::ContinuousRecourse,
-            });
+            let variable = source
+                .tokens()
+                .get(entry.variable_index as usize)
+                .ok_or_else(|| invalid("unknown staged source-variable index"))?
+                .id();
+            stages.insert(
+                variable,
+                match entry.stage {
+                    FixedRecourseStage::Master => LinearBendersStage::Master,
+                    FixedRecourseStage::ContinuousRecourse => {
+                        LinearBendersStage::ContinuousRecourse
+                    }
+                },
+            );
         }
         Ok(LinearBendersPartitionOptions { stages })
     }
@@ -150,7 +184,9 @@ pub struct FixedRecourseReport {
 
 impl FixedRecourseReport {
     /// 编码时实际使用的验证容差。 / Validation tolerance actually used during encoding.
-    pub fn tolerance(&self) -> f64 { self.tolerance }
+    pub fn tolerance(&self) -> f64 {
+        self.tolerance
+    }
 }
 
 /// 共享 Rust 编码边界；不把 master/sub 报告重新标记为源模型证明 / Shared Rust encoding boundary, never relabeling master/sub reports as source proofs.
@@ -160,7 +196,12 @@ pub fn encode_fixed_recourse_result(
     artifact: &ModelArtifact,
     tolerance: f64,
 ) -> Result<String> {
-    encode_fixed_recourse_snapshot_result(result, &source.linear_model_snapshot().map_err(invalid)?, artifact, tolerance)
+    encode_fixed_recourse_snapshot_result(
+        result,
+        &source.linear_model_snapshot().map_err(invalid)?,
+        artifact,
+        tolerance,
+    )
 }
 
 /// 按最初注册快照的真实身份编码，不使用可能属于全新回退会话的 token。 / Encode with original snapshot identities, never tokens from a potentially fresh fallback session.
@@ -171,10 +212,26 @@ pub fn encode_fixed_recourse_snapshot_result(
     tolerance: f64,
 ) -> Result<String> {
     use ospf_rust_framework::solver::FixedRecourseStop as Stop;
-    let sign = if source.objective_category == ObjectiveCategory::Maximum { -1.0 } else { 1.0 };
+    let sign = if source.objective_category == ObjectiveCategory::Maximum {
+        -1.0
+    } else {
+        1.0
+    };
     let values = if result.objective.is_some() {
-        source.variables.iter().map(|state| result.values.get(&state.variable).copied().ok_or_else(|| invalid("incomplete source incumbent"))).collect::<Result<Vec<_>>>()?
-    } else { vec![] };
+        source
+            .variables
+            .iter()
+            .map(|state| {
+                result
+                    .values
+                    .get(&state.variable)
+                    .copied()
+                    .ok_or_else(|| invalid("incomplete source incumbent"))
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        vec![]
+    };
     let stop = match result.stop {
         Stop::Converged => FixedRecourseStop::Converged,
         Stop::MasterTermination(..) => FixedRecourseStop::MasterTermination,
@@ -189,20 +246,48 @@ pub fn encode_fixed_recourse_snapshot_result(
         Stop::BackendFailure(..) => FixedRecourseStop::BackendFailure,
     };
     let terminal_problem_status = match result.stop {
-        Stop::MasterTermination(status, _) | Stop::SubproblemTermination(status, _) => Some(enum_text(status)?),
+        Stop::MasterTermination(status, _) | Stop::SubproblemTermination(status, _) => {
+            Some(enum_text(status)?)
+        }
         _ => None,
     };
     let terminal_termination_reason = match result.stop {
-        Stop::MasterTermination(_, reason) | Stop::SubproblemTermination(_, reason) | Stop::BackendFailure(reason) => Some(enum_text(reason)?),
+        Stop::MasterTermination(_, reason)
+        | Stop::SubproblemTermination(_, reason)
+        | Stop::BackendFailure(reason) => Some(enum_text(reason)?),
         _ => None,
     };
     let report = FixedRecourseReport {
-        schema_version: "1.0".into(), fingerprint: artifact.fingerprint.clone(), tolerance,
-        master_report_json: result.master_report.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?,
-        subproblem_report_json: result.subproblem_report.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?,
-        summary: FixedRecourseSummary { stop, terminal_problem_status, terminal_termination_reason, values, objective_value: result.objective.map(|value| sign * value), best_bound: result.lower_bound.map(|value| sign * value),
-            iterations: u32::try_from(result.iterations).map_err(invalid)?, feasibility_cuts: u32::try_from(result.feasibility_cuts).map_err(invalid)?,
-            optimality_cuts: u32::try_from(result.optimality_cuts).map_err(invalid)?, backend_error: result.backend_error.as_ref().map(|error| BridgeError::new(error.solver_error_class().code(), error)) },
+        schema_version: "1.0".into(),
+        fingerprint: artifact.fingerprint.clone(),
+        tolerance,
+        master_report_json: result
+            .master_report
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(invalid)?,
+        subproblem_report_json: result
+            .subproblem_report
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(invalid)?,
+        summary: FixedRecourseSummary {
+            stop,
+            terminal_problem_status,
+            terminal_termination_reason,
+            values,
+            objective_value: result.objective.map(|value| sign * value),
+            best_bound: result.lower_bound.map(|value| sign * value),
+            iterations: u32::try_from(result.iterations).map_err(invalid)?,
+            feasibility_cuts: u32::try_from(result.feasibility_cuts).map_err(invalid)?,
+            optimality_cuts: u32::try_from(result.optimality_cuts).map_err(invalid)?,
+            backend_error: result
+                .backend_error
+                .as_ref()
+                .map(|error| BridgeError::new(error.solver_error_class().code(), error)),
+        },
     };
     let json = serde_json::to_string(&report).map_err(invalid)?;
     decode_fixed_recourse_report(&json, artifact)?;
@@ -210,56 +295,139 @@ pub fn encode_fixed_recourse_snapshot_result(
 }
 
 fn enum_text(value: impl Serialize) -> Result<String> {
-    serde_json::to_value(value).map_err(invalid)?.as_str().map(str::to_owned).ok_or_else(|| invalid("expected a core enum string"))
+    serde_json::to_value(value)
+        .map_err(invalid)?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| invalid("expected a core enum string"))
 }
 
 /// 检查原域完整赋值、目标、报告 schema 与指纹，不独立重放切割或证明 bound / Check complete source assignment, objective, report schemas and identity, without independently replaying cuts or proving bounds.
-pub fn decode_fixed_recourse_report(json: &str, artifact: &ModelArtifact) -> Result<FixedRecourseReport> {
-    if json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "fixed-recourse report exceeds 8 MiB")); }
+pub fn decode_fixed_recourse_report(
+    json: &str,
+    artifact: &ModelArtifact,
+) -> Result<FixedRecourseReport> {
+    if json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "fixed-recourse report exceeds 8 MiB",
+        ));
+    }
     let report: FixedRecourseReport = serde_json::from_str(json).map_err(invalid)?;
-    if report.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported fixed-recourse report schema")); }
+    if report.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported fixed-recourse report schema",
+        ));
+    }
     let source = decode_meta_model(artifact)?;
-    if report.fingerprint != artifact.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "fixed-recourse report belongs to a different model")); }
-    if !report.tolerance.is_finite() || report.tolerance <= 0.0 || report.tolerance >= 0.5 { return Err(invalid("invalid report tolerance")); }
+    if report.fingerprint != artifact.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "fixed-recourse report belongs to a different model",
+        ));
+    }
+    if !report.tolerance.is_finite() || report.tolerance <= 0.0 || report.tolerance >= 0.5 {
+        return Err(invalid("invalid report tolerance"));
+    }
     let summary = &report.summary;
     if let Some(status) = &summary.terminal_problem_status {
-        serde_json::from_value::<ProblemStatus>(serde_json::Value::String(status.clone())).map_err(invalid)?;
+        serde_json::from_value::<ProblemStatus>(serde_json::Value::String(status.clone()))
+            .map_err(invalid)?;
     }
     if let Some(reason) = &summary.terminal_termination_reason {
-        serde_json::from_value::<TerminationReason>(serde_json::Value::String(reason.clone())).map_err(invalid)?;
+        serde_json::from_value::<TerminationReason>(serde_json::Value::String(reason.clone()))
+            .map_err(invalid)?;
     }
-    let child_terminal = matches!(summary.stop, FixedRecourseStop::MasterTermination | FixedRecourseStop::SubproblemTermination);
+    let child_terminal = matches!(
+        summary.stop,
+        FixedRecourseStop::MasterTermination | FixedRecourseStop::SubproblemTermination
+    );
     let backend_terminal = summary.stop == FixedRecourseStop::BackendFailure;
-    if summary.terminal_problem_status.is_some() != child_terminal || summary.terminal_termination_reason.is_some() != (child_terminal || backend_terminal)
-        || (backend_terminal && summary.backend_error.is_none()) || (summary.backend_error.is_some() && !matches!(summary.stop, FixedRecourseStop::BackendFailure | FixedRecourseStop::Cancelled)) {
+    if summary.terminal_problem_status.is_some() != child_terminal
+        || summary.terminal_termination_reason.is_some() != (child_terminal || backend_terminal)
+        || (backend_terminal && summary.backend_error.is_none())
+        || (summary.backend_error.is_some()
+            && !matches!(
+                summary.stop,
+                FixedRecourseStop::BackendFailure | FixedRecourseStop::Cancelled
+            ))
+    {
         return Err(invalid("inconsistent native terminal metadata"));
     }
-    if summary.iterations > 10_000 || u64::from(summary.feasibility_cuts) + u64::from(summary.optimality_cuts) > u64::from(summary.iterations)
-        || summary.best_bound.is_some_and(|value| !value.is_finite()) { return Err(invalid("invalid fixed-recourse counters or bound")); }
-    if (summary.iterations > 0 && report.master_report_json.is_none()) || ((summary.feasibility_cuts > 0 || summary.optimality_cuts > 0) && report.subproblem_report_json.is_none()) {
+    if summary.iterations > 10_000
+        || u64::from(summary.feasibility_cuts) + u64::from(summary.optimality_cuts)
+            > u64::from(summary.iterations)
+        || summary.best_bound.is_some_and(|value| !value.is_finite())
+    {
+        return Err(invalid("invalid fixed-recourse counters or bound"));
+    }
+    if (summary.iterations > 0 && report.master_report_json.is_none())
+        || ((summary.feasibility_cuts > 0 || summary.optimality_cuts > 0)
+            && report.subproblem_report_json.is_none())
+    {
         return Err(invalid("missing original fixed-recourse child report"));
     }
     let snapshot = source.linear_model_snapshot().map_err(invalid)?;
-    let sign = if snapshot.objective_category == ObjectiveCategory::Maximum { -1.0 } else { 1.0 };
+    let sign = if snapshot.objective_category == ObjectiveCategory::Maximum {
+        -1.0
+    } else {
+        1.0
+    };
     if let Some(objective) = summary.objective_value {
-        if !objective.is_finite() || summary.values.len() != source.tokens().len() { return Err(invalid("invalid complete source incumbent shape")); }
-        let values = source.tokens().iter().zip(&summary.values).map(|(token, value)| (token.id(), *value)).collect();
-        snapshot.validate_solution(&values, &report.tolerance).map_err(invalid)?;
-        if sign * snapshot.evaluate_objective_flt64(&values).map_err(invalid)?.total_value().map_err(invalid)? != objective {
+        if !objective.is_finite() || summary.values.len() != source.tokens().len() {
+            return Err(invalid("invalid complete source incumbent shape"));
+        }
+        let values = source
+            .tokens()
+            .iter()
+            .zip(&summary.values)
+            .map(|(token, value)| (token.id(), *value))
+            .collect();
+        snapshot
+            .validate_solution(&values, &report.tolerance)
+            .map_err(invalid)?;
+        if sign
+            * snapshot
+                .evaluate_objective_flt64(&values)
+                .map_err(invalid)?
+                .total_value()
+                .map_err(invalid)?
+            != objective
+        {
             return Err(invalid("source incumbent objective mismatch"));
         }
         if let Some(bound) = summary.best_bound {
             let gap = sign * (objective - bound);
             let tolerance = report.tolerance * objective.abs().max(bound.abs()).max(1.0);
-            if !gap.is_finite() || gap < -tolerance || (summary.stop == FixedRecourseStop::Converged && gap > tolerance) { return Err(invalid("inconsistent source incumbent/bound")); }
+            if !gap.is_finite()
+                || gap < -tolerance
+                || (summary.stop == FixedRecourseStop::Converged && gap > tolerance)
+            {
+                return Err(invalid("inconsistent source incumbent/bound"));
+            }
         }
-    } else if !summary.values.is_empty() { return Err(invalid("source values without an incumbent objective")); }
-    if summary.stop == FixedRecourseStop::Converged && (summary.objective_value.is_none() || summary.best_bound.is_none() || summary.iterations == 0) {
+    } else if !summary.values.is_empty() {
+        return Err(invalid("source values without an incumbent objective"));
+    }
+    if summary.stop == FixedRecourseStop::Converged
+        && (summary.objective_value.is_none()
+            || summary.best_bound.is_none()
+            || summary.iterations == 0)
+    {
         return Err(invalid("convergence needs a complete incumbent and bound"));
     }
-    for json in [&report.master_report_json, &report.subproblem_report_json].into_iter().flatten() {
+    for json in [&report.master_report_json, &report.subproblem_report_json]
+        .into_iter()
+        .flatten()
+    {
         let child: SolveReport<f64, u64> = serde_json::from_str(json).map_err(invalid)?;
-        if child.schema_version != CURRENT_SOLVE_REPORT_SCHEMA_VERSION { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported child report schema")); }
+        if child.schema_version != CURRENT_SOLVE_REPORT_SCHEMA_VERSION {
+            return Err(BridgeError::new(
+                "UnsupportedProtocolVersion",
+                "unsupported child report schema",
+            ));
+        }
         child.validate().map_err(invalid)?;
     }
     Ok(report)
@@ -273,34 +441,86 @@ mod tests {
     use ospf_rust_framework::solver::FixedRecourseStop as Stop;
 
     fn source(maximize: bool) -> MetaModel<f64> {
-        let mut input = ospf_rust_framework::solver::remote::SerializedLinearModel::empty("fixed-recourse-source");
+        let mut input = ospf_rust_framework::solver::remote::SerializedLinearModel::empty(
+            "fixed-recourse-source",
+        );
         use ospf_rust_framework::solver::remote::{SerializedVariable, SerializedVariableType};
-        for (index, name, variable_type) in [(0, "x", SerializedVariableType::Binary), (1, "y", SerializedVariableType::Continuous)] {
-            input.variables.push(SerializedVariable { index, name: name.into(), stable_id: name.into(), lower_bound: 0.0, upper_bound: 1.0, variable_type });
+        for (index, name, variable_type) in [
+            (0, "x", SerializedVariableType::Binary),
+            (1, "y", SerializedVariableType::Continuous),
+        ] {
+            input.variables.push(SerializedVariable {
+                index,
+                name: name.into(),
+                stable_id: name.into(),
+                lower_bound: 0.0,
+                upper_bound: 1.0,
+                variable_type,
+            });
         }
         let mut source = crate::compile_linear_meta(&input).unwrap();
-        source.add_linear_constraint(&[(0, 1.0), (1, 1.0)], ConstraintRelation::GreaterEqual, 1.0, "coupling").unwrap();
-        source.set_linear_objective(vec![0.5, 1.0], if maximize { ObjectiveCategory::Maximum } else { ObjectiveCategory::Minimum });
+        source
+            .add_linear_constraint(
+                &[(0, 1.0), (1, 1.0)],
+                ConstraintRelation::GreaterEqual,
+                1.0,
+                "coupling",
+            )
+            .unwrap();
+        source.set_linear_objective(
+            vec![0.5, 1.0],
+            if maximize {
+                ObjectiveCategory::Maximum
+            } else {
+                ObjectiveCategory::Minimum
+            },
+        );
         source
     }
 
     #[test]
     fn stage_configuration_uses_checked_source_columns_and_never_stages_integer_recourse() {
         let source = source(false);
-        let mut options = FixedRecourseOptions { backend: NativeBackend::Scip, stages: None, iteration_limit: None, tolerance: None, recover_missing_certificates: None };
+        let mut options = FixedRecourseOptions {
+            backend: NativeBackend::Scip,
+            stages: None,
+            iteration_limit: None,
+            tolerance: None,
+            recover_missing_certificates: None,
+        };
         for index in [0, 2] {
-            options.stages = Some(vec![StagedVariable { variable_index: index, stage: FixedRecourseStage::ContinuousRecourse }]);
-            let partition = options.partition_options(&source).and_then(|options| ospf_rust_framework::solver::LinearBendersPartition::build(&source, options).map_err(invalid));
+            options.stages = Some(vec![StagedVariable {
+                variable_index: index,
+                stage: FixedRecourseStage::ContinuousRecourse,
+            }]);
+            let partition = options.partition_options(&source).and_then(|options| {
+                ospf_rust_framework::solver::LinearBendersPartition::build(&source, options)
+                    .map_err(invalid)
+            });
             assert!(partition.is_err());
         }
-        options.stages = Some(vec![StagedVariable { variable_index: 1, stage: FixedRecourseStage::ContinuousRecourse }]);
-        let partition = ospf_rust_framework::solver::LinearBendersPartition::build(&source, options.partition_options(&source).unwrap()).unwrap();
+        options.stages = Some(vec![StagedVariable {
+            variable_index: 1,
+            stage: FixedRecourseStage::ContinuousRecourse,
+        }]);
+        let partition = ospf_rust_framework::solver::LinearBendersPartition::build(
+            &source,
+            options.partition_options(&source).unwrap(),
+        )
+        .unwrap();
         assert_eq!(partition.recourse_variables().len(), 1);
         let duplicate = options.stages.as_ref().unwrap()[0].clone();
         options.stages.as_mut().unwrap().push(duplicate);
         assert!(options.validate().is_err());
-        assert!(serde_json::from_str::<FixedRecourseOptions>(r#"{"backend":"scip","callback":"code"}"#).is_err());
-        for value in [0, 10_001] { options.stages = None; options.iteration_limit = Some(value); assert!(options.validate().is_err()); }
+        assert!(
+            serde_json::from_str::<FixedRecourseOptions>(r#"{"backend":"scip","callback":"code"}"#)
+                .is_err()
+        );
+        for value in [0, 10_001] {
+            options.stages = None;
+            options.iteration_limit = Some(value);
+            assert!(options.validate().is_err());
+        }
     }
 
     #[test]
@@ -309,30 +529,77 @@ mod tests {
             let source = source(maximize);
             let model = source.try_to_linear_triad_model().unwrap();
             let artifact = crate::encode_model(&model).unwrap();
-            let values = if maximize { vec![1.0, 1.0] } else { vec![1.0, 0.0] };
+            let values = if maximize {
+                vec![1.0, 1.0]
+            } else {
+                vec![1.0, 0.0]
+            };
             let objective = if maximize { -1.5 } else { 0.5 };
-            let child = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed).solution(SolveSolution::vector(values.clone()))
-                .fingerprints(SolveFingerprints { model: Some(linear_model_fingerprint(&model).unwrap()), ..Default::default() }).build().unwrap();
-            let result = FixedRecourseResult { backend_error: None, stop: Stop::Converged,
-                values: source.tokens().iter().zip(&values).map(|(token, value)| (token.id(), *value)).collect(),
-                objective: Some(objective), lower_bound: Some(objective), master_report: Some(child.clone()), subproblem_report: Some(child),
-                iterations: 1, feasibility_cuts: 0, optimality_cuts: 0 };
+            let child = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
+                .solution(SolveSolution::vector(values.clone()))
+                .fingerprints(SolveFingerprints {
+                    model: Some(linear_model_fingerprint(&model).unwrap()),
+                    ..Default::default()
+                })
+                .build()
+                .unwrap();
+            let result = FixedRecourseResult {
+                backend_error: None,
+                stop: Stop::Converged,
+                values: source
+                    .tokens()
+                    .iter()
+                    .zip(&values)
+                    .map(|(token, value)| (token.id(), *value))
+                    .collect(),
+                objective: Some(objective),
+                lower_bound: Some(objective),
+                master_report: Some(child.clone()),
+                subproblem_report: Some(child),
+                iterations: 1,
+                feasibility_cuts: 0,
+                optimality_cuts: 0,
+            };
             let json = encode_fixed_recourse_result(&result, &source, &artifact, 1e-7).unwrap();
             let mut report = decode_fixed_recourse_report(&json, &artifact).unwrap();
             assert_eq!(report.summary.objective_value, Some(objective.abs()));
             assert_eq!(report.summary.best_bound, Some(objective.abs()));
-            let precise = report.master_report_json.as_ref().unwrap().replace("\"randomSeed\":null", "\"randomSeed\":18446744073709551615")
+            let precise = report
+                .master_report_json
+                .as_ref()
+                .unwrap()
+                .replace("\"randomSeed\":null", "\"randomSeed\":18446744073709551615")
                 .replace("\"nodes\":null", "\"nodes\":18446744073709551615");
             report.master_report_json = Some(precise.clone());
-            let restored = decode_fixed_recourse_report(&serde_json::to_string(&report).unwrap(), &artifact).unwrap();
+            let restored =
+                decode_fixed_recourse_report(&serde_json::to_string(&report).unwrap(), &artifact)
+                    .unwrap();
             assert_eq!(restored.master_report_json.unwrap(), precise);
             for field in ["values", "objectiveValue", "bestBound"] {
                 let mut corrupt: serde_json::Value = serde_json::from_str(&json).unwrap();
-                corrupt["summary"][field] = if field == "values" { serde_json::json!([0.0, 0.0]) } else { serde_json::json!(100.0) };
-                assert!(decode_fixed_recourse_report(&serde_json::to_string(&corrupt).unwrap(), &artifact).is_err());
+                corrupt["summary"][field] = if field == "values" {
+                    serde_json::json!([0.0, 0.0])
+                } else {
+                    serde_json::json!(100.0)
+                };
+                assert!(
+                    decode_fixed_recourse_report(
+                        &serde_json::to_string(&corrupt).unwrap(),
+                        &artifact
+                    )
+                    .is_err()
+                );
             }
-            let foreign = ModelArtifact { fingerprint: "wrong".into(), ..artifact.clone() };
-            assert_eq!(decode_fixed_recourse_report(&json, &foreign).unwrap_err().code, "FingerprintMismatch");
+            let foreign = ModelArtifact {
+                fingerprint: "wrong".into(),
+                ..artifact.clone()
+            };
+            assert_eq!(
+                decode_fixed_recourse_report(&json, &foreign)
+                    .unwrap_err()
+                    .code,
+                "FingerprintMismatch"
+            );
         }
     }
 }

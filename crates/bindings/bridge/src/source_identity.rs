@@ -120,8 +120,12 @@ const MAX_SOURCES: usize = 64;
 /// 造一条来源。 / Build one source.
 fn source(spec: &SourceSpec) -> Result<DiagnosticSource> {
     let id = spec.id.clone().unwrap_or_default();
-    let failed = |message: String| BridgeError::new("InvalidInput",
-        &format!("diagnostic source failed validation: {message}"));
+    let failed = |message: String| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("diagnostic source failed validation: {message}"),
+        )
+    };
     match spec.kind.as_str() {
         "constraint" => DiagnosticSource::constraint(StableConstraintId(id))
             .map_err(|error| failed(error.to_string())),
@@ -136,14 +140,17 @@ fn source(spec: &SourceSpec) -> Result<DiagnosticSource> {
                 other => return Err(failed(format!("unknown bound side `{other}`"))),
             };
             DiagnosticSource::variable_bound(VariableBoundRef {
-                variable_id: StableVariableId(id), side })
-                .map_err(|error| failed(error.to_string()))
+                variable_id: StableVariableId(id),
+                side,
+            })
+            .map_err(|error| failed(error.to_string()))
         }
         "sparseDomain" => DiagnosticSource::sparse_domain(StableVariableId(id))
             .map_err(|error| failed(error.to_string())),
         "objectiveTarget" => {
             let objective = ObjectiveId(spec.objective.clone().unwrap_or_default());
-            let value = spec.value
+            let value = spec
+                .value
                 .ok_or_else(|| failed("an objective target needs a value".to_owned()))?;
             let target = match spec.relation.as_deref().unwrap_or("at-least") {
                 "at-least" => ObjectiveTarget::at_least(objective, value),
@@ -160,24 +167,42 @@ fn source(spec: &SourceSpec) -> Result<DiagnosticSource> {
 /// 走一遍来源身份。非法输入是**错误**。 / Walk the source identities.
 pub fn verify_source_identity(request: &SourceIdentityRequest) -> Result<SourceIdentityReport> {
     if request.sources.len() > MAX_SOURCES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "diagnostic source failed validation: at most {MAX_SOURCES} sources are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "diagnostic source failed validation: at most {MAX_SOURCES} sources are accepted"
+            ),
+        ));
     }
-    let sources = request.sources.iter().map(|spec| match source(spec) {
-        Ok(value) => SourceIdentity { kind: Some(value.kind().to_owned()),
-            stable_id: Some(value.stable_id()),
-            member: Some(value.as_infeasibility_member().is_some()), error: None },
-        Err(error) => SourceIdentity { kind: None, stable_id: None, member: None,
-            error: Some(error.message) },
-    }).collect::<Vec<_>>();
+    let sources = request
+        .sources
+        .iter()
+        .map(|spec| match source(spec) {
+            Ok(value) => SourceIdentity {
+                kind: Some(value.kind().to_owned()),
+                stable_id: Some(value.stable_id()),
+                member: Some(value.as_infeasibility_member().is_some()),
+                error: None,
+            },
+            Err(error) => SourceIdentity {
+                kind: None,
+                stable_id: None,
+                member: None,
+                error: Some(error.message),
+            },
+        })
+        .collect::<Vec<_>>();
     let findings = canonical_findings();
-    Ok(SourceIdentityReport { sources, kinds: findings.kinds,
+    Ok(SourceIdentityReport {
+        sources,
+        kinds: findings.kinds,
         stable_id_merges_lower_and_bound: findings.stable_id_merges_lower_and_bound,
         the_target_is_a_separate_namespace: findings.the_target_is_a_separate_namespace,
         target_ids_use_canonical_floats: findings.target_ids_use_canonical_floats,
         blank_ids_are_refused: findings.blank_ids_are_refused,
         the_kind_completes_the_id: findings.the_kind_completes_the_id,
-        the_target_is_not_a_member: findings.the_target_is_not_a_member })
+        the_target_is_not_a_member: findings.the_target_is_not_a_member,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -198,13 +223,20 @@ fn canonical_findings() -> Findings {
     let lower = DiagnosticSource::variable_lower_bound(StableVariableId("x".to_owned())).unwrap();
     let upper = DiagnosticSource::variable_upper_bound(StableVariableId("x".to_owned())).unwrap();
     let bound = DiagnosticSource::variable_bound(VariableBoundRef {
-        variable_id: StableVariableId("x".to_owned()), side: BoundSide::Lower }).unwrap();
+        variable_id: StableVariableId("x".to_owned()),
+        side: BoundSide::Lower,
+    })
+    .unwrap();
     let domain = DiagnosticSource::sparse_domain(StableVariableId("x".to_owned())).unwrap();
     let target = DiagnosticSource::objective_target(
-        ObjectiveTarget::at_least(ObjectiveId("obj".to_owned()), 2.0).unwrap()).unwrap();
-    let kinds = [&constraint, &lower, &upper, &bound, &domain, &target].iter()
-        .map(|source| source.kind().to_owned()).collect::<Vec<_>>();
-    // 1) 下界与带侧下界共享同一个 `stable_id`，但 `kind` 不同。 
+        ObjectiveTarget::at_least(ObjectiveId("obj".to_owned()), 2.0).unwrap(),
+    )
+    .unwrap();
+    let kinds = [&constraint, &lower, &upper, &bound, &domain, &target]
+        .iter()
+        .map(|source| source.kind().to_owned())
+        .collect::<Vec<_>>();
+    // 1) 下界与带侧下界共享同一个 `stable_id`，但 `kind` 不同。
     // 1) The lower bound and the sided lower bound share a `stable_id` while their `kind` differs.
     let stable_id_merges_lower_and_bound =
         lower.stable_id() == bound.stable_id() && lower.kind() != bound.kind();
@@ -212,12 +244,16 @@ fn canonical_findings() -> Findings {
     let the_target_is_a_separate_namespace = target.stable_id().starts_with("objective-target:")
         && !target.stable_id().starts_with("variable:")
         && !target.stable_id().starts_with("constraint:");
-    // 3) 目标数值走 `canonical_float`：整数补 `.0`，`0.1+0.2 != 0.3`，`-0.0 != 0.0`。 
+    // 3) 目标数值走 `canonical_float`：整数补 `.0`，`0.1+0.2 != 0.3`，`-0.0 != 0.0`。
     // 3) Target numbers use `canonical_float`: integers gain `.0`, `0.1+0.2 != 0.3`, and `-0.0 != 0.0`.
     let target_ids_use_canonical_floats = {
-        let id_of = |value: f64| DiagnosticSource::objective_target(
-            ObjectiveTarget::at_least(ObjectiveId("obj".to_owned()), value).unwrap())
-            .unwrap().stable_id();
+        let id_of = |value: f64| {
+            DiagnosticSource::objective_target(
+                ObjectiveTarget::at_least(ObjectiveId("obj".to_owned()), value).unwrap(),
+            )
+            .unwrap()
+            .stable_id()
+        };
         // 整数补 `.0`。 / Integers gain `.0`.
         id_of(2.0).ends_with(":2.0")
             // `0.1 + 0.2 != 0.3`。 / `0.1 + 0.2 != 0.3`.
@@ -228,9 +264,13 @@ fn canonical_findings() -> Findings {
     // 4) 空白 ID 被拒，措辞分约束与变量两支。 / Blank IDs are refused with two different messages.
     let blank_ids_are_refused = {
         let constraint = DiagnosticSource::constraint(StableConstraintId("  ".to_owned()))
-            .err().map(|error| error.to_string()).unwrap_or_default();
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
         let variable = DiagnosticSource::variable_lower_bound(StableVariableId("  ".to_owned()))
-            .err().map(|error| error.to_string()).unwrap_or_default();
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
         constraint.contains("constraint ID must not be blank")
             && variable.contains("variable ID must not be blank")
     };
@@ -246,11 +286,18 @@ fn canonical_findings() -> Findings {
     };
     // 6) 目标不是证据成员。 / The target is not an evidence member.
     let the_target_is_not_a_member = target.as_infeasibility_member().is_none()
-        && [&constraint, &lower, &upper, &bound, &domain].iter()
+        && [&constraint, &lower, &upper, &bound, &domain]
+            .iter()
             .all(|source| source.as_infeasibility_member().is_some());
-    Findings { kinds, stable_id_merges_lower_and_bound, the_target_is_a_separate_namespace,
-        target_ids_use_canonical_floats, blank_ids_are_refused, the_kind_completes_the_id,
-        the_target_is_not_a_member }
+    Findings {
+        kinds,
+        stable_id_merges_lower_and_bound,
+        the_target_is_a_separate_namespace,
+        target_ids_use_canonical_floats,
+        blank_ids_are_refused,
+        the_kind_completes_the_id,
+        the_target_is_not_a_member,
+    }
 }
 
 #[cfg(test)]
@@ -258,30 +305,67 @@ mod tests {
     use super::*;
 
     fn request() -> SourceIdentityRequest {
-        SourceIdentityRequest { sources: vec![
-            SourceSpec { kind: "constraint".to_owned(), id: Some("capacity".to_owned()),
-                side: None, objective: None, relation: None, value: None },
-            SourceSpec { kind: "variableBound".to_owned(), id: Some("x".to_owned()),
-                side: Some("upper".to_owned()), objective: None, relation: None, value: None },
-            SourceSpec { kind: "objectiveTarget".to_owned(), id: None, side: None,
-                objective: Some("cost".to_owned()), relation: Some("at-most".to_owned()),
-                value: Some(12.5) },
-        ] }
+        SourceIdentityRequest {
+            sources: vec![
+                SourceSpec {
+                    kind: "constraint".to_owned(),
+                    id: Some("capacity".to_owned()),
+                    side: None,
+                    objective: None,
+                    relation: None,
+                    value: None,
+                },
+                SourceSpec {
+                    kind: "variableBound".to_owned(),
+                    id: Some("x".to_owned()),
+                    side: Some("upper".to_owned()),
+                    objective: None,
+                    relation: None,
+                    value: None,
+                },
+                SourceSpec {
+                    kind: "objectiveTarget".to_owned(),
+                    id: None,
+                    side: None,
+                    objective: Some("cost".to_owned()),
+                    relation: Some("at-most".to_owned()),
+                    value: Some(12.5),
+                },
+            ],
+        }
     }
 
     #[test]
     fn six_kinds_are_a_fixed_vocabulary() {
         let report = verify_source_identity(&request()).unwrap();
-        assert_eq!(report.kinds, vec!["constraint".to_owned(),
-            "variable-lower-bound".to_owned(), "variable-upper-bound".to_owned(),
-            "variable-bound".to_owned(), "sparse-domain".to_owned(),
-            "objective-target".to_owned()]);
+        assert_eq!(
+            report.kinds,
+            vec![
+                "constraint".to_owned(),
+                "variable-lower-bound".to_owned(),
+                "variable-upper-bound".to_owned(),
+                "variable-bound".to_owned(),
+                "sparse-domain".to_owned(),
+                "objective-target".to_owned()
+            ]
+        );
         assert_eq!(report.sources[0].kind.as_deref(), Some("constraint"));
-        assert_eq!(report.sources[0].stable_id.as_deref(), Some("constraint:capacity"));
+        assert_eq!(
+            report.sources[0].stable_id.as_deref(),
+            Some("constraint:capacity")
+        );
         assert_eq!(report.sources[1].kind.as_deref(), Some("variable-bound"));
-        assert_eq!(report.sources[1].stable_id.as_deref(), Some("variable:x:upper"));
-        assert!(report.sources[2].stable_id.as_deref().unwrap_or_default()
-            .starts_with("objective-target:cost:at-most:12.5"));
+        assert_eq!(
+            report.sources[1].stable_id.as_deref(),
+            Some("variable:x:upper")
+        );
+        assert!(
+            report.sources[2]
+                .stable_id
+                .as_deref()
+                .unwrap_or_default()
+                .starts_with("objective-target:cost:at-most:12.5")
+        );
         assert_eq!(report.sources[1].member, Some(true));
         assert_eq!(report.sources[2].member, Some(false));
     }
@@ -291,14 +375,28 @@ mod tests {
         let report = verify_source_identity(&request()).unwrap();
         assert!(report.stable_id_merges_lower_and_bound);
         assert!(report.the_kind_completes_the_id);
-        // 实测：同一变量两种来源，ID 相同、kind 不同。 
+        // 实测：同一变量两种来源，ID 相同、kind 不同。
         // Measured: two sources on one variable share an ID but differ in kind.
-        let pair = SourceIdentityRequest { sources: vec![
-            SourceSpec { kind: "variableLowerBound".to_owned(), id: Some("y".to_owned()),
-                side: None, objective: None, relation: None, value: None },
-            SourceSpec { kind: "variableBound".to_owned(), id: Some("y".to_owned()),
-                side: Some("lower".to_owned()), objective: None, relation: None, value: None },
-        ] };
+        let pair = SourceIdentityRequest {
+            sources: vec![
+                SourceSpec {
+                    kind: "variableLowerBound".to_owned(),
+                    id: Some("y".to_owned()),
+                    side: None,
+                    objective: None,
+                    relation: None,
+                    value: None,
+                },
+                SourceSpec {
+                    kind: "variableBound".to_owned(),
+                    id: Some("y".to_owned()),
+                    side: Some("lower".to_owned()),
+                    objective: None,
+                    relation: None,
+                    value: None,
+                },
+            ],
+        };
         let report = verify_source_identity(&pair).unwrap();
         assert_eq!(report.sources[0].stable_id, report.sources[1].stable_id);
         assert_ne!(report.sources[0].kind, report.sources[1].kind);
@@ -311,12 +409,24 @@ mod tests {
         assert!(report.target_ids_use_canonical_floats);
         assert!(report.the_target_is_not_a_member);
         // 整数补 `.0`：`2` 与 `2.0` 同一个 ID。 / Integers gain `.0`: `2` and `2.0` share one ID.
-        let target = |value: f64| SourceIdentityRequest { sources: vec![SourceSpec {
-            kind: "objectiveTarget".to_owned(), id: None, side: None,
-            objective: Some("obj".to_owned()), relation: Some("at-least".to_owned()),
-            value: Some(value) }] };
+        let target = |value: f64| SourceIdentityRequest {
+            sources: vec![SourceSpec {
+                kind: "objectiveTarget".to_owned(),
+                id: None,
+                side: None,
+                objective: Some("obj".to_owned()),
+                relation: Some("at-least".to_owned()),
+                value: Some(value),
+            }],
+        };
         let two = verify_source_identity(&target(2.0)).unwrap();
-        assert!(two.sources[0].stable_id.as_deref().unwrap_or_default().ends_with(":2.0"));
+        assert!(
+            two.sources[0]
+                .stable_id
+                .as_deref()
+                .unwrap_or_default()
+                .ends_with(":2.0")
+        );
         // `0.1 + 0.2` 与 `0.3` 不同。 / `0.1 + 0.2` differs from `0.3`.
         let sum = verify_source_identity(&target(0.1 + 0.2)).unwrap();
         let three = verify_source_identity(&target(0.3)).unwrap();
@@ -327,17 +437,41 @@ mod tests {
     fn blank_ids_are_refused_with_two_messages() {
         let report = verify_source_identity(&request()).unwrap();
         assert!(report.blank_ids_are_refused);
-        let blank = SourceIdentityRequest { sources: vec![
-            SourceSpec { kind: "constraint".to_owned(), id: Some("  ".to_owned()),
-                side: None, objective: None, relation: None, value: None },
-            SourceSpec { kind: "sparseDomain".to_owned(), id: Some("  ".to_owned()),
-                side: None, objective: None, relation: None, value: None },
-        ] };
+        let blank = SourceIdentityRequest {
+            sources: vec![
+                SourceSpec {
+                    kind: "constraint".to_owned(),
+                    id: Some("  ".to_owned()),
+                    side: None,
+                    objective: None,
+                    relation: None,
+                    value: None,
+                },
+                SourceSpec {
+                    kind: "sparseDomain".to_owned(),
+                    id: Some("  ".to_owned()),
+                    side: None,
+                    objective: None,
+                    relation: None,
+                    value: None,
+                },
+            ],
+        };
         let report = verify_source_identity(&blank).unwrap();
-        assert!(report.sources[0].error.as_deref().unwrap_or_default()
-            .contains("constraint ID must not be blank"));
-        assert!(report.sources[1].error.as_deref().unwrap_or_default()
-            .contains("variable ID must not be blank"));
+        assert!(
+            report.sources[0]
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("constraint ID must not be blank")
+        );
+        assert!(
+            report.sources[1]
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("variable ID must not be blank")
+        );
         assert_eq!(report.sources[0].kind, None);
         assert_eq!(report.sources[0].stable_id, None);
     }
@@ -348,30 +482,85 @@ mod tests {
     #[test]
     fn per_source_failures_are_recorded_but_the_cap_is_overall() {
         let cases = vec![
-            (SourceSpec { kind: "observation".to_owned(), id: Some("x".to_owned()), side: None,
-                objective: None, relation: None, value: None }, "unknown kind"),
-            (SourceSpec { kind: "variableBound".to_owned(), id: Some("x".to_owned()),
-                side: Some("middle".to_owned()), objective: None, relation: None, value: None },
-                "unknown bound side"),
-            (SourceSpec { kind: "objectiveTarget".to_owned(), id: None, side: None,
-                objective: Some("obj".to_owned()), relation: Some("around".to_owned()),
-                value: Some(1.0) }, "unknown target relation"),
-            (SourceSpec { kind: "objectiveTarget".to_owned(), id: None, side: None,
-                objective: Some("obj".to_owned()), relation: None, value: None }, "needs a value"),
+            (
+                SourceSpec {
+                    kind: "observation".to_owned(),
+                    id: Some("x".to_owned()),
+                    side: None,
+                    objective: None,
+                    relation: None,
+                    value: None,
+                },
+                "unknown kind",
+            ),
+            (
+                SourceSpec {
+                    kind: "variableBound".to_owned(),
+                    id: Some("x".to_owned()),
+                    side: Some("middle".to_owned()),
+                    objective: None,
+                    relation: None,
+                    value: None,
+                },
+                "unknown bound side",
+            ),
+            (
+                SourceSpec {
+                    kind: "objectiveTarget".to_owned(),
+                    id: None,
+                    side: None,
+                    objective: Some("obj".to_owned()),
+                    relation: Some("around".to_owned()),
+                    value: Some(1.0),
+                },
+                "unknown target relation",
+            ),
+            (
+                SourceSpec {
+                    kind: "objectiveTarget".to_owned(),
+                    id: None,
+                    side: None,
+                    objective: Some("obj".to_owned()),
+                    relation: None,
+                    value: None,
+                },
+                "needs a value",
+            ),
         ];
         for (spec, expected) in cases {
-            let report = verify_source_identity(&SourceIdentityRequest { sources: vec![spec] })
-                .unwrap();
+            let report = verify_source_identity(&SourceIdentityRequest {
+                sources: vec![spec],
+            })
+            .unwrap();
             assert_eq!(report.sources.len(), 1);
-            assert!(report.sources[0].error.as_deref().unwrap_or_default()
-                .contains(expected), "{expected}");
+            assert!(
+                report.sources[0]
+                    .error
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains(expected),
+                "{expected}"
+            );
             assert_eq!(report.sources[0].kind, None);
         }
-        let too_many = SourceIdentityRequest { sources: (0..65).map(|index| SourceSpec {
-            kind: "sparseDomain".to_owned(), id: Some(format!("v{index}")), side: None,
-            objective: None, relation: None, value: None }).collect() };
-        assert!(verify_source_identity(&too_many).unwrap_err().message
-            .contains("at most 64 sources"));
+        let too_many = SourceIdentityRequest {
+            sources: (0..65)
+                .map(|index| SourceSpec {
+                    kind: "sparseDomain".to_owned(),
+                    id: Some(format!("v{index}")),
+                    side: None,
+                    objective: None,
+                    relation: None,
+                    value: None,
+                })
+                .collect(),
+        };
+        assert!(
+            verify_source_identity(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 64 sources")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

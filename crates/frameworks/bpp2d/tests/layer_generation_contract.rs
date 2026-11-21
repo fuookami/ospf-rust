@@ -8,16 +8,16 @@
 //! circle-only/rectangle-only/mixed requests, pattern and narrow pattern, square and hexagonal circle grids,
 //! kerf propagation across every layout path, and historical replay.
 
+use ospf_rust_framework_bpp2d::domain::item::model::ActualItem;
 use ospf_rust_framework_bpp2d::domain::item::model::{ItemId, Layer, SheetType, SheetTypeId};
+use ospf_rust_framework_bpp2d::domain::layer_generation::request::Bpp2dLayerGenerator;
+use ospf_rust_framework_bpp2d::domain::layer_generation::service::{
+    CircleGridGenerator, CircleGridMode, PatternLayerGenerator,
+};
 use ospf_rust_framework_bpp2d::domain::layer_generation::{
     Bpp2dLayerGenerationRequest, Bpp2dLayerGenerationResult, LayerGenerationContext,
     order_candidate_sheets,
 };
-use ospf_rust_framework_bpp2d::domain::layer_generation::service::{
-    CircleGridGenerator, CircleGridMode, PatternLayerGenerator,
-};
-use ospf_rust_framework_bpp2d::domain::item::model::ActualItem;
-use ospf_rust_framework_bpp2d::domain::layer_generation::request::Bpp2dLayerGenerator;
 use ospf_rust_framework_geometry2d::{
     Box2Geometry, PackingShape2, Sheet2Shape, circle_shape2, rectangle_shape2,
 };
@@ -29,8 +29,13 @@ fn meters(value: f64) -> Quantity<f64, Meter> {
 }
 
 fn sheet(code: &str, is_main: bool) -> SheetType<f64, Meter> {
-    SheetType::new(meters(10.0), meters(8.0), meters(100.0), SheetTypeId::new(code))
-        .with_main(is_main)
+    SheetType::new(
+        meters(10.0),
+        meters(8.0),
+        meters(100.0),
+        SheetTypeId::new(code),
+    )
+    .with_main(is_main)
 }
 
 fn rect(id: &str, width: f64, height: f64, allow_rotate: bool) -> ActualItem<f64, Meter> {
@@ -84,9 +89,19 @@ fn main_sheet_leads_candidate_sequence() {
 fn multi_sheet_request_generates_per_type() {
     let request = Bpp2dLayerGenerationRequest::new(0, vec![(rect("a", 2.0, 2.0, false), 10)])
         .with_sheets(vec![
-            SheetType::new(meters(10.0), meters(8.0), meters(100.0), SheetTypeId::new("S1"))
-                .with_main(true),
-            SheetType::new(meters(6.0), meters(4.0), meters(100.0), SheetTypeId::new("S2")),
+            SheetType::new(
+                meters(10.0),
+                meters(8.0),
+                meters(100.0),
+                SheetTypeId::new("S1"),
+            )
+            .with_main(true),
+            SheetType::new(
+                meters(6.0),
+                meters(4.0),
+                meters(100.0),
+                SheetTypeId::new("S2"),
+            ),
         ])
         .with_max_candidates(64);
 
@@ -106,9 +121,19 @@ fn multi_sheet_request_generates_per_type() {
 fn layer_identity_includes_sheet_type() {
     let request = Bpp2dLayerGenerationRequest::new(0, vec![(rect("a", 2.0, 2.0, false), 10)])
         .with_sheets(vec![
-            SheetType::new(meters(10.0), meters(8.0), meters(100.0), SheetTypeId::new("S1"))
-                .with_main(true),
-            SheetType::new(meters(10.0), meters(8.0), meters(100.0), SheetTypeId::new("S2")),
+            SheetType::new(
+                meters(10.0),
+                meters(8.0),
+                meters(100.0),
+                SheetTypeId::new("S1"),
+            )
+            .with_main(true),
+            SheetType::new(
+                meters(10.0),
+                meters(8.0),
+                meters(100.0),
+                SheetTypeId::new("S2"),
+            ),
         ])
         .with_max_candidates(64);
 
@@ -157,12 +182,7 @@ fn layer_identity_includes_sheet_type() {
 /// body zero times it would silently stop producing anything.
 #[test]
 fn no_sheet_keeps_single_pass_through() {
-    let existing = Layer::new(
-        0,
-        "seed",
-        None,
-        Sheet2Shape::new(meters(10.0), meters(8.0)),
-    );
+    let existing = Layer::new(0, "seed", None, Sheet2Shape::new(meters(10.0), meters(8.0)));
     let request = Bpp2dLayerGenerationRequest::new(0, Vec::new())
         .with_existing_layers(vec![existing])
         .with_max_candidates(8);
@@ -216,7 +236,10 @@ fn rectangle_only_request_excludes_circle_generators() {
             .iter()
             .all(|result| !result.source.starts_with("circle") && result.source != "mixed-shape"),
         "sources: {:?}",
-        results.iter().map(|result| result.source.as_str()).collect::<Vec<_>>()
+        results
+            .iter()
+            .map(|result| result.source.as_str())
+            .collect::<Vec<_>>()
     );
 }
 
@@ -235,7 +258,10 @@ fn circle_only_request_uses_circle_grid() {
             .iter()
             .all(|result| result.source.starts_with("circle-")),
         "sources: {:?}",
-        results.iter().map(|result| result.source.as_str()).collect::<Vec<_>>()
+        results
+            .iter()
+            .map(|result| result.source.as_str())
+            .collect::<Vec<_>>()
     );
 }
 
@@ -254,7 +280,10 @@ fn mixed_request_uses_mixed_generator() {
     assert!(
         results.iter().any(|result| result.source == "mixed-shape"),
         "sources: {:?}",
-        results.iter().map(|result| result.source.as_str()).collect::<Vec<_>>()
+        results
+            .iter()
+            .map(|result| result.source.as_str())
+            .collect::<Vec<_>>()
     );
 }
 
@@ -269,7 +298,10 @@ fn pattern_emits_full_and_narrow_variants() {
         .with_sheet(sheet("S1", true));
 
     let results = PatternLayerGenerator.generate(&request);
-    let sources: Vec<&str> = results.iter().map(|result| result.source.as_str()).collect();
+    let sources: Vec<&str> = results
+        .iter()
+        .map(|result| result.source.as_str())
+        .collect();
 
     assert!(sources.contains(&"pattern"));
     assert!(sources.contains(&"pattern-narrow"));
@@ -333,18 +365,17 @@ fn circle_grid_yields_both_modes() {
 fn circle_grid_placements_are_disjoint_and_inside() {
     let generator = CircleGridGenerator::new();
     let layouts = generator.invoke(&circle("c", 1.0), &sheet("S1", true), None);
-    let sheet_box = Box2Geometry::of_rectangle(
-        meters(0.0),
-        meters(0.0),
-        meters(10.0),
-        meters(8.0),
-    );
+    let sheet_box = Box2Geometry::of_rectangle(meters(0.0), meters(0.0), meters(10.0), meters(8.0));
 
     for layout in &layouts {
         assert!(!layout.placements.is_empty());
         for (index, left) in layout.placements.iter().enumerate() {
             let left_box = Box2Geometry::new(left.x(), left.y(), left.shape.clone());
-            assert!(sheet_box.contains_box(&left_box), "{:?} outside", layout.mode);
+            assert!(
+                sheet_box.contains_box(&left_box),
+                "{:?} outside",
+                layout.mode
+            );
             for right in layout.placements.iter().skip(index + 1) {
                 // 圆心距必须不小于直径：圆网格的重叠判定口径与外接正方形不同，
                 // 斜向相邻的两圆外接方块必然相交，但圆本身并不重叠。
@@ -508,5 +539,9 @@ fn empty_generator_set_yields_nothing() {
         .with_sheet(sheet("S1", true));
     let generators: Vec<Box<dyn Bpp2dLayerGenerator<f64, Meter>>> = Vec::new();
 
-    assert!(LayerGenerationContext::new().generate(&request, &generators).is_empty());
+    assert!(
+        LayerGenerationContext::new()
+            .generate(&request, &generators)
+            .is_empty()
+    );
 }

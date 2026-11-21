@@ -26,20 +26,41 @@
 //! assert!(c.is_ok());
 //! ```
 
+mod compute_plan;
+mod dynamic;
 mod einsum_trait;
 mod indices;
 mod operations;
+mod parser_host;
 mod tensor_expr;
+mod tensor_index_host;
 
+#[cfg(test)]
+mod tensor_index_host_tests;
 #[cfg(test)]
 mod tests;
 
+pub use compute_plan::{EinsumComputeLane, EinsumDtype, EinsumDtypeClass, compute_lane};
+pub use dynamic::{einsum, inferred_output_labels};
 pub use einsum_trait::{EinsteinSum, EinsumError};
 pub use indices::{
     Cons, I, IL, IL2, IL3, IL4, IL5, IL6, IndexLabel, IndexList, J, K, L, M, N, Nil,
 };
-pub use operations::{contract, dot, matmul, outer, trace, transpose};
+pub use operations::{
+    ElementwiseBinaryOp, ElementwiseOperandError, MatmulBackend, PortableMatmulBackend, contract,
+    diagonal_array, dot, dot_with_backend, elementwise_binary, elementwise_broadcast_binary,
+    matmul, matmul_with_backend, outer, tensordot, tensordot_with_backend, trace, trace_array,
+    trace_array_with_offset, trace_with_offset, transpose,
+};
+pub use parser_host::{
+    EINSUM_PARSER_LOCAL_COUNT, EinsumParserHost, EinsumParserLocal, next_inferred_label,
+    parse_host_einsum,
+};
 pub use tensor_expr::TensorExpr;
+pub use tensor_index_host::{
+    TENSOR_INDEX_LOCAL_COUNT, TensorIndexHost, TensorIndexLocal, host_all_input_indices,
+    host_summation_indices,
+};
 
 // ============================================================================
 // einsum! 宏 / einsum! macro

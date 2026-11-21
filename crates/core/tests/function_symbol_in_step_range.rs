@@ -60,12 +60,16 @@ fn in_step_range_registers_floor_and_bound_rows() {
         .mechanism_constraints(&symbol_to_index)
         .expect("in-step rows should be constructible");
     assert_eq!(constraints.len(), 4);
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "step_rows_quotient_floor_lb"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "step_rows_quotient_floor_ub"));
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "step_rows_quotient_floor_lb")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "step_rows_quotient_floor_ub")
+    );
     assert!(constraints.iter().any(|row| row.name == "step_rows_bounds"));
     let floor_upper = constraints
         .iter()

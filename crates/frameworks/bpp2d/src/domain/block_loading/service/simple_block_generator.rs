@@ -100,12 +100,9 @@ impl SimpleBlockGenerator {
                 for col in 0..cols {
                     let x = offset(&space.x, &pitch_x, col);
                     placements.push(
-                        Placement2::new(
-                            shape.clone(),
-                            QuantityPoint2 { x, y: y.clone() },
-                        )
-                        .with_rotated(candidate.rotated)
-                        .with_item_id(item.id.as_str()),
+                        Placement2::new(shape.clone(), QuantityPoint2 { x, y: y.clone() })
+                            .with_rotated(candidate.rotated)
+                            .with_item_id(item.id.as_str()),
                     );
                 }
             }

@@ -1158,7 +1158,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -1243,7 +1246,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -1343,10 +1349,7 @@ mod tests {
         assert!((poly_mask_big_m(&structure) - 7.0).abs() <= 1e-9);
         compare_poly_mask_paths(
             &explicit_m,
-            vec![
-                Token::from_generic(x, 0),
-                Token::from_generic(mask, 1),
-            ],
+            vec![Token::from_generic(x, 0), Token::from_generic(mask, 1)],
         );
     }
 
@@ -1899,8 +1902,7 @@ where
     }
 }
 
-impl<V> crate::model::intermediate::DeferredFunctionStructure<V>
-    for MaskingWithPolyMaskStructure<V>
+impl<V> crate::model::intermediate::DeferredFunctionStructure<V> for MaskingWithPolyMaskStructure<V>
 where
     V: Clone
         + Debug

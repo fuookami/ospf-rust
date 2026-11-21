@@ -18,6 +18,7 @@
 - `constraint_programming.rs`：生产 CP assignment/NoOverlap model component。
 - `iterative.rs`：迭代编译状态。
 - `model.rs`：编译、任务时间、完工时间、切换和解模型。
+- `objective.rs`：共享任务目标名称及宿主协议校验。
 - `service/limits.rs`：约束和目标 pipeline。
 - `service/mod.rs`：服务层重导出和分析器。
 
@@ -32,6 +33,7 @@
 - `TaskSolution`
 - `TaskSolutionSummary`
 - `TaskTimeInfo`
+- `TaskCompilationObjective`、`TaskObjectiveValidationRuntime`、`validate_task_objective`
 - `SolutionAnalyzer`
 - `IterativeTaskCompilation`
 - `IterativeTaskCompilationContext`
@@ -59,6 +61,8 @@
 ## 扩展点
 
 任务编译行为通过 compilation context、iterative compilation state、solution analyzer，以及 assignment、conflict、time、cost、makespan、switch 相关 limit pipeline 扩展。任务词汇保留在 `task`，任务束级列保留在 `bunch_compilation`。
+
+`TaskCompilationObjective` 统一定义任务编译和有限任务模型使用的 `rank` 与 `makespan_cost` 名称。`from_name` 按 Rust 字符串精确选择目标；`validate_task_objective` 将同一组名称交给宿主执行成员判断和错误处理，在转换其他模型输入之前保留宿主的比较和格式化协议。
 
 CP component 是独立的 model-component 边界：`from_compilation` 将 task/executor identity 和显式
 `i64` 持续时长转换为 immutable core snapshot，其中包含 assignment `ExactlyOne`、fixed-duration

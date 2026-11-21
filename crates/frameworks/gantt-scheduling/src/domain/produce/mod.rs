@@ -11,8 +11,19 @@
 use crate::GanttResult;
 use ospf_rust_core::model::MetaModel;
 
+pub mod aggregation_key_protocol;
+pub mod aggregation_query_protocol;
+pub mod aggregation_validation_protocol;
+pub mod bare_constraints;
+pub mod batch_objective_protocol;
+pub mod capacity_constraint_protocol;
+pub mod demand_constraint_protocol;
+pub mod limit_result_protocol;
 pub mod model;
+pub mod order_constraint_protocol;
 pub mod service;
+pub mod usage_objective_protocol;
+pub mod volume_objective_protocol;
 
 // ========================================================================
 // 公共重导出 / Public re-exports
@@ -21,6 +32,16 @@ pub mod service;
 pub use model::{
     ConsumptionUsage, MaterialDemand, MaterialReserves, MaterialTrait, ProduceUsage, Product,
     ProductionTaskTrait, RawMaterial, SemiProduct,
+};
+
+pub use bare_constraints::{
+    BareProduceAssignment, BareProduceCapacity, BareProduceCapacityConstraint, BareProduceDemand,
+    BareProduceDemandSatisfaction, BareProduceOrderConstraint, BareProduceOrderPair,
+    assignment_indices_for_batch_keys, assignment_indices_for_item_keys,
+    batch_capacity_constraints, batch_keys, capacity_constraints, capacity_metrics,
+    demand_constraints_for_batches, demand_constraints_for_items, item_keys,
+    order_constraints_for_batches, order_constraints_for_items, overlapping_demand_indices,
+    total_demand_for_batch,
 };
 
 pub use service::{

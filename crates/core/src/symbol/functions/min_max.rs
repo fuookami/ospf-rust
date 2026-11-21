@@ -771,7 +771,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -818,8 +821,7 @@ mod tests {
         assert_eq!(concrete.selectors(), binding.helpers.as_slice());
         assert_eq!(*concrete.result(), maxmin.result_variable().id());
 
-        let symbol_to_index =
-            forwarding_symbol_to_index(&binding, &[x.id(), y.id()]);
+        let symbol_to_index = forwarding_symbol_to_index(&binding, &[x.id(), y.id()]);
         let tokens = vec![Token::from_generic(x, 0), Token::from_generic(y, 1)];
 
         // 即时 `mechanism_constraints` 与模型实际调用的 `mechanism_constraints_with_tokens`

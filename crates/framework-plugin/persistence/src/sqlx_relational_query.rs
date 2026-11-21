@@ -984,7 +984,11 @@ impl SqlxRelationalQueryCompiler {
         ))
     }
 
-    fn append_page(&self, statement: &mut SqlFragment, page: Option<ospf_rust_framework::persistence::PageSpec>) {
+    fn append_page(
+        &self,
+        statement: &mut SqlFragment,
+        page: Option<ospf_rust_framework::persistence::PageSpec>,
+    ) {
         if let Some(page) = page {
             let limit = placeholder(self.config.dialect, statement.params.len() + 1);
             statement.params.push(ExpressionValue::from(page.limit));

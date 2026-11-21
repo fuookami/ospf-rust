@@ -11,10 +11,11 @@ use ospf_rust_framework_bpp2d::domain::item::model::{
     BatchNo, ItemId, Layer, Sheet, SheetLayer, SheetType, SheetTypeId,
 };
 use ospf_rust_framework_bpp2d::domain::packing::{
-    FreeSpaceAnalyzer, LoadingOrderCalculator, PackedLayer, PackingAggregation, PackingContext,
-    PackingGeometryGuard, PackingRendererAdapter, PackingResult, Packer, PackingRotationRule,
-    Remnant2, is_rotation_invariant, loading_rate_of,
+    FreeSpaceAnalyzer, LoadingOrderCalculator, PackedLayer, Packer, PackingAggregation,
+    PackingContext, PackingGeometryGuard, PackingRendererAdapter, PackingResult,
+    PackingRotationRule, Remnant2, is_rotation_invariant, loading_rate_of,
 };
+use ospf_rust_framework_bpp2d::{Bpp2dValidationError, Bpp2dValidationKind};
 use ospf_rust_framework_geometry2d::{
     Box2Geometry, PackingShape2, Placement2, QuantityPoint2, Sheet2Shape, circle_shape2,
     rectangle_shape2,
@@ -35,14 +36,22 @@ fn circle(radius: f64) -> PackingShape2<f64, Meter> {
 }
 
 fn placement(shape: PackingShape2<f64, Meter>, x: f64, y: f64) -> Placement2<f64, Meter> {
-    Placement2::new(shape, QuantityPoint2 {
-        x: meters(x),
-        y: meters(y),
-    })
+    Placement2::new(
+        shape,
+        QuantityPoint2 {
+            x: meters(x),
+            y: meters(y),
+        },
+    )
 }
 
 fn sheet_type() -> SheetType<f64, Meter> {
-    SheetType::new(meters(10.0), meters(8.0), meters(100.0), SheetTypeId::new("S1"))
+    SheetType::new(
+        meters(10.0),
+        meters(8.0),
+        meters(100.0),
+        SheetTypeId::new("S1"),
+    )
 }
 
 // ============================================================================
@@ -67,8 +76,15 @@ fn outside_placement_is_rejected() {
     let sheet = Sheet2Shape::new(meters(10.0), meters(8.0));
     let placements = vec![placement(rect(2.0, 2.0), 9.0, 0.0)];
 
-    let error = PackingGeometryGuard::require_sheet_geometry(&sheet, &placements, "S1", "test", None)
-        .expect_err("must be rejected");
+    let error =
+        PackingGeometryGuard::require_sheet_geometry(&sheet, &placements, "S1", "test", None)
+            .expect_err("must be rejected");
+    let typed = error
+        .as_any()
+        .expect("downcastable BPP2D error")
+        .downcast_ref::<Bpp2dValidationError>()
+        .expect("typed BPP2D validation error");
+    assert_eq!(typed.kind, Bpp2dValidationKind::BoundaryViolated);
     assert!(error.to_string().contains("越出板材") || error.to_string().contains("outside"));
 }
 
@@ -108,8 +124,15 @@ fn overlapping_placements_are_rejected() {
         placement(rect(2.0, 2.0), 1.0, 1.0),
     ];
 
-    let error = PackingGeometryGuard::require_sheet_geometry(&sheet, &placements, "S1", "test", None)
-        .expect_err("must be rejected");
+    let error =
+        PackingGeometryGuard::require_sheet_geometry(&sheet, &placements, "S1", "test", None)
+            .expect_err("must be rejected");
+    let typed = error
+        .as_any()
+        .expect("downcastable BPP2D error")
+        .downcast_ref::<Bpp2dValidationError>()
+        .expect("typed BPP2D validation error");
+    assert_eq!(typed.kind, Bpp2dValidationKind::OverlapDetected);
     assert!(error.to_string().contains("重叠") || error.to_string().contains("overlap"));
 }
 
@@ -181,6 +204,12 @@ fn disallowed_rotation_is_rejected() {
         &PackingRotationRule::SymmetricOnly,
     )
     .expect_err("must be rejected");
+    let typed = error
+        .as_any()
+        .expect("downcastable BPP2D error")
+        .downcast_ref::<Bpp2dValidationError>()
+        .expect("typed BPP2D validation error");
+    assert_eq!(typed.kind, Bpp2dValidationKind::RotationNotAllowed);
     assert!(error.to_string().contains("旋转") || error.to_string().contains("rotation"));
 }
 
@@ -330,11 +359,16 @@ fn loading_rate_uses_areas() {
 }
 
 fn build_sheet() -> Sheet<f64, Meter> {
-    let layer = Layer::new(0, "test", Some(sheet_type()), Sheet2Shape::new(meters(10.0), meters(8.0)))
-        .with_units(vec![
-            placement(rect(2.0, 2.0), 0.0, 0.0),
-            placement(rect(2.0, 2.0), 2.0, 0.0),
-        ]);
+    let layer = Layer::new(
+        0,
+        "test",
+        Some(sheet_type()),
+        Sheet2Shape::new(meters(10.0), meters(8.0)),
+    )
+    .with_units(vec![
+        placement(rect(2.0, 2.0), 0.0, 0.0),
+        placement(rect(2.0, 2.0), 2.0, 0.0),
+    ]);
     let sheet_layer = SheetLayer::new(
         sheet_type(),
         Sheet2Shape::new(meters(10.0), meters(8.0)),

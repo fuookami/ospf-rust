@@ -2,7 +2,9 @@
 //! Einstein notation tests
 
 use super::*;
-use crate::{AbstractShape, MultiArray, MultiArrayBuilder, Shape, StorageOrder};
+use crate::{
+    AbstractShape, AccessOrder, DynShape, MultiArray, MultiArrayBuilder, Shape, StorageOrder,
+};
 use num_traits::Zero;
 
 #[test]
@@ -70,7 +72,7 @@ fn test_dot_product() {
     // 点积：1*1 + 2*2 + 3*3 = 14
     // Dot product: 1*1 + 2*2 + 3*3 = 14
     let result = operations::dot(&a, &b).unwrap();
-    assert!((result - 14.0_f64).abs() < 1e-10);
+    assert!((result[0] - 14.0_f64).abs() < 1e-10);
 }
 
 #[test]
@@ -84,6 +86,46 @@ fn test_trace() {
     // Trace = 3
     let result = operations::trace(&a).unwrap();
     assert!((result - 3.0_f64).abs() < 1e-10);
+}
+
+#[test]
+fn trace_array_matches_numpy_rank_and_offset_semantics() {
+    let matrix: MultiArray<f64, DynShape> =
+        MultiArrayBuilder::new_by(DynShape::new(vec![3, 5]), |_, coordinate| {
+            (10 * coordinate[0] + coordinate[1]) as f64
+        });
+    let scalar = operations::trace_array(&matrix).unwrap();
+    assert!(scalar.shape.dimension() == 0);
+    assert_eq!(scalar[0], 33.0);
+    assert_eq!(
+        operations::trace_array_with_offset(&matrix, 1).unwrap()[0],
+        36.0
+    );
+    assert_eq!(
+        operations::trace_array_with_offset(&matrix, -1).unwrap()[0],
+        31.0
+    );
+    assert_eq!(
+        operations::trace_array_with_offset(&matrix, 5).unwrap()[0],
+        0.0
+    );
+
+    let stack: MultiArray<f64, DynShape> =
+        MultiArrayBuilder::new_by(DynShape::new(vec![2, 3, 4]), |_, coordinate| {
+            (100 * coordinate[0] + 10 * coordinate[1] + coordinate[2]) as f64
+        });
+    let traces = operations::trace_array(&stack).unwrap();
+    assert_eq!(
+        (0..traces.shape.dimension())
+            .filter_map(|axis| traces.shape.len_of_dimension(axis).ok())
+            .collect::<Vec<_>>(),
+        vec![2]
+    );
+    assert_eq!(traces.flatten(AccessOrder::RowMajor), vec![33.0, 333.0]);
+
+    let vector: MultiArray<f64, DynShape> =
+        MultiArrayBuilder::new_by(DynShape::new(vec![3]), |index, _| index as f64);
+    assert!(operations::trace_array(&vector).is_err());
 }
 
 #[test]
@@ -104,6 +146,84 @@ fn test_outer_product() {
     assert_eq!(result.shape.dimension(), 2);
     assert_eq!(result.shape.len_of_dimension(0).unwrap(), 2);
     assert_eq!(result.shape.len_of_dimension(1).unwrap(), 3);
+}
+
+#[test]
+fn elementwise_binary_retains_left_shape_and_numeric_domain() {
+    let left: MultiArray<f64, DynShape> =
+        MultiArrayBuilder::from_list(DynShape::new(vec![2, 2]), vec![1.0, 2.0, 3.0, 4.0]);
+    let right: MultiArray<f64, DynShape> =
+        MultiArrayBuilder::from_list(DynShape::new(vec![4]), vec![10.0, 20.0, 30.0, 40.0]);
+
+    let sum = elementwise_binary(&left, &right, ElementwiseBinaryOp::Add).unwrap();
+    let product = elementwise_binary(&left, &right, ElementwiseBinaryOp::Mul).unwrap();
+
+    assert_eq!(
+        (0..sum.shape.dimension())
+            .filter_map(|axis| sum.shape.len_of_dimension(axis).ok())
+            .collect::<Vec<_>>(),
+        vec![2, 2]
+    );
+    assert_eq!(
+        sum.flatten(AccessOrder::RowMajor),
+        vec![11.0, 22.0, 33.0, 44.0]
+    );
+    assert_eq!(
+        product.flatten(AccessOrder::RowMajor),
+        vec![10.0, 40.0, 90.0, 160.0]
+    );
+}
+
+#[test]
+fn elementwise_binary_rejects_different_element_counts() {
+    let left: MultiArray<i64, DynShape> =
+        MultiArrayBuilder::from_list(DynShape::new(vec![2]), vec![1, 2]);
+    let right: MultiArray<i64, DynShape> =
+        MultiArrayBuilder::from_list(DynShape::new(vec![3]), vec![3, 4, 5]);
+
+    assert!(matches!(
+        elementwise_binary(&left, &right, ElementwiseBinaryOp::Add),
+        Err(ElementwiseOperandError::LengthMismatch { left: 2, right: 3 })
+    ));
+}
+
+#[test]
+fn elementwise_broadcast_binary_uses_trailing_axes() {
+    let left: MultiArray<f64, DynShape> =
+        MultiArrayBuilder::from_list(DynShape::new(vec![2, 1]), vec![1.0, 2.0]);
+    let right: MultiArray<f64, DynShape> =
+        MultiArrayBuilder::from_list(DynShape::new(vec![3]), vec![10.0, 20.0, 30.0]);
+
+    let sum = elementwise_broadcast_binary(&left, &right, ElementwiseBinaryOp::Add).unwrap();
+    let product = elementwise_broadcast_binary(&left, &right, ElementwiseBinaryOp::Mul).unwrap();
+
+    assert_eq!(
+        (0..sum.shape.dimension())
+            .filter_map(|axis| sum.shape.len_of_dimension(axis).ok())
+            .collect::<Vec<_>>(),
+        vec![2, 3]
+    );
+    assert_eq!(
+        sum.flatten(AccessOrder::RowMajor),
+        vec![11.0, 21.0, 31.0, 12.0, 22.0, 32.0]
+    );
+    assert_eq!(
+        product.flatten(AccessOrder::RowMajor),
+        vec![10.0, 20.0, 30.0, 20.0, 40.0, 60.0]
+    );
+}
+
+#[test]
+fn elementwise_broadcast_binary_rejects_incompatible_trailing_axes() {
+    let left: MultiArray<i64, DynShape> =
+        MultiArrayBuilder::from_list(DynShape::new(vec![2, 3]), vec![1; 6]);
+    let right: MultiArray<i64, DynShape> =
+        MultiArrayBuilder::from_list(DynShape::new(vec![2]), vec![1; 2]);
+
+    assert!(matches!(
+        elementwise_broadcast_binary(&left, &right, ElementwiseBinaryOp::Add),
+        Err(ElementwiseOperandError::IncompatibleShapes { .. })
+    ));
 }
 
 #[test]

@@ -17,9 +17,7 @@ use crate::heuristic::operator::archive::BestArchive;
 use crate::heuristic::operator::clamped_value;
 use crate::heuristic::operator::compare_individuals;
 use crate::heuristic::operator::evolution::{LinearSource, ParameterSource};
-use crate::heuristic::operator::fitness::{
-    DefaultOnMissFitnessEvaluator, FitnessEvaluator,
-};
+use crate::heuristic::operator::fitness::{DefaultOnMissFitnessEvaluator, FitnessEvaluator};
 use crate::heuristic::operator::initializer::{Initializer, ModelInitializer};
 use crate::heuristic::operator::stopping::NeverStop;
 use crate::heuristic::operator::{set_value_at, value_at};
@@ -142,7 +140,8 @@ where
             &mut self.entropy,
             Box::new(crate::heuristic::entropy::SeededEntropy::default()),
         );
-        let result = crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
+        let result =
+            crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
         self.entropy = entropy;
         result
     }
@@ -275,11 +274,8 @@ where
                     let target = value_at(&bests[exemplar_index].solution, &order, index)
                         .map(|value| to_f64(&value))
                         .unwrap_or(current);
-                    let mut speed = weight
-                        * particle.velocity.get(index).copied().unwrap_or(0.0)
-                        + learning_weight
-                            * unit(entropy)
-                            * (target - current);
+                    let mut speed = weight * particle.velocity.get(index).copied().unwrap_or(0.0)
+                        + learning_weight * unit(entropy) * (target - current);
                     speed = speed.clamp(-max_velocity, max_velocity);
                     *velocity_component = speed;
                     let (lower, upper) = model.bounds_at(index);
@@ -304,7 +300,8 @@ where
                     Some(candidate) => candidate,
                 };
 
-                let improved = compare_individuals(model, &candidate, &particle.best) == std::cmp::Ordering::Less;
+                let improved = compare_individuals(model, &candidate, &particle.best)
+                    == std::cmp::Ordering::Less;
 
                 if improved {
                     ClpsoParticle {

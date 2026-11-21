@@ -90,16 +90,23 @@ const MAX_ARITY: u32 = 64;
 /// 走一遍标量函数词汇。非法输入是**错误**。 / Walk the scalar function vocabulary.
 pub fn verify_scalar_functions(request: &ScalarFunctionRequest) -> Result<ScalarFunctionReport> {
     if request.path.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "scalar functions failed validation: the path must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "scalar functions failed validation: the path must not be blank",
+        ));
     }
     if request.coalesce_arity > MAX_ARITY || request.raw_arity > MAX_ARITY {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "scalar functions failed validation: at most {MAX_ARITY} arguments are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "scalar functions failed validation: at most {MAX_ARITY} arguments are accepted"
+            ),
+        ));
     }
     let argument = ScalarExpression::reference(PropertyPath::parse(&request.path));
-    let coalesce_arguments: Vec<ScalarExpression<ExpressionValue>> =
-        (0..request.coalesce_arity).map(|_| argument.clone()).collect();
+    let coalesce_arguments: Vec<ScalarExpression<ExpressionValue>> = (0..request.coalesce_arity)
+        .map(|_| argument.clone())
+        .collect();
     let rows = vec![
         row("ABS", abs(argument.clone())),
         row("LOWER", lower(argument.clone())),
@@ -138,7 +145,11 @@ fn row(constant: &str, expression: ScalarExpression<ExpressionValue>) -> ScalarF
         other => other,
     };
     let (name, arity) = name_and_arity(&expression, expected.to_owned());
-    ScalarFunctionRow { constant: constant.to_owned(), name, arity }
+    ScalarFunctionRow {
+        constant: constant.to_owned(),
+        name,
+        arity,
+    }
 }
 
 /// 读出函数名与参数个数。 / Read the function name and arity back.
@@ -175,9 +186,9 @@ fn canonical_findings(argument: ScalarExpression<ExpressionValue>) -> Findings {
         (ScalarFunctionNames::LENGTH, length(argument.clone())),
         (ScalarFunctionNames::COALESCE, coalesce(Vec::new())),
     ];
-    let constants_match_builders = built.iter()
-        .all(|(constant, expression)| name_and_arity(expression, (*constant).to_owned()).0
-            == *constant);
+    let constants_match_builders = built.iter().all(|(constant, expression)| {
+        name_and_arity(expression, (*constant).to_owned()).0 == *constant
+    });
     let mut names: Vec<&str> = built.iter().map(|(constant, _)| *constant).collect();
     names.sort_unstable();
     let distinct = names.len();
@@ -185,17 +196,24 @@ fn canonical_findings(argument: ScalarExpression<ExpressionValue>) -> Findings {
     let names_are_distinct = names.len() == distinct;
     // 只有 `coalesce` 变参：给它两个参数，其余五个仍是单参。
     // Only `coalesce` is variadic: give it two arguments while the other five stay unary.
-    let two: Vec<ScalarExpression<ExpressionValue>> =
-        vec![argument.clone(), argument.clone()];
+    let two: Vec<ScalarExpression<ExpressionValue>> = vec![argument.clone(), argument.clone()];
     let coalesce_two = name_and_arity(&coalesce(two), ScalarFunctionNames::COALESCE.to_owned()).1;
-    let others_unary = [abs(argument.clone()), lower(argument.clone()), upper(argument.clone()),
-        trim(argument.clone()), length(argument.clone())]
-        .iter()
-        .all(|expression| name_and_arity(expression, String::new()).1 == 1);
+    let others_unary = [
+        abs(argument.clone()),
+        lower(argument.clone()),
+        upper(argument.clone()),
+        trim(argument.clone()),
+        length(argument.clone()),
+    ]
+    .iter()
+    .all(|expression| name_and_arity(expression, String::new()).1 == 1);
     let coalesce_is_the_only_variadic = others_unary && coalesce_two == 2;
     // `coalesce` 连零参数都收。 / `coalesce` accepts even zero arguments.
-    let coalesce_accepts_no_arguments =
-        name_and_arity(&coalesce(Vec::new()), ScalarFunctionNames::COALESCE.to_owned()).1 == 0;
+    let coalesce_accepts_no_arguments = name_and_arity(
+        &coalesce(Vec::new()),
+        ScalarFunctionNames::COALESCE.to_owned(),
+    )
+    .1 == 0;
     // `scalar_function` 不校验名字：空白名照收。 / `scalar_function` validates nothing: a blank name is kept.
     let blank = scalar_function("", vec![argument.clone()]);
     let raw_name_is_unvalidated = name_and_arity(&blank, String::new()).0.is_empty();
@@ -204,9 +222,14 @@ fn canonical_findings(argument: ScalarExpression<ExpressionValue>) -> Findings {
     let upper_name = scalar_function("ABS", vec![argument]);
     let name_matching_is_case_sensitive =
         name_and_arity(&upper_name, String::new()).0 != ScalarFunctionNames::ABS;
-    Findings { constants_match_builders, coalesce_is_the_only_variadic,
-        coalesce_accepts_no_arguments, raw_name_is_unvalidated, name_matching_is_case_sensitive,
-        names_are_distinct }
+    Findings {
+        constants_match_builders,
+        coalesce_is_the_only_variadic,
+        coalesce_accepts_no_arguments,
+        raw_name_is_unvalidated,
+        name_matching_is_case_sensitive,
+        names_are_distinct,
+    }
 }
 
 #[cfg(test)]
@@ -214,8 +237,12 @@ mod tests {
     use super::*;
 
     fn request() -> ScalarFunctionRequest {
-        ScalarFunctionRequest { path: "user.name".to_owned(), coalesce_arity: 2,
-            raw_name: "abs".to_owned(), raw_arity: 1 }
+        ScalarFunctionRequest {
+            path: "user.name".to_owned(),
+            coalesce_arity: 2,
+            raw_name: "abs".to_owned(),
+            raw_arity: 1,
+        }
     }
 
     #[test]
@@ -224,7 +251,13 @@ mod tests {
         assert!(report.constants_match_builders);
         assert_eq!(report.rows.len(), 6);
         // 五行单参，coalesce 用请求给的元数。 / Five unary rows, `coalesce` at the requested arity.
-        let by = |constant: &str| report.rows.iter().find(|row| row.constant == constant).unwrap();
+        let by = |constant: &str| {
+            report
+                .rows
+                .iter()
+                .find(|row| row.constant == constant)
+                .unwrap()
+        };
         assert_eq!(by("ABS").name, "abs");
         assert_eq!(by("ABS").arity, 1);
         assert_eq!(by("LOWER").name, "lower");
@@ -245,7 +278,15 @@ mod tests {
         let mut empty = request();
         empty.coalesce_arity = 0;
         let report = verify_scalar_functions(&empty).unwrap();
-        assert_eq!(report.rows.iter().find(|row| row.constant == "COALESCE").unwrap().arity, 0);
+        assert_eq!(
+            report
+                .rows
+                .iter()
+                .find(|row| row.constant == "COALESCE")
+                .unwrap()
+                .arity,
+            0
+        );
     }
 
     #[test]
@@ -287,11 +328,20 @@ mod tests {
     fn bad_input_is_refused() {
         let mut blank = request();
         blank.path = "  ".to_owned();
-        assert!(verify_scalar_functions(&blank).unwrap_err().message
-            .contains("path must not be blank"));
+        assert!(
+            verify_scalar_functions(&blank)
+                .unwrap_err()
+                .message
+                .contains("path must not be blank")
+        );
         let mut many = request();
         many.raw_arity = MAX_ARITY + 1;
-        assert!(verify_scalar_functions(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_scalar_functions(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

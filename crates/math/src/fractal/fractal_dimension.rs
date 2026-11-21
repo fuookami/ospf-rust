@@ -41,10 +41,7 @@ pub fn box_counting_dimension(points: &[Point2<f64>]) -> FractalResult<f64> {
 }
 
 /// 以指定网格划分数估计盒计数维数 / Estimate the box-counting dimension with explicit grid scales
-pub fn box_counting_dimension_with(
-    points: &[Point2<f64>],
-    scales: &[usize],
-) -> FractalResult<f64> {
+pub fn box_counting_dimension_with(points: &[Point2<f64>], scales: &[usize]) -> FractalResult<f64> {
     if points.len() < 2 {
         return Err(FractalError::new(
             "at least two points are required / 至少需要两个点",
@@ -181,8 +178,7 @@ pub fn correlation_dimension_with(
     let mut log_correlations = Vec::with_capacity(radius_amount);
     let total = distances.len() as f64;
     for index in 0..radius_amount {
-        let ratio =
-            0.01 * (0.98 / 0.01_f64).powf(index as f64 / (radius_amount - 1) as f64);
+        let ratio = 0.01 * (0.98 / 0.01_f64).powf(index as f64 / (radius_amount - 1) as f64);
         let radius = maximum * ratio;
         let correlated = distances.iter().filter(|value| **value < radius).count();
         if correlated == 0 {
@@ -215,8 +211,7 @@ mod tests {
         let solutions: Vec<Vec<f64>> = (0..32)
             .map(|index| vec![index as f64 / 31.0, 0.0])
             .collect();
-        let dimension =
-            correlation_dimension(&solutions).expect("dimension should be estimated");
+        let dimension = correlation_dimension(&solutions).expect("dimension should be estimated");
         assert!((dimension - 1.0).abs() < 0.25, "dimension = {dimension}");
     }
 

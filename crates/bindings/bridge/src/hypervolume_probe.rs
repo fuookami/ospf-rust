@@ -34,7 +34,9 @@
 use ospf_rust_core_plugin_heuristic::hyper_heuristic::reward::{
     HypervolumeConfig, HypervolumeDeltaReward, HypervolumeMode,
 };
-use ospf_rust_core_plugin_heuristic::hyper_heuristic::{RecoverableComponent, RewardContext, RewardPolicy};
+use ospf_rust_core_plugin_heuristic::hyper_heuristic::{
+    RecoverableComponent, RewardContext, RewardPolicy,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -132,8 +134,13 @@ fn config_of(request: &HypervolumeProbeRequest) -> Result<HypervolumeConfig> {
         None => HypervolumeMode::Exact,
         Some("Exact") => HypervolumeMode::Exact,
         Some("Sampled") => HypervolumeMode::Sampled,
-        Some(_) => return Err(BridgeError::new("InvalidInput", "hypervolume probe failed \
-            validation: mode reads Exact or Sampled")),
+        Some(_) => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "hypervolume probe failed \
+            validation: mode reads Exact or Sampled",
+            ));
+        }
     };
     Ok(HypervolumeConfig {
         reference: request.reference.clone(),
@@ -141,7 +148,8 @@ fn config_of(request: &HypervolumeProbeRequest) -> Result<HypervolumeConfig> {
         max_work: request.max_work.unwrap_or(defaults.max_work),
         samples: request.samples.unwrap_or(defaults.samples),
         seed: request.seed.unwrap_or(defaults.seed),
-        calibration_observations: request.calibration_observations
+        calibration_observations: request
+            .calibration_observations
             .unwrap_or(defaults.calibration_observations),
     })
 }
@@ -160,16 +168,36 @@ fn context_of(spec: &HypervolumeMeasurementSpec) -> RewardContext {
 }
 
 /// 一次读数的行。 / One reading row.
-fn row_of(ok: bool, error: String, measurement: Option<&ospf_rust_core_plugin_heuristic::hyper_heuristic::reward::HypervolumeMeasurement>) -> HypervolumeMeasureRow {
+fn row_of(
+    ok: bool,
+    error: String,
+    measurement: Option<
+        &ospf_rust_core_plugin_heuristic::hyper_heuristic::reward::HypervolumeMeasurement,
+    >,
+) -> HypervolumeMeasureRow {
     match measurement {
         Some(measurement) => HypervolumeMeasureRow {
-            ok, error, delta: measurement.delta, exact: measurement.exact,
-            samples: measurement.samples, standard_error: measurement.standard_error,
-            error_bound: measurement.error_bound, work: measurement.work,
+            ok,
+            error,
+            delta: measurement.delta,
+            exact: measurement.exact,
+            samples: measurement.samples,
+            standard_error: measurement.standard_error,
+            error_bound: measurement.error_bound,
+            work: measurement.work,
             calibrated: measurement.calibrated,
         },
-        None => HypervolumeMeasureRow { ok, error, delta: 0.0, exact: false, samples: 0,
-            standard_error: 0.0, error_bound: 0.0, work: 0, calibrated: false },
+        None => HypervolumeMeasureRow {
+            ok,
+            error,
+            delta: 0.0,
+            exact: false,
+            samples: 0,
+            standard_error: 0.0,
+            error_bound: 0.0,
+            work: 0,
+            calibrated: false,
+        },
     }
 }
 
@@ -178,31 +206,38 @@ pub fn verify_hypervolume_probe(
     request: &HypervolumeProbeRequest,
 ) -> Result<HypervolumeProbeReport> {
     if request.measurements.len() > 8 || request.reference.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "hypervolume probe failed validation: at \
-            most eight measurements and an eight-dimensional reference are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "hypervolume probe failed validation: at \
+            most eight measurements and an eight-dimensional reference are accepted",
+        ));
     }
     let findings = canonical_findings();
     let mut reward = HypervolumeDeltaReward::new(config_of(request)?)
         .map_err(|error| BridgeError::new("InvalidInput", error))?;
     let mut rows = Vec::with_capacity(request.measurements.len());
     for spec in &request.measurements {
-        // 测量失败是**结果**（失败不写状态），所以这里只记错误文本。 
+        // 测量失败是**结果**（失败不写状态），所以这里只记错误文本。
         // A measurement failure is a **result** (it writes no state), so only the text is recorded.
         match reward.measure(&context_of(spec)) {
             Ok(measurement) => rows.push(row_of(true, String::new(), Some(&measurement))),
             Err(error) => rows.push(row_of(false, error.to_string(), None)),
         }
     }
-    let last_delta = reward.last_measurement().map(|measurement| measurement.delta)
+    let last_delta = reward
+        .last_measurement()
+        .map(|measurement| measurement.delta)
         .unwrap_or(0.0);
     Ok(HypervolumeProbeReport {
         rows,
         last_delta,
-        the_calibration_phase_reports_zero_uncertain: findings.the_calibration_phase_reports_zero_uncertain,
+        the_calibration_phase_reports_zero_uncertain: findings
+            .the_calibration_phase_reports_zero_uncertain,
         the_calibration_freezes_the_reference: findings.the_calibration_freezes_the_reference,
-        the_exact_increment_is_nonnegative_and_counted:
-            findings.the_exact_increment_is_nonnegative_and_counted,
-        the_sampled_increment_carries_uncertainty: findings.the_sampled_increment_carries_uncertainty,
+        the_exact_increment_is_nonnegative_and_counted: findings
+            .the_exact_increment_is_nonnegative_and_counted,
+        the_sampled_increment_carries_uncertainty: findings
+            .the_sampled_increment_carries_uncertainty,
         an_empty_increment_is_zero: findings.an_empty_increment_is_zero,
         bad_coordinates_are_refused: findings.bad_coordinates_are_refused,
         the_geometry_budget_is_hardcoded: findings.the_geometry_budget_is_hardcoded,
@@ -241,99 +276,172 @@ fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         // 1) 校准不足：delta 0 且未冻结。 / Incomplete calibration: zero and unfrozen.
         let the_calibration_phase_reports_zero_uncertain = {
-            let mut policy = reward(HypervolumeConfig { calibration_observations: 4,
-                ..HypervolumeConfig::default() });
+            let mut policy = reward(HypervolumeConfig {
+                calibration_observations: 4,
+                ..HypervolumeConfig::default()
+            });
             let (reference, candidates) = points(&[0.0], &[1.0]);
-            let first = policy.measure(&RewardContext { reference, candidates, ..context_default() })
+            let first = policy
+                .measure(&RewardContext {
+                    reference,
+                    candidates,
+                    ..context_default()
+                })
                 .expect("a first calibration step succeeds");
             first.delta == 0.0 && !first.calibrated && first.samples == 0
         };
         // 2) 凑满校准的那一次冻结参考点。 / The call that fills the calibration freezes the reference.
         let the_calibration_freezes_the_reference = {
-            let mut policy = reward(HypervolumeConfig { calibration_observations: 3,
-                ..HypervolumeConfig::default() });
+            let mut policy = reward(HypervolumeConfig {
+                calibration_observations: 3,
+                ..HypervolumeConfig::default()
+            });
             let mut calibrated_at = 0;
             for step in 0..3 {
                 let (reference, candidates) = points(&[0.0], &[(step + 1) as f64]);
-                let measurement = policy.measure(&RewardContext { reference, candidates,
-                    ..context_default() }).expect("calibration succeeds");
-                if measurement.calibrated { calibrated_at = step + 1; }
+                let measurement = policy
+                    .measure(&RewardContext {
+                        reference,
+                        candidates,
+                        ..context_default()
+                    })
+                    .expect("calibration succeeds");
+                if measurement.calibrated {
+                    calibrated_at = step + 1;
+                }
             }
-            // 前两步未冻结、第三步冻结且 delta 仍为 0。 
+            // 前两步未冻结、第三步冻结且 delta 仍为 0。
             // The first two steps stay unfrozen and the third freezes with a zero delta.
             calibrated_at == 3
-                && policy.last_measurement().is_some_and(|value| value.delta == 0.0
-                    && value.calibrated)
+                && policy
+                    .last_measurement()
+                    .is_some_and(|value| value.delta == 0.0 && value.calibrated)
         };
         // 3) exact 增量非负且记 work。 / The exact increment is non-negative and counted.
         let the_exact_increment_is_nonnegative_and_counted = {
             let mut policy = reward(HypervolumeConfig {
-                reference: vec![10.0, 10.0], mode: HypervolumeMode::Exact,
-                ..HypervolumeConfig::default() });
-            // 最小化坐标：档案 5×5、候选 0×0 → 增量 = 100 - 25 = 75。 
+                reference: vec![10.0, 10.0],
+                mode: HypervolumeMode::Exact,
+                ..HypervolumeConfig::default()
+            });
+            // 最小化坐标：档案 5×5、候选 0×0 → 增量 = 100 - 25 = 75。
             // Minimisation coordinates: an archive at five and a candidate at zero gain seventy-five.
             let (reference, candidates) = points(&[5.0, 5.0], &[0.0, 0.0]);
-            let measurement = policy.measure(&RewardContext { reference, candidates,
-                ..context_default() }).expect("exact measurement succeeds");
-            measurement.delta >= 0.0 && measurement.exact && measurement.work > 0
+            let measurement = policy
+                .measure(&RewardContext {
+                    reference,
+                    candidates,
+                    ..context_default()
+                })
+                .expect("exact measurement succeeds");
+            measurement.delta >= 0.0
+                && measurement.exact
+                && measurement.work > 0
                 && (measurement.delta - 75.0).abs() < 1e-9
         };
         // 4) sampled 给 exact = false 与两个误差量。 / The sampled increment carries two uncertainty figures.
         let the_sampled_increment_carries_uncertainty = {
             let mut policy = reward(HypervolumeConfig {
-                reference: vec![10.0, 10.0], mode: HypervolumeMode::Sampled, samples: 1024,
-                ..HypervolumeConfig::default() });
-            // 档案占一角、候选占另一角，采样区域被**部分**覆盖 → 标准误非零。 
+                reference: vec![10.0, 10.0],
+                mode: HypervolumeMode::Sampled,
+                samples: 1024,
+                ..HypervolumeConfig::default()
+            });
+            // 档案占一角、候选占另一角，采样区域被**部分**覆盖 → 标准误非零。
             // The archive holds one corner and the candidate the other, so the sampled region is only partly covered.
-            let measurement = policy.measure(&RewardContext {
-                reference: vec![vec![2.0, 8.0]], candidates: vec![vec![8.0, 2.0]],
-                ..context_default() }).expect("sampled measurement succeeds");
-            !measurement.exact && measurement.samples == 1024 && measurement.calibrated
-                && measurement.standard_error > 0.0 && measurement.error_bound > 0.0
+            let measurement = policy
+                .measure(&RewardContext {
+                    reference: vec![vec![2.0, 8.0]],
+                    candidates: vec![vec![8.0, 2.0]],
+                    ..context_default()
+                })
+                .expect("sampled measurement succeeds");
+            !measurement.exact
+                && measurement.samples == 1024
+                && measurement.calibrated
+                && measurement.standard_error > 0.0
+                && measurement.error_bound > 0.0
                 && measurement.delta >= 0.0
         };
         // 5) 空候选给 0。 / An empty increment is zero.
         let an_empty_increment_is_zero = {
-            let mut policy = reward(HypervolumeConfig { reference: vec![10.0],
-                ..HypervolumeConfig::default() });
+            let mut policy = reward(HypervolumeConfig {
+                reference: vec![10.0],
+                ..HypervolumeConfig::default()
+            });
             let (reference, candidates) = points(&[0.0], &[5.0]);
             // 候选更差（最小化下更大）→ 没有增量。 / A worse (larger) candidate adds nothing.
-            policy.measure(&RewardContext { reference, candidates, ..context_default() })
-                .expect("an empty increment succeeds").delta == 0.0
+            policy
+                .measure(&RewardContext {
+                    reference,
+                    candidates,
+                    ..context_default()
+                })
+                .expect("an empty increment succeeds")
+                .delta
+                == 0.0
         };
         // 6) 维度不一致与非有限坐标被拒。 / Inconsistent dimensions and non-finite coordinates are refused.
         let bad_coordinates_are_refused = {
-            let mut policy = reward(HypervolumeConfig { reference: vec![10.0, 10.0],
-                ..HypervolumeConfig::default() });
+            let mut policy = reward(HypervolumeConfig {
+                reference: vec![10.0, 10.0],
+                ..HypervolumeConfig::default()
+            });
             let ragged = policy.measure(&RewardContext {
-                reference: vec![vec![0.0, 0.0], vec![1.0]], candidates: Vec::new(),
-                ..context_default() });
+                reference: vec![vec![0.0, 0.0], vec![1.0]],
+                candidates: Vec::new(),
+                ..context_default()
+            });
             let infinite = policy.measure(&RewardContext {
-                reference: vec![vec![0.0, 0.0]], candidates: vec![vec![f64::INFINITY, 1.0]],
-                ..context_default() });
+                reference: vec![vec![0.0, 0.0]],
+                candidates: vec![vec![f64::INFINITY, 1.0]],
+                ..context_default()
+            });
             ragged.is_err() && infinite.is_err()
         };
         // 7) 几何额度在构造时硬拒。 / The geometry budget is refused at construction.
         let the_geometry_budget_is_hardcoded = {
-            HypervolumeDeltaReward::new(HypervolumeConfig { max_work: 0,
-                ..HypervolumeConfig::default() }).is_err()
-                && HypervolumeDeltaReward::new(HypervolumeConfig { samples: 0,
-                    ..HypervolumeConfig::default() }).is_err()
+            HypervolumeDeltaReward::new(HypervolumeConfig {
+                max_work: 0,
+                ..HypervolumeConfig::default()
+            })
+            .is_err()
                 && HypervolumeDeltaReward::new(HypervolumeConfig {
-                    calibration_observations: 0, ..HypervolumeConfig::default() }).is_err()
+                    samples: 0,
+                    ..HypervolumeConfig::default()
+                })
+                .is_err()
                 && HypervolumeDeltaReward::new(HypervolumeConfig {
-                    reference: vec![f64::NAN], ..HypervolumeConfig::default() }).is_err()
+                    calibration_observations: 0,
+                    ..HypervolumeConfig::default()
+                })
+                .is_err()
+                && HypervolumeDeltaReward::new(HypervolumeConfig {
+                    reference: vec![f64::NAN],
+                    ..HypervolumeConfig::default()
+                })
+                .is_err()
         };
         // 8) 失败不覆盖上一次成功。 / A failure keeps the last measurement.
         let a_failure_keeps_the_last_measurement = {
-            let mut policy = reward(HypervolumeConfig { reference: vec![10.0],
-                ..HypervolumeConfig::default() });
+            let mut policy = reward(HypervolumeConfig {
+                reference: vec![10.0],
+                ..HypervolumeConfig::default()
+            });
             let (reference, candidates) = points(&[5.0], &[0.0]);
-            policy.measure(&RewardContext { reference, candidates, ..context_default() })
+            policy
+                .measure(&RewardContext {
+                    reference,
+                    candidates,
+                    ..context_default()
+                })
                 .expect("a sound measurement succeeds");
             let before = policy.last_measurement().map(|value| value.delta);
-            let failure = policy.measure(&RewardContext { reference: vec![vec![0.0]],
-                candidates: vec![vec![f64::NAN]], ..context_default() });
+            let failure = policy.measure(&RewardContext {
+                reference: vec![vec![0.0]],
+                candidates: vec![vec![f64::NAN]],
+                ..context_default()
+            });
             failure.is_err() && policy.last_measurement().map(|value| value.delta) == before
         };
         Findings {
@@ -351,8 +459,15 @@ fn canonical_findings() -> &'static Findings {
 
 /// 探针用的默认上下文。 / The default context for the probes.
 fn context_default() -> RewardContext {
-    RewardContext { improved: false, contribution: 0.0, evaluations: 0, action: String::new(),
-        elapsed_nanos: 0, reference: Vec::new(), candidates: Vec::new() }
+    RewardContext {
+        improved: false,
+        contribution: 0.0,
+        evaluations: 0,
+        action: String::new(),
+        elapsed_nanos: 0,
+        reference: Vec::new(),
+        candidates: Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -364,21 +479,33 @@ mod tests {
     }
 
     fn request() -> HypervolumeProbeRequest {
-        HypervolumeProbeRequest { mode: None, reference: vec![10.0, 10.0], max_work: None,
-            samples: None, seed: None, calibration_observations: None, measurements: Vec::new() }
+        HypervolumeProbeRequest {
+            mode: None,
+            reference: vec![10.0, 10.0],
+            max_work: None,
+            samples: None,
+            seed: None,
+            calibration_observations: None,
+            measurements: Vec::new(),
+        }
     }
 
-    fn measurement(reference: Vec<Vec<f64>>, candidates: Vec<Vec<f64>>)
-        -> HypervolumeMeasurementSpec
-    {
-        HypervolumeMeasurementSpec { reference, candidates }
+    fn measurement(
+        reference: Vec<Vec<f64>>,
+        candidates: Vec<Vec<f64>>,
+    ) -> HypervolumeMeasurementSpec {
+        HypervolumeMeasurementSpec {
+            reference,
+            candidates,
+        }
     }
 
     #[test]
     fn the_eight_rules_hold_on_a_plain_run() {
         let report = ask(HypervolumeProbeRequest {
             measurements: vec![measurement(vec![vec![5.0, 5.0]], vec![vec![0.0, 0.0]])],
-            ..request() });
+            ..request()
+        });
         assert_eq!(report.rows.len(), 1);
         let row = &report.rows[0];
         assert!(row.ok, "{}", row.error);
@@ -400,10 +527,14 @@ mod tests {
     #[test]
     fn the_calibration_phase_reports_zero_then_freezes() {
         let report = ask(HypervolumeProbeRequest {
-            reference: Vec::new(), calibration_observations: Some(3),
-            measurements: (1..=3).map(|step| measurement(vec![vec![0.0]],
-                vec![vec![step as f64]])).collect(), ..request() });
-        // 前两步未冻结、delta 0；第三步冻结、delta 仍 0。 
+            reference: Vec::new(),
+            calibration_observations: Some(3),
+            measurements: (1..=3)
+                .map(|step| measurement(vec![vec![0.0]], vec![vec![step as f64]]))
+                .collect(),
+            ..request()
+        });
+        // 前两步未冻结、delta 0；第三步冻结、delta 仍 0。
         // The first two stay unfrozen with a zero delta; the third freezes and still reports zero.
         assert_eq!(report.rows[0].delta, 0.0);
         assert!(!report.rows[0].calibrated);
@@ -416,10 +547,12 @@ mod tests {
 
     #[test]
     fn the_sampled_mode_carries_uncertainty() {
-        let report = ask(HypervolumeProbeRequest { mode: Some("Sampled".to_owned()),
+        let report = ask(HypervolumeProbeRequest {
+            mode: Some("Sampled".to_owned()),
             samples: Some(1024),
             measurements: vec![measurement(vec![vec![2.0, 8.0]], vec![vec![8.0, 2.0]])],
-            ..request() });
+            ..request()
+        });
         let row = &report.rows[0];
         assert!(row.ok, "{}", row.error);
         assert!(!row.exact);
@@ -435,25 +568,59 @@ mod tests {
             measurements: vec![
                 measurement(vec![vec![0.0, 0.0], vec![1.0]], Vec::new()),
                 measurement(vec![vec![0.0, 0.0]], vec![vec![f64::INFINITY, 1.0]]),
-            ], ..request() });
+            ],
+            ..request()
+        });
         assert_eq!(report.rows.len(), 2);
         assert!(!report.rows[0].ok);
-        assert!(report.rows[0].error.contains("invalid hypervolume coordinate"), "{}",
-            report.rows[0].error);
+        assert!(
+            report.rows[0]
+                .error
+                .contains("invalid hypervolume coordinate"),
+            "{}",
+            report.rows[0].error
+        );
         assert!(!report.rows[1].ok);
     }
 
     #[test]
     fn bad_configurations_are_refused() {
-        assert!(verify_hypervolume_probe(&HypervolumeProbeRequest { mode: Some("Nearly".to_owned()),
-            ..request() }).unwrap_err().message.contains("mode reads Exact or Sampled"));
-        assert!(verify_hypervolume_probe(&HypervolumeProbeRequest { max_work: Some(0),
-            ..request() }).unwrap_err().message.contains("invalid hypervolume parameters"));
-        assert!(verify_hypervolume_probe(&HypervolumeProbeRequest { samples: Some(0),
-            ..request() }).unwrap_err().message.contains("invalid hypervolume parameters"));
-        assert!(verify_hypervolume_probe(&HypervolumeProbeRequest {
-            calibration_observations: Some(0), ..request() }).unwrap_err()
-            .message.contains("invalid hypervolume parameters"));
+        assert!(
+            verify_hypervolume_probe(&HypervolumeProbeRequest {
+                mode: Some("Nearly".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("mode reads Exact or Sampled")
+        );
+        assert!(
+            verify_hypervolume_probe(&HypervolumeProbeRequest {
+                max_work: Some(0),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("invalid hypervolume parameters")
+        );
+        assert!(
+            verify_hypervolume_probe(&HypervolumeProbeRequest {
+                samples: Some(0),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("invalid hypervolume parameters")
+        );
+        assert!(
+            verify_hypervolume_probe(&HypervolumeProbeRequest {
+                calibration_observations: Some(0),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("invalid hypervolume parameters")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -461,11 +628,15 @@ mod tests {
     fn the_report_wire_is_camel_case_and_rejects_unknown_fields() {
         let report = ask(HypervolumeProbeRequest {
             measurements: vec![measurement(vec![vec![5.0, 5.0]], vec![vec![0.0, 0.0]])],
-            ..request() });
+            ..request()
+        });
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"lastDelta\""), "{json}");
         assert!(json.contains("\"standardError\""), "{json}");
-        assert!(json.contains("\"theCalibrationFreezesTheReference\""), "{json}");
+        assert!(
+            json.contains("\"theCalibrationFreezesTheReference\""),
+            "{json}"
+        );
         assert!(!json.contains("last_delta"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

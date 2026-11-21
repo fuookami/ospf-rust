@@ -20,15 +20,16 @@ use ospf_rust_quantities::unit::physical_unit::CTUnit;
 
 use crate::domain::item::{
     ActualItem, BinLayer, BinType, BinTypeId, Bpp3dDemandKey, Bpp3dDemandMode,
-    Bpp3dLayerDemandCoverage, ContinuousCylinderRadiusSolution, ContinuousRadiusModelComponent, ContinuousRadiusModelRegistration,
-    PackageAttribute,
+    Bpp3dLayerDemandCoverage, ContinuousCylinderRadiusSolution, ContinuousRadiusModelComponent,
+    ContinuousRadiusModelRegistration, PackageAttribute,
 };
 use crate::domain::layer_assignment::{
     BinAmountMinimization, BinCapacityConstraint, BinDepthConstraint, BinTypeCostMinimization,
     BinVolumeMinimization, Bpp3dDemandEntry, Bpp3dModelComponent, Capacity, DemandConstraint,
     DemandShadowPriceKey, ImpreciseAssignment, IterativeLayerAssignmentContext, LayerAggregation,
     LayerAssignmentAggregation, LayerAssignmentContext, Load, PreciseAssignment,
-    PreciseAssignmentActivationConstraint, PreciseAssignmentSelection, SolutionExtractor, VolumeMinimization,
+    PreciseAssignmentActivationConstraint, PreciseAssignmentSelection, SolutionExtractor,
+    VolumeMinimization,
 };
 use crate::domain::layer_generation::{
     BLGlobalLayerGenerator, BLLocalLayerGenerator, BlockLayerGenerator,
@@ -37,8 +38,8 @@ use crate::domain::layer_generation::{
     PatternLayerGenerator, PileLayerGenerator,
 };
 use crate::domain::packing::{
-    LayerAssignmentTraceReplayRequest, LayerTraceReplayAdapter, PackedBin, Packer, PackingGeometryContract, PackingGeometryGuard,
-    PackingRendererAdapter, PackingResult,
+    LayerAssignmentTraceReplayRequest, LayerTraceReplayAdapter, PackedBin, Packer,
+    PackingGeometryContract, PackingGeometryGuard, PackingRendererAdapter, PackingResult,
 };
 use crate::infrastructure::orientation::Orientation;
 use crate::infrastructure::renderer::RenderLoadingPlanDto;

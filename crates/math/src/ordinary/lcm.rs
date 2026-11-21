@@ -4,7 +4,9 @@
 //! Provides functionality to calculate the Least Common Multiple (LCM).
 
 use super::factorization::factorize;
-use super::gcd::{gcd_i64, gcd_mod, gcd_u64};
+use super::gcd::{gcd_bigint, gcd_i64, gcd_mod, gcd_u64};
+use num_bigint::BigInt;
+use num_traits::{Signed, Zero};
 
 /// 计算两个数的最小公倍数
 /// Calculate LCM of two numbers
@@ -139,6 +141,21 @@ pub fn lcm_i64(x: i64, y: i64) -> i64 {
     (px / g) * py
 }
 
+/// 计算两个任意精度整数的最小公倍数。
+/// Calculate the least common multiple of two arbitrary-precision integers.
+///
+/// 结果非负；任一输入为零时结果为零。
+/// The result is nonnegative; either zero input produces zero.
+pub fn lcm_bigint(x: &BigInt, y: &BigInt) -> BigInt {
+    if x.is_zero() || y.is_zero() {
+        return BigInt::zero();
+    }
+    let x = x.abs();
+    let y = y.abs();
+    let divisor = gcd_bigint(&x, &y);
+    (x / divisor) * y
+}
+
 /// 计算两个 u64 数的最小公倍数
 /// Calculate LCM of two u64 numbers
 ///
@@ -198,6 +215,18 @@ mod tests {
         assert_eq!(lcm_i64(-12, 8), 24);
         assert_eq!(lcm_i64(12, -8), 24);
         assert_eq!(lcm_i64(-12, -8), 24);
+    }
+
+    #[test]
+    fn arbitrary_precision_lcm_preserves_sign_and_width() {
+        let huge = BigInt::from(2_u8).pow(4096);
+        assert_eq!(lcm_bigint(&huge, &-&huge), huge);
+        assert_eq!(
+            lcm_bigint(&(BigInt::from(12) * &huge), &-(BigInt::from(18) * &huge)),
+            BigInt::from(36) * huge
+        );
+        assert_eq!(lcm_bigint(&BigInt::from(-12), &BigInt::from(8)), 24.into());
+        assert_eq!(lcm_bigint(&BigInt::zero(), &BigInt::from(8)), 0.into());
     }
 
     #[test]

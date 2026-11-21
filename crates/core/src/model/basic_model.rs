@@ -335,7 +335,9 @@ where
             for var in variables {
                 indices.push(model.add_variable_unbound(var)?);
             }
-            if !indices.is_empty() { model.rebind_contexts(); }
+            if !indices.is_empty() {
+                model.rebind_contexts();
+            }
             Ok(indices)
         })
     }
@@ -430,7 +432,9 @@ where
             for var in variables {
                 indices.push(model.register_variable_unbound(var)?);
             }
-            if !indices.is_empty() { model.rebind_contexts(); }
+            if !indices.is_empty() {
+                model.rebind_contexts();
+            }
             Ok(indices)
         })
     }
@@ -441,7 +445,10 @@ where
     }
 
     // 仅用于已有外层事务的路径，仍逐符号发布辅助令牌上下文。 / Only use under an outer transaction; auxiliary-token contexts are still published per symbol.
-    pub(crate) fn add_symbol_inner(&mut self, symbol: Arc<dyn IntermediateSymbol<V>>) -> Result<()> {
+    pub(crate) fn add_symbol_inner(
+        &mut self,
+        symbol: Arc<dyn IntermediateSymbol<V>>,
+    ) -> Result<()> {
         let symbol_id = symbol.id().id;
         if self.symbols.iter().any(|s| s.id().id == symbol_id) {
             return Err(ModelError::ConstraintConflict(format!(
@@ -650,7 +657,8 @@ where
             .into());
         }
         self.constraints.push(constraint);
-        self.constraint_ids.push(NEXT_CONSTRAINT_ID.fetch_add(1, Ordering::Relaxed));
+        self.constraint_ids
+            .push(NEXT_CONSTRAINT_ID.fetch_add(1, Ordering::Relaxed));
         self.invalidate_all_caches();
         Ok(())
     }
@@ -972,14 +980,22 @@ mod tests {
             let existing = ContinuousVariableItem::auto("existing");
             model.register_variable(existing.clone()).unwrap();
             model.set_solution_by_solver_order(&[3.0]);
-            let variables = (0..4).map(|i| ContinuousVariableItem::auto(&format!("batch-{i}"))).collect::<Vec<_>>();
-            let indices = if compatibility { model.add_variables(variables.clone()) }
-                else { model.register_variables(variables.clone()) }.unwrap();
+            let variables = (0..4)
+                .map(|i| ContinuousVariableItem::auto(&format!("batch-{i}")))
+                .collect::<Vec<_>>();
+            let indices = if compatibility {
+                model.add_variables(variables.clone())
+            } else {
+                model.register_variables(variables.clone())
+            }
+            .unwrap();
             assert_eq!(indices, vec![1, 2, 3, 4]);
             let assert_bindings = |model: &BasicModel| {
-                for list in [model.flatten_ctx.token_list_ref().unwrap(), model.value_cache_ctx.token_list_ref().unwrap(),
-                    model.range_cache_ctx.token_list_ref().unwrap()]
-                {
+                for list in [
+                    model.flatten_ctx.token_list_ref().unwrap(),
+                    model.value_cache_ctx.token_list_ref().unwrap(),
+                    model.range_cache_ctx.token_list_ref().unwrap(),
+                ] {
                     assert_eq!(list.tokens().len(), model.num_tokens());
                     for (index, token) in model.tokens().iter().enumerate() {
                         assert_eq!(list.find_by_id(token.id()).unwrap().solver_index, index);
@@ -988,15 +1004,25 @@ mod tests {
             };
             assert_bindings(&model);
             let failed = ContinuousVariableItem::auto("duplicate");
-            let result = if compatibility { model.add_variables(vec![failed.clone(), failed.clone()]) }
-                else { model.register_variables(vec![failed.clone(), failed.clone()]) };
+            let result = if compatibility {
+                model.add_variables(vec![failed.clone(), failed.clone()])
+            } else {
+                model.register_variables(vec![failed.clone(), failed.clone()])
+            };
             assert!(result.is_err());
             assert!(model.find_token(failed.id()).is_none());
             assert_eq!(model.num_tokens(), 5);
-            assert_eq!(model.find_token(existing.id()).unwrap().get_result(), Some(3.0));
+            assert_eq!(
+                model.find_token(existing.id()).unwrap().get_result(),
+                Some(3.0)
+            );
             assert_bindings(&model);
-            let result = if compatibility { model.add_variables(Vec::<ContinuousVariableItem>::new()) }
-                else { model.register_variables(Vec::<ContinuousVariableItem>::new()) }.unwrap();
+            let result = if compatibility {
+                model.add_variables(Vec::<ContinuousVariableItem>::new())
+            } else {
+                model.register_variables(Vec::<ContinuousVariableItem>::new())
+            }
+            .unwrap();
             assert!(result.is_empty());
             assert_bindings(&model);
         }
@@ -1004,14 +1030,20 @@ mod tests {
 
     #[test]
     fn batch_variable_paths_preserve_bigdecimal_bounds_and_nested_rollback() {
-        use bigdecimal::BigDecimal;
         use crate::error::{ModelError, Result};
         use crate::variable::ContinuousVariableItem;
+        use bigdecimal::BigDecimal;
 
         {
             let mut model = BasicModel::<BigDecimal>::new("batch-exact-bounds");
-            let variables = (0..4).map(|i| ContinuousVariableItem::auto_with_range(&format!("batch-{i}"),
-                VariableRange::bounded(-2.0, 7.0))).collect::<Vec<_>>();
+            let variables = (0..4)
+                .map(|i| {
+                    ContinuousVariableItem::auto_with_range(
+                        &format!("batch-{i}"),
+                        VariableRange::bounded(-2.0, 7.0),
+                    )
+                })
+                .collect::<Vec<_>>();
             let indices = model.register_variables(variables.clone()).unwrap();
             assert_eq!(indices, vec![0, 1, 2, 3]);
             for token in model.tokens() {
@@ -1025,17 +1057,20 @@ mod tests {
             });
             assert!(result.is_err());
             assert!(model.find_token(next.id()).is_none());
-            assert_eq!(model.flatten_ctx.token_list_ref().unwrap().tokens().len(), 4);
+            assert_eq!(
+                model.flatten_ctx.token_list_ref().unwrap().tokens().len(),
+                4
+            );
         }
     }
 
     #[test]
     #[ignore = "manual release-mode batch registration timings"]
     fn performance_b03_batch_registration() {
-        use std::hint::black_box;
-        use std::time::Instant;
         use crate::error::Result;
         use crate::variable::ContinuousVariableItem;
+        use std::hint::black_box;
+        use std::time::Instant;
 
         macro_rules! measure {
             ($value:ty) => {

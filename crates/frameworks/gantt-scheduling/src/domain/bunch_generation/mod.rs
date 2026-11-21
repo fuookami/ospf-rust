@@ -6,11 +6,23 @@
 //! Maps the Kotlin `gantt-scheduling-domain-bunch-generation-context` submodule.
 //! Implements graph model, label algorithm, and bunch generators for column generation pricing.
 
+pub mod bare_generator;
+pub mod bare_parallelism;
+pub mod bare_template_cache;
 pub mod label;
 pub mod model;
 pub mod pricing;
 pub mod service;
 
+pub use bare_generator::{BareBunchGenerator, BareGeneratedBunch};
+pub use bare_parallelism::{
+    BareBunchGenerationParallelism, BareBunchParallelismConfig, BareBunchParallelismError,
+    BareBunchWorkChunk,
+};
+pub use bare_template_cache::{
+    BareBunchTemplateCache, BareBunchTemplateCacheEntry, BareBunchTemplateCacheError,
+    BareBunchTemplateCacheStats,
+};
 pub use pricing::{BunchPricingProblem, LabelSettingAlgorithm};
 pub use service::{
     BunchFeasibilityPolicy, BunchGenerationConfig, BunchTaskCandidate, CapacityIntermediateValues,

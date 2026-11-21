@@ -49,7 +49,13 @@ impl PackingRendererAdapter {
                             .as_ref()
                             .map(|sheet_type| sheet_type.type_code.as_str().to_string()),
                         width: packed_layer.layer.shape.width.value.to_f64().unwrap_or(0.0),
-                        height: packed_layer.layer.shape.height.value.to_f64().unwrap_or(0.0),
+                        height: packed_layer
+                            .layer
+                            .shape
+                            .height
+                            .value
+                            .to_f64()
+                            .unwrap_or(0.0),
                         area: packed_layer.layer.area().value.to_f64().unwrap_or(0.0),
                         amount: packed_layer.layer.units.len() as u64,
                         placements: packed_layer
@@ -89,8 +95,18 @@ impl PackingRendererAdapter {
             item_id: placement.item_id.clone(),
             x: placement.x().value.to_f64().unwrap_or(0.0),
             y: placement.y().value.to_f64().unwrap_or(0.0),
-            width: placement.shape.bounding_width().value.to_f64().unwrap_or(0.0),
-            height: placement.shape.bounding_height().value.to_f64().unwrap_or(0.0),
+            width: placement
+                .shape
+                .bounding_width()
+                .value
+                .to_f64()
+                .unwrap_or(0.0),
+            height: placement
+                .shape
+                .bounding_height()
+                .value
+                .to_f64()
+                .unwrap_or(0.0),
             radius,
             shape_type,
             rotated: placement.rotated,

@@ -37,10 +37,12 @@ fn quadratic_slack_range_registers_expected_helpers_and_rows() {
         linear.mechanism_constraints(&linear_indices).unwrap().len(),
         7
     );
-    assert!(linear
-        .quadratic_mechanism_constraints(&linear_indices)
-        .unwrap()
-        .is_empty());
+    assert!(
+        linear
+            .quadratic_mechanism_constraints(&linear_indices)
+            .unwrap()
+            .is_empty()
+    );
 
     let quadratic = QuadraticSlackRangeFunction::with_big_m(
         3,
@@ -113,14 +115,18 @@ fn quadratic_slack_range_evaluates_below_inside_and_above() {
 #[test]
 fn quadratic_slack_range_validates_bounds_and_prepare_source() {
     let input = Quadratic::new(vec![QuadraticMonomial::new_linear(1.0, 0)], 0.0);
-    assert!(std::panic::catch_unwind(|| {
-        QuadraticSlackRangeFunction::new(6, "invalid_range", input.clone(), 3.0, 1.0);
-    })
-    .is_err());
-    assert!(std::panic::catch_unwind(|| {
-        QuadraticSlackRangeFunction::with_big_m(7, "invalid_m", input.clone(), 1.0, 3.0, 0.0);
-    })
-    .is_err());
+    assert!(
+        std::panic::catch_unwind(|| {
+            QuadraticSlackRangeFunction::new(6, "invalid_range", input.clone(), 3.0, 1.0);
+        })
+        .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| {
+            QuadraticSlackRangeFunction::with_big_m(7, "invalid_m", input.clone(), 1.0, 3.0, 0.0);
+        })
+        .is_err()
+    );
 
     let function = QuadraticSlackRangeFunction::new(
         8,

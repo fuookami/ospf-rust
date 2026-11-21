@@ -11,14 +11,16 @@ use crate::variable::{ContinuousVariableItem, VariableId, VariableType};
 /// 继承基本线性三角模型，添加目标函数支持。
 /// Inherits basic linear triad model, adding objective function support.
 ///
-/// 标准形式: min/max c^T x s.t. Ax ≤ b, x ∈ [lb, ub]
-/// Standard form: min/max c^T x s.t. Ax ≤ b, x ∈ [lb, ub]
+/// 标准形式: min/max c^T x + k s.t. Ax ≤ b, x ∈ [lb, ub]
+/// Standard form: min/max c^T x + k s.t. Ax ≤ b, x ∈ [lb, ub]
 #[derive(Debug, Clone)]
 pub struct LinearTriadModel {
     /// 基本线性三角模型 / Basic linear triad model
     pub basic: BasicLinearTriadModel,
     /// 目标函数系数 / Objective coefficients
     pub c: Vec<f64>,
+    /// 原始目标空间中的常数，仅计一次 / Objective constant in the original objective space, counted once
+    pub objective_constant: f64,
     /// 目标方向 / Objective direction
     pub objective_category: ObjectiveCategory,
 }
@@ -56,6 +58,7 @@ impl LinearTriadModel {
     pub fn feasibility(&self) -> Self {
         let mut model = self.clone();
         model.c = vec![0.0; model.num_variables()];
+        model.objective_constant = 0.0;
         model.objective_category = ObjectiveCategory::Minimum;
         model
     }
@@ -97,6 +100,7 @@ impl LinearTriadModel {
         }
 
         model.c = objective;
+        model.objective_constant = 0.0;
         model.objective_category = ObjectiveCategory::Minimum;
         model
     }
@@ -160,6 +164,7 @@ impl LinearTriadModel {
         Self {
             basic: BasicLinearTriadModel::new(name),
             c: Vec::new(),
+            objective_constant: 0.0,
             objective_category: ObjectiveCategory::Minimum,
         }
     }
@@ -170,6 +175,7 @@ impl LinearTriadModel {
         Self {
             basic,
             c: vec![0.0; n],
+            objective_constant: 0.0,
             objective_category: ObjectiveCategory::Minimum,
         }
     }
@@ -177,6 +183,19 @@ impl LinearTriadModel {
     /// 设置目标函数 / Set objective
     pub fn set_objective(&mut self, c: Vec<f64>, category: ObjectiveCategory) {
         self.c = c;
+        self.objective_constant = 0.0;
+        self.objective_category = category;
+    }
+
+    /// 设置含常数的目标函数 / Set an objective including its constant
+    pub fn set_objective_with_constant(
+        &mut self,
+        c: Vec<f64>,
+        category: ObjectiveCategory,
+        constant: f64,
+    ) {
+        self.c = c;
+        self.objective_constant = constant;
         self.objective_category = category;
     }
 
@@ -193,6 +212,16 @@ impl LinearTriadModel {
     /// 获取目标函数系数 / Get objective coefficients
     pub fn objective(&self) -> &[f64] {
         &self.c
+    }
+
+    /// 获取原目标常数 / Get the objective constant
+    pub fn objective_constant(&self) -> f64 {
+        self.objective_constant
+    }
+
+    /// 设置原目标常数 / Set the objective constant
+    pub fn set_objective_constant(&mut self, constant: f64) {
+        self.objective_constant = constant;
     }
 
     /// 获取基本模型引用（用于对偶转换）/ Get basic model reference (for dual transformation)
@@ -427,6 +456,7 @@ impl LinearTriadModel {
 
         let mut dual = LinearTriadModel::from_basic(dual_basic);
         dual.c = dual_c;
+        dual.objective_constant = self.objective_constant;
         dual.objective_category = match self.objective_category {
             ObjectiveCategory::Minimum => ObjectiveCategory::Maximum,
             ObjectiveCategory::Maximum => ObjectiveCategory::Minimum,
@@ -659,7 +689,7 @@ pub type LinearTriadModelF64 = LinearTriadModel;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::variable::UContinuousVariableItem;
+    use crate::variable::{UContinuousVariableItem, VariableType};
 
     fn sparse_row(entries: &[(usize, f64)]) -> SparseVector<f64> {
         let mut row = SparseVector::new();
@@ -849,6 +879,32 @@ mod tests {
         assert_eq!(elastic.num_constraints(), 2);
         assert_eq!(elastic.c, vec![0.0, 100.0, 100.0]);
         assert_eq!(elastic.objective_category, ObjectiveCategory::Minimum);
+    }
+
+    #[test]
+    fn objective_constant_lifecycle_is_explicit_and_counted_once() {
+        let mut basic = BasicLinearTriadModel::new("objective_constant");
+        let x = UContinuousVariableItem::auto("x");
+        basic.add_variable_with_bounds(
+            Token::from_generic(x, 0),
+            0.0,
+            2.0,
+            VariableType::UContinuous,
+        );
+        basic.add_constraint(sparse_row(&[(0, 1.0)]), 2.0);
+        let mut model = LinearTriadModel::from_basic(basic);
+        model.set_objective_with_constant(vec![1.0], ObjectiveCategory::Maximum, 5.0);
+
+        assert_eq!(model.objective_constant(), 5.0);
+        assert_eq!(model.feasibility().objective_constant, 0.0);
+        assert_eq!(model.elastic(100.0).objective_constant, 0.0);
+        assert_eq!(model.to_dual().objective_constant, 5.0);
+        assert_eq!(model.to_farkas_dual().objective_constant, 0.0);
+
+        model.set_objective(vec![1.0], ObjectiveCategory::Maximum);
+        assert_eq!(model.objective_constant(), 0.0);
+        model.set_objective_constant(-3.0);
+        assert_eq!(model.objective_constant(), -3.0);
     }
 
     #[test]

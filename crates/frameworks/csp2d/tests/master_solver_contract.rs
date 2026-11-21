@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ospf_rust_base::error::Ret;
 use ospf_rust_framework_csp2d::application::{
-    Csp2dHeuristicMasterSolver, Csp2dMasterSolveResult, Csp2dMasterSolver, Csp2dMasterTerminalStatus,
-    Csp2dProblem, Csp2dSolvers, require_deliverable,
+    Csp2dHeuristicMasterSolver, Csp2dMasterSolveResult, Csp2dMasterSolver,
+    Csp2dMasterTerminalStatus, Csp2dProblem, Csp2dSolvers, require_deliverable,
 };
 use ospf_rust_framework_csp2d::domain::material::{
     Material2, Product2, ProductDemand2, material_id2, product_id2,
@@ -82,10 +82,8 @@ impl Csp2dMasterSolver for CountingSolver {
 
     fn solve_master(&self, master: &Csp2dMasterProblem) -> Ret<Csp2dMasterSolveResult> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        let mut result = Csp2dMasterSolveResult::optimal(
-            vec![1.0; master.assignment.len()],
-            Some(1.0),
-        );
+        let mut result =
+            Csp2dMasterSolveResult::optimal(vec![1.0; master.assignment.len()], Some(1.0));
         result.status = self.status;
         Ok(result)
     }
@@ -103,7 +101,10 @@ fn injected_solver_is_invoked() {
 
     let _ = service.solve_milp(problem(20)).expect("solve");
 
-    assert!(calls.load(Ordering::SeqCst) > 0, "the injected solver must be called");
+    assert!(
+        calls.load(Ordering::SeqCst) > 0,
+        "the injected solver must be called"
+    );
 }
 
 /// 终态不可交付时回退启发式 / A non-deliverable terminal state falls back to the heuristic

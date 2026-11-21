@@ -9,18 +9,20 @@
 //! - 这是对 core `GurobiConfig` 语义的直接透传。
 //! - This directly forwards core `GurobiConfig` semantics.
 //! - 如需多个 handler，请在单个 native callback 内部分发。
-use ospf_rust_core::model::mechanism::MechanismModel;
 use crate::GurobiSolver as CoreGurobiSolver;
 use crate::{
     GurobiConfig, GurobiEnvCallback, GurobiNativeCallback, GurobiNativeObserver,
-    GurobiNumericDiagnosticsCallback, GurobiStage, GurobiStageCallback,
-    GurobiTelemetryCallback,
+    GurobiNumericDiagnosticsCallback, GurobiStage, GurobiStageCallback, GurobiTelemetryCallback,
 };
+use ospf_rust_core::model::mechanism::MechanismModel;
 use ospf_rust_core::variable::VariableId;
 use std::sync::Arc;
 
+use ospf_rust_core::solver::SolveReport;
 use ospf_rust_framework::solver::FrameworkSolveOptions;
-use ospf_rust_framework::solver::column_generation_solver::{ColumnGenerationSolver, FeasibleSolution, LPResult};
+use ospf_rust_framework::solver::column_generation_solver::{
+    ColumnGenerationSolver, FeasibleSolution, LPResult,
+};
 use ospf_rust_framework::solver::core_extensions::{
     BendersCutContext, CoreColumnGenerationAdapter, CoreLinearBendersAdapter,
     CoreQuadraticBendersAdapter,
@@ -31,7 +33,6 @@ use ospf_rust_framework::solver::linear_benders_decomposition_solver::{
 use ospf_rust_framework::solver::quadratic_benders_decomposition_solver::{
     QuadraticBendersDecompositionSolver, QuadraticCut, QuadraticSubResult,
 };
-use ospf_rust_core::solver::SolveReport;
 
 /// Gurobi 列生成求解器 / Gurobi column generation solver
 #[derive(Debug)]

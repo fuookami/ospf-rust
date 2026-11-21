@@ -12,19 +12,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use crate::analysis::{
-    minimal_correction_set, weighted_correction_set,
-    AnalysisStatus, CandidateFunnelRanking, CandidateTier,
-    ConflictExtractionTier, ConflictMinimality, CorrectionCandidate, CriticalityKind,
-    CriticalityObservation, DiagnosticSource, ObjectiveTarget, RelaxabilityPolicy,
-    ACTIVATION_REPORT_SCHEMA_VERSION, ACTIVITY_REPORT_SCHEMA_VERSION,
-    ADAPTIVE_PERTURBATION_REPORT_SCHEMA_VERSION, CONFLICT_REPORT_SCHEMA_VERSION,
-    CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION, FIXED_INTEGER_LP_REPORT_SCHEMA_VERSION,
-    MULTI_TARGET_ANALYSIS_REPORT_SCHEMA_VERSION, PERTURBATION_REPORT_SCHEMA_VERSION,
-    TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION,
-    classify_candidate,
-};
 use crate::analysis::pipeline::combine_status;
+use crate::analysis::{
+    ACTIVATION_REPORT_SCHEMA_VERSION, ACTIVITY_REPORT_SCHEMA_VERSION,
+    ADAPTIVE_PERTURBATION_REPORT_SCHEMA_VERSION, AnalysisStatus, CONFLICT_REPORT_SCHEMA_VERSION,
+    CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION, CandidateFunnelRanking, CandidateTier,
+    ConflictExtractionTier, ConflictMinimality, CorrectionCandidate, CriticalityKind,
+    CriticalityObservation, DiagnosticSource, FIXED_INTEGER_LP_REPORT_SCHEMA_VERSION,
+    MULTI_TARGET_ANALYSIS_REPORT_SCHEMA_VERSION, ObjectiveTarget,
+    PERTURBATION_REPORT_SCHEMA_VERSION, RelaxabilityPolicy,
+    TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION, classify_candidate, minimal_correction_set,
+    weighted_correction_set,
+};
 use crate::solver::report::ProblemStatus;
 
 /// 定位两端共同维护的 `analysis-fixtures`。
@@ -105,8 +104,10 @@ fn fixture_mirror_matches_shared_copy() {
     }
 
     for name in CONTRACT_FILES {
-        let mirror_bytes = std::fs::read(mirror.join(name)).expect("mirror file should be readable");
-        let shared_bytes = std::fs::read(shared.join(name)).expect("shared file should be readable");
+        let mirror_bytes =
+            std::fs::read(mirror.join(name)).expect("mirror file should be readable");
+        let shared_bytes =
+            std::fs::read(shared.join(name)).expect("shared file should be readable");
         assert_eq!(
             line_normalized(&mirror_bytes),
             line_normalized(&shared_bytes),
@@ -126,7 +127,10 @@ fn read_sections(name: &str) -> Option<BTreeMap<String, Vec<Vec<String>>>> {
         if line.trim().is_empty() || line.trim_start().starts_with('#') {
             continue;
         }
-        if let Some(inner) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(inner) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
             current = Some(inner.to_owned());
             sections.entry(inner.to_owned()).or_default();
             continue;
@@ -136,7 +140,10 @@ fn read_sections(name: &str) -> Option<BTreeMap<String, Vec<Vec<String>>>> {
         };
         // 数据行既支持 TAB 分隔，也支持单行 `key=value`。
         // A data row is either TAB-separated or a single `key=value` pair.
-        let fields: Vec<String> = line.split('\t').map(|field| field.trim().to_owned()).collect();
+        let fields: Vec<String> = line
+            .split('\t')
+            .map(|field| field.trim().to_owned())
+            .collect();
         let normalized = if fields.len() == 1 && fields[0].contains('=') {
             let (key, value) = fields[0].split_once('=').expect("key=value");
             vec![key.to_owned(), value.to_owned()]
@@ -191,7 +198,10 @@ fn fixture_contract_vocabulary_matches_both_languages() {
         .iter()
         .map(|row| row[0].as_str())
         .collect();
-    assert_eq!(status, ["Reachable", "Unreachable", "Unknown", "Unsupported"]);
+    assert_eq!(
+        status,
+        ["Reachable", "Unreachable", "Unknown", "Unsupported"]
+    );
     for name in &status {
         let parsed = match *name {
             "Reachable" => AnalysisStatus::Reachable,
@@ -200,7 +210,10 @@ fn fixture_contract_vocabulary_matches_both_languages() {
             "Unsupported" => AnalysisStatus::Unsupported,
             other => panic!("unknown status in contract: {other}"),
         };
-        assert_eq!(parsed.is_proven(), *name != "Unknown" && *name != "Unsupported");
+        assert_eq!(
+            parsed.is_proven(),
+            *name != "Unknown" && *name != "Unsupported"
+        );
     }
 
     // "已证明"判定必须一致：Unknown/Unsupported 永远不是已证明结论。
@@ -301,7 +314,10 @@ fn fixture_contract_vocabulary_matches_both_languages() {
     ];
     for (row, (name, tier)) in tiers.iter().zip(expected) {
         assert_eq!(row[1], name);
-        assert_eq!(row[2].parse::<bool>().expect("native flag"), tier.is_native());
+        assert_eq!(
+            row[2].parse::<bool>().expect("native flag"),
+            tier.is_native()
+        );
         assert_eq!(
             row[0].parse::<usize>().expect("priority"),
             match tier {
@@ -328,7 +344,11 @@ fn fixture_contract_vocabulary_matches_both_languages() {
         .collect();
     assert_eq!(
         criticality_kinds,
-        ["LocalBottleneck", "PersistentBottleneck", "StructuralBottleneck"]
+        [
+            "LocalBottleneck",
+            "PersistentBottleneck",
+            "StructuralBottleneck"
+        ]
     );
     let policy_defaults: BTreeMap<&str, &str> = sections["relaxability-policy"]
         .iter()
@@ -342,11 +362,19 @@ fn fixture_contract_vocabulary_matches_both_languages() {
         "true"
     );
     let default_policy = RelaxabilityPolicy::default();
-    assert_eq!(default_policy.max_candidates, policy_defaults["max_candidates"].parse::<usize>().unwrap());
-    assert_eq!(default_policy.max_plans, policy_defaults["max_plans"].parse::<usize>().unwrap());
+    assert_eq!(
+        default_policy.max_candidates,
+        policy_defaults["max_candidates"].parse::<usize>().unwrap()
+    );
+    assert_eq!(
+        default_policy.max_plans,
+        policy_defaults["max_plans"].parse::<usize>().unwrap()
+    );
     assert_eq!(
         default_policy.require_positive_weight,
-        policy_defaults["require_positive_weight"].parse::<bool>().unwrap()
+        policy_defaults["require_positive_weight"]
+            .parse::<bool>()
+            .unwrap()
     );
 }
 
@@ -358,21 +386,36 @@ fn fixture_contract_schema_versions_match_both_languages() {
         .map(|row| (row[0].as_str(), row[1].as_str()))
         .collect();
 
-    assert_eq!(schema["critical_analysis_report"], CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION);
+    assert_eq!(
+        schema["critical_analysis_report"],
+        CRITICAL_ANALYSIS_REPORT_SCHEMA_VERSION
+    );
     assert_eq!(schema["activity_report"], ACTIVITY_REPORT_SCHEMA_VERSION);
-    assert_eq!(schema["fixed_integer_lp_report"], FIXED_INTEGER_LP_REPORT_SCHEMA_VERSION);
-    assert_eq!(schema["perturbation_report"], PERTURBATION_REPORT_SCHEMA_VERSION);
+    assert_eq!(
+        schema["fixed_integer_lp_report"],
+        FIXED_INTEGER_LP_REPORT_SCHEMA_VERSION
+    );
+    assert_eq!(
+        schema["perturbation_report"],
+        PERTURBATION_REPORT_SCHEMA_VERSION
+    );
     assert_eq!(
         schema["adaptive_perturbation_report"],
         ADAPTIVE_PERTURBATION_REPORT_SCHEMA_VERSION
     );
-    assert_eq!(schema["target_feasibility_report"], TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION);
+    assert_eq!(
+        schema["target_feasibility_report"],
+        TARGET_FEASIBILITY_REPORT_SCHEMA_VERSION
+    );
     assert_eq!(
         schema["multi_target_analysis_report"],
         MULTI_TARGET_ANALYSIS_REPORT_SCHEMA_VERSION
     );
     assert_eq!(schema["conflict_report"], CONFLICT_REPORT_SCHEMA_VERSION);
-    assert_eq!(schema["activation_protocol"], ACTIVATION_REPORT_SCHEMA_VERSION);
+    assert_eq!(
+        schema["activation_protocol"],
+        ACTIVATION_REPORT_SCHEMA_VERSION
+    );
     assert_eq!(schema["criticality_profile"], "1.0");
     assert_eq!(schema["correction_set"], "1.0");
     let profile = crate::analysis::build_criticality_profile(Vec::new()).expect("empty profile");
@@ -499,13 +542,25 @@ fn fixture_contract_shortlist_cases_keep_lower_tiers() {
 
         let mut candidates = Vec::new();
         for index in 0..tier_a {
-            candidates.push(candidate(&format!("a-{index}"), CandidateTier::TierA, candidates.len()));
+            candidates.push(candidate(
+                &format!("a-{index}"),
+                CandidateTier::TierA,
+                candidates.len(),
+            ));
         }
         for index in 0..tier_b {
-            candidates.push(candidate(&format!("b-{index}"), CandidateTier::TierB, candidates.len()));
+            candidates.push(candidate(
+                &format!("b-{index}"),
+                CandidateTier::TierB,
+                candidates.len(),
+            ));
         }
         for index in 0..tier_c {
-            candidates.push(candidate(&format!("c-{index}"), CandidateTier::TierC, candidates.len()));
+            candidates.push(candidate(
+                &format!("c-{index}"),
+                CandidateTier::TierC,
+                candidates.len(),
+            ));
         }
         for index in 0..unclassified {
             candidates.push(candidate(
@@ -544,7 +599,10 @@ fn fixture_contract_shortlist_cases_keep_lower_tiers() {
         // 进入短名单的必然是优先级最高的那批。
 
         for (index, entry) in shortlist.iter().enumerate() {
-            assert_eq!(index, entry.priority, "shortlist must preserve priority order");
+            assert_eq!(
+                index, entry.priority,
+                "shortlist must preserve priority order"
+            );
         }
     }
 }
@@ -556,14 +614,19 @@ fn fixture_contract_criticality_cases_use_only_verified_unreachable_evidence() {
     assert!(!cases.is_empty());
 
     for row in cases {
-        let profile = crate::analysis::build_criticality_profile(parse_criticality_observations(&row[1]))
-            .expect("criticality profile");
+        let profile =
+            crate::analysis::build_criticality_profile(parse_criticality_observations(&row[1]))
+                .expect("criticality profile");
         let proven_count = profile
             .observations
             .iter()
             .filter(|observation| observation.status == AnalysisStatus::Unreachable)
             .count();
-        assert_eq!(proven_count, row[5].parse::<usize>().unwrap(), "proven targets for {row:?}");
+        assert_eq!(
+            proven_count,
+            row[5].parse::<usize>().unwrap(),
+            "proven targets for {row:?}"
+        );
         assert_eq!(
             expected_ids(&row[2]),
             profile
@@ -618,12 +681,29 @@ fn fixture_contract_correction_cases_share_weight_ordering_policy_and_minimality
             let actual_ids: Vec<String> = correction
                 .members
                 .iter()
-                .map(|member| member.source.stable_id().trim_start_matches("constraint:").to_owned())
+                .map(|member| {
+                    member
+                        .source
+                        .stable_id()
+                        .trim_start_matches("constraint:")
+                        .to_owned()
+                })
                 .collect();
-            assert_eq!(expected_id_list(&row[7]), actual_ids, "member order for {row:?}");
+            assert_eq!(
+                expected_id_list(&row[7]),
+                actual_ids,
+                "member order for {row:?}"
+            );
             let expected_cost: f64 = row[8].parse().unwrap();
-            assert!((correction.total_cost - expected_cost).abs() < 1e-9, "cost for {row:?}");
-            assert_eq!(row[9].parse::<bool>().unwrap(), correction.minimal, "minimality for {row:?}");
+            assert!(
+                (correction.total_cost - expected_cost).abs() < 1e-9,
+                "cost for {row:?}"
+            );
+            assert_eq!(
+                row[9].parse::<bool>().unwrap(),
+                correction.minimal,
+                "minimality for {row:?}"
+            );
             assert!(correction.requires_revalidation());
         }
     }
@@ -650,7 +730,11 @@ fn parse_criticality_observations(raw: &str) -> Vec<CriticalityObservation> {
         .enumerate()
         .map(|(index, encoded)| {
             let fields: Vec<&str> = encoded.split('|').collect();
-            assert_eq!(fields.len(), 3, "invalid criticality observation: {encoded}");
+            assert_eq!(
+                fields.len(),
+                3,
+                "invalid criticality observation: {encoded}"
+            );
             let status = match fields[0] {
                 "Reachable" => AnalysisStatus::Reachable,
                 "Unreachable" => AnalysisStatus::Unreachable,
@@ -668,8 +752,11 @@ fn parse_criticality_observations(raw: &str) -> Vec<CriticalityObservation> {
                 BTreeSet::new()
             };
             CriticalityObservation {
-                target: ObjectiveTarget::at_least(format!("fixture-objective-{index}"), index as f64)
-                    .unwrap(),
+                target: ObjectiveTarget::at_least(
+                    format!("fixture-objective-{index}"),
+                    index as f64,
+                )
+                .unwrap(),
                 status,
                 blocking_constraint_ids,
             }
@@ -689,14 +776,10 @@ fn parse_correction_candidates(raw: &str) -> Vec<CorrectionCandidate> {
                 ),
                 4 => {
                     let source = match fields[0] {
-                        "variable-lower-bound" => {
-                            DiagnosticSource::variable_lower_bound(fields[1])
-                                .expect("variable lower-bound source")
-                        }
-                        "sparse-domain" => {
-                            DiagnosticSource::sparse_domain(fields[1])
-                                .expect("sparse-domain source")
-                        }
+                        "variable-lower-bound" => DiagnosticSource::variable_lower_bound(fields[1])
+                            .expect("variable lower-bound source"),
+                        "sparse-domain" => DiagnosticSource::sparse_domain(fields[1])
+                            .expect("sparse-domain source"),
                         other => panic!("unknown correction source: {other}"),
                     };
                     (source, 2)
@@ -712,7 +795,11 @@ fn parse_correction_candidates(raw: &str) -> Vec<CorrectionCandidate> {
         .collect()
 }
 
-fn candidate(id: &str, tier: CandidateTier, priority: usize) -> crate::analysis::ConstraintCandidate {
+fn candidate(
+    id: &str,
+    tier: CandidateTier,
+    priority: usize,
+) -> crate::analysis::ConstraintCandidate {
     crate::analysis::ConstraintCandidate {
         constraint_id: id.into(),
         group: None,

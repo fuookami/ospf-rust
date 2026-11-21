@@ -1,16 +1,23 @@
 //! 复验 BPP3D 真实子报告与源模型，不将受限模型证明提升为源问题证明。
 //! Revalidate actual BPP3D child reports against source models without promoting restricted proofs to source-wide claims.
 
-use serde::{Deserialize, Serialize};
+use super::{MAX_BYTES, decode_bpp3d_column_pool, decode_bpp3d_problem, encode_bpp3d_column_pool};
+use crate::{
+    BridgeError, Csp1dStageKind, Csp1dStageReportArtifact, ModelArtifact, Result,
+    decode_csp1d_stage_report, invalid,
+};
 use ospf_rust_core::model::intermediate::LinearTriadModel;
-use ospf_rust_core::solver::{ProblemStatus, SolveReport, require_infeasibility_certificate_for_model};
-use ospf_rust_framework::solver::{LinearStageReport, MetaModelStage, remote::encode_compiled_linear_model};
+use ospf_rust_core::solver::{
+    ProblemStatus, SolveReport, require_infeasibility_certificate_for_model,
+};
+use ospf_rust_framework::solver::{
+    LinearStageReport, MetaModelStage, remote::encode_compiled_linear_model,
+};
 use ospf_rust_framework_bpp3d::{
     application::{ColumnGenerationApplicationState, MetaModelFinalExecutor, MetaModelRmpExecutor},
     domain::layer_assignment::PreciseAssignmentSelection,
 };
-use super::{MAX_BYTES, decode_bpp3d_column_pool, decode_bpp3d_problem, encode_bpp3d_column_pool};
-use crate::{BridgeError, Csp1dStageKind, Csp1dStageReportArtifact, ModelArtifact, Result, decode_csp1d_stage_report, invalid};
+use serde::{Deserialize, Serialize};
 
 /// 源绑定列池及实际子报告；内部模型和报告保留原始身份与精确整数。
 /// Source-bound pool and actual child report, retaining original model/report identities and exact integers.
@@ -58,10 +65,15 @@ pub(crate) struct RevalidatedStage {
 }
 
 /// 编码真实子模型及原报告，供阶段与完整执行共用。 / Encode the actual child model and original report for stages and full executions.
-pub(crate) fn encode_stage_child(record: &LinearStageReport<MetaModelStage>) -> Result<Csp1dStageReportArtifact> {
+pub(crate) fn encode_stage_child(
+    record: &LinearStageReport<MetaModelStage>,
+) -> Result<Csp1dStageReportArtifact> {
     Ok(Csp1dStageReportArtifact {
         schema_version: "1.0".into(),
-        stage: match record.stage { MetaModelStage::RestrictedMaster => Csp1dStageKind::Lp, MetaModelStage::FinalMilp => Csp1dStageKind::FinalMilp },
+        stage: match record.stage {
+            MetaModelStage::RestrictedMaster => Csp1dStageKind::Lp,
+            MetaModelStage::FinalMilp => Csp1dStageKind::FinalMilp,
+        },
         model: encode_compiled_linear_model(&record.model).map_err(invalid)?,
         solver_report_json: serde_json::to_string(&record.report).map_err(invalid)?,
         objective_constant: record.objective_constant,
@@ -88,47 +100,114 @@ pub fn encode_bpp3d_stage_report(
 /// 从源和列池重建原阶段模型，复验实际报告、完整数学模型及 incumbent；不认证生成器或求解器来源。
 /// Rebuild the original stage from source and pool, revalidate the actual report, full mathematics and incumbent, without authenticating generator or solver provenance.
 pub fn decode_bpp3d_stage_report(text: &str, source: &ModelArtifact) -> Result<Bpp3dStageReport> {
-    if text.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP3D stage report exceeds 8 MiB")); }
+    if text.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP3D stage report exceeds 8 MiB",
+        ));
+    }
     let artifact: Bpp3dStageReportArtifact = serde_json::from_str(text).map_err(invalid)?;
-    if artifact.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP3D stage schema")); }
+    if artifact.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported BPP3D stage schema",
+        ));
+    }
     let stage = revalidate_stage(&artifact.pool_json, &artifact.child, source)?;
-    Ok(Bpp3dStageReport { artifact, state: stage.state, report: stage.report, objective: stage.objective, selection: stage.selection })
+    Ok(Bpp3dStageReport {
+        artifact,
+        state: stage.state,
+        report: stage.report,
+        objective: stage.objective,
+        selection: stage.selection,
+    })
 }
 
 /// 复验阶段文本之外的共用门禁：源绑定列池、实际模型数学与原报告身份。
 /// Shared gate for stage text: source-bound pool, actual model mathematics and original report identity.
-pub(crate) fn revalidate_stage(pool_json: &str, child: &Csp1dStageReportArtifact, source: &ModelArtifact) -> Result<RevalidatedStage> {
+pub(crate) fn revalidate_stage(
+    pool_json: &str,
+    child: &Csp1dStageReportArtifact,
+    source: &ModelArtifact,
+) -> Result<RevalidatedStage> {
     let (_, request, _) = decode_bpp3d_problem(source)?;
     let state = decode_bpp3d_column_pool(pool_json, source)?;
-    let amounts = request.item_amounts.iter().map(|(_, amount)| *amount).collect::<Vec<_>>();
+    let amounts = request
+        .item_amounts
+        .iter()
+        .map(|(_, amount)| *amount)
+        .collect::<Vec<_>>();
     let (model, assignment) = match child.stage {
-        Csp1dStageKind::Lp => (MetaModelRmpExecutor::default().model_with_item_amounts(&state, &amounts).map_err(invalid)?, None),
+        Csp1dStageKind::Lp => (
+            MetaModelRmpExecutor::default()
+                .model_with_item_amounts(&state, &amounts)
+                .map_err(invalid)?,
+            None,
+        ),
         Csp1dStageKind::FinalMilp => {
-            let (model, assignment) = MetaModelFinalExecutor::default().model_and_assignment_with_item_amounts(&state, &amounts).map_err(invalid)?;
+            let (model, assignment) = MetaModelFinalExecutor::default()
+                .model_and_assignment_with_item_amounts(&state, &amounts)
+                .map_err(invalid)?;
             (model, Some(assignment))
         }
-        Csp1dStageKind::Milp => return Err(invalid("BPP3D stage must be a restricted LP or final MILP")),
+        Csp1dStageKind::Milp => {
+            return Err(invalid("BPP3D stage must be a restricted LP or final MILP"));
+        }
     };
     let (actual, report) = decode_csp1d_stage_report(child)?;
     if report.problem_status == ProblemStatus::Infeasible {
-        require_infeasibility_certificate_for_model(&report, &child.model.model_fingerprint).map_err(invalid)?;
+        require_infeasibility_certificate_for_model(&report, &child.model.model_fingerprint)
+            .map_err(invalid)?;
     }
     let snapshot = model.linear_model_snapshot().map_err(invalid)?;
     let compiled = snapshot.compile_flt64().map_err(invalid)?;
-    if child.objective_constant != compiled.objective_constant { return Err(invalid("BPP3D child objective constant differs from its source")); }
+    if child.objective_constant != compiled.objective_constant {
+        return Err(invalid(
+            "BPP3D child objective constant differs from its source",
+        ));
+    }
     let permutation = crate::source_model::compare_source_model(&actual, &compiled.model)?;
     let (objective, selection) = if let Some(solution) = &report.solution {
-        let values = compiled.model.variables.iter().enumerate().map(|(column, token)| (token.id(), solution.values[permutation[column]])).collect();
-        snapshot.validate_solution(&values, &1e-7).map_err(invalid)?;
-        let objective = snapshot.evaluate_objective_flt64(&values).map_err(invalid)?.total_value().map_err(invalid)?;
-        let selection = assignment.map(|assignment| {
-            let primal = model.tokens_in_solver_order().into_iter().map(|token| values.get(&token.id()).copied()
-                .ok_or_else(|| invalid("BPP3D source model token is missing from the incumbent"))).collect::<Result<Vec<_>>>()?;
-            assignment.extract_selection(&primal, 1e-7).map_err(invalid)
-        }).transpose()?;
+        let values = compiled
+            .model
+            .variables
+            .iter()
+            .enumerate()
+            .map(|(column, token)| (token.id(), solution.values[permutation[column]]))
+            .collect();
+        snapshot
+            .validate_solution(&values, &1e-7)
+            .map_err(invalid)?;
+        let objective = snapshot
+            .evaluate_objective_flt64(&values)
+            .map_err(invalid)?
+            .total_value()
+            .map_err(invalid)?;
+        let selection = assignment
+            .map(|assignment| {
+                let primal = model
+                    .tokens_in_solver_order()
+                    .into_iter()
+                    .map(|token| {
+                        values.get(&token.id()).copied().ok_or_else(|| {
+                            invalid("BPP3D source model token is missing from the incumbent")
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                assignment.extract_selection(&primal, 1e-7).map_err(invalid)
+            })
+            .transpose()?;
         (Some(objective), selection)
-    } else { (None, None) };
-    Ok(RevalidatedStage { state, actual, report, objective, selection })
+    } else {
+        (None, None)
+    };
+    Ok(RevalidatedStage {
+        state,
+        actual,
+        report,
+        objective,
+        selection,
+    })
 }
 
 #[cfg(test)]

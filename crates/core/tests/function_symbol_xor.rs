@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use ospf_rust_core::symbol::flatten::{Linear, LinearMonomial};
-use ospf_rust_core::symbol::function::XorFunction;
 use ospf_rust_core::symbol::FunctionSymbol;
 use ospf_rust_core::symbol::IntermediateSymbol;
+use ospf_rust_core::symbol::flatten::{Linear, LinearMonomial};
+use ospf_rust_core::symbol::function::XorFunction;
 use ospf_rust_core::token::{MutableTokenList, Token, VecTokenList};
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId};
 
@@ -75,21 +75,31 @@ fn xor_registers_indicator_rows_and_exact_one_rows() {
     // 4 indicator rows per input, one upper-sum row, three single rows,
     // and three pair rows for exactly-one semantics.
     assert_eq!(constraints.len(), 19);
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "xor_rows_xor_nz_0_band_ub"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "xor_rows_xor_nz_2_out_ub"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "xor_rows_xor_sum_ub"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "xor_rows_xor_single_1"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "xor_rows_xor_pair_1_2"));
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "xor_rows_xor_nz_0_band_ub")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "xor_rows_xor_nz_2_out_ub")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "xor_rows_xor_sum_ub")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "xor_rows_xor_single_1")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "xor_rows_xor_pair_1_2")
+    );
 
     let band = constraints
         .iter()

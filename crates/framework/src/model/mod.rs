@@ -21,8 +21,8 @@
 //! - [`AppendableSymbolPool`] - 可追加符号池 / Appendable symbol pool
 
 pub mod appendable_pool;
-pub mod constraint_programming;
 pub mod column_generation_batch;
+pub mod constraint_programming;
 pub mod dynamic_lifecycle;
 pub mod indexed_combination;
 pub mod optional_array;
@@ -31,8 +31,8 @@ pub mod pricing_duals;
 pub mod shadow_price;
 
 pub use appendable_pool::*;
-pub use constraint_programming::*;
 pub use column_generation_batch::*;
+pub use constraint_programming::*;
 pub use dynamic_lifecycle::*;
 pub use indexed_combination::*;
 pub use optional_array::*;

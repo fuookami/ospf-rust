@@ -9,6 +9,45 @@ use num_bigint::{BigInt, BigUint};
 use num_rational::{BigRational, Rational32, Rational64};
 use std::cmp::Ordering;
 
+/// 容差比较合同的输入错误。
+/// Input error for the tolerance-comparison contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToleranceComparisonError {
+    /// 相对容差或绝对容差小于零。
+    /// The relative or absolute tolerance is negative.
+    NegativeTolerance,
+}
+
+/// 使用相对容差和绝对容差判断两个浮点数是否接近。
+/// Determine whether two floating-point values are close using relative and absolute tolerances.
+///
+/// 该公式与 Python `math.isclose` 保持一致：先判断精确相等，再用有限值的
+/// 绝对差与 `max(relative * max(abs(left), abs(right)), absolute)` 比较。
+/// This follows Python `math.isclose`: exact equality is checked first, then the
+/// absolute difference of finite values is compared with
+/// `max(relative * max(abs(left), abs(right)), absolute)`.
+pub fn is_close(
+    left: f64,
+    right: f64,
+    relative_tolerance: f64,
+    absolute_tolerance: f64,
+) -> Result<bool, ToleranceComparisonError> {
+    if relative_tolerance < 0.0 || absolute_tolerance < 0.0 {
+        return Err(ToleranceComparisonError::NegativeTolerance);
+    }
+    if left == right {
+        return Ok(true);
+    }
+    if left.is_infinite() || right.is_infinite() {
+        return Ok(false);
+    }
+
+    let difference = (left - right).abs();
+    let scale = left.abs().max(right.abs());
+    let threshold = (relative_tolerance * scale).max(absolute_tolerance);
+    Ok(difference <= threshold)
+}
+
 // ============================================================================
 // Tolerance 结构体 - 精度容差比较器
 // ============================================================================
@@ -624,6 +663,42 @@ mod tests {
     fn test_tolerance_new() {
         let tolerance = Tolerance::new(1e-8_f64);
         assert!((*tolerance.epsilon() - 1e-8).abs() < 1e-15);
+    }
+
+    #[test]
+    fn close_comparison_uses_the_larger_relative_or_absolute_threshold() {
+        assert_eq!(is_close(1.0, 1.0 + 1e-12, 1e-9, 0.0), Ok(true));
+        assert_eq!(is_close(1.0, 1.000_000_002, 1e-9, 0.0), Ok(false));
+        assert_eq!(is_close(1.0, 1.005, 0.0, 0.01), Ok(true));
+        assert_eq!(is_close(1.0, 1.1, 0.0, 0.01), Ok(false));
+    }
+
+    #[test]
+    fn close_comparison_preserves_special_float_semantics() {
+        assert_eq!(
+            is_close(f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0, 0.0),
+            Ok(true)
+        );
+        assert_eq!(is_close(f64::INFINITY, f64::MAX, 1.0, 1.0), Ok(false));
+        assert_eq!(is_close(-0.0, 0.0, 0.0, 0.0), Ok(true));
+        assert_eq!(
+            is_close(f64::NAN, f64::NAN, f64::INFINITY, f64::INFINITY),
+            Ok(false)
+        );
+        assert_eq!(is_close(1.0, 1.0 + 1e-12, f64::NAN, 0.0), Ok(false));
+        assert_eq!(is_close(1.0, 1.0 + 1e-12, 1e-9, f64::NAN), Ok(true));
+    }
+
+    #[test]
+    fn close_comparison_rejects_negative_tolerances() {
+        assert_eq!(
+            is_close(1.0, 2.0, -f64::MIN_POSITIVE, 0.0),
+            Err(ToleranceComparisonError::NegativeTolerance)
+        );
+        assert_eq!(
+            is_close(1.0, 2.0, 0.0, -f64::MIN_POSITIVE),
+            Err(ToleranceComparisonError::NegativeTolerance)
+        );
     }
 
     #[test]

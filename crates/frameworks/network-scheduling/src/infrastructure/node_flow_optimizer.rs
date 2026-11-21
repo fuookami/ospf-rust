@@ -41,12 +41,16 @@ impl NodeFlowOptimizerEdge {
     }
 
     fn effective_cost(&self, flow: f64) -> f64 {
-        if self.capacity <= 0.0 || flow <= self.capacity {
-            return self.cost;
-        }
-        let overflow_ratio = flow / self.capacity;
-        self.cost * overflow_ratio
+        effective_cost(self.capacity, self.cost, flow)
     }
+}
+
+pub(super) fn effective_cost(capacity: f64, cost: f64, flow: f64) -> f64 {
+    if capacity <= 0.0 || flow <= capacity {
+        return cost;
+    }
+    let overflow_ratio = flow / capacity;
+    cost * overflow_ratio
 }
 
 /// 任意精度优先级的流量需求 / Flow demand with arbitrary-precision priority.
@@ -192,20 +196,19 @@ pub fn node_flow_optimizer(
             let active_edges = residual
                 .iter()
                 .zip(&residual_edges)
-                .filter_map(|(capacity, edge_index)| {
-                    (*capacity > 0.0).then(|| {
-                        let edge = &edges[*edge_index];
-                        NodeDijkstraArc::new(
-                            edge.id.clone(),
-                            edge.from.clone(),
-                            edge.to.clone(),
-                            edge.cost,
-                        )
-                    })
+                .filter(|(capacity, _)| **capacity > 0.0)
+                .map(|(_, edge_index)| {
+                    let edge = &edges[*edge_index];
+                    NodeDijkstraArc::new(
+                        edge.id.clone(),
+                        edge.from.clone(),
+                        edge.to.clone(),
+                        edge.cost,
+                    )
                 })
                 .collect::<Vec<_>>();
 
-            let path = match node_dijkstra(&nodes, &active_edges, &demand.source, &demand.sink)
+            let path = match node_dijkstra(nodes, &active_edges, &demand.source, &demand.sink)
                 .map_err(NodeFlowOptimizerError::Network)?
             {
                 NodeDijkstraResult::Found { nodes } => nodes,
@@ -259,10 +262,11 @@ pub fn node_flow_optimizer(
             }
 
             let push_amount = python_min(bottleneck, remaining);
-            let mut path_cost = 0.0;
-            for edge in &path_edges {
-                path_cost += edge.effective_cost(push_amount);
-            }
+            let path_cost = compensated_float_sum(
+                path_edges
+                    .iter()
+                    .map(|edge| edge.effective_cost(push_amount)),
+            );
 
             flow_counter = flow_counter.checked_add(1).ok_or_else(|| {
                 NodeFlowOptimizerError::Network(NetworkSchedulingError::contract(
@@ -296,9 +300,30 @@ fn python_min(first: f64, second: f64) -> f64 {
     if second < first { second } else { first }
 }
 
+/// Preserve the compensated floating-point `sum()` semantics of CPython 3.13+.
+fn compensated_float_sum(values: impl IntoIterator<Item = f64>) -> f64 {
+    let mut high = 0.0_f64;
+    let mut low = 0.0_f64;
+    for value in values {
+        let next = high + value;
+        let delta = if high.abs() >= value.abs() {
+            (high - next) + value
+        } else {
+            (value - next) + high
+        };
+        low += delta;
+        high = next;
+    }
+    if low != 0.0 && low.is_finite() {
+        high + low
+    } else {
+        high
+    }
+}
+
 // Python 的 max(0.0, value) 仅在 value > 0.0 时选择 value，并保留正零。
 // Python's max(0.0, value) selects value only when value > 0.0 and preserves positive zero.
-fn python_max_zero(value: f64) -> f64 {
+pub(super) fn python_max_zero(value: f64) -> f64 {
     if value > 0.0 { value } else { 0.0 }
 }
 
@@ -432,6 +457,22 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn path_cost_uses_cpython_compensated_summation() {
+        let nodes = [node("A"), node("B"), node("C"), node("D")];
+        let edges = [
+            edge("ab", "A", "B", 1.0, 1e16),
+            edge("bc", "B", "C", 1.0, 1.0),
+            edge("cd", "C", "D", 1.0, -1e16),
+        ];
+        let demands = [demand("d", "A", "D", 1.0, 0)];
+
+        let flows = node_flow_optimizer(&nodes, &edges, &demands).unwrap();
+
+        assert_eq!(flows.len(), 1);
+        assert_eq!(flows[0].cost, 1.0);
     }
 
     #[test]

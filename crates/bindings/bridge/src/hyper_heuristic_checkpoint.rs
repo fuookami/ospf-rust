@@ -105,13 +105,18 @@ pub struct CheckpointReport {
 /// **error**; an incompatible audit verdict is **not**.
 pub fn verify_checkpoint(request: &CheckpointRequest) -> Result<CheckpointReport> {
     if request.text.len() > 32 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "checkpoint text exceeds 32 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "checkpoint text exceeds 32 MiB",
+        ));
     }
     match request.kind.as_str() {
         "policy" => {
             if request.kotlin_v1 {
-                return Err(BridgeError::new("InvalidInput",
-                    "the Kotlin v1 audit applies to checkpoints, not to a policy archive"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "the Kotlin v1 audit applies to checkpoints, not to a policy archive",
+                ));
             }
             let archive: PolicyArchive = decode(&request.text, "policy archive")?;
             let mut report = policy_report(&archive, &request.text)?;
@@ -149,40 +154,64 @@ pub fn verify_checkpoint(request: &CheckpointRequest) -> Result<CheckpointReport
             }
             Ok(report)
         }
-        other => Err(BridgeError::new("InvalidInput",
-            &format!("checkpoint verification requires kind `policy` or `checkpoint`, got `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "checkpoint verification requires kind `policy` or `checkpoint`, got `{other}`"
+            ),
+        )),
     }
 }
 
 /// 严格解码并保留原始文本用于规范重编码。 / Strictly decode, then re-encode canonically.
 fn decode<T: for<'de> Deserialize<'de>>(text: &str, label: &str) -> Result<T> {
     serde_json::from_str(text).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("{label} is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("{label} is not decodable: {error}"),
+        )
     })
 }
 
 /// 从策略档案抽取共同字段。 / Extract the fields shared by both documents.
 fn policy_report(archive: &PolicyArchive, text: &str) -> Result<CheckpointReport> {
     if archive.version != 1 || archive.root.version != 1 {
-        return Err(BridgeError::new("InvalidInput",
-            "policy archive requires format version 1 for the archive and the policy root"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "policy archive requires format version 1 for the archive and the policy root",
+        ));
     }
     if archive.definition.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput", "policy archive carries a blank definition fingerprint"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "policy archive carries a blank definition fingerprint",
+        ));
     }
     if archive.feature_version.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput", "policy archive carries a blank feature version"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "policy archive carries a blank feature version",
+        ));
     }
-    let operator_policy_count = archive.operators.values()
-        .map(|policies| policies.len()).sum::<usize>();
+    let operator_policy_count = archive
+        .operators
+        .values()
+        .map(|policies| policies.len())
+        .sum::<usize>();
     // 重编码只用来证明往返无损；错误若发生说明文档虽能解码却不可序列化（领域不该出现）。
     // The re-encode only proves the round trip is lossless; a failure here would mean a decodable but unserializable
     // document, which the domain never produces.
     let canonical_json = serde_json::to_string(archive).map_err(|error| {
-        BridgeError::new("CodecFailure", &format!("policy archive could not be re-encoded: {error}"))
+        BridgeError::new(
+            "CodecFailure",
+            &format!("policy archive could not be re-encoded: {error}"),
+        )
     })?;
     if canonical_json.trim().is_empty() {
-        return Err(BridgeError::new("CodecFailure", "policy archive re-encoded to empty text"));
+        return Err(BridgeError::new(
+            "CodecFailure",
+            "policy archive re-encoded to empty text",
+        ));
     }
     // 输入若本身已是规范文本，重编码必须逐字相同——否则说明解码丢字段。
     // If the input is already canonical the re-encode must be byte-identical, otherwise decoding loses fields.
@@ -216,7 +245,9 @@ fn policy_report(archive: &PolicyArchive, text: &str) -> Result<CheckpointReport
 }
 
 /// 计数字段的安全转换。 / A safe cast for count fields.
-fn count(value: usize) -> u32 { u32::try_from(value).unwrap_or(u32::MAX) }
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
 
 #[cfg(test)]
 mod tests {
@@ -244,14 +275,20 @@ mod tests {
                 "a1": { "swap": { "version": 1, "type": "tabular", "actions": ["swap"] } },
             },
             "metadata": { "episodes": "12" },
-        }).to_string()
+        })
+        .to_string()
     }
 
     fn session(initialized: bool) -> SearchSessionSnapshot {
         SearchSessionSnapshot {
-            version: 1, initialized, iteration: 7, stagnation: 2,
-            state: serde_json::json!({"iteration": 7}), archive: serde_json::json!([]),
-            constraints: serde_json::Value::Null, active_nanos: 0,
+            version: 1,
+            initialized,
+            iteration: 7,
+            stagnation: 2,
+            state: serde_json::json!({"iteration": 7}),
+            archive: serde_json::json!([]),
+            constraints: serde_json::Value::Null,
+            active_nanos: 0,
         }
     }
 
@@ -291,7 +328,11 @@ mod tests {
     }
 
     fn request(kind: &str, text: &str, kotlin_v1: bool) -> CheckpointRequest {
-        CheckpointRequest { kind: kind.to_owned(), text: text.to_owned(), kotlin_v1 }
+        CheckpointRequest {
+            kind: kind.to_owned(),
+            text: text.to_owned(),
+            kotlin_v1,
+        }
     }
 
     #[test]
@@ -320,7 +361,12 @@ mod tests {
 
     #[test]
     fn checkpoint_counters_are_projected_and_audit_is_a_verdict_not_an_error() {
-        let report = verify_checkpoint(&request("checkpoint", &checkpoint_text("tabular", false), true)).unwrap();
+        let report = verify_checkpoint(&request(
+            "checkpoint",
+            &checkpoint_text("tabular", false),
+            true,
+        ))
+        .unwrap();
         assert_eq!(report.kind, "checkpoint");
         assert_eq!(report.worker_count, 1);
         assert_eq!(report.evaluations, 128);
@@ -341,7 +387,12 @@ mod tests {
 
         // 调度重放状态：不可导出，且**原因回到数据里**（请求本身成功）。
         // Schedule replay state: not exportable, with the **reason returning as data** (the request itself succeeds).
-        let report = verify_checkpoint(&request("checkpoint", &checkpoint_text("tabular", true), true)).unwrap();
+        let report = verify_checkpoint(&request(
+            "checkpoint",
+            &checkpoint_text("tabular", true),
+            true,
+        ))
+        .unwrap();
         assert!(report.has_schedule);
         assert_eq!(report.kotlin_v1_compatible, Some(false));
         let reason = report.kotlin_v1_reason.unwrap();
@@ -349,48 +400,112 @@ mod tests {
 
         // 非平稳选择器：不可导出。实测类型名是 `frr-mab` / `choice-function` / `adaptive-pursuit` 三者之一，
         // 不是字面量 "non-stationary"。 / The measured type names are those three, not the literal "non-stationary".
-        let report = verify_checkpoint(&request("checkpoint", &checkpoint_text("frr-mab", false), true)).unwrap();
+        let report = verify_checkpoint(&request(
+            "checkpoint",
+            &checkpoint_text("frr-mab", false),
+            true,
+        ))
+        .unwrap();
         assert_eq!(report.kotlin_v1_compatible, Some(false));
-        assert!(report.kotlin_v1_reason.unwrap().contains("non-stationary selector"));
+        assert!(
+            report
+                .kotlin_v1_reason
+                .unwrap()
+                .contains("non-stationary selector")
+        );
 
         // 不请求审计时结论为空，但结构仍然校验通过。
         // Without requesting the audit the verdict is absent, yet the structure still validates.
-        let report = verify_checkpoint(&request("checkpoint", &checkpoint_text("frr-mab", false), false)).unwrap();
+        let report = verify_checkpoint(&request(
+            "checkpoint",
+            &checkpoint_text("frr-mab", false),
+            false,
+        ))
+        .unwrap();
         assert_eq!(report.kotlin_v1_compatible, None);
         assert_eq!(report.kotlin_v1_reason, None);
 
         // 自适应奖励 / 自适应接受策略 / 局部更新组件 / 原生约束 / numerics：各自点名。
         // Adaptive rewards, adaptive acceptance, local update components, native constraints and numerics each name
         // themselves.
-        let mut adaptive_reward = serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
-        adaptive_reward["configurationData"]["learning"] = serde_json::json!({"reward": {"type": "hypervolume-delta"}});
-        let report = verify_checkpoint(&request("checkpoint", &adaptive_reward.to_string(), true)).unwrap();
+        let mut adaptive_reward =
+            serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
+        adaptive_reward["configurationData"]["learning"] =
+            serde_json::json!({"reward": {"type": "hypervolume-delta"}});
+        let report =
+            verify_checkpoint(&request("checkpoint", &adaptive_reward.to_string(), true)).unwrap();
         assert_eq!(report.kotlin_v1_compatible, Some(false));
-        assert!(report.kotlin_v1_reason.unwrap().contains("adaptive rewards"));
+        assert!(
+            report
+                .kotlin_v1_reason
+                .unwrap()
+                .contains("adaptive rewards")
+        );
 
-        let mut adaptive_acceptance = serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
-        adaptive_acceptance["configurationData"]["memory"] = serde_json::json!({"acceptance": {"type": "late"}});
-        let report = verify_checkpoint(&request("checkpoint", &adaptive_acceptance.to_string(), true)).unwrap();
-        assert!(report.kotlin_v1_reason.unwrap().contains("adaptive acceptance"));
+        let mut adaptive_acceptance =
+            serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
+        adaptive_acceptance["configurationData"]["memory"] =
+            serde_json::json!({"acceptance": {"type": "late"}});
+        let report = verify_checkpoint(&request(
+            "checkpoint",
+            &adaptive_acceptance.to_string(),
+            true,
+        ))
+        .unwrap();
+        assert!(
+            report
+                .kotlin_v1_reason
+                .unwrap()
+                .contains("adaptive acceptance")
+        );
 
-        let mut local_update = serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
-        local_update["configurationData"]["algorithms"][0]["updates"] = serde_json::json!([{"type": "vnd"}]);
-        let report = verify_checkpoint(&request("checkpoint", &local_update.to_string(), true)).unwrap();
-        assert!(report.kotlin_v1_reason.unwrap().contains("local update components"));
+        let mut local_update =
+            serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
+        local_update["configurationData"]["algorithms"][0]["updates"] =
+            serde_json::json!([{"type": "vnd"}]);
+        let report =
+            verify_checkpoint(&request("checkpoint", &local_update.to_string(), true)).unwrap();
+        assert!(
+            report
+                .kotlin_v1_reason
+                .unwrap()
+                .contains("local update components")
+        );
 
-        let mut native_constraints = serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
-        native_constraints["workers"]["w1"]["session"]["constraints"] = serde_json::json!({"kind": "linear"});
-        let report = verify_checkpoint(&request("checkpoint", &native_constraints.to_string(), true)).unwrap();
-        assert!(report.kotlin_v1_reason.unwrap().contains("native constraint state"));
+        let mut native_constraints =
+            serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
+        native_constraints["workers"]["w1"]["session"]["constraints"] =
+            serde_json::json!({"kind": "linear"});
+        let report = verify_checkpoint(&request(
+            "checkpoint",
+            &native_constraints.to_string(),
+            true,
+        ))
+        .unwrap();
+        assert!(
+            report
+                .kotlin_v1_reason
+                .unwrap()
+                .contains("native constraint state")
+        );
 
-        let mut numerics = serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
-        numerics["configurationData"]["algorithms"][0]["algorithm"]["parameters"] = serde_json::json!({"numerics": {}});
-        let report = verify_checkpoint(&request("checkpoint", &numerics.to_string(), true)).unwrap();
-        assert!(report.kotlin_v1_reason.unwrap().contains("explicit numerical contracts"));
+        let mut numerics =
+            serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
+        numerics["configurationData"]["algorithms"][0]["algorithm"]["parameters"] =
+            serde_json::json!({"numerics": {}});
+        let report =
+            verify_checkpoint(&request("checkpoint", &numerics.to_string(), true)).unwrap();
+        assert!(
+            report
+                .kotlin_v1_reason
+                .unwrap()
+                .contains("explicit numerical contracts")
+        );
 
         // `previousAction` 重放元数据：不可导出。
         // `previousAction` replay metadata: not exportable.
-        let mut previous = serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
+        let mut previous =
+            serde_json::from_str::<serde_json::Value>(&checkpoint_text("tabular", false)).unwrap();
         previous["transitions"] = serde_json::json!([{
             "episode": "e1", "decision": 1, "action": "a1",
             "before": {"state": 0, "features": [0.5], "decision": 1, "stagnation": 0},
@@ -398,7 +513,8 @@ mod tests {
             "available": ["a1"], "nextAvailable": ["a1"], "reward": 1.0, "evaluations": 4,
             "terminal": false, "policyVersion": 1, "previousAction": "a0",
         }]);
-        let report = verify_checkpoint(&request("checkpoint", &previous.to_string(), true)).unwrap();
+        let report =
+            verify_checkpoint(&request("checkpoint", &previous.to_string(), true)).unwrap();
         assert_eq!(report.transition_count, 1);
         assert!(report.kotlin_v1_reason.unwrap().contains("previousAction"));
     }
@@ -406,39 +522,83 @@ mod tests {
     #[test]
     fn illegal_documents_are_refused() {
         // 未知字段：严格解码拒绝。 / An unknown field: strict decoding refuses it.
-        let mut unknown = serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
+        let mut unknown =
+            serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
         unknown["nonsense"] = serde_json::json!(1);
         let error = verify_checkpoint(&request("policy", &unknown.to_string(), false)).unwrap_err();
         assert_eq!(error.code, "InvalidInput");
         assert!(error.message.contains("unknown field"), "{}", error.message);
 
         // 版本非 1：拒绝（档案与根策略都要检查）。 / A version other than 1: refused (archive and root both checked).
-        let mut wrong_version = serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
+        let mut wrong_version =
+            serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
         wrong_version["version"] = serde_json::json!(2);
-        let error = verify_checkpoint(&request("policy", &wrong_version.to_string(), false)).unwrap_err();
-        assert!(error.message.contains("format version 1"), "{}", error.message);
-        let mut wrong_root = serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
+        let error =
+            verify_checkpoint(&request("policy", &wrong_version.to_string(), false)).unwrap_err();
+        assert!(
+            error.message.contains("format version 1"),
+            "{}",
+            error.message
+        );
+        let mut wrong_root =
+            serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
         wrong_root["root"]["version"] = serde_json::json!(3);
-        let error = verify_checkpoint(&request("policy", &wrong_root.to_string(), false)).unwrap_err();
-        assert!(error.message.contains("format version 1"), "{}", error.message);
+        let error =
+            verify_checkpoint(&request("policy", &wrong_root.to_string(), false)).unwrap_err();
+        assert!(
+            error.message.contains("format version 1"),
+            "{}",
+            error.message
+        );
 
         // 空白定义指纹 / 空白特征版本。 / A blank definition fingerprint and a blank feature version.
-        let mut blank_definition = serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
+        let mut blank_definition =
+            serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
         blank_definition["definition"] = serde_json::json!("  ");
-        let error = verify_checkpoint(&request("policy", &blank_definition.to_string(), false)).unwrap_err();
-        assert!(error.message.contains("blank definition fingerprint"), "{}", error.message);
-        let mut blank_feature = serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
+        let error = verify_checkpoint(&request("policy", &blank_definition.to_string(), false))
+            .unwrap_err();
+        assert!(
+            error.message.contains("blank definition fingerprint"),
+            "{}",
+            error.message
+        );
+        let mut blank_feature =
+            serde_json::from_str::<serde_json::Value>(&policy_text("tabular")).unwrap();
         blank_feature["featureVersion"] = serde_json::json!("");
-        let error = verify_checkpoint(&request("policy", &blank_feature.to_string(), false)).unwrap_err();
-        assert!(error.message.contains("blank feature version"), "{}", error.message);
+        let error =
+            verify_checkpoint(&request("policy", &blank_feature.to_string(), false)).unwrap_err();
+        assert!(
+            error.message.contains("blank feature version"),
+            "{}",
+            error.message
+        );
 
         // 非 JSON / 未知类别 / 对策略档案请求审计 / 缺请求。 / Non-JSON, an unknown kind, an audit on a policy archive.
-        assert_eq!(verify_checkpoint(&request("policy", "not json", false)).unwrap_err().code, "InvalidInput");
-        assert_eq!(verify_checkpoint(&request("run", &policy_text("tabular"), false)).unwrap_err().code,
-            "InvalidInput");
-        let error = verify_checkpoint(&request("policy", &policy_text("tabular"), true)).unwrap_err();
-        assert!(error.message.contains("applies to checkpoints"), "{}", error.message);
+        assert_eq!(
+            verify_checkpoint(&request("policy", "not json", false))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
+        assert_eq!(
+            verify_checkpoint(&request("run", &policy_text("tabular"), false))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
+        let error =
+            verify_checkpoint(&request("policy", &policy_text("tabular"), true)).unwrap_err();
+        assert!(
+            error.message.contains("applies to checkpoints"),
+            "{}",
+            error.message
+        );
         let huge = "x".repeat(33 * 1024 * 1024);
-        assert_eq!(verify_checkpoint(&request("policy", &huge, false)).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            verify_checkpoint(&request("policy", &huge, false))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 }

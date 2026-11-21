@@ -92,7 +92,11 @@ fn run_command(command: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(all(
     not(feature = "backend-gurobi"),
-    any(feature = "demo4-offline", feature = "demo5-gurobi-bp", feature = "demo5-scip-bp")
+    any(
+        feature = "demo4-offline",
+        feature = "demo5-gurobi-bp",
+        feature = "demo5-scip-bp"
+    )
 ))]
 fn run_command(command: &str) -> Result<(), Box<dyn std::error::Error>> {
     match command {
@@ -109,7 +113,11 @@ fn run_command(command: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(all(
     not(feature = "backend-gurobi"),
-    not(any(feature = "demo4-offline", feature = "demo5-gurobi-bp", feature = "demo5-scip-bp"))
+    not(any(
+        feature = "demo4-offline",
+        feature = "demo5-gurobi-bp",
+        feature = "demo5-scip-bp"
+    ))
 ))]
 fn run_command(command: &str) -> Result<(), Box<dyn std::error::Error>> {
     let _ = command;

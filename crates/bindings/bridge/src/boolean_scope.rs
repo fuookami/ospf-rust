@@ -26,8 +26,10 @@
 //! "`not_in_values` is really `Not(In(...))` and not some other negated node" is directly assertable.
 
 use ospf_rust_framework::persistence::expression::BooleanExpressionScope;
-use ospf_rust_math::symbol::{BooleanExpression, ComparisonOperator, ExpressionValue, PropertyPath};
 use ospf_rust_math::Trivalent;
+use ospf_rust_math::symbol::{
+    BooleanExpression, ComparisonOperator, ExpressionValue, PropertyPath,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -120,26 +122,42 @@ const MAX_STEPS: u32 = 1_024;
 /// 收集驱动；`build` 决定最后合成成什么。 / Drive the collectors and combine them.
 pub fn verify_boolean_scope(request: &BooleanScopeRequest) -> Result<BooleanScopeReport> {
     if u32::try_from(request.steps.len()).unwrap_or(u32::MAX) > MAX_STEPS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "boolean scope failed validation: at most {MAX_STEPS} steps are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("boolean scope failed validation: at most {MAX_STEPS} steps are accepted"),
+        ));
     }
     if !matches!(request.build.as_str(), "and" | "or") {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "boolean scope failed validation: unknown build direction `{}`", request.build)));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "boolean scope failed validation: unknown build direction `{}`",
+                request.build
+            ),
+        ));
     }
     let mut scope = BooleanExpressionScope::<ExpressionValue>::new();
     let mut steps = Vec::with_capacity(request.steps.len());
     for step in &request.steps {
         let produced = apply(&mut scope, step)?;
         let (shape, operand_count) = classify(&produced);
-        steps.push(ScopeStepRow { collector: step.collector.clone(), shape, operand_count });
+        steps.push(ScopeStepRow {
+            collector: step.collector.clone(),
+            shape,
+            operand_count,
+        });
     }
     // 组合方向决定恒等元：空 `and` 是恒真、空 `or` 是恒假。 / The direction picks the identity element.
-    let combined = if request.build == "and" { scope.build_and() } else { scope.build_or() };
+    let combined = if request.build == "and" {
+        scope.build_and()
+    } else {
+        scope.build_or()
+    };
     let (shape, operand_count) = classify(&combined);
     let (is_constant_true, is_constant_false) = match &combined {
-        BooleanExpression::Constant(value) => (
-            *value == Trivalent::True, *value == Trivalent::False),
+        BooleanExpression::Constant(value) => {
+            (*value == Trivalent::True, *value == Trivalent::False)
+        }
         _ => (false, false),
     };
     let empty_and = BooleanExpressionScope::<ExpressionValue>::new().build_and();
@@ -148,12 +166,18 @@ pub fn verify_boolean_scope(request: &BooleanScopeRequest) -> Result<BooleanScop
     let mut single = BooleanExpressionScope::<ExpressionValue>::new();
     // 用 `compare` 而不是 `eq`：后者与 `PartialEq::eq` 同名，在这个位置会被解析成前者。
     // Use `compare` rather than `eq`: the latter shares a name with `PartialEq::eq` and resolves to it here.
-    single.compare(PropertyPath::parse("probe"), ComparisonOperator::Eq,
-        ExpressionValue::Number(1.0));
+    single.compare(
+        PropertyPath::parse("probe"),
+        ComparisonOperator::Eq,
+        ExpressionValue::Number(1.0),
+    );
     let (single_and_shape, single_and_operands) = classify(&single.build_and());
     let mut single_or = BooleanExpressionScope::<ExpressionValue>::new();
-    single_or.compare(PropertyPath::parse("probe"), ComparisonOperator::Eq,
-        ExpressionValue::Number(1.0));
+    single_or.compare(
+        PropertyPath::parse("probe"),
+        ComparisonOperator::Eq,
+        ExpressionValue::Number(1.0),
+    );
     let (single_or_shape, single_or_operands) = classify(&single_or.build_or());
     Ok(BooleanScopeReport {
         step_count: u32::try_from(steps.len()).unwrap_or(u32::MAX),
@@ -170,34 +194,60 @@ pub fn verify_boolean_scope(request: &BooleanScopeRequest) -> Result<BooleanScop
         single_is_wrapped: (single_and_shape == "and" || single_and_shape == "or")
             && single_and_operands == 1
             || (single_or_shape == "and" || single_or_shape == "or") && single_or_operands == 1,
-        collector_vocabulary: vec!["eq".to_owned(), "ne".to_owned(), "gt".to_owned(),
-            "ge".to_owned(), "lt".to_owned(), "le".to_owned(), "in".to_owned(),
-            "notIn".to_owned(), "isNull".to_owned(), "isNotNull".to_owned()],
+        collector_vocabulary: vec![
+            "eq".to_owned(),
+            "ne".to_owned(),
+            "gt".to_owned(),
+            "ge".to_owned(),
+            "lt".to_owned(),
+            "le".to_owned(),
+            "in".to_owned(),
+            "notIn".to_owned(),
+            "isNull".to_owned(),
+            "isNotNull".to_owned(),
+        ],
     })
 }
 
 /// 执行一步收集并返回该收集器**返回**的表达式。 / Run one collector and return the expression it returns.
-fn apply<'a>(scope: &'a mut BooleanExpressionScope<ExpressionValue>, step: &ScopeStep)
-    -> Result<BooleanExpression<ExpressionValue>>
-{
+fn apply<'a>(
+    scope: &'a mut BooleanExpressionScope<ExpressionValue>,
+    step: &ScopeStep,
+) -> Result<BooleanExpression<ExpressionValue>> {
     let path = step.path.trim();
     let single = || -> Result<ExpressionValue> {
-        step.value.as_ref().map(literal).transpose()?.ok_or_else(|| BridgeError::new(
-            "InvalidInput", &format!(
-                "boolean scope failed validation: collector `{}` needs a value", step.collector)))
+        step.value
+            .as_ref()
+            .map(literal)
+            .transpose()?
+            .ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!(
+                        "boolean scope failed validation: collector `{}` needs a value",
+                        step.collector
+                    ),
+                )
+            })
     };
     let list = || -> Result<Vec<ExpressionValue>> {
         if step.values.is_empty() {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "boolean scope failed validation: collector `{}` needs at least one value",
-                step.collector)));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "boolean scope failed validation: collector `{}` needs at least one value",
+                    step.collector
+                ),
+            ));
         }
         step.values.iter().map(literal).collect()
     };
     // 每个收集器都要一个非空字段路径。 / Every collector needs a non-blank field path.
     if path.is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "boolean scope failed validation: collectors need a field path"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "boolean scope failed validation: collectors need a field path",
+        ));
     }
     Ok(match step.collector.as_str() {
         "eq" => scope.compare(path, ComparisonOperator::Eq, single()?),
@@ -210,8 +260,12 @@ fn apply<'a>(scope: &'a mut BooleanExpressionScope<ExpressionValue>, step: &Scop
         "notIn" => scope.not_in_values(path, list()?),
         "isNull" => scope.is_null(path),
         "isNotNull" => scope.is_not_null(path),
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "boolean scope failed validation: unknown collector `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("boolean scope failed validation: unknown collector `{other}`"),
+            ));
+        }
     })
 }
 
@@ -227,8 +281,9 @@ fn classify(expression: &BooleanExpression<ExpressionValue>) -> (String, u32) {
         BooleanExpression::Comparison { .. } => ("comparison".to_owned(), 2),
         // **`not_in_values` 是 `In { negated: true }`，不是 `Not(In(...))`**——取反是节点自带的标志。
         // `not_in_values` yields `In { negated: true }`, not `Not(In(...))`: negation is a flag on the node.
-        BooleanExpression::In { negated, .. } => (
-            if *negated { "inNegated" } else { "in" }.to_owned(), 1),
+        BooleanExpression::In { negated, .. } => {
+            (if *negated { "inNegated" } else { "in" }.to_owned(), 1)
+        }
         BooleanExpression::PatternMatch { .. } => ("patternMatch".to_owned(), 2),
         BooleanExpression::NullCheck { .. } => ("nullCheck".to_owned(), 1),
         BooleanExpression::Custom { .. } => ("custom".to_owned(), 0),
@@ -236,21 +291,41 @@ fn classify(expression: &BooleanExpression<ExpressionValue>) -> (String, u32) {
 }
 
 /// 计数转 `u32`。 / A count as `u32`.
-fn count(value: usize) -> u32 { u32::try_from(value).unwrap_or(u32::MAX) }
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
 
 /// 解析一个字面值。 / Parse one literal value.
 fn literal(value: &ScopeValue) -> Result<ExpressionValue> {
     match value.kind.as_str() {
         "null" => Ok(ExpressionValue::Null),
-        "boolean" => value.text.trim().parse::<bool>().map(ExpressionValue::Boolean)
-            .map_err(|_| BridgeError::new("InvalidInput",
-                "boolean scope failed validation: a boolean must be `true` or `false`")),
-        "number" => value.text.trim().parse::<f64>().map(ExpressionValue::Number)
-            .map_err(|_| BridgeError::new("InvalidInput",
-                "boolean scope failed validation: a number must parse as a float")),
+        "boolean" => value
+            .text
+            .trim()
+            .parse::<bool>()
+            .map(ExpressionValue::Boolean)
+            .map_err(|_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "boolean scope failed validation: a boolean must be `true` or `false`",
+                )
+            }),
+        "number" => value
+            .text
+            .trim()
+            .parse::<f64>()
+            .map(ExpressionValue::Number)
+            .map_err(|_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "boolean scope failed validation: a number must parse as a float",
+                )
+            }),
         "string" => Ok(ExpressionValue::String(value.text.clone())),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "boolean scope failed validation: unknown value kind `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("boolean scope failed validation: unknown value kind `{other}`"),
+        )),
     }
 }
 
@@ -259,21 +334,35 @@ mod tests {
     use super::*;
 
     fn number(text: &str) -> ScopeValue {
-        ScopeValue { kind: "number".to_owned(), text: text.to_owned() }
+        ScopeValue {
+            kind: "number".to_owned(),
+            text: text.to_owned(),
+        }
     }
 
     fn step(collector: &str, path: &str) -> ScopeStep {
-        ScopeStep { collector: collector.to_owned(), path: path.to_owned(), value: None,
-            values: Vec::new() }
+        ScopeStep {
+            collector: collector.to_owned(),
+            path: path.to_owned(),
+            value: None,
+            values: Vec::new(),
+        }
     }
 
     fn with_value(collector: &str, path: &str, text: &str) -> ScopeStep {
-        ScopeStep { collector: collector.to_owned(), path: path.to_owned(),
-            value: Some(number(text)), values: Vec::new() }
+        ScopeStep {
+            collector: collector.to_owned(),
+            path: path.to_owned(),
+            value: Some(number(text)),
+            values: Vec::new(),
+        }
     }
 
     fn request(build: &str, steps: Vec<ScopeStep>) -> BooleanScopeRequest {
-        BooleanScopeRequest { steps, build: build.to_owned() }
+        BooleanScopeRequest {
+            steps,
+            build: build.to_owned(),
+        }
     }
 
     #[test]
@@ -298,22 +387,28 @@ mod tests {
     #[test]
     fn one_expression_is_returned_bare_and_many_are_combined() {
         // 单条：形状是 `comparison` 而不是 `and(1)`。 / One item: `comparison`, not `and(1)`.
-        let report = verify_boolean_scope(&request("and", vec![with_value("eq", "status", "1")]))
-            .unwrap();
+        let report =
+            verify_boolean_scope(&request("and", vec![with_value("eq", "status", "1")])).unwrap();
         assert_eq!(report.step_count, 1);
         assert_eq!(report.shape, "comparison");
         assert_eq!(report.steps[0].shape, "comparison");
         assert!(!report.is_constant_true);
         assert!(!report.is_constant_false);
         // 两条：`and(2)` / `or(2)`。 / Two items: `and(2)` and `or(2)`.
-        let report = verify_boolean_scope(&request("and", vec![with_value("eq", "a", "1"),
-            with_value("gt", "b", "2")])).unwrap();
+        let report = verify_boolean_scope(&request(
+            "and",
+            vec![with_value("eq", "a", "1"), with_value("gt", "b", "2")],
+        ))
+        .unwrap();
         assert_eq!(report.shape, "and");
         assert_eq!(report.operand_count, 2);
         assert_eq!(report.steps.len(), 2);
         assert_eq!(report.steps[1].collector, "gt");
-        let report = verify_boolean_scope(&request("or", vec![with_value("eq", "a", "1"),
-            with_value("gt", "b", "2")])).unwrap();
+        let report = verify_boolean_scope(&request(
+            "or",
+            vec![with_value("eq", "a", "1"), with_value("gt", "b", "2")],
+        ))
+        .unwrap();
         assert_eq!(report.shape, "or");
         assert_eq!(report.operand_count, 2);
     }
@@ -324,21 +419,30 @@ mod tests {
         in_list.values = vec![number("1"), number("2")];
         let mut not_in_list = step("notIn", "region");
         not_in_list.values = vec![number("1")];
-        let report = verify_boolean_scope(&request("and", vec![
-            with_value("eq", "a", "1"),
-            with_value("ne", "a", "2"),
-            with_value("gt", "a", "3"),
-            with_value("ge", "a", "4"),
-            with_value("lt", "a", "5"),
-            with_value("le", "a", "6"),
-            in_list,
-            not_in_list,
-            step("isNull", "deleted_at"),
-            step("isNotNull", "archived_at"),
-        ])).unwrap();
-        let shape_of = |name: &str| report.steps.iter()
-            .find(|row| row.collector == name).map(|row| row.shape.clone())
-            .unwrap_or_else(|| panic!("collector {name}"));
+        let report = verify_boolean_scope(&request(
+            "and",
+            vec![
+                with_value("eq", "a", "1"),
+                with_value("ne", "a", "2"),
+                with_value("gt", "a", "3"),
+                with_value("ge", "a", "4"),
+                with_value("lt", "a", "5"),
+                with_value("le", "a", "6"),
+                in_list,
+                not_in_list,
+                step("isNull", "deleted_at"),
+                step("isNotNull", "archived_at"),
+            ],
+        ))
+        .unwrap();
+        let shape_of = |name: &str| {
+            report
+                .steps
+                .iter()
+                .find(|row| row.collector == name)
+                .map(|row| row.shape.clone())
+                .unwrap_or_else(|| panic!("collector {name}"))
+        };
         // 六种比较都是 `comparison`（左路径、右常量）。 / All six comparisons are `comparison`.
         for name in ["eq", "ne", "gt", "ge", "lt", "le"] {
             assert_eq!(shape_of(name), "comparison", "{name}");
@@ -361,32 +465,76 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         // 未知收集器 / 未知方向。 / An unknown collector and an unknown direction.
-        assert!(verify_boolean_scope(&request("and", vec![step("between", "a")])).unwrap_err().message
-            .contains("unknown collector"));
-        assert!(verify_boolean_scope(&request("xor", Vec::new())).unwrap_err().message
-            .contains("unknown build direction"));
+        assert!(
+            verify_boolean_scope(&request("and", vec![step("between", "a")]))
+                .unwrap_err()
+                .message
+                .contains("unknown collector")
+        );
+        assert!(
+            verify_boolean_scope(&request("xor", Vec::new()))
+                .unwrap_err()
+                .message
+                .contains("unknown build direction")
+        );
         // 空白路径 / 缺值 / `in` 空列表 / 坏字面值。 / A blank path, a missing value, an empty `in`, a bad literal.
-        assert!(verify_boolean_scope(&request("and", vec![step("eq", "  ")])).unwrap_err().message
-            .contains("need a field path"));
-        assert!(verify_boolean_scope(&request("and", vec![step("eq", "a")])).unwrap_err().message
-            .contains("needs a value"));
-        assert!(verify_boolean_scope(&request("and", vec![step("in", "a")])).unwrap_err().message
-            .contains("at least one value"));
+        assert!(
+            verify_boolean_scope(&request("and", vec![step("eq", "  ")]))
+                .unwrap_err()
+                .message
+                .contains("need a field path")
+        );
+        assert!(
+            verify_boolean_scope(&request("and", vec![step("eq", "a")]))
+                .unwrap_err()
+                .message
+                .contains("needs a value")
+        );
+        assert!(
+            verify_boolean_scope(&request("and", vec![step("in", "a")]))
+                .unwrap_err()
+                .message
+                .contains("at least one value")
+        );
         let mut bad = with_value("eq", "a", "one");
         bad.value = Some(number("one"));
-        assert!(verify_boolean_scope(&request("and", vec![bad])).unwrap_err().message
-            .contains("parse as a float"));
+        assert!(
+            verify_boolean_scope(&request("and", vec![bad]))
+                .unwrap_err()
+                .message
+                .contains("parse as a float")
+        );
         let mut boolean = with_value("eq", "a", "");
-        boolean.value = Some(ScopeValue { kind: "boolean".to_owned(), text: "yes".to_owned() });
-        assert!(verify_boolean_scope(&request("and", vec![boolean])).unwrap_err().message
-            .contains("`true` or `false`"));
+        boolean.value = Some(ScopeValue {
+            kind: "boolean".to_owned(),
+            text: "yes".to_owned(),
+        });
+        assert!(
+            verify_boolean_scope(&request("and", vec![boolean]))
+                .unwrap_err()
+                .message
+                .contains("`true` or `false`")
+        );
         let mut date = with_value("eq", "a", "");
-        date.value = Some(ScopeValue { kind: "date".to_owned(), text: "today".to_owned() });
-        assert!(verify_boolean_scope(&request("and", vec![date])).unwrap_err().message
-            .contains("unknown value kind"));
+        date.value = Some(ScopeValue {
+            kind: "date".to_owned(),
+            text: "today".to_owned(),
+        });
+        assert!(
+            verify_boolean_scope(&request("and", vec![date]))
+                .unwrap_err()
+                .message
+                .contains("unknown value kind")
+        );
         // 上限。 / The cap.
-        let many = (0..=MAX_STEPS).map(|index| with_value("eq", &format!("f{index}"), "1"))
+        let many = (0..=MAX_STEPS)
+            .map(|index| with_value("eq", &format!("f{index}"), "1"))
             .collect::<Vec<_>>();
-        assert!(verify_boolean_scope(&request("and", many)).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_boolean_scope(&request("and", many))
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 }

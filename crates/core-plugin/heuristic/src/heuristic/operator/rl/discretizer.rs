@@ -1,8 +1,8 @@
 //! 状态离散化 / State discretization
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, to_f64};
+use ospf_rust_core::model::callback::Solution;
 
 /// 状态离散化契约：把连续搜索态势压成一个离散状态下标 / State discretization compressing the continuous search situation into a discrete state index
 pub trait StateDiscretizer<V>

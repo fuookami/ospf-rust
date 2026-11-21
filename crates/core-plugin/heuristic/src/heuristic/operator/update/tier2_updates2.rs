@@ -5,12 +5,12 @@
 
 use std::f64::consts::PI;
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::evolution::{LinearSource, ParameterSource};
 use crate::heuristic::operator::unit;
+use ospf_rust_core::model::callback::Solution;
 
 use super::{
     ParameterSlot, SolutionUpdate, clamp_at, origin_of, read_values, width_of, write_values,
@@ -253,8 +253,8 @@ where
         let size = ordered.len();
         // 火焰数量随迭代递减到 1，使搜索从多点并行探索过渡到围绕最优精修。
         // The flame count decreases towards 1, shifting the search from parallel exploration to refinement.
-        let flame_amount = ((size as f64 * self.flame_ratio.value(iteration, entropy)) as usize)
-            .clamp(1, size);
+        let flame_amount =
+            ((size as f64 * self.flame_ratio.value(iteration, entropy)) as usize).clamp(1, size);
 
         ordered
             .iter()
@@ -266,10 +266,9 @@ where
                 let mut child = Vec::with_capacity(current.len());
                 for dim in 0..current.len() {
                     let distance = (to_f64(&flame[dim]) - to_f64(&current[dim])).abs();
-                    let value = distance
-                        * (self.spiral_rate * spiral).exp()
-                        * (2.0 * PI * spiral).cos()
-                        + to_f64(&flame[dim]);
+                    let value =
+                        distance * (self.spiral_rate * spiral).exp() * (2.0 * PI * spiral).cos()
+                            + to_f64(&flame[dim]);
                     child.push(clamp_at(model, dim, value));
                 }
                 write_values(model, child)
@@ -308,11 +307,7 @@ impl GrasshopperUpdate {
 
 impl Default for GrasshopperUpdate {
     fn default() -> Self {
-        Self::new(
-            Box::new(LinearSource::new(1.0, 0.00004, 100)),
-            0.5,
-            1.5,
-        )
+        Self::new(Box::new(LinearSource::new(1.0, 0.00004, 100)), 0.5, 1.5)
     }
 }
 
@@ -355,13 +350,12 @@ where
                         let interaction = self.attraction_scale
                             * (-distance / self.attraction_length).exp()
                             - (-distance).exp();
-                        social += interaction
-                            * (to_f64(&other[dim]) - to_f64(&current[dim]))
-                            / distance;
+                        social +=
+                            interaction * (to_f64(&other[dim]) - to_f64(&current[dim])) / distance;
                     }
 
-                    let value = coefficient * coefficient * (width / 2.0) * social
-                        + to_f64(&best[dim]);
+                    let value =
+                        coefficient * coefficient * (width / 2.0) * social + to_f64(&best[dim]);
                     child.push(clamp_at(model, dim, value));
                 }
                 write_values(model, child)
@@ -375,8 +369,8 @@ mod tests {
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::{
         BatAlgorithmUpdate, CuckooSearchUpdate, GrasshopperUpdate, MothFlameUpdate, gamma,
         levy_sigma,

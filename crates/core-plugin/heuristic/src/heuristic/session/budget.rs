@@ -5,8 +5,8 @@
 //! A session models compute as claimable evaluation tokens: a global budget holds the total, a slice holds a one-shot
 //! allowance. Only a successful claim consumes allowance, so exhaustion never leaves a half-finished evaluation behind.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use ospf_rust_math::distribution::Entropy;
@@ -169,7 +169,10 @@ impl SearchSlice {
 
     /// 剩余请求额度，含父片段与全局预算 / Remaining requests including parent and global limits
     pub fn remaining(&self) -> u64 {
-        let parent = self.parent.as_ref().map(|parent| parent.remaining())
+        let parent = self
+            .parent
+            .as_ref()
+            .map(|parent| parent.remaining())
             .unwrap_or_else(|| self.global.remaining());
         self.evaluations().saturating_sub(self.used()).min(parent)
     }
@@ -177,7 +180,12 @@ impl SearchSlice {
     /// 时间额度是否用尽（含父片段）/ Whether the deadline expired (including the parent)
     pub fn expired(&self) -> bool {
         let local = matches!(self.duration, Some(duration) if self.begin.elapsed() >= duration);
-        local || self.parent.as_ref().map(|parent| parent.expired()).unwrap_or(false)
+        local
+            || self
+                .parent
+                .as_ref()
+                .map(|parent| parent.expired())
+                .unwrap_or(false)
     }
 
     /// 申请一次评估，只有成功时才消费全局额度 / Admit one evaluation, consuming global allowance only on success
@@ -187,7 +195,9 @@ impl SearchSlice {
 
     /// 以共享引用申请评估 / Admit one evaluation through a shared reference
     pub fn acquire_shared(&self) -> bool {
-        if self.prepaid.swap(false, Ordering::AcqRel) { return true; }
+        if self.prepaid.swap(false, Ordering::AcqRel) {
+            return true;
+        }
         if self.expired() {
             self.denied.store(true, Ordering::Relaxed);
             return false;
@@ -226,7 +236,10 @@ impl SearchSlice {
 
     /// 转交已领取的一次请求，后续额外请求仍正常计费 / Forward one already acquired request; additional requests remain metered
     pub(crate) fn with_prepaid_request(&self) -> Self {
-        Self { prepaid: Arc::new(AtomicBool::new(true)), ..self.clone() }
+        Self {
+            prepaid: Arc::new(AtomicBool::new(true)),
+            ..self.clone()
+        }
     }
 }
 
@@ -311,8 +324,7 @@ mod tests {
         assert!(!slice.acquire());
         assert_eq!(slice.used(), 1);
 
-        let mut expired = SearchSlice::new(global, 10, 1)
-            .with_duration(Duration::from_nanos(1));
+        let mut expired = SearchSlice::new(global, 10, 1).with_duration(Duration::from_nanos(1));
         std::thread::sleep(Duration::from_millis(2));
         assert!(expired.expired());
         assert!(!expired.acquire());

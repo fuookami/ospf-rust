@@ -46,7 +46,8 @@ impl Aircraft {
 
     /// 比较同一注册号的完整业务配置，而非仅比较实体身份。 / Compare complete business configurations, not only registration identity.
     pub fn same_configuration(&self, other: &Self) -> bool {
-        self == other && self.capacity == other.capacity
+        self == other
+            && self.capacity == other.capacity
             && self.minor_type == other.minor_type
             && self.minor_type.cost_per_hour.to_bits() == other.minor_type.cost_per_hour.to_bits()
             && self.minor_type.route_fly_time == other.minor_type.route_fly_time

@@ -14,8 +14,8 @@
 
 use ospf_rust_base::error::Ret;
 
-use crate::domain::produce::Csp1dProduceContext;
 use crate::Csp1dResult;
+use crate::domain::produce::Csp1dProduceContext;
 
 /// 构造显式的求解失败 / Build an explicit solving failure
 ///
@@ -109,7 +109,9 @@ impl LpMasterSolution {
 /// 实现方负责把已注册的 `MetaModel` 交给真实求解器，并如实回报终态、目标与对偶。
 /// An implementation hands the registered `MetaModel` to a real solver and reports the terminal state, the
 /// objective and the duals faithfully.
-pub trait Csp1dLpSolver<V: ospf_rust_core::solver::SolveValue>: std::fmt::Debug + Send + Sync {
+pub trait Csp1dLpSolver<V: ospf_rust_core::solver::SolveValue>:
+    std::fmt::Debug + Send + Sync
+{
     /// 求解器名称 / Solver name
     fn name(&self) -> &str;
 
@@ -153,8 +155,16 @@ pub fn require_pricing_ready(solution: &LpMasterSolution) -> Csp1dResult<()> {
             ));
         }
     }
-    if !solution.objective.is_finite() || solution.duals.iter().chain(&solution.primal).any(|value| !value.is_finite()) {
-        return Err(solving_failure("LP 目标及原始/对偶向量必须有限 / LP objective and primal/dual vectors must be finite"));
+    if !solution.objective.is_finite()
+        || solution
+            .duals
+            .iter()
+            .chain(&solution.primal)
+            .any(|value| !value.is_finite())
+    {
+        return Err(solving_failure(
+            "LP 目标及原始/对偶向量必须有限 / LP objective and primal/dual vectors must be finite",
+        ));
     }
     if solution.duals.is_empty() {
         return Err(solving_failure(

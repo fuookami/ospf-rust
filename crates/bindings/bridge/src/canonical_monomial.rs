@@ -118,66 +118,109 @@ const MAX_POWERS: usize = 64;
 
 /// 造一个单项式。 / Build one monomial.
 fn build(coefficient: f64, powers: &[PowerEntry]) -> CanonicalMonomial<f64> {
-    let table: HashMap<usize, i32> = powers.iter()
-        .map(|entry| (entry.variable as usize, entry.power)).collect();
+    let table: HashMap<usize, i32> = powers
+        .iter()
+        .map(|entry| (entry.variable as usize, entry.power))
+        .collect();
     CanonicalMonomial::new(coefficient, table)
 }
 
 /// 走一遍标准单项式。非法输入是**错误**。 / Walk the canonical monomial.
-pub fn verify_canonical_monomial(request: &CanonicalMonomialRequest)
-    -> Result<CanonicalMonomialReport>
-{
+pub fn verify_canonical_monomial(
+    request: &CanonicalMonomialRequest,
+) -> Result<CanonicalMonomialReport> {
     if !request.coefficient.is_finite() {
-        return Err(BridgeError::new("InvalidInput",
-            "canonical monomial failed validation: the coefficient must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "canonical monomial failed validation: the coefficient must be finite",
+        ));
     }
     if request.powers.len() > MAX_POWERS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "canonical monomial failed validation: at most {MAX_POWERS} power entries are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "canonical monomial failed validation: at most {MAX_POWERS} power entries are accepted"
+            ),
+        ));
     }
     // 同一变量给两次不是"合并"，是**互相覆盖**（`HashMap` 语义），所以直接拒绝。
     // The same variable twice is not a merge but an **overwrite** (HashMap semantics), so it is refused.
     let mut seen = std::collections::BTreeSet::new();
     for entry in &request.powers {
         if !seen.insert(entry.variable) {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "canonical monomial failed validation: the request repeats variable {}",
-                entry.variable)));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "canonical monomial failed validation: the request repeats variable {}",
+                    entry.variable
+                ),
+            ));
         }
     }
     let monomial = build(request.coefficient, &request.powers);
-    let mut powers: Vec<PowerRow> = monomial.powers().iter()
-        .map(|(variable, power)| PowerRow { variable: u32::try_from(*variable).unwrap_or(u32::MAX),
-            power: *power }).collect();
+    let mut powers: Vec<PowerRow> = monomial
+        .powers()
+        .iter()
+        .map(|(variable, power)| PowerRow {
+            variable: u32::try_from(*variable).unwrap_or(u32::MAX),
+            power: *power,
+        })
+        .collect();
     powers.sort_by_key(|row| row.variable);
     let absent_power = monomial.get_power(u32::MAX as usize);
     // 幂次为 0 的读回值：优先用请求里真的给了的 0，否则用探针的结论（都由构造证明可得）。
     // The zero-power read-back: prefer a real zero from the request, otherwise the probe's finding.
-    let zero_power = request.powers.iter().find(|entry| entry.power == 0)
+    let zero_power = request
+        .powers
+        .iter()
+        .find(|entry| entry.power == 0)
         .map(|entry| monomial.get_power(entry.variable as usize))
         .unwrap_or_else(|| {
-            let probe = build(1.0, &[PowerEntry { variable: 0, power: 0 }]);
+            let probe = build(
+                1.0,
+                &[PowerEntry {
+                    variable: 0,
+                    power: 0,
+                }],
+            );
             probe.get_power(0)
         });
-    // 追加一个幂次表完全相同的项：不合并、不约简。 
+    // 追加一个幂次表完全相同的项：不合并、不约简。
     // Append a monomial with an identical power table: no merging, no simplification.
     let mut polynomial = Canonical::new(vec![monomial], request.coefficient);
     if request.append_again {
         polynomial.add_monomial(build(request.coefficient, &request.powers));
     }
-    let appended_coefficient_sum: f64 = polynomial.monomials().iter()
-        .map(|entry| *entry.coefficient()).sum();
-    let appended_total_power: i64 = polynomial.monomials().iter()
-        .map(|entry| i64::from(entry.total_power())).sum();
+    let appended_coefficient_sum: f64 = polynomial
+        .monomials()
+        .iter()
+        .map(|entry| *entry.coefficient())
+        .sum();
+    let appended_total_power: i64 = polynomial
+        .monomials()
+        .iter()
+        .map(|entry| i64::from(entry.total_power()))
+        .sum();
     let findings = canonical_findings();
     Ok(CanonicalMonomialReport {
-        coefficient: *polynomial.monomials().first().map(|entry| entry.coefficient())
+        coefficient: *polynomial
+            .monomials()
+            .first()
+            .map(|entry| entry.coefficient())
             .unwrap_or(&request.coefficient),
-        table_len: polynomial.monomials().first().map(|entry| entry.powers().len() as u64)
+        table_len: polynomial
+            .monomials()
+            .first()
+            .map(|entry| entry.powers().len() as u64)
             .unwrap_or(0),
         powers,
-        total_power: i64::from(polynomial.monomials().first()
-            .map(|entry| entry.total_power()).unwrap_or(0)),
+        total_power: i64::from(
+            polynomial
+                .monomials()
+                .first()
+                .map(|entry| entry.total_power())
+                .unwrap_or(0),
+        ),
         absent_power,
         zero_power,
         appended_count: polynomial.monomials().len() as u64,
@@ -219,27 +262,41 @@ fn canonical_findings() -> Findings {
     // 2) 但表示上可区分：长度 0 与长度 1。 / But they differ in representation: length 0 versus 1.
     let zero_power_is_representable = empty.powers().len() == 0 && zero.powers().len() == 1;
     // 3) 总幂次只是求和。 / The total power is just a sum.
-    let total_power_is_a_sum = empty.total_power() == 0 && zero.total_power() == 0
-        && variable.total_power() == 1;
+    let total_power_is_a_sum =
+        empty.total_power() == 0 && zero.total_power() == 0 && variable.total_power() == 1;
     // 4) 幂次可负、不校验。 / Powers may be negative and are unvalidated.
     let mut negative_table = HashMap::new();
     negative_table.insert(9usize, -2i32);
     let negative = CanonicalMonomial::new(1.0, negative_table);
-    let powers_are_signed_and_unvalidated = negative.get_power(9) == -2
-        && negative.total_power() == -2;
+    let powers_are_signed_and_unvalidated =
+        negative.get_power(9) == -2 && negative.total_power() == -2;
     // 5) 追加不合并、不约简。 / Appending neither merges nor simplifies.
     let mut polynomial = Canonical::new(vec![variable.clone()], 0.0);
     polynomial.add_monomial(variable.clone());
     let add_monomial_does_not_merge = polynomial.monomials().len() == 2
-        && polynomial.monomials().iter().all(|entry| *entry.coefficient() == 2.0)
-        && polynomial.monomials().iter().map(|entry| entry.total_power()).sum::<i32>() == 2;
+        && polynomial
+            .monomials()
+            .iter()
+            .all(|entry| *entry.coefficient() == 2.0)
+        && polynomial
+            .monomials()
+            .iter()
+            .map(|entry| entry.total_power())
+            .sum::<i32>()
+            == 2;
     // 6) `new_variable` 是单变量 1 次。 / `new_variable` is a single unit power.
     let convenience = CanonicalMonomial::new_variable(3.0, 5);
     let new_variable_is_a_single_unit_power = convenience.powers().len() == 1
-        && convenience.get_power(5) == 1 && convenience.total_power() == 1;
-    Findings { absent_reads_as_zero, zero_power_is_representable, total_power_is_a_sum,
-        powers_are_signed_and_unvalidated, add_monomial_does_not_merge,
-        new_variable_is_a_single_unit_power }
+        && convenience.get_power(5) == 1
+        && convenience.total_power() == 1;
+    Findings {
+        absent_reads_as_zero,
+        zero_power_is_representable,
+        total_power_is_a_sum,
+        powers_are_signed_and_unvalidated,
+        add_monomial_does_not_merge,
+        new_variable_is_a_single_unit_power,
+    }
 }
 
 #[cfg(test)]
@@ -249,7 +306,16 @@ mod tests {
     fn request() -> CanonicalMonomialRequest {
         CanonicalMonomialRequest {
             coefficient: 2.5,
-            powers: vec![PowerEntry { variable: 3, power: 2 }, PowerEntry { variable: 1, power: 1 }],
+            powers: vec![
+                PowerEntry {
+                    variable: 3,
+                    power: 2,
+                },
+                PowerEntry {
+                    variable: 1,
+                    power: 1,
+                },
+            ],
             append_again: false,
         }
     }
@@ -260,8 +326,19 @@ mod tests {
         assert_eq!(report.coefficient, 2.5);
         assert_eq!(report.table_len, 2);
         // 表按变量序号排序回，便于比较。 / The table comes back sorted by variable index.
-        assert_eq!(report.powers, vec![PowerRow { variable: 1, power: 1 },
-            PowerRow { variable: 3, power: 2 }]);
+        assert_eq!(
+            report.powers,
+            vec![
+                PowerRow {
+                    variable: 1,
+                    power: 1
+                },
+                PowerRow {
+                    variable: 3,
+                    power: 2
+                }
+            ]
+        );
         assert_eq!(report.total_power, 3);
         assert_eq!(report.appended_count, 1);
     }
@@ -269,14 +346,25 @@ mod tests {
     #[test]
     fn zero_and_absent_are_the_same_on_read_but_not_in_representation() {
         // 幂次 0：表长 1，读回 0。 / Power zero: table length 1, reads back 0.
-        let zero = verify_canonical_monomial(&CanonicalMonomialRequest { coefficient: 1.0,
-            powers: vec![PowerEntry { variable: 4, power: 0 }], append_again: false }).unwrap();
+        let zero = verify_canonical_monomial(&CanonicalMonomialRequest {
+            coefficient: 1.0,
+            powers: vec![PowerEntry {
+                variable: 4,
+                power: 0,
+            }],
+            append_again: false,
+        })
+        .unwrap();
         assert_eq!(zero.table_len, 1);
         assert_eq!(zero.zero_power, 0);
         assert_eq!(zero.total_power, 0);
         // 变量不出现：表长 0，也读回 0。 / Absent: table length 0, also reads back 0.
-        let empty = verify_canonical_monomial(&CanonicalMonomialRequest { coefficient: 1.0,
-            powers: Vec::new(), append_again: false }).unwrap();
+        let empty = verify_canonical_monomial(&CanonicalMonomialRequest {
+            coefficient: 1.0,
+            powers: Vec::new(),
+            append_again: false,
+        })
+        .unwrap();
         assert_eq!(empty.table_len, 0);
         assert_eq!(empty.absent_power, 0);
         assert_eq!(empty.total_power, 0);
@@ -288,8 +376,15 @@ mod tests {
 
     #[test]
     fn negative_powers_pass_through() {
-        let report = verify_canonical_monomial(&CanonicalMonomialRequest { coefficient: 1.0,
-            powers: vec![PowerEntry { variable: 9, power: -2 }], append_again: false }).unwrap();
+        let report = verify_canonical_monomial(&CanonicalMonomialRequest {
+            coefficient: 1.0,
+            powers: vec![PowerEntry {
+                variable: 9,
+                power: -2,
+            }],
+            append_again: false,
+        })
+        .unwrap();
         assert_eq!(report.powers[0].power, -2);
         assert_eq!(report.total_power, -2);
         assert!(report.powers_are_signed_and_unvalidated);
@@ -300,7 +395,7 @@ mod tests {
         let mut document = request();
         document.append_again = true;
         let report = verify_canonical_monomial(&document).unwrap();
-        // 两个完全相同的幂次表仍占两项，系数不相加。 
+        // 两个完全相同的幂次表仍占两项，系数不相加。
         // Two identical power tables still occupy two entries and the coefficients do not merge.
         assert_eq!(report.appended_count, 2);
         assert_eq!(report.appended_coefficient_sum, 5.0);
@@ -311,8 +406,15 @@ mod tests {
 
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
-        let report = verify_canonical_monomial(&CanonicalMonomialRequest { coefficient: -1.0,
-            powers: vec![PowerEntry { variable: 0, power: 5 }], append_again: false }).unwrap();
+        let report = verify_canonical_monomial(&CanonicalMonomialRequest {
+            coefficient: -1.0,
+            powers: vec![PowerEntry {
+                variable: 0,
+                power: 5,
+            }],
+            append_again: false,
+        })
+        .unwrap();
         assert!(report.absent_reads_as_zero);
         assert!(report.zero_power_is_representable);
         assert!(report.total_power_is_a_sum);
@@ -326,20 +428,50 @@ mod tests {
     fn bad_input_is_refused() {
         let mut infinite = request();
         infinite.coefficient = f64::INFINITY;
-        assert!(verify_canonical_monomial(&infinite).unwrap_err().message
-            .contains("coefficient must be finite"));
-        // 同一变量两次是**覆盖**而不是合并，所以直接拒绝。 
+        assert!(
+            verify_canonical_monomial(&infinite)
+                .unwrap_err()
+                .message
+                .contains("coefficient must be finite")
+        );
+        // 同一变量两次是**覆盖**而不是合并，所以直接拒绝。
         // The same variable twice is an **overwrite**, not a merge, so it is refused.
-        let repeated = CanonicalMonomialRequest { coefficient: 1.0,
-            powers: vec![PowerEntry { variable: 2, power: 1 }, PowerEntry { variable: 2, power: 3 }],
-            append_again: false };
-        assert!(verify_canonical_monomial(&repeated).unwrap_err().message
-            .contains("repeats variable 2"));
-        let too_many = CanonicalMonomialRequest { coefficient: 1.0,
-            powers: (0..65).map(|index| PowerEntry { variable: index, power: 1 }).collect(),
-            append_again: false };
-        assert!(verify_canonical_monomial(&too_many).unwrap_err().message
-            .contains("at most 64 power entries"));
+        let repeated = CanonicalMonomialRequest {
+            coefficient: 1.0,
+            powers: vec![
+                PowerEntry {
+                    variable: 2,
+                    power: 1,
+                },
+                PowerEntry {
+                    variable: 2,
+                    power: 3,
+                },
+            ],
+            append_again: false,
+        };
+        assert!(
+            verify_canonical_monomial(&repeated)
+                .unwrap_err()
+                .message
+                .contains("repeats variable 2")
+        );
+        let too_many = CanonicalMonomialRequest {
+            coefficient: 1.0,
+            powers: (0..65)
+                .map(|index| PowerEntry {
+                    variable: index,
+                    power: 1,
+                })
+                .collect(),
+            append_again: false,
+        };
+        assert!(
+            verify_canonical_monomial(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 64 power entries")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

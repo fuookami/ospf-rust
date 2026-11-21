@@ -103,11 +103,20 @@ pub struct TopologyReport {
 }
 
 /// 五种拓扑各查一遍。 / Query all five topologies.
-fn neighbours(index: usize, size: usize, radius: usize, width: usize, amount: usize, seed: u64)
-    -> (Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>)
-{
-    let as_u32 = |values: Vec<usize>| values.into_iter()
-        .map(|value| u32::try_from(value).unwrap_or(u32::MAX)).collect::<Vec<_>>();
+fn neighbours(
+    index: usize,
+    size: usize,
+    radius: usize,
+    width: usize,
+    amount: usize,
+    seed: u64,
+) -> (Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>) {
+    let as_u32 = |values: Vec<usize>| {
+        values
+            .into_iter()
+            .map(|value| u32::try_from(value).unwrap_or(u32::MAX))
+            .collect::<Vec<_>>()
+    };
     let mut entropy = SeededEntropy::new(seed);
     // 逐个拓扑各用一条独立随机流，互不干扰。 / Each random topology reads its own stream so they cannot interfere.
     let global = as_u32(GlobalTopology.neighbours(index, size, &mut entropy));
@@ -115,36 +124,61 @@ fn neighbours(index: usize, size: usize, radius: usize, width: usize, amount: us
     let ring_k = as_u32(RingKTopology::new(radius).neighbours(index, size, &mut entropy));
     let von_neumann = as_u32(VonNeumannTopology::new(width).neighbours(index, size, &mut entropy));
     let mut random_stream = SeededEntropy::new(seed);
-    let random = as_u32(ospf_rust_core_plugin_heuristic::heuristic::operator::topology::RandomTopology::new(
-        amount).neighbours(index, size, &mut random_stream));
+    let random = as_u32(
+        ospf_rust_core_plugin_heuristic::heuristic::operator::topology::RandomTopology::new(amount)
+            .neighbours(index, size, &mut random_stream),
+    );
     (global, ring, ring_k, von_neumann, random)
 }
 
 /// 走一遍邻域结构探针。非法输入是**错误**。 / Walk the topology probe.
 pub fn verify_topology(request: &TopologyRequest) -> Result<TopologyReport> {
-    let index = usize::try_from(request.index)
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "topology probe failed validation: index overflow"))?;
-    let size = usize::try_from(request.size)
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "topology probe failed validation: population size overflow"))?;
-    let radius = usize::try_from(request.radius.unwrap_or(1))
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "topology probe failed validation: radius overflow"))?;
-    let width = usize::try_from(request.grid_width.unwrap_or(3))
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "topology probe failed validation: grid width overflow"))?;
-    let amount = usize::try_from(request.random_amount.unwrap_or(2))
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "topology probe failed validation: neighbour amount overflow"))?;
+    let index = usize::try_from(request.index).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "topology probe failed validation: index overflow",
+        )
+    })?;
+    let size = usize::try_from(request.size).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "topology probe failed validation: population size overflow",
+        )
+    })?;
+    let radius = usize::try_from(request.radius.unwrap_or(1)).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "topology probe failed validation: radius overflow",
+        )
+    })?;
+    let width = usize::try_from(request.grid_width.unwrap_or(3)).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "topology probe failed validation: grid width overflow",
+        )
+    })?;
+    let amount = usize::try_from(request.random_amount.unwrap_or(2)).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "topology probe failed validation: neighbour amount overflow",
+        )
+    })?;
     // 上限压在能一眼看清邻域的量级。 / The caps keep every neighbourhood small enough to read at a glance.
     if size > 64 || index > 1_000 || radius > 32 || width > 64 || amount > 64 {
-        return Err(BridgeError::new("InvalidInput",
-            "topology probe failed validation: the population stays at 64 and the knobs stay small"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "topology probe failed validation: the population stays at 64 and the knobs stay small",
+        ));
     }
     let findings = canonical_findings();
-    let (global, ring, ring_k, von_neumann, random) =
-        neighbours(index, size, radius, width, amount, request.seed.unwrap_or(0));
+    let (global, ring, ring_k, von_neumann, random) = neighbours(
+        index,
+        size,
+        radius,
+        width,
+        amount,
+        request.seed.unwrap_or(0),
+    );
     Ok(TopologyReport {
         index: request.index,
         size: request.size,
@@ -154,18 +188,18 @@ pub fn verify_topology(request: &TopologyRequest) -> Result<TopologyReport> {
         von_neumann,
         random,
         global_topology_ignores_the_index: findings.global_topology_ignores_the_index,
-        an_empty_population_still_reports_neighbour_zero:
-            findings.an_empty_population_still_reports_neighbour_zero,
+        an_empty_population_still_reports_neighbour_zero: findings
+            .an_empty_population_still_reports_neighbour_zero,
         a_two_member_ring_is_complete: findings.a_two_member_ring_is_complete,
-        the_k_ring_saturates_at_the_whole_population:
-            findings.the_k_ring_saturates_at_the_whole_population,
-        the_plain_ring_keeps_the_raw_index_while_the_k_ring_wraps_it:
-            findings.the_plain_ring_keeps_the_raw_index_while_the_k_ring_wraps_it,
+        the_k_ring_saturates_at_the_whole_population: findings
+            .the_k_ring_saturates_at_the_whole_population,
+        the_plain_ring_keeps_the_raw_index_while_the_k_ring_wraps_it: findings
+            .the_plain_ring_keeps_the_raw_index_while_the_k_ring_wraps_it,
         the_grid_does_not_wrap_at_the_edges: findings.the_grid_does_not_wrap_at_the_edges,
-        a_partial_last_row_drops_the_missing_neighbours:
-            findings.a_partial_last_row_drops_the_missing_neighbours,
-        the_random_topology_is_seeded_and_keeps_the_index_inside:
-            findings.the_random_topology_is_seeded_and_keeps_the_index_inside,
+        a_partial_last_row_drops_the_missing_neighbours: findings
+            .a_partial_last_row_drops_the_missing_neighbours,
+        the_random_topology_is_seeded_and_keeps_the_index_inside: findings
+            .the_random_topology_is_seeded_and_keeps_the_index_inside,
     })
 }
 
@@ -189,7 +223,7 @@ fn canonical_findings() -> Findings {
         let (_, ring_a, ..) = neighbours(0, 4, 1, 2, 2, 0);
         let (global_zero, ..) = neighbours(0, 4, 1, 2, 2, 0);
         let (global_three, ..) = neighbours(3, 4, 1, 2, 2, 0);
-        // 下标 0 与 3 拿到同一份 `0..4`，而环形拓扑对两者不同。 
+        // 下标 0 与 3 拿到同一份 `0..4`，而环形拓扑对两者不同。
         // Indices zero and three get the same `0..4`, while the ring differs between them.
         global_zero == vec![0, 1, 2, 3] && global_three == global_zero && ring_a != global_zero
             // `size == 0` 给空。 / A zero size gives an empty list.
@@ -218,7 +252,7 @@ fn canonical_findings() -> Findings {
         let (_, _, ring_k_zero, ..) = neighbours(2, 6, 0, 2, 2, 0);
         let (_, _, ring_k_one, ..) = neighbours(2, 6, 1, 2, 2, 0);
         let (_, _, ring_k_big, ..) = neighbours(2, 6, 3, 2, 2, 0);
-        // 半径 0 只有自己；半径 1 是自己加减一；半径 3 已经覆盖 6 个里的全部。 
+        // 半径 0 只有自己；半径 1 是自己加减一；半径 3 已经覆盖 6 个里的全部。
         // Radius zero is the index alone, radius one adds its two sides, and radius three already covers all six.
         ring_k_zero == vec![2] && ring_k_one == vec![1, 2, 3]
             && ring_k_big == vec![0, 1, 2, 3, 4, 5]
@@ -229,7 +263,7 @@ fn canonical_findings() -> Findings {
     // 5) 普通环留下越界下标，k 邻环绕回。 / The plain ring keeps the raw index while the k-ring wraps it.
     let the_plain_ring_keeps_the_raw_index_while_the_k_ring_wraps_it = {
         let (_, ring, ring_k, ..) = neighbours(7, 3, 1, 2, 2, 0);
-        // 邻居都绕回了（0 与 2），而 `7` 本身**原样留下**。 
+        // 邻居都绕回了（0 与 2），而 `7` 本身**原样留下**。
         // The neighbours wrap to 0 and 2 while 7 itself is kept verbatim.
         ring == vec![0, 2, 7] && ring_k.iter().all(|value| *value < 3)
     };
@@ -237,13 +271,13 @@ fn canonical_findings() -> Findings {
     let the_grid_does_not_wrap_at_the_edges = {
         let (_, _, _, corner, _) = neighbours(0, 6, 1, 3, 2, 0);
         let (_, _, _, middle, _) = neighbours(4, 6, 1, 3, 2, 0);
-        // 左上角只有自己、右、下三个；中间那个才有上下左右。 
+        // 左上角只有自己、右、下三个；中间那个才有上下左右。
         // The top-left corner has only itself, the right and the below, while the middle one has all four sides.
         corner == vec![0, 1, 3] && middle == vec![1, 3, 4, 5]
     };
     // 7) 末行不满时丢掉不存在的邻居。 / A partial last row drops the neighbours that do not exist.
     let a_partial_last_row_drops_the_missing_neighbours = {
-        // 宽度 3、规模 5：下标 4 在第 1 行第 1 列，右邻 5 与下邻 7 都不存在。 
+        // 宽度 3、规模 5：下标 4 在第 1 行第 1 列，右邻 5 与下邻 7 都不存在。
         // Width three with five members: index four sits at row one, column one, and both the right neighbour five and the
         // below neighbour seven do not exist.
         let (_, _, _, partial, _) = neighbours(4, 5, 1, 3, 2, 0);
@@ -252,12 +286,12 @@ fn canonical_findings() -> Findings {
             && { let (_, _, _, full, _) = neighbours(4, 6, 1, 3, 2, 0);
                 full == vec![1, 3, 4, 5] }
     };
-    // 8) 随机拓扑对同一 seed 可复现，且总把自己放在集合里。 
+    // 8) 随机拓扑对同一 seed 可复现，且总把自己放在集合里。
     // The random topology is reproducible per seed and always keeps the index inside the set.
     let the_random_topology_is_seeded_and_keeps_the_index_inside = {
         let (.., first) = neighbours(2, 6, 1, 3, 3, 11);
         let (.., second) = neighbours(2, 6, 1, 3, 3, 11);
-        // 同 seed 一致、含自己、升序、去重、数量不超过 `size`。 
+        // 同 seed 一致、含自己、升序、去重、数量不超过 `size`。
         // Same seed agrees, the index is present, the list ascends, has no duplicates and never exceeds `size`.
         first == second && first.contains(&2) && first.len() <= 6
             && first.windows(2).all(|pair| pair[0] < pair[1])
@@ -281,8 +315,14 @@ mod tests {
     use super::*;
 
     fn request() -> TopologyRequest {
-        TopologyRequest { index: 0, size: 6, radius: Some(1), grid_width: Some(3),
-            random_amount: Some(2), seed: Some(0) }
+        TopologyRequest {
+            index: 0,
+            size: 6,
+            radius: Some(1),
+            grid_width: Some(3),
+            random_amount: Some(2),
+            seed: Some(0),
+        }
     }
 
     #[test]
@@ -296,7 +336,7 @@ mod tests {
         assert!(report.the_grid_does_not_wrap_at_the_edges);
         assert!(report.a_partial_last_row_drops_the_missing_neighbours);
         assert!(report.the_random_topology_is_seeded_and_keeps_the_index_inside);
-        // 六成员、下标 0、半径 1：环形是 `[0, 1, 5]`，网格是左上角 `[0, 1, 3]`。 
+        // 六成员、下标 0、半径 1：环形是 `[0, 1, 5]`，网格是左上角 `[0, 1, 3]`。
         // Six members at index zero with radius one: the ring is `[0, 1, 5]` and the grid corner is `[0, 1, 3]`.
         assert_eq!(report.global, vec![0, 1, 2, 3, 4, 5]);
         assert_eq!(report.ring, vec![0, 1, 5]);
@@ -306,8 +346,12 @@ mod tests {
 
     #[test]
     fn an_empty_population_still_reports_a_neighbour() {
-        let report = verify_topology(&TopologyRequest { size: 0, ..request() }).unwrap();
-        // 全局拓扑给空，其余三条给 `[0]`——一个不存在的邻居。 
+        let report = verify_topology(&TopologyRequest {
+            size: 0,
+            ..request()
+        })
+        .unwrap();
+        // 全局拓扑给空，其余三条给 `[0]`——一个不存在的邻居。
         // The global topology is empty while the other three hand back `[0]`, a neighbour that does not exist.
         assert!(report.global.is_empty());
         assert_eq!(report.ring, vec![0]);
@@ -317,8 +361,13 @@ mod tests {
 
     #[test]
     fn an_out_of_range_index_survives_in_the_plain_ring() {
-        let report = verify_topology(&TopologyRequest { index: 7, size: 3, ..request() }).unwrap();
-        // 邻居绕回 0 与 2，而 7 原样留下；k 邻环则全部绕回。 
+        let report = verify_topology(&TopologyRequest {
+            index: 7,
+            size: 3,
+            ..request()
+        })
+        .unwrap();
+        // 邻居绕回 0 与 2，而 7 原样留下；k 邻环则全部绕回。
         // The neighbours wrap to 0 and 2 while 7 stays verbatim; the k-ring wraps everything.
         assert_eq!(report.ring, vec![0, 2, 7]);
         assert!(report.ring_k.iter().all(|value| *value < 3));
@@ -328,21 +377,43 @@ mod tests {
 
     #[test]
     fn the_k_ring_saturates_and_the_grid_spans() {
-        let wide = verify_topology(&TopologyRequest { index: 2, size: 6, radius: Some(30),
-            ..request() }).unwrap();
+        let wide = verify_topology(&TopologyRequest {
+            index: 2,
+            size: 6,
+            radius: Some(30),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(wide.ring_k, vec![0, 1, 2, 3, 4, 5]);
-        let partial = verify_topology(&TopologyRequest { index: 4, size: 5, grid_width: Some(3),
-            ..request() }).unwrap();
+        let partial = verify_topology(&TopologyRequest {
+            index: 4,
+            size: 5,
+            grid_width: Some(3),
+            ..request()
+        })
+        .unwrap();
         // 末行不满：右邻 5 与下邻 7 都不存在。 / A partial last row loses the right neighbour 5 and the below 7.
         assert_eq!(partial.von_neumann, vec![1, 3, 4]);
     }
 
     #[test]
     fn the_random_topology_is_reproducible() {
-        let first = verify_topology(&TopologyRequest { index: 2, size: 6,
-            random_amount: Some(3), seed: Some(11), ..request() }).unwrap();
-        let second = verify_topology(&TopologyRequest { index: 2, size: 6,
-            random_amount: Some(3), seed: Some(11), ..request() }).unwrap();
+        let first = verify_topology(&TopologyRequest {
+            index: 2,
+            size: 6,
+            random_amount: Some(3),
+            seed: Some(11),
+            ..request()
+        })
+        .unwrap();
+        let second = verify_topology(&TopologyRequest {
+            index: 2,
+            size: 6,
+            random_amount: Some(3),
+            seed: Some(11),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(first.random, second.random);
         assert!(first.random.contains(&2));
         assert!(first.random.windows(2).all(|pair| pair[0] < pair[1]));
@@ -350,14 +421,42 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_topology(&TopologyRequest { size: 65, ..request() }).unwrap_err()
-            .message.contains("the population stays at 64"));
-        assert!(verify_topology(&TopologyRequest { index: 2_000, ..request() }).unwrap_err()
-            .message.contains("the population stays at 64"));
-        assert!(verify_topology(&TopologyRequest { radius: Some(40), ..request() }).unwrap_err()
-            .message.contains("the population stays at 64"));
-        assert!(verify_topology(&TopologyRequest { random_amount: Some(70), ..request() })
-            .unwrap_err().message.contains("the population stays at 64"));
+        assert!(
+            verify_topology(&TopologyRequest {
+                size: 65,
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("the population stays at 64")
+        );
+        assert!(
+            verify_topology(&TopologyRequest {
+                index: 2_000,
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("the population stays at 64")
+        );
+        assert!(
+            verify_topology(&TopologyRequest {
+                radius: Some(40),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("the population stays at 64")
+        );
+        assert!(
+            verify_topology(&TopologyRequest {
+                random_amount: Some(70),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("the population stays at 64")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

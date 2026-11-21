@@ -14,7 +14,9 @@ pub fn apply_clim_limits(
     _weights: &[usize],
     _occupied: &[usize],
 ) -> Result<(), Box<dyn Error>> {
-    let Some(max_clim) = context.request.loading.max_clim else { return Ok(()); };
+    let Some(max_clim) = context.request.loading.max_clim else {
+        return Ok(());
+    };
     // 纵向力矩下限
     model.add_linear_constraint(
         &aggregation.envelope_longitudinal_moment_coefficients,

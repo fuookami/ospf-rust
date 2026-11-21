@@ -5,16 +5,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ospf_rust_core::intermediate::{BasicLinearTriadModel, LinearTriadModel, SparseVector};
 use ospf_rust_core::model::ObjectiveCategory;
+use ospf_rust_core::token::Token;
+use ospf_rust_core::variable::{BinaryVariableItem, VariableId, VariableType};
 use ospf_rust_core_plugin_scip::{
     SCIPConfig, SCIPNativeCallback, SCIPNativeControl, SCIPNativeObserver, SCIPNativeWhere,
     ScipColumnGenerationSolver, ScipLinearBendersDecompositionSolver,
     ScipQuadraticBendersDecompositionSolver,
 };
-use ospf_rust_core::token::Token;
-use ospf_rust_core::variable::{BinaryVariableItem, VariableId, VariableType};
-use ospf_rust_framework::{
-    ColumnGenerationSolver, LinearBendersDecompositionSolver, SolveOptions,
-};
+use ospf_rust_framework::{ColumnGenerationSolver, LinearBendersDecompositionSolver, SolveOptions};
 
 #[cfg(feature = "async")]
 fn resolve<T>(future: impl std::future::Future<Output = T>) -> T {

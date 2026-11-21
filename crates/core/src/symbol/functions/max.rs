@@ -417,8 +417,7 @@ where
         if self.binary_vars.is_none() {
             return Ok(());
         }
-        let Some((lower, upper)) =
-            infer_extremum_result_bounds(&self.polynomials, tokens, true)
+        let Some((lower, upper)) = infer_extremum_result_bounds(&self.polynomials, tokens, true)
         else {
             return Ok(());
         };
@@ -443,15 +442,14 @@ where
         symbol_to_index: &HashMap<usize, usize>,
         tokens: &[Token<V>],
     ) -> Result<Vec<LinearConstraint<V>>> {
-        let big_ms = infer_extremum_candidate_big_ms(
-            &self.polynomials,
-            tokens,
-            true,
-            BIG_M_POLICY.min(),
-        )
-        .unwrap_or_else(|| {
-            vec![BIG_M_POLICY.resolve(self.infer_big_m_from_tokens(tokens)); self.polynomials.len()]
-        });
+        let big_ms =
+            infer_extremum_candidate_big_ms(&self.polynomials, tokens, true, BIG_M_POLICY.min())
+                .unwrap_or_else(|| {
+                    vec![
+                        BIG_M_POLICY.resolve(self.infer_big_m_from_tokens(tokens));
+                        self.polynomials.len()
+                    ]
+                });
         self.build_mechanism_constraints(symbol_to_index, &big_ms)
     }
 
@@ -483,15 +481,14 @@ where
         if self.polynomials.is_empty() || self.binary_vars.is_none() {
             return None;
         }
-        let big_ms = infer_extremum_candidate_big_ms(
-            &self.polynomials,
-            tokens,
-            true,
-            BIG_M_POLICY.min(),
-        )
-        .unwrap_or_else(|| {
-            vec![BIG_M_POLICY.resolve(self.infer_big_m_from_tokens(tokens)); self.polynomials.len()]
-        });
+        let big_ms =
+            infer_extremum_candidate_big_ms(&self.polynomials, tokens, true, BIG_M_POLICY.min())
+                .unwrap_or_else(|| {
+                    vec![
+                        BIG_M_POLICY.resolve(self.infer_big_m_from_tokens(tokens));
+                        self.polynomials.len()
+                    ]
+                });
         Some(Arc::new(MinStructure::new(
             self.id.name.clone(),
             Arc::new(self.clone()),
@@ -1086,8 +1083,7 @@ where
         if self.binary_vars.is_none() {
             return Ok(());
         }
-        let Some((lower, upper)) =
-            infer_extremum_result_bounds(&self.polynomials, tokens, false)
+        let Some((lower, upper)) = infer_extremum_result_bounds(&self.polynomials, tokens, false)
         else {
             return Ok(());
         };
@@ -1728,9 +1724,7 @@ mod tests {
                 .polynomial
                 .monomials()
                 .iter()
-                .find(|monomial| {
-                    monomial.var_index() == 2usize || monomial.var_index() == 4usize
-                })
+                .find(|monomial| monomial.var_index() == 2usize || monomial.var_index() == 4usize)
                 .map(|monomial| *monomial.coefficient())
                 .expect("selector term should exist")
         };
@@ -1754,7 +1748,10 @@ mod tests {
             "second",
             VariableRange::fixed(2.0),
         );
-        let tokens = vec![Token::from_generic(first, 0), Token::from_generic(second, 1)];
+        let tokens = vec![
+            Token::from_generic(first, 0),
+            Token::from_generic(second, 1),
+        ];
 
         // 并列极值时结果范围是一个点，任一候选都可以被选为极值来源。
         // With tied inputs the result range is a single point and either candidate may be
@@ -1860,7 +1857,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -1941,7 +1941,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),

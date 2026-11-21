@@ -1,13 +1,15 @@
 //! 通过显式计费账本执行局部搜索与组合更新 / Local search and composite updates through an explicit metered ledger
 
-use std::cmp::Ordering;
-use ospf_rust_core::model::callback::Solution;
+use super::{SolutionUpdate, clamp_at};
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
-use crate::heuristic::model::{EvaluatedSolution, HeuristicValue, LocalEvaluation, VariableModel, to_f64};
+use crate::heuristic::model::{
+    EvaluatedSolution, HeuristicValue, LocalEvaluation, VariableModel, to_f64,
+};
 use crate::heuristic::operator::mutation::Mutation;
 use crate::heuristic::operator::neighborhood::Neighborhood;
-use super::{SolutionUpdate, clamp_at};
+use ospf_rust_core::model::callback::Solution;
+use std::cmp::Ordering;
 
 /// 把变异提升为更新阶段 / Lift mutation into an update stage
 pub struct MutationUpdate<V: HeuristicValue> {
@@ -17,7 +19,9 @@ pub struct MutationUpdate<V: HeuristicValue> {
 
 impl<V: HeuristicValue> MutationUpdate<V> {
     /// 创建阶段，概率超出[0,1]时调用不产生候选 / Create a stage; calls produce no candidates for rates outside [0,1]
-    pub fn new(mutation: Box<dyn Mutation<V>>, rate: f64) -> Self { Self { mutation, rate } }
+    pub fn new(mutation: Box<dyn Mutation<V>>, rate: f64) -> Self {
+        Self { mutation, rate }
+    }
 }
 
 impl<V: HeuristicValue> SolutionUpdate<V> for MutationUpdate<V> {
@@ -28,8 +32,16 @@ impl<V: HeuristicValue> SolutionUpdate<V> for MutationUpdate<V> {
         parents: &[Solution<V>],
         entropy: &mut dyn Entropy,
     ) -> Vec<Solution<V>> {
-        if !self.rate.is_finite() || !(0.0..=1.0).contains(&self.rate) { return Vec::new(); }
-        parents.iter().map(|parent| self.mutation.mutate(model, iteration, parent, self.rate, entropy)).collect()
+        if !self.rate.is_finite() || !(0.0..=1.0).contains(&self.rate) {
+            return Vec::new();
+        }
+        parents
+            .iter()
+            .map(|parent| {
+                self.mutation
+                    .mutate(model, iteration, parent, self.rate, entropy)
+            })
+            .collect()
     }
 }
 
@@ -40,7 +52,9 @@ pub struct NeighborhoodUpdate<V: HeuristicValue> {
 
 impl<V: HeuristicValue> NeighborhoodUpdate<V> {
     /// 创建邻域阶段 / Create a neighborhood stage
-    pub fn new(neighborhood: Box<dyn Neighborhood<V>>) -> Self { Self { neighborhood } }
+    pub fn new(neighborhood: Box<dyn Neighborhood<V>>) -> Self {
+        Self { neighborhood }
+    }
 }
 
 impl<V: HeuristicValue> SolutionUpdate<V> for NeighborhoodUpdate<V> {
@@ -51,7 +65,13 @@ impl<V: HeuristicValue> SolutionUpdate<V> for NeighborhoodUpdate<V> {
         parents: &[Solution<V>],
         entropy: &mut dyn Entropy,
     ) -> Vec<Solution<V>> {
-        parents.iter().map(|parent| self.neighborhood.neighbor(model, iteration, parent, entropy)).collect()
+        parents
+            .iter()
+            .map(|parent| {
+                self.neighborhood
+                    .neighbor(model, iteration, parent, entropy)
+            })
+            .collect()
     }
 }
 
@@ -68,17 +88,24 @@ impl<V: HeuristicValue> SolutionUpdate<V> for OppositionUpdate {
         _entropy: &mut dyn Entropy,
     ) -> Vec<Solution<V>> {
         let order = model.variable_order();
-        parents.iter().map(|parent| {
-            let mut result = parent.clone();
-            for (index, id) in order.iter().enumerate() {
-                if let (Some(lower), Some(upper), Some(value)) = (model.lower_bound(index), model.upper_bound(index), parent.get(id))
-                    && lower.is_finite() && upper.is_finite()
-                {
-                    result.insert(*id, clamp_at(model, index, lower + (upper - to_f64(value))));
+        parents
+            .iter()
+            .map(|parent| {
+                let mut result = parent.clone();
+                for (index, id) in order.iter().enumerate() {
+                    if let (Some(lower), Some(upper), Some(value)) = (
+                        model.lower_bound(index),
+                        model.upper_bound(index),
+                        parent.get(id),
+                    ) && lower.is_finite()
+                        && upper.is_finite()
+                    {
+                        result.insert(*id, clamp_at(model, index, lower + (upper - to_f64(value))));
+                    }
                 }
-            }
-            result
-        }).collect()
+                result
+            })
+            .collect()
     }
 }
 
@@ -93,7 +120,13 @@ pub struct PatternSearchUpdate {
 }
 
 impl Default for PatternSearchUpdate {
-    fn default() -> Self { Self { initial_step: 0.1, contraction: 0.5, sweeps: 32 } }
+    fn default() -> Self {
+        Self {
+            initial_step: 0.1,
+            contraction: 0.5,
+            sweeps: 32,
+        }
+    }
 }
 
 impl<V: HeuristicValue> SolutionUpdate<V> for PatternSearchUpdate {
@@ -104,27 +137,58 @@ impl<V: HeuristicValue> SolutionUpdate<V> for PatternSearchUpdate {
         parents: &[Solution<V>],
         _entropy: &mut dyn Entropy,
     ) -> Vec<Solution<V>> {
-        if !self.initial_step.is_finite() || self.initial_step <= 0.0
-            || !self.contraction.is_finite() || !(0.0..1.0).contains(&self.contraction)
-            || self.contraction == 0.0 || self.sweeps == 0 { return Vec::new(); }
-        let Some((seed, ledger)) = parents.first().zip(model.local_evaluation()) else { return Vec::new(); };
-        let Some(mut current) = EvaluatedSolution::evaluate(ledger, seed.clone()) else { return Vec::new(); };
+        if !self.initial_step.is_finite()
+            || self.initial_step <= 0.0
+            || !self.contraction.is_finite()
+            || !(0.0..1.0).contains(&self.contraction)
+            || self.contraction == 0.0
+            || self.sweeps == 0
+        {
+            return Vec::new();
+        }
+        let Some((seed, ledger)) = parents.first().zip(model.local_evaluation()) else {
+            return Vec::new();
+        };
+        let Some(mut current) = EvaluatedSolution::evaluate(ledger, seed.clone()) else {
+            return Vec::new();
+        };
         let order = model.variable_order();
-        let mut mesh: Vec<_> = order.iter().enumerate().map(|(index, id)| {
-            let scale = seed.get(id).map_or(1.0, |value| to_f64(value).abs().max(1.0));
-            let width = model.upper_bound(index).unwrap_or(f64::NAN) - model.lower_bound(index).unwrap_or(f64::NAN);
-            self.initial_step * if width.is_finite() && width > 0.0 { width.min(scale) } else { scale }
-        }).collect();
+        let mut mesh: Vec<_> = order
+            .iter()
+            .enumerate()
+            .map(|(index, id)| {
+                let scale = seed
+                    .get(id)
+                    .map_or(1.0, |value| to_f64(value).abs().max(1.0));
+                let width = model.upper_bound(index).unwrap_or(f64::NAN)
+                    - model.lower_bound(index).unwrap_or(f64::NAN);
+                self.initial_step
+                    * if width.is_finite() && width > 0.0 {
+                        width.min(scale)
+                    } else {
+                        scale
+                    }
+            })
+            .collect();
         for _ in 0..self.sweeps {
             let base = current.clone();
             for (index, id) in order.iter().enumerate() {
                 for sign in [1.0, -1.0] {
                     // 保留外层最终完整评估的空间，与源预算边界一致 / Reserve room for the outer final full evaluation, matching the source boundary.
-                    if ledger.remaining() <= 2 { return vec![current.solution().clone()]; }
-                    let Some(value) = current.solution().get(id) else { return Vec::new(); };
+                    if ledger.remaining() <= 2 {
+                        return vec![current.solution().clone()];
+                    }
+                    let Some(value) = current.solution().get(id) else {
+                        return Vec::new();
+                    };
                     let mut trial = current.solution().clone();
-                    trial.insert(*id, clamp_at(model, index, to_f64(value) + sign * mesh[index]));
-                    if trial == *current.solution() { continue; }
+                    trial.insert(
+                        *id,
+                        clamp_at(model, index, to_f64(value) + sign * mesh[index]),
+                    );
+                    if trial == *current.solution() {
+                        continue;
+                    }
                     if let Some(candidate) = EvaluatedSolution::evaluate(ledger, trial)
                         && candidate.compare(&current) == Some(Ordering::Less)
                     {
@@ -137,11 +201,20 @@ impl<V: HeuristicValue> SolutionUpdate<V> for PatternSearchUpdate {
             } else {
                 let mut pattern = current.solution().clone();
                 for (index, id) in order.iter().enumerate() {
-                    let (Some(value), Some(previous)) = (current.solution().get(id), base.solution().get(id)) else { return Vec::new(); };
-                    pattern.insert(*id, clamp_at(model, index, 2.0 * to_f64(value) - to_f64(previous)));
+                    let (Some(value), Some(previous)) =
+                        (current.solution().get(id), base.solution().get(id))
+                    else {
+                        return Vec::new();
+                    };
+                    pattern.insert(
+                        *id,
+                        clamp_at(model, index, 2.0 * to_f64(value) - to_f64(previous)),
+                    );
                 }
                 if pattern != *current.solution() {
-                    if ledger.remaining() <= 2 { return vec![current.solution().clone()]; }
+                    if ledger.remaining() <= 2 {
+                        return vec![current.solution().clone()];
+                    }
                     if let Some(candidate) = EvaluatedSolution::evaluate(ledger, pattern)
                         && candidate.compare(&current) == Some(Ordering::Less)
                     {
@@ -158,7 +231,10 @@ fn evaluate_all<'m, V: HeuristicValue>(
     ledger: &'m dyn LocalEvaluation<V>,
     solutions: impl IntoIterator<Item = Solution<V>>,
 ) -> Vec<EvaluatedSolution<'m, V>> {
-    solutions.into_iter().filter_map(|solution| EvaluatedSolution::evaluate(ledger, solution)).collect()
+    solutions
+        .into_iter()
+        .filter_map(|solution| EvaluatedSolution::evaluate(ledger, solution))
+        .collect()
 }
 
 /// 每阶段重评估中间产物并按完整目标排名的流水线 / Pipeline reevaluating and ranking intermediates by complete objectives at every stage
@@ -168,7 +244,9 @@ pub struct PipelineCompositeUpdate<V: HeuristicValue> {
 
 impl<V: HeuristicValue> PipelineCompositeUpdate<V> {
     /// 按执行顺序设置阶段 / Set stages in execution order
-    pub fn new(stages: Vec<Box<dyn SolutionUpdate<V>>>) -> Self { Self { stages } }
+    pub fn new(stages: Vec<Box<dyn SolutionUpdate<V>>>) -> Self {
+        Self { stages }
+    }
 }
 
 impl<V: HeuristicValue> SolutionUpdate<V> for PipelineCompositeUpdate<V> {
@@ -179,16 +257,31 @@ impl<V: HeuristicValue> SolutionUpdate<V> for PipelineCompositeUpdate<V> {
         parents: &[Solution<V>],
         entropy: &mut dyn Entropy,
     ) -> Vec<Solution<V>> {
-        let Some(ledger) = model.local_evaluation() else { return Vec::new(); };
+        let Some(ledger) = model.local_evaluation() else {
+            return Vec::new();
+        };
         let mut current = evaluate_all(ledger, parents.iter().cloned());
         for stage in &self.stages {
-            if current.is_empty() { break; }
-            let seeds: Vec<_> = current.iter().map(|entry| entry.solution().clone()).collect();
+            if current.is_empty() {
+                break;
+            }
+            let seeds: Vec<_> = current
+                .iter()
+                .map(|entry| entry.solution().clone())
+                .collect();
             let next = evaluate_all(ledger, stage.update(model, iteration, &seeds, entropy));
-            let Some(ranking) = EvaluatedSolution::rank(&next) else { return Vec::new(); };
-            current = ranking.into_iter().map(|index| next[index].clone()).collect();
+            let Some(ranking) = EvaluatedSolution::rank(&next) else {
+                return Vec::new();
+            };
+            current = ranking
+                .into_iter()
+                .map(|index| next[index].clone())
+                .collect();
         }
-        current.into_iter().map(|entry| entry.solution().clone()).collect()
+        current
+            .into_iter()
+            .map(|entry| entry.solution().clone())
+            .collect()
     }
 }
 
@@ -200,7 +293,12 @@ pub struct VNDCompositeUpdate<V: HeuristicValue> {
 
 impl<V: HeuristicValue> VNDCompositeUpdate<V> {
     /// 设置有序邻域和最大尝试数 / Set ordered neighborhoods and maximum trials
-    pub fn new(neighborhoods: Vec<Box<dyn SolutionUpdate<V>>>, max_trials: usize) -> Self { Self { neighborhoods, max_trials } }
+    pub fn new(neighborhoods: Vec<Box<dyn SolutionUpdate<V>>>, max_trials: usize) -> Self {
+        Self {
+            neighborhoods,
+            max_trials,
+        }
+    }
 }
 
 impl<V: HeuristicValue> SolutionUpdate<V> for VNDCompositeUpdate<V> {
@@ -211,17 +309,35 @@ impl<V: HeuristicValue> SolutionUpdate<V> for VNDCompositeUpdate<V> {
         parents: &[Solution<V>],
         entropy: &mut dyn Entropy,
     ) -> Vec<Solution<V>> {
-        let Some((seed, ledger)) = parents.first().zip(model.local_evaluation()) else { return Vec::new(); };
-        let Some(mut current) = EvaluatedSolution::evaluate(ledger, seed.clone()) else { return Vec::new(); };
+        let Some((seed, ledger)) = parents.first().zip(model.local_evaluation()) else {
+            return Vec::new();
+        };
+        let Some(mut current) = EvaluatedSolution::evaluate(ledger, seed.clone()) else {
+            return Vec::new();
+        };
         let mut index = 0;
         for _ in 0..self.max_trials {
-            if index >= self.neighborhoods.len() { break; }
-            let candidates = evaluate_all(ledger, self.neighborhoods[index].update(model, iteration, &[current.solution().clone()], entropy));
-            let Some(ranking) = EvaluatedSolution::rank(&candidates) else { return Vec::new(); };
+            if index >= self.neighborhoods.len() {
+                break;
+            }
+            let candidates = evaluate_all(
+                ledger,
+                self.neighborhoods[index].update(
+                    model,
+                    iteration,
+                    &[current.solution().clone()],
+                    entropy,
+                ),
+            );
+            let Some(ranking) = EvaluatedSolution::rank(&candidates) else {
+                return Vec::new();
+            };
             if let Some(candidate) = ranking.first().map(|&index| &candidates[index])
                 && candidate.compare(&current) == Some(Ordering::Less)
             {
-                current = candidate.clone(); index = 0; continue;
+                current = candidate.clone();
+                index = 0;
+                continue;
             }
             index += 1;
         }
@@ -237,7 +353,12 @@ pub struct EliteLocalSearchWrapper<V: HeuristicValue> {
 
 impl<V: HeuristicValue> EliteLocalSearchWrapper<V> {
     /// 设置精调动作及精英数量 / Set the intensification action and elite count
-    pub fn new(local_search: Box<dyn SolutionUpdate<V>>, amount: usize) -> Self { Self { local_search, amount } }
+    pub fn new(local_search: Box<dyn SolutionUpdate<V>>, amount: usize) -> Self {
+        Self {
+            local_search,
+            amount,
+        }
+    }
 }
 
 impl<V: HeuristicValue> SolutionUpdate<V> for EliteLocalSearchWrapper<V> {
@@ -248,8 +369,15 @@ impl<V: HeuristicValue> SolutionUpdate<V> for EliteLocalSearchWrapper<V> {
         parents: &[Solution<V>],
         entropy: &mut dyn Entropy,
     ) -> Vec<Solution<V>> {
-        parents.iter().take(self.amount).flat_map(|parent| self.local_search.update(model, iteration, std::slice::from_ref(parent), entropy))
-            .chain(parents.iter().skip(self.amount).cloned()).collect()
+        parents
+            .iter()
+            .take(self.amount)
+            .flat_map(|parent| {
+                self.local_search
+                    .update(model, iteration, std::slice::from_ref(parent), entropy)
+            })
+            .chain(parents.iter().skip(self.amount).cloned())
+            .collect()
     }
 }
 

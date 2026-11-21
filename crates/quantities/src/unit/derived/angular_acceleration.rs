@@ -36,8 +36,16 @@ mod tests {
     #[test]
     fn test_angular_acceleration_symbols_and_names() {
         // 角加速度单位的符号与名称 / Symbols and names of angular acceleration units
-        assert_symbol_and_name::<RadianPerSecondSquared>("rad/s²", "radian per second squared", "弧度每二次方秒 / radian per second squared");
-        assert_symbol_and_name::<DegreePerSecondSquared>("°/s²", "degree per second squared", "度每二次方秒 / degree per second squared");
+        assert_symbol_and_name::<RadianPerSecondSquared>(
+            "rad/s²",
+            "radian per second squared",
+            "弧度每二次方秒 / radian per second squared",
+        );
+        assert_symbol_and_name::<DegreePerSecondSquared>(
+            "°/s²",
+            "degree per second squared",
+            "度每二次方秒 / degree per second squared",
+        );
     }
 
     #[test]
@@ -64,7 +72,10 @@ mod tests {
     fn test_angular_acceleration_dimension_symbol() {
         // 角加速度量纲符号按固定基础量纲顺序生成：先时间后平面角，即 T^-2·φ
         // The angular acceleration dimension symbol follows the fixed base dimension order: time then plane angle, i.e. T^-2·φ
-        assert_dimension_symbol::<RadianPerSecondSquared>("T^-2·φ", "弧度每二次方秒量纲 / radian per second squared dimension");
+        assert_dimension_symbol::<RadianPerSecondSquared>(
+            "T^-2·φ",
+            "弧度每二次方秒量纲 / radian per second squared dimension",
+        );
     }
 
     #[test]
@@ -94,6 +105,10 @@ mod tests {
     #[test]
     fn test_angular_acceleration_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<RadianPerSecondSquared>("rad/s²", "radian per second squared", "弧度每二次方秒实例 / radian per second squared instance");
+        assert_instance_symbol_and_name::<RadianPerSecondSquared>(
+            "rad/s²",
+            "radian per second squared",
+            "弧度每二次方秒实例 / radian per second squared instance",
+        );
     }
 }

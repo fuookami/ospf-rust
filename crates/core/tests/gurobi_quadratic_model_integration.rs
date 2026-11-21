@@ -8,19 +8,19 @@ use ospf_rust_core::model::{
     ConstraintRelation, LinearConstraint, LinearInequality, MetaModel, ObjectiveCategory,
     QuadraticConstraint, QuadraticInequality, SubObjective,
 };
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
 use ospf_rust_core::symbol::function::{
     BinaryzationMethod, ConditionBounds, ConditionRelation, InequalityKind, Point2, Point3,
-    Triangle3, QuadraticBinaryzationFunction, QuadraticBivariateLinearPiecewiseFunction,
-    QuadraticCosFunction, QuadraticIfFunction, QuadraticIfInFunction, QuadraticIfThenFunction,
-    QuadraticInStepRangeFunction, QuadraticInequalityFunction, QuadraticMaskingFunction,
-    QuadraticMaskingRangeFunction, QuadraticMaxFunction, QuadraticMaxMinFunction,
-    QuadraticMinFunction, QuadraticMinMaxFunction, QuadraticModFunction, QuadraticRoundingFunction,
-    QuadraticPositivePartFunction, QuadraticLogisticFunction, QuadraticSinFunction,
-    QuadraticSlackFunction,
-    QuadraticSlackRangeFunction, QuadraticUnivariateLinearPiecewiseFunction,
+    QuadraticBinaryzationFunction, QuadraticBivariateLinearPiecewiseFunction, QuadraticCosFunction,
+    QuadraticIfFunction, QuadraticIfInFunction, QuadraticIfThenFunction,
+    QuadraticInStepRangeFunction, QuadraticInequalityFunction, QuadraticLogisticFunction,
+    QuadraticMaskingFunction, QuadraticMaskingRangeFunction, QuadraticMaxFunction,
+    QuadraticMaxMinFunction, QuadraticMinFunction, QuadraticMinMaxFunction, QuadraticModFunction,
+    QuadraticPositivePartFunction, QuadraticRoundingFunction, QuadraticSinFunction,
+    QuadraticSlackFunction, QuadraticSlackRangeFunction,
+    QuadraticUnivariateLinearPiecewiseFunction, Triangle3,
 };
 use ospf_rust_core::variable::{BinaryVariableItem, ContinuousVariableItem, VariableId};
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
 
 fn assert_close(actual: f64, expected: f64) {
     assert!(
@@ -166,7 +166,10 @@ fn gurobi_solves_quadratic_masking_range_with_binary_mask() {
     let x_index = model.register_variable(x).unwrap();
     let mask_index = model.register_variable(mask.clone()).unwrap();
 
-    let input = Quadratic::new(vec![QuadraticMonomial::new_quadratic(1.0, x_index, x_index)], 0.0);
+    let input = Quadratic::new(
+        vec![QuadraticMonomial::new_quadratic(1.0, x_index, x_index)],
+        0.0,
+    );
     let qmask_range = QuadraticMaskingRangeFunction::with_big_m(
         1932,
         "qmask_range_binary",

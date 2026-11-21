@@ -42,20 +42,76 @@ struct Flag {
 /// 全部 14 个开关，按 `PersistenceBackendFeatures` 的字段顺序。
 /// All fourteen flags in the order of the `PersistenceBackendFeatures` fields.
 const FLAGS: [Flag; 14] = [
-    Flag { name: "sqlx", family: "sqlx", dialect: false },
-    Flag { name: "sqlxPostgres", family: "sqlx", dialect: true },
-    Flag { name: "sqlxMysql", family: "sqlx", dialect: true },
-    Flag { name: "sqlxSqlite", family: "sqlx", dialect: true },
-    Flag { name: "diesel", family: "diesel", dialect: false },
-    Flag { name: "dieselPostgres", family: "diesel", dialect: true },
-    Flag { name: "dieselMysql", family: "diesel", dialect: true },
-    Flag { name: "dieselSqlite", family: "diesel", dialect: true },
-    Flag { name: "seaOrm", family: "seaOrm", dialect: false },
-    Flag { name: "toasty", family: "toasty", dialect: false },
-    Flag { name: "rbatis", family: "rbatis", dialect: false },
-    Flag { name: "cornucopia", family: "cornucopia", dialect: false },
-    Flag { name: "mongodb", family: "mongodb", dialect: false },
-    Flag { name: "redis", family: "redis", dialect: false },
+    Flag {
+        name: "sqlx",
+        family: "sqlx",
+        dialect: false,
+    },
+    Flag {
+        name: "sqlxPostgres",
+        family: "sqlx",
+        dialect: true,
+    },
+    Flag {
+        name: "sqlxMysql",
+        family: "sqlx",
+        dialect: true,
+    },
+    Flag {
+        name: "sqlxSqlite",
+        family: "sqlx",
+        dialect: true,
+    },
+    Flag {
+        name: "diesel",
+        family: "diesel",
+        dialect: false,
+    },
+    Flag {
+        name: "dieselPostgres",
+        family: "diesel",
+        dialect: true,
+    },
+    Flag {
+        name: "dieselMysql",
+        family: "diesel",
+        dialect: true,
+    },
+    Flag {
+        name: "dieselSqlite",
+        family: "diesel",
+        dialect: true,
+    },
+    Flag {
+        name: "seaOrm",
+        family: "seaOrm",
+        dialect: false,
+    },
+    Flag {
+        name: "toasty",
+        family: "toasty",
+        dialect: false,
+    },
+    Flag {
+        name: "rbatis",
+        family: "rbatis",
+        dialect: false,
+    },
+    Flag {
+        name: "cornucopia",
+        family: "cornucopia",
+        dialect: false,
+    },
+    Flag {
+        name: "mongodb",
+        family: "mongodb",
+        dialect: false,
+    },
+    Flag {
+        name: "redis",
+        family: "redis",
+        dialect: false,
+    },
 ];
 
 /// 能力快照请求：只给**开着的**开关名。 / The capability request: only the names that are on.
@@ -110,19 +166,41 @@ pub struct BackendFeaturesReport {
 /// 从 14 个布尔造快照。 / Build a snapshot from fourteen booleans.
 fn snapshot(values: &[bool; 14]) -> PersistenceBackendFeatures {
     PersistenceBackendFeatures {
-        sqlx: values[0], sqlx_postgres: values[1], sqlx_mysql: values[2], sqlx_sqlite: values[3],
-        diesel: values[4], diesel_postgres: values[5], diesel_mysql: values[6],
-        diesel_sqlite: values[7], sea_orm: values[8], toasty: values[9], rbatis: values[10],
-        cornucopia: values[11], mongodb: values[12], redis: values[13],
+        sqlx: values[0],
+        sqlx_postgres: values[1],
+        sqlx_mysql: values[2],
+        sqlx_sqlite: values[3],
+        diesel: values[4],
+        diesel_postgres: values[5],
+        diesel_mysql: values[6],
+        diesel_sqlite: values[7],
+        sea_orm: values[8],
+        toasty: values[9],
+        rbatis: values[10],
+        cornucopia: values[11],
+        mongodb: values[12],
+        redis: values[13],
     }
 }
 
 /// 读出 14 个布尔。 / Read the fourteen booleans.
 fn values_of(features: PersistenceBackendFeatures) -> [bool; 14] {
-    [features.sqlx, features.sqlx_postgres, features.sqlx_mysql, features.sqlx_sqlite,
-        features.diesel, features.diesel_postgres, features.diesel_mysql, features.diesel_sqlite,
-        features.sea_orm, features.toasty, features.rbatis, features.cornucopia, features.mongodb,
-        features.redis]
+    [
+        features.sqlx,
+        features.sqlx_postgres,
+        features.sqlx_mysql,
+        features.sqlx_sqlite,
+        features.diesel,
+        features.diesel_postgres,
+        features.diesel_mysql,
+        features.diesel_sqlite,
+        features.sea_orm,
+        features.toasty,
+        features.rbatis,
+        features.cornucopia,
+        features.mongodb,
+        features.redis,
+    ]
 }
 
 /// 走一遍能力快照。非法输入是**错误**。 / Walk the capability snapshot.
@@ -130,30 +208,56 @@ pub fn verify_backend_features(request: &BackendFeaturesRequest) -> Result<Backe
     let mut values = [false; 14];
     let mut seen = std::collections::BTreeSet::new();
     for name in &request.enabled {
-        let position = FLAGS.iter().position(|flag| flag.name == name).ok_or_else(|| {
-            BridgeError::new("InvalidInput", &format!(
-                "backend features failed validation: unknown flag {name:?}"))
-        })?;
+        let position = FLAGS
+            .iter()
+            .position(|flag| flag.name == name)
+            .ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("backend features failed validation: unknown flag {name:?}"),
+                )
+            })?;
         if !seen.insert(position) {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "backend features failed validation: the request repeats {name:?}")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("backend features failed validation: the request repeats {name:?}"),
+            ));
         }
         values[position] = true;
     }
     let features = snapshot(&values);
-    let enabled: Vec<String> = FLAGS.iter()
-        .filter(|flag| values[FLAGS.iter().position(|probe| probe.name == flag.name).unwrap_or(0)])
-        .map(|flag| flag.name.to_owned()).collect();
+    let enabled: Vec<String> = FLAGS
+        .iter()
+        .filter(|flag| {
+            values[FLAGS
+                .iter()
+                .position(|probe| probe.name == flag.name)
+                .unwrap_or(0)]
+        })
+        .map(|flag| flag.name.to_owned())
+        .collect();
     // 只开着方言、族没开的组合。 / Dialects that are on while their family is off.
-    let orphans: Vec<String> = FLAGS.iter().enumerate()
-        .filter(|(position, flag)| flag.dialect && values[*position]
-            && !values[FLAGS.iter().position(|probe| probe.name == flag.family).unwrap_or(0)])
-        .map(|(_, flag)| flag.name.to_owned()).collect();
+    let orphans: Vec<String> = FLAGS
+        .iter()
+        .enumerate()
+        .filter(|(position, flag)| {
+            flag.dialect
+                && values[*position]
+                && !values[FLAGS
+                    .iter()
+                    .position(|probe| probe.name == flag.family)
+                    .unwrap_or(0)]
+        })
+        .map(|(_, flag)| flag.name.to_owned())
+        .collect();
     let current = PersistenceBackendFeatures::current();
     let current_values = values_of(current);
-    let current_enabled: Vec<String> = FLAGS.iter().enumerate()
+    let current_enabled: Vec<String> = FLAGS
+        .iter()
+        .enumerate()
         .filter(|(position, _)| current_values[*position])
-        .map(|(_, flag)| flag.name.to_owned()).collect();
+        .map(|(_, flag)| flag.name.to_owned())
+        .collect();
     let findings = canonical_findings();
     Ok(BackendFeaturesReport {
         enabled,
@@ -162,12 +266,17 @@ pub fn verify_backend_features(request: &BackendFeaturesRequest) -> Result<Backe
             .unwrap_or(u32::MAX),
         dialect_count: u32::try_from(FLAGS.iter().filter(|flag| flag.dialect).count())
             .unwrap_or(u32::MAX),
-        enabled_families: FLAGS.iter().enumerate()
+        enabled_families: FLAGS
+            .iter()
+            .enumerate()
             .filter(|(position, flag)| !flag.dialect && values[*position])
-            .map(|(_, flag)| flag.name.to_owned()).collect(),
+            .map(|(_, flag)| flag.name.to_owned())
+            .collect(),
         orphans,
-        current: CompileTimeSnapshot { enabled: current_enabled,
-            any_enabled: current.any_enabled() },
+        current: CompileTimeSnapshot {
+            enabled: current_enabled,
+            any_enabled: current.any_enabled(),
+        },
         dialect_does_not_enable_the_family: findings.dialect_does_not_enable_the_family,
         any_enabled_reads_only_families: findings.any_enabled_reads_only_families,
         family_does_not_imply_its_dialects: findings.family_does_not_imply_its_dialects,
@@ -202,24 +311,40 @@ fn canonical_findings() -> Findings {
     let family_only = snapshot(&only_family);
     let family_only_values = values_of(family_only);
     let any_enabled_reads_only_families = family_only.any_enabled()
-        && !family_only_values[1] && !family_only_values[2] && !family_only_values[3]
-        && !family_only_values[5] && !family_only_values[6] && !family_only_values[7];
+        && !family_only_values[1]
+        && !family_only_values[2]
+        && !family_only_values[3]
+        && !family_only_values[5]
+        && !family_only_values[6]
+        && !family_only_values[7];
     let family_does_not_imply_its_dialects = any_enabled_reads_only_families;
     // 3) 有族没有方言：`mongodb` / `redis` / `seaOrm` / `toasty` / `rbatis` / `cornucopia`。
     //    Families without dialects.
-    let dialect_families: std::collections::BTreeSet<&str> = FLAGS.iter()
-        .filter(|flag| flag.dialect).map(|flag| flag.family).collect();
-    let family_names: std::collections::BTreeSet<&str> = FLAGS.iter()
-        .filter(|flag| !flag.dialect).map(|flag| flag.name).collect();
+    let dialect_families: std::collections::BTreeSet<&str> = FLAGS
+        .iter()
+        .filter(|flag| flag.dialect)
+        .map(|flag| flag.family)
+        .collect();
+    let family_names: std::collections::BTreeSet<&str> = FLAGS
+        .iter()
+        .filter(|flag| !flag.dialect)
+        .map(|flag| flag.name)
+        .collect();
     let some_families_have_no_dialects = family_names.len() == 8 && dialect_families.len() == 2;
-    // 4) `current()` 是编译期常量：两次取到完全相同的结果。 
+    // 4) `current()` 是编译期常量：两次取到完全相同的结果。
     //    4) `current()` is a compile-time constant: two reads agree exactly.
     let first = PersistenceBackendFeatures::current();
     let second = PersistenceBackendFeatures::current();
-    let current_is_compile_time = first == second && values_of(first) == values_of(second)
+    let current_is_compile_time = first == second
+        && values_of(first) == values_of(second)
         && first.any_enabled() == second.any_enabled();
-    Findings { dialect_does_not_enable_the_family, any_enabled_reads_only_families,
-        family_does_not_imply_its_dialects, some_families_have_no_dialects, current_is_compile_time }
+    Findings {
+        dialect_does_not_enable_the_family,
+        any_enabled_reads_only_families,
+        family_does_not_imply_its_dialects,
+        some_families_have_no_dialects,
+        current_is_compile_time,
+    }
 }
 
 #[cfg(test)]
@@ -227,7 +352,9 @@ mod tests {
     use super::*;
 
     fn request(enabled: &[&str]) -> BackendFeaturesRequest {
-        BackendFeaturesRequest { enabled: enabled.iter().map(|name| (*name).to_owned()).collect() }
+        BackendFeaturesRequest {
+            enabled: enabled.iter().map(|name| (*name).to_owned()).collect(),
+        }
     }
 
     #[test]
@@ -236,7 +363,10 @@ mod tests {
         let orphans = verify_backend_features(&request(&["sqlxPostgres", "dieselMysql"])).unwrap();
         assert!(!orphans.any_enabled);
         assert_eq!(orphans.enabled_families, Vec::<String>::new());
-        assert_eq!(orphans.orphans, vec!["sqlxPostgres".to_owned(), "dieselMysql".to_owned()]);
+        assert_eq!(
+            orphans.orphans,
+            vec!["sqlxPostgres".to_owned(), "dieselMysql".to_owned()]
+        );
         assert!(orphans.dialect_does_not_enable_the_family);
         // 只开族：`anyEnabled()` 是 true，方言仍全关。 / Family only: `anyEnabled()` is true, dialects stay off.
         let families = verify_backend_features(&request(&["sqlx"])).unwrap();
@@ -261,9 +391,18 @@ mod tests {
     fn the_canonical_order_is_the_field_order() {
         // 乱序给，按字段顺序回。 / Given out of order, returned in field order.
         let report = verify_backend_features(&request(&["redis", "sqlxSqlite", "sqlx"])).unwrap();
-        assert_eq!(report.enabled, vec!["sqlx".to_owned(), "sqlxSqlite".to_owned(),
-            "redis".to_owned()]);
-        assert_eq!(report.enabled_families, vec!["sqlx".to_owned(), "redis".to_owned()]);
+        assert_eq!(
+            report.enabled,
+            vec![
+                "sqlx".to_owned(),
+                "sqlxSqlite".to_owned(),
+                "redis".to_owned()
+            ]
+        );
+        assert_eq!(
+            report.enabled_families,
+            vec!["sqlx".to_owned(), "redis".to_owned()]
+        );
         assert!(report.orphans.is_empty());
         assert!(report.any_enabled);
     }
@@ -292,10 +431,18 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_backend_features(&request(&["mysql"])).unwrap_err().message
-            .contains("unknown flag"));
-        assert!(verify_backend_features(&request(&["sqlx", "sqlx"])).unwrap_err().message
-            .contains("repeats"));
+        assert!(
+            verify_backend_features(&request(&["mysql"]))
+                .unwrap_err()
+                .message
+                .contains("unknown flag")
+        );
+        assert!(
+            verify_backend_features(&request(&["sqlx", "sqlx"]))
+                .unwrap_err()
+                .message
+                .contains("repeats")
+        );
         // 大小写敏感：闭集用 camelCase。 / Case sensitive: the vocabulary is camelCase.
         assert!(verify_backend_features(&request(&["SeaOrm"])).is_err());
     }

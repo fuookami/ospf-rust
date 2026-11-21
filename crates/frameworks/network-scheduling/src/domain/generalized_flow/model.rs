@@ -1,11 +1,11 @@
 //! 广义流不可变问题与领域结果。 / Immutable generalized-flow problem and domain results.
 
-use std::collections::BTreeMap;
+use crate::error::{NetworkSchedulingError, Result};
+use crate::infrastructure::{CapacityBounds, NetworkArcId, NetworkCost, NetworkNodeId};
 use ospf_rust_core::solver::value::SolveValue;
 use ospf_rust_quantities::Quantity;
 use ospf_rust_quantities::unit::{Unit, UnitConversionValue};
-use crate::error::{NetworkSchedulingError, Result};
-use crate::infrastructure::{CapacityBounds, NetworkArcId, NetworkCost, NetworkNodeId};
+use std::collections::BTreeMap;
 
 /// 节点计量及硬净供给；正数为供给。 / Node measurement and hard net supply; positive means supply.
 #[derive(Debug, Clone)]
@@ -53,19 +53,29 @@ where
         arcs: Vec<GeneralizedFlowArc<V>>,
         cost_unit: Unit,
     ) -> Result<Self> {
-        let problem = Self { nodes, arcs, cost_unit };
+        let problem = Self {
+            nodes,
+            arcs,
+            cost_unit,
+        };
         super::aggregation::prepare(&problem)?;
         Ok(problem)
     }
 
     /// 节点快照 / Node snapshot.
-    pub fn nodes(&self) -> &[GeneralizedFlowNode<V>] { &self.nodes }
+    pub fn nodes(&self) -> &[GeneralizedFlowNode<V>] {
+        &self.nodes
+    }
 
     /// 弧快照 / Arc snapshot.
-    pub fn arcs(&self) -> &[GeneralizedFlowArc<V>] { &self.arcs }
+    pub fn arcs(&self) -> &[GeneralizedFlowArc<V>] {
+        &self.arcs
+    }
 
     /// 总费用单位 / Total-cost unit.
-    pub fn cost_unit(&self) -> &Unit { &self.cost_unit }
+    pub fn cost_unit(&self) -> &Unit {
+        &self.cost_unit
+    }
 }
 
 /// 归一化 solver 域的绝对/相对容差。 / Absolute/relative tolerance in normalized solver space.
@@ -78,21 +88,30 @@ pub struct GeneralizedFlowSolverTolerance {
 }
 
 impl Default for GeneralizedFlowSolverTolerance {
-    fn default() -> Self { Self { absolute: 1e-7, relative: 1e-7 } }
+    fn default() -> Self {
+        Self {
+            absolute: 1e-7,
+            relative: 1e-7,
+        }
+    }
 }
 
 impl GeneralizedFlowSolverTolerance {
     /// 拒绝非法配置与容差计算溢出。 / Reject invalid configuration and tolerance overflow.
     pub fn for_values(&self, values: &[f64]) -> Result<f64> {
-        if !self.absolute.is_finite() || self.absolute < 0.0
-            || !self.relative.is_finite() || self.relative < 0.0
+        if !self.absolute.is_finite()
+            || self.absolute < 0.0
+            || !self.relative.is_finite()
+            || self.relative < 0.0
             || values.iter().any(|value| !value.is_finite())
         {
             return Err(NetworkSchedulingError::validation(
                 "广义流容差及比较值必须有限且容差非负 / generalized-flow tolerances and compared values must be finite, with nonnegative tolerances",
             ));
         }
-        let scale = values.iter().fold(0.0_f64, |scale, value| scale.max(value.abs()));
+        let scale = values
+            .iter()
+            .fold(0.0_f64, |scale, value| scale.max(value.abs()));
         let tolerance = self.absolute + self.relative * scale;
         if !tolerance.is_finite() {
             return Err(NetworkSchedulingError::contract(

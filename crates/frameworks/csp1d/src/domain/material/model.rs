@@ -349,10 +349,10 @@ impl<V: SolveValue> Material<V> {
         if !self.enabled_without_width_check(plan) {
             return false;
         }
-        if let Some(machine_id) = &plan.machine_id {
-            if let Some(machine) = machines.iter().find(|machine| machine.id == *machine_id) {
-                return machine.enabled(self);
-            }
+        if let Some(machine_id) = &plan.machine_id
+            && let Some(machine) = machines.iter().find(|machine| machine.id == *machine_id)
+        {
+            return machine.enabled(self);
         }
         true
     }
@@ -368,10 +368,10 @@ impl<V: SolveValue> Material<V> {
         if !self.width_range.can_cut(&used_width) {
             return false;
         }
-        if let Some(machine_id) = &plan.machine_id {
-            if let Some(machine) = machines.iter().find(|machine| machine.id == *machine_id) {
-                return machine.enabled(self);
-            }
+        if let Some(machine_id) = &plan.machine_id
+            && let Some(machine) = machines.iter().find(|machine| machine.id == *machine_id)
+        {
+            return machine.enabled(self);
         }
         true
     }
@@ -598,7 +598,7 @@ impl<V: SolveValue> ProductDemand<V> {
 
     /// legacy 重量输入转换 / Legacy weight-amount input adapter
     pub fn legacy_weight(product: Product<V>, weight_amount: V) -> Self {
-        Self::legacy_weight_with_unit(product, weight_amount, Kilogram::INSTANT.clone())
+        Self::legacy_weight_with_unit(product, weight_amount, Kilogram::runtime_unit())
     }
 
     /// legacy 重量输入转换（指定单位） / Legacy weight-amount input adapter with unit
@@ -805,20 +805,19 @@ impl<V: SolveValue> CuttingPlanDemandContribution<V> {
         let contribution_length = length.or(product.length.as_ref());
         if let (Some(unit_weight), Some(current_length)) =
             (product.unit_weight.as_ref(), contribution_length)
+            && unit_weight.unit == *demand_unit
         {
-            if unit_weight.unit == *demand_unit {
-                let contribution = to_f64(&width.value)
-                    .zip(to_f64(&current_length.value))
-                    .zip(to_f64(&unit_weight.value))
-                    .and_then(|((width, length), unit_weight)| {
-                        from_f64(width * length * unit_weight * amount as f64)
-                    });
-                if let Some(value) = contribution {
-                    return Csp1dQuantity {
-                        value,
-                        unit: demand_unit.clone(),
-                    };
-                }
+            let contribution = to_f64(&width.value)
+                .zip(to_f64(&current_length.value))
+                .zip(to_f64(&unit_weight.value))
+                .and_then(|((width, length), unit_weight)| {
+                    from_f64(width * length * unit_weight * amount as f64)
+                });
+            if let Some(value) = contribution {
+                return Csp1dQuantity {
+                    value,
+                    unit: demand_unit.clone(),
+                };
             }
         }
         Csp1dQuantity {
@@ -931,10 +930,9 @@ fn canonical_demand_contribution_keys<V: SolveValue>(
             Entry::Occupied(mut entry) => {
                 if let (Some(lhs), Some(rhs)) =
                     (to_f64(entry.get()), to_f64(&contribution.quantity.value))
+                    && let Some(value) = from_f64(lhs + rhs)
                 {
-                    if let Some(value) = from_f64(lhs + rhs) {
-                        *entry.get_mut() = value;
-                    }
+                    *entry.get_mut() = value;
                 }
             }
             Entry::Vacant(entry) => {
@@ -969,8 +967,9 @@ fn canonical_production_type<V: SolveValue>(production: &CuttingPlanProduction<V
 
 fn product_weight_unit(length_unit: &Unit, unit_weight_unit: &Unit, width_unit: &Unit) -> Unit {
     let unit = ((length_unit * unit_weight_unit) * width_unit).build();
-    if unit.dimension() == Kilogram::INSTANT.dimension() {
-        Kilogram::INSTANT.clone()
+    let kilogram = Kilogram::runtime_unit();
+    if unit.dimension() == kilogram.dimension() {
+        kilogram
     } else {
         unit
     }

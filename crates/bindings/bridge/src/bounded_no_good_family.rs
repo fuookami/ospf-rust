@@ -36,8 +36,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ospf_rust_core::solver::report::StableVariableId;
 use ospf_rust_framework::solver::logic_based_benders::{
-    MasterAssignment, MasterBinding, MasterCutEncoding, MasterCutProofStatus, MasterVariableBinding,
-    VerifiedMasterConflict, BoundedIntegerNoGoodRow, bounded_integer_assignment_no_good,
+    BoundedIntegerNoGoodRow, MasterAssignment, MasterBinding, MasterCutEncoding,
+    MasterCutProofStatus, MasterVariableBinding, VerifiedMasterConflict,
+    bounded_integer_assignment_no_good,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -162,46 +163,65 @@ const MAX_VARIABLES: usize = 32;
 /// 造一个家族并读回它的形状。非法输入是**错误**。 / Build a family and read its shape back.
 pub fn verify_bounded_no_good(request: &BoundedNoGoodRequest) -> Result<BoundedNoGoodReport> {
     if request.variables.is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "bounded no-good failed validation: at least one variable is required"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "bounded no-good failed validation: at least one variable is required",
+        ));
     }
     if request.variables.len() > MAX_VARIABLES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "bounded no-good failed validation: at most {MAX_VARIABLES} variables are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "bounded no-good failed validation: at most {MAX_VARIABLES} variables are accepted"
+            ),
+        ));
     }
     if request.proof_reference.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "bounded no-good failed validation: the proof reference must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "bounded no-good failed validation: the proof reference must not be blank",
+        ));
     }
     let mut ids = BTreeSet::new();
     let mut bindings = Vec::with_capacity(request.variables.len());
     for variable in &request.variables {
         if variable.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "bounded no-good failed validation: variable IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "bounded no-good failed validation: variable IDs must not be blank",
+            ));
         }
         if !ids.insert(variable.id.as_str()) {
-            return Err(BridgeError::new("InvalidInput",
-                "bounded no-good failed validation: the request repeats a variable"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "bounded no-good failed validation: the request repeats a variable",
+            ));
         }
         bindings.push(if variable.binary {
             if variable.lower != 0 || variable.upper != 1 {
-                return Err(BridgeError::new("InvalidInput",
-                    "bounded no-good failed validation: a binary variable is bounded by 0 and 1"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "bounded no-good failed validation: a binary variable is bounded by 0 and 1",
+                ));
             }
             MasterVariableBinding::binary(variable.id.as_str())
         } else {
             if variable.lower > variable.upper {
-                return Err(BridgeError::new("InvalidInput",
-                    "bounded no-good failed validation: a lower bound exceeds its upper bound"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "bounded no-good failed validation: a lower bound exceeds its upper bound",
+                ));
             }
             MasterVariableBinding::integer(variable.id.as_str(), variable.lower, variable.upper)
         });
     }
-    let binding = MasterBinding::new(bindings)
-        .map_err(|error| BridgeError::new("InvalidInput", &error))?;
-    let values: BTreeMap<StableVariableId, i64> = request.assignment.iter()
-        .map(|entry| (StableVariableId(entry.id.clone()), entry.value)).collect();
+    let binding =
+        MasterBinding::new(bindings).map_err(|error| BridgeError::new("InvalidInput", &error))?;
+    let values: BTreeMap<StableVariableId, i64> = request
+        .assignment
+        .iter()
+        .map(|entry| (StableVariableId(entry.id.clone()), entry.value))
+        .collect();
     let assignment = MasterAssignment::new(values, &binding)
         .map_err(|error| BridgeError::new("InvalidInput", &error))?;
     // 家族变量：空表示全部；给出的必须都在 assignment 里。 / An empty list means all; listed ones must be assigned.
@@ -210,20 +230,33 @@ pub fn verify_bounded_no_good(request: &BoundedNoGoodRequest) -> Result<BoundedN
     } else {
         let mut set = BTreeSet::new();
         for id in &request.family_variables {
-            if !assignment.values.contains_key(&StableVariableId(id.clone())) {
-                return Err(BridgeError::new("InvalidInput",
-                    "bounded no-good failed validation: a family variable is not assigned"));
+            if !assignment
+                .values
+                .contains_key(&StableVariableId(id.clone()))
+            {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "bounded no-good failed validation: a family variable is not assigned",
+                ));
             }
             set.insert(StableVariableId(id.clone()));
         }
         set
     };
-    let cuts = bounded_integer_assignment_no_good(&assignment, &family_ids,
-        &binding, request.proof_reference.as_str())
-        .map_err(|error| BridgeError::new("InvalidInput", &error))?;
+    let cuts = bounded_integer_assignment_no_good(
+        &assignment,
+        &family_ids,
+        &binding,
+        request.proof_reference.as_str(),
+    )
+    .map_err(|error| BridgeError::new("InvalidInput", &error))?;
     let rows: Vec<BoundedNoGoodRow> = cuts.iter().map(row_of).collect();
     // 冲突子集：重复成员被 `BTreeSet` 静默合并。 / The conflict subset: duplicates are merged by the `BTreeSet`.
-    let duplicated: Vec<StableVariableId> = family_ids.iter().cloned().chain(family_ids.iter().cloned()).collect();
+    let duplicated: Vec<StableVariableId> = family_ids
+        .iter()
+        .cloned()
+        .chain(family_ids.iter().cloned())
+        .collect();
     let conflict = VerifiedMasterConflict::new(duplicated, request.proof_reference.as_str())
         .map_err(|error| BridgeError::new("InvalidInput", &error))?;
     let findings = canonical_findings();
@@ -231,9 +264,16 @@ pub fn verify_bounded_no_good(request: &BoundedNoGoodRequest) -> Result<BoundedN
         rows,
         variable_count: family_ids.len() as u64,
         family_id: family_of(&cuts).unwrap_or_default(),
-        auxiliary_count: cuts.first().map(|cut| cut.auxiliary_variables.len() as u64).unwrap_or(0),
+        auxiliary_count: cuts
+            .first()
+            .map(|cut| cut.auxiliary_variables.len() as u64)
+            .unwrap_or(0),
         conflict: VerifiedConflictRow {
-            members: conflict.variable_ids.iter().map(|id| id.0.clone()).collect(),
+            members: conflict
+                .variable_ids
+                .iter()
+                .map(|id| id.0.clone())
+                .collect(),
             proof_reference: conflict.proof_reference.clone(),
         },
         rows_are_three_per_variable_plus_one: findings.rows_are_three_per_variable_plus_one,
@@ -265,15 +305,22 @@ fn row_of(cut: &ospf_rust_framework::solver::logic_based_benders::MasterCut) -> 
         ospf_rust_framework::solver::CutSense::GreaterOrEqual => "greaterOrEqual",
         ospf_rust_framework::solver::CutSense::Equal => "equal",
     };
-    BoundedNoGoodRow { id: cut.id.clone(), row: row.to_owned(), variable,
+    BoundedNoGoodRow {
+        id: cut.id.clone(),
+        row: row.to_owned(),
+        variable,
         family_id: family_of(std::slice::from_ref(cut)).unwrap_or_default(),
         coefficient_count: cut.coefficients.len() as u64,
         auxiliary_count: cut.auxiliary_variables.len() as u64,
-        sense: sense.to_owned(), rhs: cut.rhs }
+        sense: sense.to_owned(),
+        rhs: cut.rhs,
+    }
 }
 
 /// 读家族 ID。 / Read the family ID.
-fn family_of(cuts: &[ospf_rust_framework::solver::logic_based_benders::MasterCut]) -> Option<String> {
+fn family_of(
+    cuts: &[ospf_rust_framework::solver::logic_based_benders::MasterCut],
+) -> Option<String> {
     cuts.first().and_then(|cut| match &cut.encoding {
         MasterCutEncoding::BoundedIntegerNoGood { family_id, .. } => Some(family_id.clone()),
         _ => None,
@@ -301,63 +348,98 @@ fn canonical_findings() -> Findings {
         MasterVariableBinding::integer("probe.a", 0, 4),
         MasterVariableBinding::integer("probe.b", 0, 4),
         MasterVariableBinding::binary("probe.c"),
-    ]).expect("probe binding");
+    ])
+    .expect("probe binding");
     let values: BTreeMap<StableVariableId, i64> = [
         (StableVariableId("probe.a".to_owned()), 2i64),
         (StableVariableId("probe.b".to_owned()), 1),
         (StableVariableId("probe.c".to_owned()), 1),
-    ].into_iter().collect();
+    ]
+    .into_iter()
+    .collect();
     let assignment = MasterAssignment::new(values, &binding).expect("probe assignment");
     let ids: BTreeSet<StableVariableId> = assignment.values.keys().cloned().collect();
     let cuts = bounded_integer_assignment_no_good(&assignment, &ids, &binding, "probe/proof")
         .expect("probe family");
-    let rows_are_three_per_variable_plus_one = cuts.len() == ids.len().saturating_mul(3).saturating_add(1);
+    let rows_are_three_per_variable_plus_one =
+        cuts.len() == ids.len().saturating_mul(3).saturating_add(1);
     let auxiliary_count = ids.len().saturating_mul(2);
-    let every_row_declares_every_auxiliary = cuts.iter()
+    let every_row_declares_every_auxiliary = cuts
+        .iter()
         .all(|cut| cut.auxiliary_variables.len() == auxiliary_count);
     let require_difference_has_no_variable = cuts.iter().all(|cut| match &cut.encoding {
         MasterCutEncoding::BoundedIntegerNoGood { row, .. } => match row {
             BoundedIntegerNoGoodRow::RequireDifference => true,
-            BoundedIntegerNoGoodRow::LowerSide(_) | BoundedIntegerNoGoodRow::UpperSide(_)
+            BoundedIntegerNoGoodRow::LowerSide(_)
+            | BoundedIntegerNoGoodRow::UpperSide(_)
             | BoundedIntegerNoGoodRow::AtMostOne(_) => true,
         },
         _ => false,
-    }) && cuts.iter().filter(|cut| matches!(&cut.encoding,
-        MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::RequireDifference, .. }))
-        .count() == 1;
-    let families: BTreeSet<String> = cuts.iter().filter_map(|cut| match &cut.encoding {
-        MasterCutEncoding::BoundedIntegerNoGood { family_id, .. } => Some(family_id.clone()),
-        _ => None,
-    }).collect();
+    }) && cuts
+        .iter()
+        .filter(|cut| {
+            matches!(
+                &cut.encoding,
+                MasterCutEncoding::BoundedIntegerNoGood {
+                    row: BoundedIntegerNoGoodRow::RequireDifference,
+                    ..
+                }
+            )
+        })
+        .count()
+        == 1;
+    let families: BTreeSet<String> = cuts
+        .iter()
+        .filter_map(|cut| match &cut.encoding {
+            MasterCutEncoding::BoundedIntegerNoGood { family_id, .. } => Some(family_id.clone()),
+            _ => None,
+        })
+        .collect();
     let family_id_is_uniform = families.len() == 1;
-    let assignments: BTreeSet<BTreeMap<StableVariableId, i64>> = cuts.iter()
+    let assignments: BTreeSet<BTreeMap<StableVariableId, i64>> = cuts
+        .iter()
         .filter_map(|cut| match &cut.encoding {
             MasterCutEncoding::BoundedIntegerNoGood { assignment, .. } => Some(assignment.clone()),
             _ => None,
-        }).collect();
+        })
+        .collect();
     let assignment_is_uniform = assignments.len() == 1;
     // 冲突成员去重：重复给两次仍是三个成员。 / Conflict members dedupe: giving twice still yields three.
     let doubled: Vec<StableVariableId> = ids.iter().cloned().chain(ids.iter().cloned()).collect();
     let conflict = VerifiedMasterConflict::new(doubled, "probe/proof").expect("probe conflict");
-    let conflict_members_deduplicate = conflict.variable_ids.len() == ids.len()
-        && conflict.variable_ids == ids;
+    let conflict_members_deduplicate =
+        conflict.variable_ids.len() == ids.len() && conflict.variable_ids == ids;
     let empty_conflict_is_refused = VerifiedMasterConflict::new(Vec::new(), "probe/proof").is_err();
     let blank_proof_reference_is_refused =
         VerifiedMasterConflict::new(ids.iter().cloned(), "   ").is_err();
-    // 行顺序：先按变量出三行，最后才是 require-difference。 
+    // 行顺序：先按变量出三行，最后才是 require-difference。
     // Row order: three rows per variable first, `require-difference` last.
-    let rows_follow_variable_order = matches!(&cuts.last().map(|cut| &cut.encoding),
-        Some(MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::RequireDifference, .. }))
-        && cuts.iter().take(cuts.len().saturating_sub(1)).all(|cut| matches!(&cut.encoding,
+    let rows_follow_variable_order =
+        matches!(
+            &cuts.last().map(|cut| &cut.encoding),
+            Some(MasterCutEncoding::BoundedIntegerNoGood {
+                row: BoundedIntegerNoGoodRow::RequireDifference,
+                ..
+            })
+        ) && cuts.iter().take(cuts.len().saturating_sub(1)).all(|cut| {
+            matches!(&cut.encoding,
             MasterCutEncoding::BoundedIntegerNoGood { row, .. } if !matches!(row,
-                BoundedIntegerNoGoodRow::RequireDifference)));
+                BoundedIntegerNoGoodRow::RequireDifference))
+        });
     // 家族里的每一条都必须是 `BoundedIntegerNoGood` 且已通过 normalize（证明状态已验证）。
     // Every family row must be a `BoundedIntegerNoGood` and already normalised (verified proof status).
     let _ = MasterCutProofStatus::Verified;
-    Findings { rows_are_three_per_variable_plus_one, every_row_declares_every_auxiliary,
-        require_difference_has_no_variable, family_id_is_uniform, assignment_is_uniform,
-        conflict_members_deduplicate, empty_conflict_is_refused, blank_proof_reference_is_refused,
-        rows_follow_variable_order }
+    Findings {
+        rows_are_three_per_variable_plus_one,
+        every_row_declares_every_auxiliary,
+        require_difference_has_no_variable,
+        family_id_is_uniform,
+        assignment_is_uniform,
+        conflict_members_deduplicate,
+        empty_conflict_is_refused,
+        blank_proof_reference_is_refused,
+        rows_follow_variable_order,
+    }
 }
 
 #[cfg(test)]
@@ -367,14 +449,38 @@ mod tests {
     fn request() -> BoundedNoGoodRequest {
         BoundedNoGoodRequest {
             variables: vec![
-                BoundedNoGoodVariableSpec { id: "m.a".to_owned(), lower: 0, upper: 4, binary: false },
-                BoundedNoGoodVariableSpec { id: "m.b".to_owned(), lower: 0, upper: 4, binary: false },
-                BoundedNoGoodVariableSpec { id: "m.c".to_owned(), lower: 0, upper: 1, binary: true },
+                BoundedNoGoodVariableSpec {
+                    id: "m.a".to_owned(),
+                    lower: 0,
+                    upper: 4,
+                    binary: false,
+                },
+                BoundedNoGoodVariableSpec {
+                    id: "m.b".to_owned(),
+                    lower: 0,
+                    upper: 4,
+                    binary: false,
+                },
+                BoundedNoGoodVariableSpec {
+                    id: "m.c".to_owned(),
+                    lower: 0,
+                    upper: 1,
+                    binary: true,
+                },
             ],
             assignment: vec![
-                BoundedNoGoodValue { id: "m.a".to_owned(), value: 2 },
-                BoundedNoGoodValue { id: "m.b".to_owned(), value: 1 },
-                BoundedNoGoodValue { id: "m.c".to_owned(), value: 1 },
+                BoundedNoGoodValue {
+                    id: "m.a".to_owned(),
+                    value: 2,
+                },
+                BoundedNoGoodValue {
+                    id: "m.b".to_owned(),
+                    value: 1,
+                },
+                BoundedNoGoodValue {
+                    id: "m.c".to_owned(),
+                    value: 1,
+                },
             ],
             family_variables: Vec::new(),
             proof_reference: "probe/proof".to_owned(),
@@ -392,7 +498,7 @@ mod tests {
         assert_eq!(report.auxiliary_count, 6);
         assert!(report.every_row_declares_every_auxiliary);
         assert!(report.rows.iter().all(|row| row.auxiliary_count == 6));
-        // 最后一行是 requireDifference，不带变量身份。 
+        // 最后一行是 requireDifference，不带变量身份。
         // The last row is requireDifference and carries no variable identity.
         assert_eq!(report.rows.last().unwrap().row, "requireDifference");
         assert_eq!(report.rows.last().unwrap().variable, None);
@@ -411,7 +517,10 @@ mod tests {
         assert_eq!(report.rows.len(), 4);
         assert_eq!(report.auxiliary_count, 2);
         let kinds: Vec<&str> = report.rows.iter().map(|row| row.row.as_str()).collect();
-        assert_eq!(kinds, vec!["lowerSide", "upperSide", "atMostOne", "requireDifference"]);
+        assert_eq!(
+            kinds,
+            vec!["lowerSide", "upperSide", "atMostOne", "requireDifference"]
+        );
     }
 
     #[test]
@@ -428,9 +537,16 @@ mod tests {
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
         let mut other = request();
-        other.variables = vec![BoundedNoGoodVariableSpec { id: "only".to_owned(), lower: -3, upper: 3,
-            binary: false }];
-        other.assignment = vec![BoundedNoGoodValue { id: "only".to_owned(), value: 0 }];
+        other.variables = vec![BoundedNoGoodVariableSpec {
+            id: "only".to_owned(),
+            lower: -3,
+            upper: 3,
+            binary: false,
+        }];
+        other.assignment = vec![BoundedNoGoodValue {
+            id: "only".to_owned(),
+            value: 0,
+        }];
         let report = verify_bounded_no_good(&other).unwrap();
         assert!(report.rows_are_three_per_variable_plus_one);
         assert!(report.every_row_declares_every_auxiliary);
@@ -448,25 +564,47 @@ mod tests {
     fn bad_input_is_refused() {
         let mut no_variables = request();
         no_variables.variables = Vec::new();
-        assert!(verify_bounded_no_good(&no_variables).unwrap_err().message
-            .contains("at least one variable"));
+        assert!(
+            verify_bounded_no_good(&no_variables)
+                .unwrap_err()
+                .message
+                .contains("at least one variable")
+        );
         let mut blank = request();
         blank.proof_reference = "  ".to_owned();
-        assert!(verify_bounded_no_good(&blank).unwrap_err().message
-            .contains("proof reference must not be blank"));
+        assert!(
+            verify_bounded_no_good(&blank)
+                .unwrap_err()
+                .message
+                .contains("proof reference must not be blank")
+        );
         let mut duplicate = request();
         duplicate.variables[1].id = "m.a".to_owned();
-        assert!(verify_bounded_no_good(&duplicate).unwrap_err().message.contains("repeats a variable"));
+        assert!(
+            verify_bounded_no_good(&duplicate)
+                .unwrap_err()
+                .message
+                .contains("repeats a variable")
+        );
         let mut bad_binary = request();
         bad_binary.variables[2].upper = 5;
-        assert!(verify_bounded_no_good(&bad_binary).unwrap_err().message.contains("bounded by 0 and 1"));
+        assert!(
+            verify_bounded_no_good(&bad_binary)
+                .unwrap_err()
+                .message
+                .contains("bounded by 0 and 1")
+        );
         let mut out_of_domain = request();
         out_of_domain.assignment[0].value = 9;
         assert!(verify_bounded_no_good(&out_of_domain).is_err());
         let mut foreign_family = request();
         foreign_family.family_variables = vec!["not.assigned".to_owned()];
-        assert!(verify_bounded_no_good(&foreign_family).unwrap_err().message
-            .contains("family variable is not assigned"));
+        assert!(
+            verify_bounded_no_good(&foreign_family)
+                .unwrap_err()
+                .message
+                .contains("family variable is not assigned")
+        );
         let mut missing_assignment = request();
         missing_assignment.assignment.pop();
         assert!(verify_bounded_no_good(&missing_assignment).is_err());
@@ -477,8 +615,14 @@ mod tests {
     fn the_report_wire_is_camel_case_and_rejects_unknown_fields() {
         let report = verify_bounded_no_good(&request()).unwrap();
         let json = serde_json::to_string(&report).unwrap();
-        assert!(json.contains("\"rowsAreThreePerVariablePlusOne\""), "{json}");
-        assert!(json.contains("\"everyRowDeclaresEveryAuxiliary\""), "{json}");
+        assert!(
+            json.contains("\"rowsAreThreePerVariablePlusOne\""),
+            "{json}"
+        );
+        assert!(
+            json.contains("\"everyRowDeclaresEveryAuxiliary\""),
+            "{json}"
+        );
         assert!(json.contains("\"familyId\""), "{json}");
         assert!(!json.contains("rows_are_three"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();

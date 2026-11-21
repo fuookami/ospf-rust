@@ -26,7 +26,7 @@
 //! map to different backend statements and this layer never merges them; and an empty set is legal, with `then` of an empty set
 //! changing nothing.
 
-use ospf_rust_framework::persistence::expression::{UpdateAssignments, UpdateAssignment};
+use ospf_rust_framework::persistence::expression::{UpdateAssignment, UpdateAssignments};
 use ospf_rust_math::symbol::{ExpressionValue, ScalarExpression};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -147,16 +147,23 @@ const MAX_ASSIGNMENTS: u32 = 4_096;
 
 /// 用领域构造器叠加赋值并报告结果。非法输入是**错误**。
 /// Layer the assignments with the domain constructors and report the result. Illegal input is an **error**.
-pub fn verify_update_assignments(request: &UpdateAssignmentRequest)
-    -> Result<UpdateAssignmentReport>
-{
-    let total = request.groups.iter()
-        .try_fold(0u32, |sum, group| sum.checked_add(u32::try_from(group.assignments.len())
-            .unwrap_or(u32::MAX)))
+pub fn verify_update_assignments(
+    request: &UpdateAssignmentRequest,
+) -> Result<UpdateAssignmentReport> {
+    let total = request
+        .groups
+        .iter()
+        .try_fold(0u32, |sum, group| {
+            sum.checked_add(u32::try_from(group.assignments.len()).unwrap_or(u32::MAX))
+        })
         .unwrap_or(u32::MAX);
     if total > MAX_ASSIGNMENTS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "update assignment failed validation: at most {MAX_ASSIGNMENTS} assignments are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "update assignment failed validation: at most {MAX_ASSIGNMENTS} assignments are accepted"
+            ),
+        ));
     }
     // 从空集合起手，逐组构造再 `then` 起来——构造器与 `then` 都是领域的。
     // Start from an empty set and build each group before `then`-ing them; both are the domain's.
@@ -186,8 +193,11 @@ pub fn verify_update_assignments(request: &UpdateAssignmentRequest)
         combined = combined.then(set);
     }
     let mut counts = std::collections::BTreeMap::<&str, u32>::new();
-    for path in &paths { *counts.entry(path.as_str()).or_default() += 1; }
-    let duplicate_paths = counts.into_iter()
+    for path in &paths {
+        *counts.entry(path.as_str()).or_default() += 1;
+    }
+    let duplicate_paths = counts
+        .into_iter()
         .filter(|(_, count)| *count > 1)
         .map(|(path, _)| path.to_owned())
         .collect::<Vec<_>>();
@@ -199,8 +209,11 @@ pub fn verify_update_assignments(request: &UpdateAssignmentRequest)
         paths,
         duplicate_paths,
         group_sizes,
-        kind_vocabulary: vec!["setValue".to_owned(), "setNull".to_owned(),
-            "setExpression".to_owned()],
+        kind_vocabulary: vec![
+            "setValue".to_owned(),
+            "setNull".to_owned(),
+            "setExpression".to_owned(),
+        ],
     })
 }
 
@@ -208,24 +221,42 @@ pub fn verify_update_assignments(request: &UpdateAssignmentRequest)
 fn apply(set: UpdateAssignments, spec: &UpdateAssignmentSpec) -> Result<UpdateAssignments> {
     let path = spec.path.trim();
     if path.is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "update assignment failed validation: target paths must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "update assignment failed validation: target paths must not be blank",
+        ));
     }
     Ok(match spec.kind.as_str() {
         "setValue" => {
-            let value = spec.value.as_ref().map(literal).transpose()?.ok_or_else(|| {
-                BridgeError::new("InvalidInput",
-                    "update assignment failed validation: `setValue` needs a value") })?;
+            let value = spec
+                .value
+                .as_ref()
+                .map(literal)
+                .transpose()?
+                .ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "update assignment failed validation: `setValue` needs a value",
+                    )
+                })?;
             set.then_set(path, value)
         }
         "setNull" => set.then_set_null(path),
         "setExpression" => {
-            let expression = spec.expression.as_ref().ok_or_else(|| BridgeError::new(
-                "InvalidInput", "update assignment failed validation: `setExpression` needs an expression"))?;
+            let expression = spec.expression.as_ref().ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "update assignment failed validation: `setExpression` needs an expression",
+                )
+            })?;
             set.then_set_expr(path, compile(expression)?)
         }
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "update assignment failed validation: unknown assignment kind `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("update assignment failed validation: unknown assignment kind `{other}`"),
+            ));
+        }
     })
 }
 
@@ -233,28 +264,48 @@ fn apply(set: UpdateAssignments, spec: &UpdateAssignmentSpec) -> Result<UpdateAs
 fn compile(spec: &AssignmentExpressionSpec) -> Result<ScalarExpression<ExpressionValue>> {
     match spec.kind.as_str() {
         "reference" => {
-            let path = spec.path.as_deref().map(str::trim).filter(|path| !path.is_empty())
-                .ok_or_else(|| BridgeError::new("InvalidInput",
-                    "update assignment failed validation: a reference needs a path"))?;
+            let path = spec
+                .path
+                .as_deref()
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "update assignment failed validation: a reference needs a path",
+                    )
+                })?;
             Ok(ScalarExpression::reference(path))
         }
         "constant" => {
-            let value = spec.value.as_ref().map(literal).transpose()?.ok_or_else(|| {
-                BridgeError::new("InvalidInput",
-                    "update assignment failed validation: a constant needs a value") })?;
+            let value = spec
+                .value
+                .as_ref()
+                .map(literal)
+                .transpose()?
+                .ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "update assignment failed validation: a constant needs a value",
+                    )
+                })?;
             Ok(ScalarExpression::constant(value))
         }
         "add" => {
             if spec.operands.len() != 2 {
-                return Err(BridgeError::new("InvalidInput",
-                    "update assignment failed validation: `add` needs exactly two operands"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "update assignment failed validation: `add` needs exactly two operands",
+                ));
             }
             let left = compile(&spec.operands[0])?;
             let right = compile(&spec.operands[1])?;
             Ok(ScalarExpression::add_expr(left, right))
         }
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "update assignment failed validation: unknown expression kind `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("update assignment failed validation: unknown expression kind `{other}`"),
+        )),
     }
 }
 
@@ -262,15 +313,33 @@ fn compile(spec: &AssignmentExpressionSpec) -> Result<ScalarExpression<Expressio
 fn literal(value: &UpdateAssignmentValue) -> Result<ExpressionValue> {
     match value.kind.as_str() {
         "null" => Ok(ExpressionValue::Null),
-        "boolean" => value.text.trim().parse::<bool>().map(ExpressionValue::Boolean)
-            .map_err(|_| BridgeError::new("InvalidInput",
-                "update assignment failed validation: a boolean must be `true` or `false`")),
-        "number" => value.text.trim().parse::<f64>().map(ExpressionValue::Number)
-            .map_err(|_| BridgeError::new("InvalidInput",
-                "update assignment failed validation: a number must parse as a float")),
+        "boolean" => value
+            .text
+            .trim()
+            .parse::<bool>()
+            .map(ExpressionValue::Boolean)
+            .map_err(|_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "update assignment failed validation: a boolean must be `true` or `false`",
+                )
+            }),
+        "number" => value
+            .text
+            .trim()
+            .parse::<f64>()
+            .map(ExpressionValue::Number)
+            .map_err(|_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "update assignment failed validation: a number must parse as a float",
+                )
+            }),
         "string" => Ok(ExpressionValue::String(value.text.clone())),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "update assignment failed validation: unknown value kind `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("update assignment failed validation: unknown value kind `{other}`"),
+        )),
     }
 }
 
@@ -297,30 +366,53 @@ mod tests {
     use super::*;
 
     fn value(kind: &str, text: &str) -> UpdateAssignmentValue {
-        UpdateAssignmentValue { kind: kind.to_owned(), text: text.to_owned() }
+        UpdateAssignmentValue {
+            kind: kind.to_owned(),
+            text: text.to_owned(),
+        }
     }
 
     fn assignment(path: &str, kind: &str) -> UpdateAssignmentSpec {
-        UpdateAssignmentSpec { path: path.to_owned(), kind: kind.to_owned(), value: None, expression: None }
+        UpdateAssignmentSpec {
+            path: path.to_owned(),
+            kind: kind.to_owned(),
+            value: None,
+            expression: None,
+        }
     }
 
     fn set_value(path: &str, kind: &str, text: &str) -> UpdateAssignmentSpec {
-        UpdateAssignmentSpec { path: path.to_owned(), kind: "setValue".to_owned(),
-            value: Some(value(kind, text)), expression: None }
+        UpdateAssignmentSpec {
+            path: path.to_owned(),
+            kind: "setValue".to_owned(),
+            value: Some(value(kind, text)),
+            expression: None,
+        }
     }
 
     fn reference(path: &str) -> AssignmentExpressionSpec {
-        AssignmentExpressionSpec { kind: "reference".to_owned(), path: Some(path.to_owned()),
-            value: None, operands: Vec::new() }
+        AssignmentExpressionSpec {
+            kind: "reference".to_owned(),
+            path: Some(path.to_owned()),
+            value: None,
+            operands: Vec::new(),
+        }
     }
 
     fn constant(kind: &str, text: &str) -> AssignmentExpressionSpec {
-        AssignmentExpressionSpec { kind: "constant".to_owned(), path: None,
-            value: Some(value(kind, text)), operands: Vec::new() }
+        AssignmentExpressionSpec {
+            kind: "constant".to_owned(),
+            path: None,
+            value: Some(value(kind, text)),
+            operands: Vec::new(),
+        }
     }
 
     fn group(name: &str, assignments: Vec<UpdateAssignmentSpec>) -> AssignmentGroup {
-        AssignmentGroup { name: name.to_owned(), assignments }
+        AssignmentGroup {
+            name: name.to_owned(),
+            assignments,
+        }
     }
 
     fn request(groups: Vec<AssignmentGroup>) -> UpdateAssignmentRequest {
@@ -329,34 +421,64 @@ mod tests {
 
     #[test]
     fn kinds_and_payloads() {
-        let report = verify_update_assignments(&request(vec![group("g", vec![
-            set_value("status", "string", "inactive"),
-            assignment("deleted_at", "setNull"),
-            UpdateAssignmentSpec { path: "score".to_owned(), kind: "setExpression".to_owned(), value: None,
-                expression: Some(AssignmentExpressionSpec { kind: "add".to_owned(), path: None,
-                    value: None, operands: vec![reference("score"), constant("number", "1")] }) },
-        ])])).unwrap();
+        let report = verify_update_assignments(&request(vec![group(
+            "g",
+            vec![
+                set_value("status", "string", "inactive"),
+                assignment("deleted_at", "setNull"),
+                UpdateAssignmentSpec {
+                    path: "score".to_owned(),
+                    kind: "setExpression".to_owned(),
+                    value: None,
+                    expression: Some(AssignmentExpressionSpec {
+                        kind: "add".to_owned(),
+                        path: None,
+                        value: None,
+                        operands: vec![reference("score"), constant("number", "1")],
+                    }),
+                },
+            ],
+        )]))
+        .unwrap();
         assert_eq!(report.item_count, 3);
-        assert_eq!(report.paths, vec!["status".to_owned(), "deleted_at".to_owned(),
-            "score".to_owned()]);
+        assert_eq!(
+            report.paths,
+            vec![
+                "status".to_owned(),
+                "deleted_at".to_owned(),
+                "score".to_owned()
+            ]
+        );
         // 三型各自的名字与载荷。 / Each kind carries its own name and payload.
         assert_eq!(report.items[0].kind, "setValue");
         assert_eq!(report.items[0].payload.as_deref(), Some("inactive"));
         assert_eq!(report.items[1].kind, "setNull");
         assert_eq!(report.items[1].payload, None);
         assert_eq!(report.items[2].kind, "setExpression");
-        assert!(report.items[2].payload.as_deref().is_some_and(|text| text.contains("score")));
+        assert!(
+            report.items[2]
+                .payload
+                .as_deref()
+                .is_some_and(|text| text.contains("score"))
+        );
         assert_eq!(report.kind_vocabulary.len(), 3);
     }
 
     #[test]
     fn then_preserves_order_and_duplicate_paths_are_listed_not_refused() {
         let report = verify_update_assignments(&request(vec![
-            group("first", vec![set_value("a", "number", "1"), set_value("b", "number", "2")]),
+            group(
+                "first",
+                vec![set_value("a", "number", "1"), set_value("b", "number", "2")],
+            ),
             group("second", vec![set_value("a", "number", "3")]),
-        ])).unwrap();
+        ]))
+        .unwrap();
         // 顺序即执行顺序，跨组也是。 / Order is execution order, across groups too.
-        assert_eq!(report.paths, vec!["a".to_owned(), "b".to_owned(), "a".to_owned()]);
+        assert_eq!(
+            report.paths,
+            vec!["a".to_owned(), "b".to_owned(), "a".to_owned()]
+        );
         assert_eq!(report.items[2].group, "second");
         assert_eq!(report.items[0].group, "first");
         assert_eq!(report.group_sizes, vec![2, 1]);
@@ -368,14 +490,18 @@ mod tests {
 
     #[test]
     fn set_null_and_set_value_of_null_stay_distinct() {
-        let report = verify_update_assignments(&request(vec![group("g", vec![
-            assignment("deleted_at", "setNull"),
-            set_value("archived_at", "null", ""),
-        ])])).unwrap();
+        let report = verify_update_assignments(&request(vec![group(
+            "g",
+            vec![
+                assignment("deleted_at", "setNull"),
+                set_value("archived_at", "null", ""),
+            ],
+        )]))
+        .unwrap();
         // `setNull` 是 `SetNull` 变体。 / `setNull` is the `SetNull` variant.
         assert_eq!(report.items[0].kind, "setNull");
         assert_eq!(report.items[0].payload, None);
-        // `setValue(null)` 是 `SetValue(ExpressionValue::Null)`，**不是**同一个东西。 
+        // `setValue(null)` 是 `SetValue(ExpressionValue::Null)`，**不是**同一个东西。
         // `setValue(null)` is `SetValue(ExpressionValue::Null)`, a **different** thing.
         assert_eq!(report.items[1].kind, "setValue");
         assert_eq!(report.items[1].payload.as_deref(), Some("null"));
@@ -383,9 +509,12 @@ mod tests {
 
     #[test]
     fn empty_sets_are_legal_and_then_changes_nothing() {
-        let report = verify_update_assignments(&request(vec![group("empty", Vec::new()),
+        let report = verify_update_assignments(&request(vec![
+            group("empty", Vec::new()),
             group("real", vec![set_value("a", "boolean", "true")]),
-            group("also-empty", Vec::new())])).unwrap();
+            group("also-empty", Vec::new()),
+        ]))
+        .unwrap();
         assert_eq!(report.group_count, 3);
         assert_eq!(report.group_sizes, vec![0, 1, 0]);
         assert_eq!(report.item_count, 1);
@@ -405,42 +534,120 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         // 空白路径。 / A blank path.
-        assert!(verify_update_assignments(&request(vec![group("g",
-            vec![set_value("  ", "number", "1")])])).unwrap_err().message
-            .contains("paths must not be blank"));
+        assert!(
+            verify_update_assignments(&request(vec![group(
+                "g",
+                vec![set_value("  ", "number", "1")]
+            )]))
+            .unwrap_err()
+            .message
+            .contains("paths must not be blank")
+        );
         // `setValue` 缺值 / `setExpression` 缺表达式 / 未知类型。 / Missing payloads and an unknown kind.
-        assert!(verify_update_assignments(&request(vec![group("g", vec![assignment("a", "setValue")])]))
-            .unwrap_err().message.contains("needs a value"));
-        assert!(verify_update_assignments(&request(vec![group("g", vec![assignment("a", "setExpression")])]))
-            .unwrap_err().message.contains("needs an expression"));
-        assert!(verify_update_assignments(&request(vec![group("g", vec![assignment("a", "addOne")])]))
-            .unwrap_err().message.contains("unknown assignment kind"));
+        assert!(
+            verify_update_assignments(&request(vec![group(
+                "g",
+                vec![assignment("a", "setValue")]
+            )]))
+            .unwrap_err()
+            .message
+            .contains("needs a value")
+        );
+        assert!(
+            verify_update_assignments(&request(vec![group(
+                "g",
+                vec![assignment("a", "setExpression")]
+            )]))
+            .unwrap_err()
+            .message
+            .contains("needs an expression")
+        );
+        assert!(
+            verify_update_assignments(&request(vec![group("g", vec![assignment("a", "addOne")])]))
+                .unwrap_err()
+                .message
+                .contains("unknown assignment kind")
+        );
         // 坏字面值。 / A malformed literal.
-        assert!(verify_update_assignments(&request(vec![group("g",
-            vec![set_value("a", "number", "one")])])).unwrap_err().message
-            .contains("parse as a float"));
-        assert!(verify_update_assignments(&request(vec![group("g",
-            vec![set_value("a", "boolean", "yes")])])).unwrap_err().message
-            .contains("`true` or `false`"));
-        assert!(verify_update_assignments(&request(vec![group("g",
-            vec![set_value("a", "date", "today")])])).unwrap_err().message
-            .contains("unknown value kind"));
-        // 表达式错误：引用缺路径 / `add` 操作数不是 2 / 未知表达式类型。 
+        assert!(
+            verify_update_assignments(&request(vec![group(
+                "g",
+                vec![set_value("a", "number", "one")]
+            )]))
+            .unwrap_err()
+            .message
+            .contains("parse as a float")
+        );
+        assert!(
+            verify_update_assignments(&request(vec![group(
+                "g",
+                vec![set_value("a", "boolean", "yes")]
+            )]))
+            .unwrap_err()
+            .message
+            .contains("`true` or `false`")
+        );
+        assert!(
+            verify_update_assignments(&request(vec![group(
+                "g",
+                vec![set_value("a", "date", "today")]
+            )]))
+            .unwrap_err()
+            .message
+            .contains("unknown value kind")
+        );
+        // 表达式错误：引用缺路径 / `add` 操作数不是 2 / 未知表达式类型。
         // Expression errors: a reference without a path, an `add` without two operands, an unknown kind.
-        let bad_reference = UpdateAssignmentSpec { path: "a".to_owned(), kind: "setExpression".to_owned(),
-            value: None, expression: Some(AssignmentExpressionSpec { kind: "reference".to_owned(),
-                path: Some("  ".to_owned()), value: None, operands: Vec::new() }) };
-        assert!(verify_update_assignments(&request(vec![group("g", vec![bad_reference])]))
-            .unwrap_err().message.contains("reference needs a path"));
-        let short_add = UpdateAssignmentSpec { path: "a".to_owned(), kind: "setExpression".to_owned(),
-            value: None, expression: Some(AssignmentExpressionSpec { kind: "add".to_owned(),
-                path: None, value: None, operands: vec![reference("x")] }) };
-        assert!(verify_update_assignments(&request(vec![group("g", vec![short_add])]))
-            .unwrap_err().message.contains("exactly two operands"));
-        let unknown_expression = UpdateAssignmentSpec { path: "a".to_owned(), kind: "setExpression".to_owned(),
-            value: None, expression: Some(AssignmentExpressionSpec { kind: "multiply".to_owned(),
-                path: None, value: None, operands: Vec::new() }) };
-        assert!(verify_update_assignments(&request(vec![group("g", vec![unknown_expression])]))
-            .unwrap_err().message.contains("unknown expression kind"));
+        let bad_reference = UpdateAssignmentSpec {
+            path: "a".to_owned(),
+            kind: "setExpression".to_owned(),
+            value: None,
+            expression: Some(AssignmentExpressionSpec {
+                kind: "reference".to_owned(),
+                path: Some("  ".to_owned()),
+                value: None,
+                operands: Vec::new(),
+            }),
+        };
+        assert!(
+            verify_update_assignments(&request(vec![group("g", vec![bad_reference])]))
+                .unwrap_err()
+                .message
+                .contains("reference needs a path")
+        );
+        let short_add = UpdateAssignmentSpec {
+            path: "a".to_owned(),
+            kind: "setExpression".to_owned(),
+            value: None,
+            expression: Some(AssignmentExpressionSpec {
+                kind: "add".to_owned(),
+                path: None,
+                value: None,
+                operands: vec![reference("x")],
+            }),
+        };
+        assert!(
+            verify_update_assignments(&request(vec![group("g", vec![short_add])]))
+                .unwrap_err()
+                .message
+                .contains("exactly two operands")
+        );
+        let unknown_expression = UpdateAssignmentSpec {
+            path: "a".to_owned(),
+            kind: "setExpression".to_owned(),
+            value: None,
+            expression: Some(AssignmentExpressionSpec {
+                kind: "multiply".to_owned(),
+                path: None,
+                value: None,
+                operands: Vec::new(),
+            }),
+        };
+        assert!(
+            verify_update_assignments(&request(vec![group("g", vec![unknown_expression])]))
+                .unwrap_err()
+                .message
+                .contains("unknown expression kind")
+        );
     }
 }

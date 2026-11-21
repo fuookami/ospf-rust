@@ -35,8 +35,7 @@ pub type VariableBoundsProvider<V> =
 ///
 /// 返回 `Some(Less)` 表示左侧更优；`None` 表示不可比较。
 /// `Some(Less)` means the left side is better; `None` means incomparable.
-pub type ObjectiveComparator<V> =
-    Arc<dyn Fn(&V, &V) -> Option<std::cmp::Ordering> + Send + Sync>;
+pub type ObjectiveComparator<V> = Arc<dyn Fn(&V, &V) -> Option<std::cmp::Ordering> + Send + Sync>;
 
 /// 抽象回调模型 / Abstract Callback Model
 ///
@@ -351,10 +350,7 @@ impl<V> AbstractCallBackModel<V> {
     }
 
     /// 获取启发式变量上下界 / Get heuristic variable bounds
-    pub fn variable_bounds_for_heuristic(
-        &self,
-        id: VariableId,
-    ) -> Option<(Option<V>, Option<V>)> {
+    pub fn variable_bounds_for_heuristic(&self, id: VariableId) -> Option<(Option<V>, Option<V>)> {
         self.variable_bounds_provider
             .as_ref()
             .and_then(|provider| provider(id))

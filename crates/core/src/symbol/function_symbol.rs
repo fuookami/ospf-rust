@@ -121,7 +121,7 @@ where
 mod tests {
     use super::*;
     use crate::symbol::flatten::{Linear, LinearMonomial, Quadratic, QuadraticMonomial};
-    use crate::symbol::function::{AndFunction, QuadraticLogisticFunction, LogisticFunction};
+    use crate::symbol::function::{AndFunction, LogisticFunction, QuadraticLogisticFunction};
 
     fn assert_linear<T: LinearFunctionSymbol>() {}
     fn assert_logic<T: LogicFunctionSymbol>() {}

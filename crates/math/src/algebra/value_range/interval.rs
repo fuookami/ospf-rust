@@ -498,6 +498,76 @@ pub fn is_above_boundary<T: PartialOrd>(value: &T, boundary: &T, is_closed: bool
     }
 }
 
+/// 通用比较操作 / Generic relation operation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum RelationOperation {
+    /// 不等于 / Not equal.
+    NotEqual,
+    /// 小于 / Less than.
+    LessThan,
+    /// 等于 / Equal.
+    Equal,
+    /// 大于 / Greater than.
+    GreaterThan,
+}
+
+/// 使用宿主比较实现判断区间是否为空。
+/// Decide interval emptiness through host-owned comparisons.
+///
+/// `None` 表示该侧没有有限边界。比较顺序和短路顺序与 Python 宿主合同一致。
+/// `None` means that side has no finite boundary. Comparison and short-circuit order
+/// match the Python host contract.
+pub fn interval_is_empty_with_relations<T, E>(
+    lower: Option<&T>,
+    lower_is_open: bool,
+    upper: Option<&T>,
+    upper_is_open: bool,
+    mut relation: impl FnMut(RelationOperation, &T, &T) -> Result<bool, E>,
+) -> Result<bool, E> {
+    let (Some(lower), Some(upper)) = (lower, upper) else {
+        return Ok(false);
+    };
+    if relation(RelationOperation::GreaterThan, lower, upper)? {
+        return Ok(true);
+    }
+    Ok(relation(RelationOperation::Equal, lower, upper)? && (lower_is_open || upper_is_open))
+}
+
+/// 使用宿主比较实现判断值是否属于区间。
+/// Decide interval membership through host-owned comparisons.
+///
+/// NaN 或缺失的顺序关系不会落入 `true`，且比较异常保持原样返回。
+/// NaN or absent ordering never falls through to `true`, and comparison errors are preserved.
+pub fn interval_contains_with_relations<T, E>(
+    value: &T,
+    lower: Option<&T>,
+    lower_is_open: bool,
+    upper: Option<&T>,
+    upper_is_open: bool,
+    mut relation: impl FnMut(RelationOperation, &T, &T) -> Result<bool, E>,
+) -> Result<bool, E> {
+    if relation(RelationOperation::NotEqual, value, value)? {
+        return Ok(false);
+    }
+    if let Some(lower) = lower {
+        if relation(RelationOperation::NotEqual, lower, lower)?
+            || relation(RelationOperation::LessThan, value, lower)?
+            || (relation(RelationOperation::Equal, value, lower)? && lower_is_open)
+        {
+            return Ok(false);
+        }
+    }
+    if let Some(upper) = upper {
+        if relation(RelationOperation::NotEqual, upper, upper)?
+            || relation(RelationOperation::GreaterThan, value, upper)?
+            || (relation(RelationOperation::Equal, value, upper)? && upper_is_open)
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 // ============================================================================
 // 测试 / Tests
 // ============================================================================
@@ -647,5 +717,92 @@ mod tests {
         assert!(!is_above_boundary(&4, &5, false)); // 4 < 5
         assert!(is_above_boundary(&5, &5, false)); // 5 == 5，开区间不包含
         assert!(is_above_boundary(&6, &5, false)); // 6 > 5
+    }
+
+    #[test]
+    fn test_interval_is_empty_with_relations() {
+        let relation = |operation, left: &i64, right: &i64| match operation {
+            RelationOperation::Equal => Ok(left == right),
+            RelationOperation::GreaterThan => Ok(left > right),
+            _ => unreachable!(),
+        };
+
+        assert!(
+            interval_is_empty_with_relations(Some(&10), false, Some(&5), false, relation).unwrap()
+        );
+        assert!(
+            interval_is_empty_with_relations(Some(&5), false, Some(&5), true, relation).unwrap()
+        );
+        assert!(
+            !interval_is_empty_with_relations(Some(&5), false, Some(&5), false, relation).unwrap()
+        );
+        assert!(
+            !interval_is_empty_with_relations::<i64, ()>(None, false, Some(&5), false, relation)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_interval_contains_with_relations_rejects_nan_and_short_circuits() {
+        let mut visited = Vec::new();
+        {
+            let relation = |operation, left: &f64, right: &f64| -> Result<bool, ()> {
+                visited.push(operation);
+                Ok(match operation {
+                    RelationOperation::NotEqual => left != right,
+                    RelationOperation::LessThan => left < right,
+                    RelationOperation::Equal => left == right,
+                    RelationOperation::GreaterThan => left > right,
+                })
+            };
+            assert!(
+                !interval_contains_with_relations(
+                    &f64::NAN,
+                    Some(&0.0),
+                    true,
+                    Some(&10.0),
+                    true,
+                    relation
+                )
+                .unwrap()
+            );
+        }
+        assert_eq!(visited, vec![RelationOperation::NotEqual]);
+
+        let mut visited = Vec::new();
+        {
+            let relation = |operation, left: &f64, right: &f64| -> Result<bool, ()> {
+                visited.push(operation);
+                Ok(match operation {
+                    RelationOperation::NotEqual => left != right,
+                    RelationOperation::LessThan => left < right,
+                    RelationOperation::Equal => left == right,
+                    RelationOperation::GreaterThan => left > right,
+                })
+            };
+            assert!(
+                interval_contains_with_relations(
+                    &5.0,
+                    Some(&0.0),
+                    true,
+                    Some(&10.0),
+                    true,
+                    relation
+                )
+                .unwrap()
+            );
+        }
+        assert_eq!(
+            visited,
+            vec![
+                RelationOperation::NotEqual,
+                RelationOperation::NotEqual,
+                RelationOperation::LessThan,
+                RelationOperation::Equal,
+                RelationOperation::NotEqual,
+                RelationOperation::GreaterThan,
+                RelationOperation::Equal,
+            ]
+        );
     }
 }

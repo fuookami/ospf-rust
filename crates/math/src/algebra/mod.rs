@@ -15,8 +15,11 @@
 //!   Value ranges and interval definitions
 
 pub mod concept;
+pub mod integer_range;
 pub mod law;
+pub mod rational_host;
 pub mod value_range;
 
 pub use concept::*;
 pub use law::*;
+pub use rational_host::*;

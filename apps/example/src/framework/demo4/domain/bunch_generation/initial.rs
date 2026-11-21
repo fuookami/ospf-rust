@@ -1,15 +1,19 @@
 //! 从原始束偏好及不可变锁定域自动生成初始恢复列，不启动嵌套求解。 / Generate initial recovery columns from original-bunch preferences and immutable locks without a nested solve.
 
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicU64, Ordering};
-use ospf_rust_framework::model::{ColumnGenerationBatch, ColumnGenerationCompletion, ColumnGenerationScope};
+use super::problem::RecoveryProblem;
+use super::recovery::{
+    RecoveryBunchCandidate, RecoveryBunchGenerationContext, RecoveryPathRequest,
+};
+use crate::framework::demo4::domain::rule::service::{BunchRecoveryRules, RecoveryCostPolicy};
+use crate::framework::demo4::domain::task::model::FlightTaskBunch;
+use ospf_rust_framework::model::{
+    ColumnGenerationBatch, ColumnGenerationCompletion, ColumnGenerationScope,
+};
 use ospf_rust_framework_gantt_network::NetworkBunchGenerationResult;
 use ospf_rust_framework_gantt_scheduling::{GanttError, GanttResult};
 use ospf_rust_framework_network_scheduling::domain::path::PathSearchBudget;
-use crate::framework::demo4::domain::rule::service::{BunchRecoveryRules, RecoveryCostPolicy};
-use crate::framework::demo4::domain::task::model::FlightTaskBunch;
-use super::problem::RecoveryProblem;
-use super::recovery::{RecoveryBunchCandidate, RecoveryBunchGenerationContext, RecoveryPathRequest};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// 初始列业务偏好；锁定约束在 RecoveryProblem 上声明并持续作用于全部定价。 / Initial-column preferences; locks are declared on RecoveryProblem and remain effective in all pricing rounds.
 #[derive(Debug, Clone, Default)]
@@ -43,13 +47,28 @@ impl RecoveryInitialBunchGenerator {
         let mut tasks = HashSet::new();
         for original in &configuration.originals {
             problem.entry(original)?;
-            if !executors.insert(original.bunch.aircraft().reg_no.0.as_str()) || original.bunch.task_ids().any(|task| !tasks.insert(task)) {
+            if !executors.insert(original.bunch.aircraft().reg_no.0.as_str())
+                || original.bunch.task_ids().any(|task| !tasks.insert(task))
+            {
                 return Err(invalid("duplicate original aircraft or task"));
             }
         }
-        let scope = ColumnGenerationScope { request: format!("demo4-initial-{}", NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)),
-            model: "unregistered-recovery-domain".into(), dual: "heuristic-initial".into(), branch: "root".into(),
-            groups: problem.domains().iter().map(|domain| domain.aircraft.reg_no.0.clone()).collect(), executor_slots: Default::default(), global: false };
+        let scope = ColumnGenerationScope {
+            request: format!(
+                "demo4-initial-{}",
+                NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
+            ),
+            model: "unregistered-recovery-domain".into(),
+            dual: "heuristic-initial".into(),
+            branch: "root".into(),
+            groups: problem
+                .domains()
+                .iter()
+                .map(|domain| domain.aircraft.reg_no.0.clone())
+                .collect(),
+            executor_slots: Default::default(),
+            global: false,
+        };
         let mut columns = Vec::new();
         let mut searches = Vec::new();
         let mut children = Vec::new();
@@ -57,31 +76,88 @@ impl RecoveryInitialBunchGenerator {
             let mut child = scope.clone();
             child.request = format!("{}:{index}", scope.request);
             child.groups = [domain.aircraft.reg_no.0.clone()].into();
-            let result = RecoveryBunchGenerationContext.generate_with_policy(&RecoveryPathRequest {
-                aircraft: &domain.aircraft, candidates: &domain.candidates,
-                rules: BunchRecoveryRules { usability: &domain.usability, previous: domain.previous.as_ref(), links: problem.links() },
-                cost: problem.cost(), scope: child.clone(), maximum_results: None,
-            }, budget, |bunch| problem.accepts_bunch(bunch), problem.transition_policy()).map_err(invalid)?;
-            let original = configuration.originals.iter().find(|original| original.bunch.aircraft() == &domain.aircraft)
-                .map(|original| original.bunch.task_ids().collect::<Vec<_>>()).unwrap_or_default();
-            let preferred = result.batch.columns.iter().min_by(|left, right| {
-                let left_score = retained(&left.bunch, &original);
-                let right_score = retained(&right.bunch, &original);
-                right_score.cmp(&left_score)
-                    .then_with(|| (left.bunch.activities().len() - left_score).cmp(&(right.bunch.activities().len() - right_score)))
-                    .then_with(|| left.cost.total_cmp(&right.cost)).then_with(|| left.bunch.id().cmp(right.bunch.id()))
-            }).cloned().into_iter().collect::<Vec<_>>();
+            let result = RecoveryBunchGenerationContext
+                .generate_with_policy(
+                    &RecoveryPathRequest {
+                        aircraft: &domain.aircraft,
+                        candidates: &domain.candidates,
+                        rules: BunchRecoveryRules {
+                            usability: &domain.usability,
+                            previous: domain.previous.as_ref(),
+                            links: problem.links(),
+                        },
+                        cost: problem.cost(),
+                        scope: child.clone(),
+                        maximum_results: None,
+                    },
+                    budget,
+                    |bunch| problem.accepts_bunch(bunch),
+                    problem.transition_policy(),
+                )
+                .map_err(invalid)?;
+            let original = configuration
+                .originals
+                .iter()
+                .find(|original| original.bunch.aircraft() == &domain.aircraft)
+                .map(|original| original.bunch.task_ids().collect::<Vec<_>>())
+                .unwrap_or_default();
+            let preferred = result
+                .batch
+                .columns
+                .iter()
+                .min_by(|left, right| {
+                    let left_score = retained(&left.bunch, &original);
+                    let right_score = retained(&right.bunch, &original);
+                    right_score
+                        .cmp(&left_score)
+                        .then_with(|| {
+                            (left.bunch.activities().len() - left_score)
+                                .cmp(&(right.bunch.activities().len() - right_score))
+                        })
+                        .then_with(|| left.cost.total_cmp(&right.cost))
+                        .then_with(|| left.bunch.id().cmp(right.bunch.id()))
+                })
+                .cloned()
+                .into_iter()
+                .collect::<Vec<_>>();
             columns.extend(preferred.clone());
-            children.push(ColumnGenerationBatch { columns: preferred, completion: result.batch.completion,
-                scope: Some(child), no_improving_columns: None, children: vec![] });
+            children.push(ColumnGenerationBatch {
+                columns: preferred,
+                completion: result.batch.completion,
+                scope: Some(child),
+                no_improving_columns: None,
+                children: vec![],
+            });
             searches.push(result);
         }
-        let completion = if children.iter().any(|batch| batch.completion == ColumnGenerationCompletion::Interrupted) { ColumnGenerationCompletion::Interrupted }
-            else if children.iter().any(|batch| batch.completion == ColumnGenerationCompletion::BudgetLimit) { ColumnGenerationCompletion::BudgetLimit }
-            else if children.iter().all(|batch| batch.completion == ColumnGenerationCompletion::Exhausted) { ColumnGenerationCompletion::Exhausted }
-            else { ColumnGenerationCompletion::Heuristic };
-        Ok(RecoveryInitialGenerationResult { batch: ColumnGenerationBatch { columns, completion, scope: Some(scope),
-            no_improving_columns: None, children }, searches })
+        let completion = if children
+            .iter()
+            .any(|batch| batch.completion == ColumnGenerationCompletion::Interrupted)
+        {
+            ColumnGenerationCompletion::Interrupted
+        } else if children
+            .iter()
+            .any(|batch| batch.completion == ColumnGenerationCompletion::BudgetLimit)
+        {
+            ColumnGenerationCompletion::BudgetLimit
+        } else if children
+            .iter()
+            .all(|batch| batch.completion == ColumnGenerationCompletion::Exhausted)
+        {
+            ColumnGenerationCompletion::Exhausted
+        } else {
+            ColumnGenerationCompletion::Heuristic
+        };
+        Ok(RecoveryInitialGenerationResult {
+            batch: ColumnGenerationBatch {
+                columns,
+                completion,
+                scope: Some(scope),
+                no_improving_columns: None,
+                children,
+            },
+            searches,
+        })
     }
 }
 
@@ -92,7 +168,11 @@ fn retained(bunch: &FlightTaskBunch, original: &[&str]) -> usize {
         let mut diagonal = 0;
         for (index, planned) in original.iter().enumerate() {
             let previous = lengths[index + 1];
-            lengths[index + 1] = if &task == planned { diagonal + 1 } else { lengths[index].max(previous) };
+            lengths[index + 1] = if &task == planned {
+                diagonal + 1
+            } else {
+                lengths[index].max(previous)
+            };
             diagonal = previous;
         }
     }
@@ -102,5 +182,7 @@ fn retained(bunch: &FlightTaskBunch, original: &[&str]) -> usize {
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
 fn invalid(error: impl std::fmt::Display) -> GanttError {
-    GanttError::Calculation { message: format!("恢复初始列生成失败 / recovery initial column generation failed: {error}") }
+    GanttError::Calculation {
+        message: format!("恢复初始列生成失败 / recovery initial column generation failed: {error}"),
+    }
 }

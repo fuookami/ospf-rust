@@ -1,11 +1,11 @@
 //! 根有向树及独立设施分区归属。 / Rooted directed trees and independent facility-partition ownership.
 
-use std::collections::{BTreeMap, BTreeSet};
-use ospf_rust_quantities::unit::UnitConversionValue;
-use ospf_rust_core::solver::value::SolveValue;
 use crate::domain::design::{NetworkConstructionSolution, NetworkDesignProblem};
 use crate::error::{NetworkSchedulingError, Result};
 use crate::infrastructure::{NetworkArcId, NetworkNodeId};
+use ospf_rust_core::solver::value::SolveValue;
+use ospf_rust_quantities::unit::UnitConversionValue;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 设施资格明确的分区覆盖请求。 / Partition coverage request with explicit facility eligibility.
 #[derive(Debug, Clone)]
@@ -51,51 +51,93 @@ impl<V: SolveValue + UnitConversionValue> NetworkStructureProblem<V> {
         partitions: Vec<FacilityPartitionRequest>,
         quotas: Vec<FacilityAssignmentQuota>,
     ) -> Result<Self> {
-        let tree_nodes = std::iter::once(root.clone()).chain(terminals.iter().cloned())
-            .chain(steiner_nodes.iter().cloned()).collect::<BTreeSet<_>>();
-        if tree_nodes.len() > u32::MAX as usize || tree_nodes.iter().any(|id| id.as_str().trim().is_empty() || design.flow().node(id).is_none()) {
-            return Err(NetworkSchedulingError::structure("根、终端或中转节点未知或数量超限 / unknown root, terminal or relay, or excessive node count"));
+        let tree_nodes = std::iter::once(root.clone())
+            .chain(terminals.iter().cloned())
+            .chain(steiner_nodes.iter().cloned())
+            .collect::<BTreeSet<_>>();
+        if tree_nodes.len() > u32::MAX as usize
+            || tree_nodes
+                .iter()
+                .any(|id| id.as_str().trim().is_empty() || design.flow().node(id).is_none())
+        {
+            return Err(NetworkSchedulingError::structure(
+                "根、终端或中转节点未知或数量超限 / unknown root, terminal or relay, or excessive node count",
+            ));
         }
         let mut ids = BTreeSet::new();
         for partition in &partitions {
-            if partition.id.trim().is_empty() || !ids.insert(partition.id.clone())
-                || partition.eligible_facilities.iter().any(|id| design.flow().node(id).is_none())
+            if partition.id.trim().is_empty()
+                || !ids.insert(partition.id.clone())
+                || partition
+                    .eligible_facilities
+                    .iter()
+                    .any(|id| design.flow().node(id).is_none())
             {
-                return Err(NetworkSchedulingError::validation("分区 ID 非法、重复或引用未知设施节点 / invalid or duplicate partition ID or unknown facility node"));
+                return Err(NetworkSchedulingError::validation(
+                    "分区 ID 非法、重复或引用未知设施节点 / invalid or duplicate partition ID or unknown facility node",
+                ));
             }
         }
         let mut facilities = BTreeSet::new();
         for quota in &quotas {
-            if !facilities.insert(quota.facility.clone()) || design.flow().node(&quota.facility).is_none()
+            if !facilities.insert(quota.facility.clone())
+                || design.flow().node(&quota.facility).is_none()
                 || quota.maximum.is_some_and(|maximum| maximum < quota.minimum)
-                || quota.minimum > u32::MAX as usize || quota.maximum.is_some_and(|maximum| maximum > u32::MAX as usize)
+                || quota.minimum > u32::MAX as usize
+                || quota
+                    .maximum
+                    .is_some_and(|maximum| maximum > u32::MAX as usize)
             {
-                return Err(NetworkSchedulingError::validation("设施配额重复、非法或引用未知节点 / duplicate or invalid facility quota or unknown node"));
+                return Err(NetworkSchedulingError::validation(
+                    "设施配额重复、非法或引用未知节点 / duplicate or invalid facility quota or unknown node",
+                ));
             }
         }
-        Ok(Self { design, root, terminals, steiner_nodes, tree_nodes, partitions, quotas })
+        Ok(Self {
+            design,
+            root,
+            terminals,
+            steiner_nodes,
+            tree_nodes,
+            partitions,
+            quotas,
+        })
     }
 
     /// 只读建设问题 / Read-only construction problem.
-    pub fn design(&self) -> &NetworkDesignProblem<V> { &self.design }
+    pub fn design(&self) -> &NetworkDesignProblem<V> {
+        &self.design
+    }
 
     /// 必选根节点 / Required root node.
-    pub fn root(&self) -> &NetworkNodeId { &self.root }
+    pub fn root(&self) -> &NetworkNodeId {
+        &self.root
+    }
 
     /// 必须由根可达的终端 / Terminals that must be reachable from the root.
-    pub fn terminals(&self) -> &BTreeSet<NetworkNodeId> { &self.terminals }
+    pub fn terminals(&self) -> &BTreeSet<NetworkNodeId> {
+        &self.terminals
+    }
 
     /// 可选中转候选；根和终端始终必选 / Optional relay candidates; root and terminals remain mandatory.
-    pub fn steiner_nodes(&self) -> &BTreeSet<NetworkNodeId> { &self.steiner_nodes }
+    pub fn steiner_nodes(&self) -> &BTreeSet<NetworkNodeId> {
+        &self.steiner_nodes
+    }
 
     /// 根、终端和中转节点的去重集合 / Deduplicated root, terminal and relay nodes.
-    pub fn tree_nodes(&self) -> &BTreeSet<NetworkNodeId> { &self.tree_nodes }
+    pub fn tree_nodes(&self) -> &BTreeSet<NetworkNodeId> {
+        &self.tree_nodes
+    }
 
     /// 独立于树流的分区覆盖请求 / Partition requests independent of tree flows.
-    pub fn partitions(&self) -> &[FacilityPartitionRequest] { &self.partitions }
+    pub fn partitions(&self) -> &[FacilityPartitionRequest] {
+        &self.partitions
+    }
 
     /// 设施归属数量配额 / Facility assignment-count quotas.
-    pub fn quotas(&self) -> &[FacilityAssignmentQuota] { &self.quotas }
+    pub fn quotas(&self) -> &[FacilityAssignmentQuota] {
+        &self.quotas
+    }
 }
 
 /// 经生产校验的建设、树与分区归属结果。 / Production-validated construction, tree and partition-ownership result.

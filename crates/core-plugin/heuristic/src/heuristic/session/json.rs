@@ -23,7 +23,9 @@ pub fn numbers(values: impl IntoIterator<Item = f64>) -> JsonValue {
     JsonValue::Array(
         values
             .into_iter()
-            .map(|value| JsonValue::Number(Number::from_f64(value).unwrap_or_else(|| Number::from(0))))
+            .map(|value| {
+                JsonValue::Number(Number::from_f64(value).unwrap_or_else(|| Number::from(0)))
+            })
             .collect(),
     )
 }
@@ -199,9 +201,7 @@ mod tests {
         assert!(encoded.is_null());
         assert_eq!(codec.decode(&encoded).expect("decodable"), None);
         assert_eq!(
-            codec
-                .decode(&serde_json::json!("2.0"))
-                .expect("decodable"),
+            codec.decode(&serde_json::json!("2.0")).expect("decodable"),
             Some(2.0)
         );
     }

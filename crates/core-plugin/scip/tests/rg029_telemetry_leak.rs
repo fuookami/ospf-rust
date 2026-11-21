@@ -97,9 +97,13 @@ fn private_usage() -> u64 {
 /// 一变量最大化模型。
 fn build_model() -> LinearTriadModel {
     let mut basic = BasicLinearTriadModel::new("scip-telemetry-leak");
-    let variable =
-        BinaryVariableItem::create(VariableId::standalone(70_000), "x");
-    basic.add_variable_with_bounds(Token::from_generic(variable, 0), 0.0, 1.0, VariableType::Binary);
+    let variable = BinaryVariableItem::create(VariableId::standalone(70_000), "x");
+    basic.add_variable_with_bounds(
+        Token::from_generic(variable, 0),
+        0.0,
+        1.0,
+        VariableType::Binary,
+    );
     let mut row = SparseVector::new();
     row.add(0, 1.0);
     basic.add_constraint(row, 1.0);
@@ -189,7 +193,10 @@ fn telemetry_incumbent_values_stay_correct_after_cycle_break() {
         .solve_linear_report_with_options(&model, &SolveOptions::builder().finish())
         .expect("SCIP 求解应返回报告");
 
-    let samples = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    let samples = seen
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
     let with_values: Vec<Vec<f64>> = samples.into_iter().flatten().collect();
     assert!(
         !with_values.is_empty(),

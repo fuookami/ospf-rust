@@ -171,24 +171,35 @@ fn spec_of(request: &SelectionProbeRequest) -> ComponentSpec {
 
 /// 造一个策略。 / Build one policy.
 fn policy_of(request: &SelectionProbeRequest) -> Result<TabularSelectionPolicy> {
-    TabularSelectionPolicy::new(&spec_of(request), request.actions.clone(),
-        request.learning.unwrap_or(false))
-        .map_err(|error| BridgeError::new("InvalidInput", error))
+    TabularSelectionPolicy::new(
+        &spec_of(request),
+        request.actions.clone(),
+        request.learning.unwrap_or(false),
+    )
+    .map_err(|error| BridgeError::new("InvalidInput", error))
 }
 
 /// 造一次归因。 / Build one attribution.
-fn transition_of(request: &SelectionProbeRequest, spec: &SelectionObservationSpec)
-    -> SelectionTransition
-{
-    let context = |state: u64| SelectionContext { state: state as usize, features: Vec::new(),
-        decision: 0, stagnation: 0 };
+fn transition_of(
+    request: &SelectionProbeRequest,
+    spec: &SelectionObservationSpec,
+) -> SelectionTransition {
+    let context = |state: u64| SelectionContext {
+        state: state as usize,
+        features: Vec::new(),
+        decision: 0,
+        stagnation: 0,
+    };
     SelectionTransition {
         episode: "selection-probe".to_owned(),
         decision: 0,
         action: spec.action.clone(),
         before: context(spec.before),
         after: context(spec.after),
-        available: spec.available.clone().unwrap_or_else(|| request.actions.clone()),
+        available: spec
+            .available
+            .clone()
+            .unwrap_or_else(|| request.actions.clone()),
         next_available: spec.next_available.clone().unwrap_or_default(),
         reward: spec.reward,
         evaluations: 1,
@@ -205,34 +216,42 @@ fn transition_of(request: &SelectionProbeRequest, spec: &SelectionObservationSpe
 }
 
 /// 走一遍选择策略探针。非法定义是**错误**。 / Walk the probe. An illegal definition is an error.
-pub fn verify_selection_probe(
-    request: &SelectionProbeRequest,
-) -> Result<SelectionProbeReport> {
+pub fn verify_selection_probe(request: &SelectionProbeRequest) -> Result<SelectionProbeReport> {
     if request.actions.len() > 32 || request.selects.len() > 64 || request.observations.len() > 64 {
-        return Err(BridgeError::new("InvalidInput", "selection probe failed validation: at \
-            most thirty-two actions, sixty-four selections and sixty-four observations are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "selection probe failed validation: at \
+            most thirty-two actions, sixty-four selections and sixty-four observations are accepted",
+        ));
     }
     let findings = canonical_findings();
     let mut policy = policy_of(request)?;
     let mut random = SearchRandom::new(request.seed.unwrap_or(0x5eed));
     let mut selected = Vec::with_capacity(request.selects.len());
     for step in &request.selects {
-        let context = SelectionContext { state: step.state as usize, features: Vec::new(),
-            decision: 0, stagnation: step.stagnation };
+        let context = SelectionContext {
+            state: step.state as usize,
+            features: Vec::new(),
+            decision: 0,
+            stagnation: step.stagnation,
+        };
         let available = if step.available.is_empty() {
             request.actions.clone()
         } else {
             step.available.clone()
         };
-        let picked = policy.select(&context, &available, &mut random)
+        let picked = policy
+            .select(&context, &available, &mut random)
             .map_err(|error| BridgeError::new("InvalidInput", error))?;
         selected.push(picked);
     }
     for observation in &request.observations {
-        policy.observe(&transition_of(request, observation))
+        policy
+            .observe(&transition_of(request, observation))
             .map_err(|error| BridgeError::new("InvalidInput", error))?;
     }
-    let snapshot: PolicySnapshot = policy.snapshot()
+    let snapshot: PolicySnapshot = policy
+        .snapshot()
         .map_err(|error| BridgeError::new("InvalidInput", error))?;
     Ok(SelectionProbeReport {
         selected,
@@ -243,8 +262,8 @@ pub fn verify_selection_probe(
         snapshot_kind: snapshot.r#type,
         the_two_rule_kinds_share_one_arm: findings.the_two_rule_kinds_share_one_arm,
         the_rule_cursor_advances_past_the_pick: findings.the_rule_cursor_advances_past_the_pick,
-        stagnation_advances_only_on_a_nonzero_multiple:
-            findings.stagnation_advances_only_on_a_nonzero_multiple,
+        stagnation_advances_only_on_a_nonzero_multiple: findings
+            .stagnation_advances_only_on_a_nonzero_multiple,
         ucb1_prefers_unobserved_actions: findings.ucb1_prefers_unobserved_actions,
         a_non_learning_policy_learns_nothing: findings.a_non_learning_policy_learns_nothing,
         only_three_kinds_accumulate: findings.only_three_kinds_accumulate,
@@ -283,25 +302,49 @@ fn policy(kind: &str, learning: bool) -> TabularSelectionPolicy {
 fn select_all(kind: &str, stagnations: &[u64], available: &[String]) -> Vec<String> {
     let mut policy = policy(kind, false);
     let mut random = SearchRandom::new(0x5eed);
-    stagnations.iter().map(|stagnation| {
-        let context = SelectionContext { state: 0, features: Vec::new(), decision: 0,
-            stagnation: *stagnation };
-        policy.select(&context, available, &mut random).expect("the fixed mask is valid")
-    }).collect()
+    stagnations
+        .iter()
+        .map(|stagnation| {
+            let context = SelectionContext {
+                state: 0,
+                features: Vec::new(),
+                decision: 0,
+                stagnation: *stagnation,
+            };
+            policy
+                .select(&context, available, &mut random)
+                .expect("the fixed mask is valid")
+        })
+        .collect()
 }
 
 /// 造一次归因（内部用）。 / Build one attribution (internal).
-fn transition(action: &str, reward: f64, available: &[String], next: &[String])
-    -> SelectionTransition
-{
+fn transition(
+    action: &str,
+    reward: f64,
+    available: &[String],
+    next: &[String],
+) -> SelectionTransition {
     let context = SelectionContext::default();
     SelectionTransition {
-        episode: "probe".to_owned(), decision: 0, action: action.to_owned(),
-        before: context.clone(), after: context, available: available.to_vec(),
-        next_available: next.to_vec(), reward, evaluations: 1, terminal: false,
-        policy_version: 0, feature_version: "progress:1".to_owned(),
-        scope: "algorithm".to_owned(), steps: 1, failed: false, merged_improvement: false,
-        elapsed_nanos: 0, previous_action: None,
+        episode: "probe".to_owned(),
+        decision: 0,
+        action: action.to_owned(),
+        before: context.clone(),
+        after: context,
+        available: available.to_vec(),
+        next_available: next.to_vec(),
+        reward,
+        evaluations: 1,
+        terminal: false,
+        policy_version: 0,
+        feature_version: "progress:1".to_owned(),
+        scope: "algorithm".to_owned(),
+        steps: 1,
+        failed: false,
+        merged_improvement: false,
+        elapsed_nanos: 0,
+        previous_action: None,
     }
 }
 
@@ -315,10 +358,10 @@ fn canonical_findings() -> &'static Findings {
             let zeros = vec![0_u64; 4];
             select_all("fixed", &zeros, &all) == select_all("round-robin", &zeros, &all)
         };
-        // 2) 规则臂的游标推进成"选中索引 + 1"。 
+        // 2) 规则臂的游标推进成"选中索引 + 1"。
         // The rule arm advances its cursor past the picked index.
         let the_rule_cursor_advances_past_the_pick = {
-            // 掩码只有 `c`：游标停在 c 之后，下一轮再从 c 开始。 
+            // 掩码只有 `c`：游标停在 c 之后，下一轮再从 c 开始。
             // The mask holds `c` only, so the cursor parks past it and the next round starts at `c`.
             let only_c = vec!["c".to_owned()];
             let picks = select_all("round-robin", &vec![0_u64; 3], &only_c);
@@ -329,65 +372,99 @@ fn canonical_findings() -> &'static Findings {
         };
         // 3) stagnation 只在非零整数倍推进。 / Stagnation advances only on a non-zero multiple.
         let stagnation_advances_only_on_a_nonzero_multiple = {
-            // 阈值 10：stagnation = 0/5/9 不推进，10/20 推进。 
+            // 阈值 10：stagnation = 0/5/9 不推进，10/20 推进。
             // Limit ten: stagnation 0/5/9 does not advance, 10/20 does.
-            let mut limited = TabularSelectionPolicy::new(&ComponentSpec::new("stagnation")
-                .parameter("stagnationLimit", 10_u64), actions(), false)
-                .expect("valid definition");
+            let mut limited = TabularSelectionPolicy::new(
+                &ComponentSpec::new("stagnation").parameter("stagnationLimit", 10_u64),
+                actions(),
+                false,
+            )
+            .expect("valid definition");
             let mut random = SearchRandom::new(0x5eed);
             let mut picks = Vec::new();
             for stagnation in [0_u64, 5, 9, 10, 20] {
-                let context = SelectionContext { state: 0, features: Vec::new(), decision: 0,
-                    stagnation };
-                picks.push(limited.select(&context, &all, &mut random).expect("valid mask"));
+                let context = SelectionContext {
+                    state: 0,
+                    features: Vec::new(),
+                    decision: 0,
+                    stagnation,
+                };
+                picks.push(
+                    limited
+                        .select(&context, &all, &mut random)
+                        .expect("valid mask"),
+                );
             }
-            // 0/5/9 全给 a；10 与 20 各推进一次游标。 
+            // 0/5/9 全给 a；10 与 20 各推进一次游标。
             // Zero, five and nine all yield `a`; ten and twenty each advance the cursor once.
-            picks == vec!["a".to_owned(), "a".to_owned(), "a".to_owned(), "b".to_owned(),
-                "c".to_owned()]
+            picks
+                == vec![
+                    "a".to_owned(),
+                    "a".to_owned(),
+                    "a".to_owned(),
+                    "b".to_owned(),
+                    "c".to_owned(),
+                ]
         };
         // 4) ucb1 学习态先选未观察动作。 / `ucb1` in the learning state prefers unobserved actions.
         let ucb1_prefers_unobserved_actions = {
             let mut learning = policy("ucb1", true);
             let mut random = SearchRandom::new(0x5eed);
             let context = SelectionContext::default();
-            let first = learning.select(&context, &all, &mut random).expect("valid mask");
-            // 观察 a 之后，未观察的 b 仍优先于 a。 
+            let first = learning
+                .select(&context, &all, &mut random)
+                .expect("valid mask");
+            // 观察 a 之后，未观察的 b 仍优先于 a。
             // After observing `a`, the unobserved `b` still outranks `a`.
-            learning.observe(&transition(first.as_str(), 1.0, &all, &all)).expect("valid");
-            let second = learning.select(&context, &all, &mut random).expect("valid mask");
+            learning
+                .observe(&transition(first.as_str(), 1.0, &all, &all))
+                .expect("valid");
+            let second = learning
+                .select(&context, &all, &mut random)
+                .expect("valid mask");
             first == "a" && second == "b"
         };
         // 5) 非学习策略什么都不学。 / A non-learning policy learns nothing.
         let a_non_learning_policy_learns_nothing = {
             let mut idle = policy("q-learning", false);
             let before = idle.revision();
-            idle.observe(&transition("a", 1.0, &all, &all)).expect("valid");
+            idle.observe(&transition("a", 1.0, &all, &all))
+                .expect("valid");
             let snapshot = idle.snapshot().expect("valid");
-            idle.revision() == before && snapshot.counts.iter().all(|count| *count == 0)
+            idle.revision() == before
+                && snapshot.counts.iter().all(|count| *count == 0)
                 && snapshot.sums.iter().all(|sum| *sum == 0.0)
         };
         // 6) 只有三种 kind 累计。 / Only three kinds accumulate.
         let only_three_kinds_accumulate = {
             let accumulates = |kind: &str| {
                 let mut policy = policy(kind, true);
-                policy.observe(&transition("a", 2.0, &all, &all)).expect("valid");
+                policy
+                    .observe(&transition("a", 2.0, &all, &all))
+                    .expect("valid");
                 let snapshot = policy.snapshot().expect("valid");
                 snapshot.counts[0] == 1 && policy.revision() == 1
             };
-            accumulates("q-learning") && accumulates("epsilon-greedy") && accumulates("ucb1")
-                && !accumulates("fixed") && !accumulates("round-robin")
-                && !accumulates("stagnation") && !accumulates("random")
+            accumulates("q-learning")
+                && accumulates("epsilon-greedy")
+                && accumulates("ucb1")
+                && !accumulates("fixed")
+                && !accumulates("round-robin")
+                && !accumulates("stagnation")
+                && !accumulates("random")
         };
         // 7) 只有 q-learning 导出表。 / Only `q-learning` exports a table.
         let only_q_learning_exports_a_table = {
             let table_of = |kind: &str| {
                 let mut policy = policy(kind, true);
-                policy.observe(&transition("a", 1.0, &all, &all)).expect("valid");
+                policy
+                    .observe(&transition("a", 1.0, &all, &all))
+                    .expect("valid");
                 policy.snapshot().expect("valid").table.len()
             };
             table_of("q-learning") > 0
-                && table_of("epsilon-greedy") == 0 && table_of("ucb1") == 0
+                && table_of("epsilon-greedy") == 0
+                && table_of("ucb1") == 0
                 && table_of("fixed") == 0
         };
         // 8) 六类非法定义被拒。 / Six illegal definitions are refused.
@@ -433,14 +510,31 @@ mod tests {
     }
 
     fn request(policy: &str) -> SelectionProbeRequest {
-        SelectionProbeRequest { policy: policy.to_owned(), actions: actions(), learning: None,
-            epsilon: None, alpha: None, gamma: None, states: None, stagnation_limit: None,
-            seed: None, selects: Vec::new(), observations: Vec::new() }
+        SelectionProbeRequest {
+            policy: policy.to_owned(),
+            actions: actions(),
+            learning: None,
+            epsilon: None,
+            alpha: None,
+            gamma: None,
+            states: None,
+            stagnation_limit: None,
+            seed: None,
+            selects: Vec::new(),
+            observations: Vec::new(),
+        }
     }
 
     fn observation(action: &str, reward: f64) -> SelectionObservationSpec {
-        SelectionObservationSpec { action: action.to_owned(), reward, before: 0, after: 0,
-            available: None, next_available: None, terminal: false }
+        SelectionObservationSpec {
+            action: action.to_owned(),
+            reward,
+            before: 0,
+            after: 0,
+            available: None,
+            next_available: None,
+            terminal: false,
+        }
     }
 
     #[test]
@@ -462,38 +556,66 @@ mod tests {
     #[test]
     fn the_rule_arm_walks_the_mask_in_order() {
         let picks = ask(SelectionProbeRequest {
-            selects: (0..3).map(|_| SelectionStepSpec { state: 0, stagnation: 0,
-                available: Vec::new() }).collect(), ..request("round-robin") });
-        assert_eq!(picks.selected, vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]);
+            selects: (0..3)
+                .map(|_| SelectionStepSpec {
+                    state: 0,
+                    stagnation: 0,
+                    available: Vec::new(),
+                })
+                .collect(),
+            ..request("round-robin")
+        });
+        assert_eq!(
+            picks.selected,
+            vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]
+        );
         // 掩码只有 c：每轮都选它。 / The mask holds `c` only, so every round picks it.
         let frozen = ask(SelectionProbeRequest {
-            selects: (0..2).map(|_| SelectionStepSpec { state: 0, stagnation: 0,
-                available: vec!["c".to_owned()] }).collect(), ..request("fixed") });
+            selects: (0..2)
+                .map(|_| SelectionStepSpec {
+                    state: 0,
+                    stagnation: 0,
+                    available: vec!["c".to_owned()],
+                })
+                .collect(),
+            ..request("fixed")
+        });
         assert_eq!(frozen.selected, vec!["c".to_owned(), "c".to_owned()]);
     }
 
     #[test]
     fn learning_accumulates_only_for_the_three_kinds() {
         let learned = ask(SelectionProbeRequest {
-            learning: Some(true), observations: vec![observation("a", 2.0),
-                observation("b", -1.0)], ..request("epsilon-greedy") });
+            learning: Some(true),
+            observations: vec![observation("a", 2.0), observation("b", -1.0)],
+            ..request("epsilon-greedy")
+        });
         assert_eq!(learned.revision, 2);
         assert_eq!(learned.counts, vec![1, 1, 0]);
         assert_eq!(learned.sums, vec![2.0, -1.0, 0.0]);
         // fixed 只推进游标，不学习。 / `fixed` only moves a cursor; it never learns.
         let idle = ask(SelectionProbeRequest {
-            learning: Some(true), observations: vec![observation("a", 2.0)], ..request("fixed") });
+            learning: Some(true),
+            observations: vec![observation("a", 2.0)],
+            ..request("fixed")
+        });
         assert_eq!(idle.revision, 0);
         assert_eq!(idle.counts, vec![0, 0, 0]);
     }
 
     #[test]
     fn only_q_learning_exports_a_table() {
-        let q = ask(SelectionProbeRequest { learning: Some(true),
-            observations: vec![observation("a", 1.0)], ..request("q-learning") });
+        let q = ask(SelectionProbeRequest {
+            learning: Some(true),
+            observations: vec![observation("a", 1.0)],
+            ..request("q-learning")
+        });
         assert!(q.table_rows > 0);
-        let ucb = ask(SelectionProbeRequest { learning: Some(true),
-            observations: vec![observation("a", 1.0)], ..request("ucb1") });
+        let ucb = ask(SelectionProbeRequest {
+            learning: Some(true),
+            observations: vec![observation("a", 1.0)],
+            ..request("ucb1")
+        });
         assert_eq!(ucb.table_rows, 0);
         assert_eq!(ucb.counts, vec![1, 0, 0]);
     }
@@ -501,27 +623,74 @@ mod tests {
     #[test]
     fn bad_definitions_are_refused() {
         let refused = |policy: &str, actions: Vec<String>| {
-            verify_selection_probe(&SelectionProbeRequest { policy: policy.to_owned(), actions,
-                ..request("fixed") }).unwrap_err().message.clone()
+            verify_selection_probe(&SelectionProbeRequest {
+                policy: policy.to_owned(),
+                actions,
+                ..request("fixed")
+            })
+            .unwrap_err()
+            .message
+            .clone()
         };
         assert!(refused("nearly", actions()).contains("invalid selector"));
-        assert!(refused("fixed", vec!["a".to_owned(), "a".to_owned()])
-            .contains("invalid selector"));
+        assert!(
+            refused("fixed", vec!["a".to_owned(), "a".to_owned()]).contains("invalid selector")
+        );
         assert!(refused("fixed", Vec::new()).contains("invalid selector"));
-        assert!(verify_selection_probe(&SelectionProbeRequest { epsilon: Some(1.5),
-            ..request("epsilon-greedy") }).unwrap_err().message.contains("invalid learning"));
-        assert!(verify_selection_probe(&SelectionProbeRequest { states: Some(0),
-            ..request("fixed") }).unwrap_err().message.contains("invalid learning"));
-        assert!(verify_selection_probe(&SelectionProbeRequest { states: Some(20_000_000),
-            ..request("fixed") }).unwrap_err().message.contains("exceeds supported capacity"));
+        assert!(
+            verify_selection_probe(&SelectionProbeRequest {
+                epsilon: Some(1.5),
+                ..request("epsilon-greedy")
+            })
+            .unwrap_err()
+            .message
+            .contains("invalid learning")
+        );
+        assert!(
+            verify_selection_probe(&SelectionProbeRequest {
+                states: Some(0),
+                ..request("fixed")
+            })
+            .unwrap_err()
+            .message
+            .contains("invalid learning")
+        );
+        assert!(
+            verify_selection_probe(&SelectionProbeRequest {
+                states: Some(20_000_000),
+                ..request("fixed")
+            })
+            .unwrap_err()
+            .message
+            .contains("exceeds supported capacity")
+        );
         // 掩码里有未知动作、状态越界都拒。 / An unknown mask entry and an out-of-range state are refused.
-        assert!(verify_selection_probe(&SelectionProbeRequest {
-            selects: vec![SelectionStepSpec { state: 0, stagnation: 0,
-                available: vec!["zzz".to_owned()] }], ..request("fixed") }).unwrap_err()
-            .message.contains("unknown action"));
-        assert!(verify_selection_probe(&SelectionProbeRequest {
-            selects: vec![SelectionStepSpec { state: 999, stagnation: 0, available: Vec::new() }],
-            ..request("fixed") }).unwrap_err().message.contains("invalid state"));
+        assert!(
+            verify_selection_probe(&SelectionProbeRequest {
+                selects: vec![SelectionStepSpec {
+                    state: 0,
+                    stagnation: 0,
+                    available: vec!["zzz".to_owned()]
+                }],
+                ..request("fixed")
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown action")
+        );
+        assert!(
+            verify_selection_probe(&SelectionProbeRequest {
+                selects: vec![SelectionStepSpec {
+                    state: 999,
+                    stagnation: 0,
+                    available: Vec::new()
+                }],
+                ..request("fixed")
+            })
+            .unwrap_err()
+            .message
+            .contains("invalid state")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

@@ -25,10 +25,10 @@
 //! this verdict rather than invent a second set.
 
 use ospf_rust_core::model::ConstraintRelation;
-use ospf_rust_core::symbol::function::binaryzation::{
-    binaryzation_core_relations, BinaryzationCoreRelations, BinaryzationMethod,
-};
 use ospf_rust_core::symbol::function::big_m::{default_big_m, ensure_positive_big_m};
+use ospf_rust_core::symbol::function::binaryzation::{
+    BinaryzationCoreRelations, BinaryzationMethod, binaryzation_core_relations,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -94,15 +94,24 @@ pub struct SymbolLinearizationReport {
 
 /// 校验 big-M 并给出每种二值化方法的机制事实。非法参数是**错误**，原因原样带出。
 /// Validate the big-M and report each binaryzation method's mechanism facts. Illegal parameters are **errors**.
-pub fn verify_symbol_linearization(request: &SymbolLinearizationRequest) -> Result<SymbolLinearizationReport> {
+pub fn verify_symbol_linearization(
+    request: &SymbolLinearizationRequest,
+) -> Result<SymbolLinearizationReport> {
     let requested = request.big_m.unwrap_or_else(default_big_m);
     // 领域规则：非有限、零、负数报错；正数但小于下限时**被抬到下限**（不是报错，也不是原样放行）。
     // Domain rule: non-finite, zero and negative values fail; a positive value below the floor is **raised to it** —
     // neither an error nor passed through untouched.
-    let effective = ensure_positive_big_m(requested).map_err(|error| BridgeError::new("InvalidInput",
-        &format!("symbol linearization failed validation: {error}")))?;
+    let effective = ensure_positive_big_m(requested).map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("symbol linearization failed validation: {error}"),
+        )
+    })?;
     let requested_methods = if request.methods.is_empty() {
-        method_vocabulary_codes().iter().map(|code| (*code).to_owned()).collect::<Vec<_>>()
+        method_vocabulary_codes()
+            .iter()
+            .map(|code| (*code).to_owned())
+            .collect::<Vec<_>>()
     } else {
         request.methods.clone()
     };
@@ -129,7 +138,10 @@ pub fn verify_symbol_linearization(request: &SymbolLinearizationRequest) -> Resu
         requested_big_m: requested,
         effective_big_m: effective,
         clamped_to_floor: effective != requested,
-        method_vocabulary: method_vocabulary_codes().iter().map(|code| (*code).to_owned()).collect(),
+        method_vocabulary: method_vocabulary_codes()
+            .iter()
+            .map(|code| (*code).to_owned())
+            .collect(),
         methods,
     })
 }
@@ -146,8 +158,12 @@ fn parse_method(code: &str) -> Result<BinaryzationMethod> {
         "threshold" => Ok(BinaryzationMethod::Threshold),
         "indicator" => Ok(BinaryzationMethod::Indicator),
         "sos1" => Ok(BinaryzationMethod::SOS1),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "symbol linearization failed validation: unknown binaryzation method `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "symbol linearization failed validation: unknown binaryzation method `{other}`"
+            ),
+        )),
     }
 }
 
@@ -175,8 +191,10 @@ mod tests {
     use super::*;
 
     fn request(big_m: Option<f64>, methods: &[&str]) -> SymbolLinearizationRequest {
-        SymbolLinearizationRequest { big_m,
-            methods: methods.iter().map(|method| (*method).to_owned()).collect() }
+        SymbolLinearizationRequest {
+            big_m,
+            methods: methods.iter().map(|method| (*method).to_owned()).collect(),
+        }
     }
 
     #[test]
@@ -204,18 +222,34 @@ mod tests {
     #[test]
     fn every_method_reports_its_mechanism_facts() {
         let report = verify_symbol_linearization(&request(Some(100.0), &[])).unwrap();
-        assert_eq!(report.method_vocabulary,
-            vec!["bigM".to_owned(), "threshold".to_owned(), "indicator".to_owned(), "sos1".to_owned()]);
+        assert_eq!(
+            report.method_vocabulary,
+            vec![
+                "bigM".to_owned(),
+                "threshold".to_owned(),
+                "indicator".to_owned(),
+                "sos1".to_owned()
+            ]
+        );
         assert_eq!(report.methods.len(), 4);
-        let row = |code: &str| report.methods.iter()
-            .find(|row| row.method == code).unwrap_or_else(|| panic!("missing {code}"));
+        let row = |code: &str| {
+            report
+                .methods
+                .iter()
+                .find(|row| row.method == code)
+                .unwrap_or_else(|| panic!("missing {code}"))
+        };
         // `bigM`：`y=1 ⇒ s >= eps`、`y=0 ⇒ s <= 0`；松弛行 `s <= M`、`s >= eps - M`。
         // `bigM`: `y=1 ⇒ s >= eps`, `y=0 ⇒ s <= 0`; relaxed rows `s <= M` and `s >= eps - M`.
         let big_m = row("bigM");
         assert_eq!(big_m.mechanism_equivalent, "bigM");
         assert!(!big_m.normalised);
         assert_eq!(big_m.when_true_relation, "greaterEqual");
-        assert!(big_m.when_true_rhs > 0.0 && big_m.when_true_rhs < 1e-12, "{}", big_m.when_true_rhs);
+        assert!(
+            big_m.when_true_rhs > 0.0 && big_m.when_true_rhs < 1e-12,
+            "{}",
+            big_m.when_true_rhs
+        );
         assert_eq!(big_m.when_false_relation, "lessEqual");
         assert_eq!(big_m.when_false_rhs, 0.0);
         assert_eq!(big_m.relaxed_lower_rhs, big_m.when_true_rhs);
@@ -232,7 +266,10 @@ mod tests {
             let native = row(code);
             assert_eq!(native.mechanism_equivalent, "bigM", "{code}");
             assert!(native.normalised, "{code}");
-            assert_eq!(native.when_true_relation, big_m.when_true_relation, "{code}");
+            assert_eq!(
+                native.when_true_relation, big_m.when_true_relation,
+                "{code}"
+            );
             assert_eq!(native.when_true_rhs, big_m.when_true_rhs, "{code}");
             assert_eq!(native.when_false_rhs, big_m.when_false_rhs, "{code}");
         }
@@ -249,11 +286,20 @@ mod tests {
         for value in [0.0, -1.0, f64::NAN] {
             let error = verify_symbol_linearization(&request(Some(value), &[])).unwrap_err();
             assert_eq!(error.code, "InvalidInput");
-            assert!(error.message.contains("finite and positive"), "{}: {}", value, error.message);
+            assert!(
+                error.message.contains("finite and positive"),
+                "{}: {}",
+                value,
+                error.message
+            );
         }
         // 未知方法。 / An unknown method.
         let error = verify_symbol_linearization(&request(None, &["simplex"])).unwrap_err();
-        assert!(error.message.contains("unknown binaryzation method"), "{}", error.message);
+        assert!(
+            error.message.contains("unknown binaryzation method"),
+            "{}",
+            error.message
+        );
         // 重复方法被如实重复报告（不静默去重）。 / A repeated method is reported twice, not silently deduplicated.
         let report = verify_symbol_linearization(&request(None, &["bigM", "bigM"])).unwrap();
         assert_eq!(report.methods.len(), 2);

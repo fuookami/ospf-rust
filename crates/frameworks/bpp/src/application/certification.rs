@@ -1,15 +1,20 @@
 //! 完整源 MILP 收尾，不将加速模型的证明提升为源证明。 / Complete-source MILP finishing without promoting accelerator proofs.
 
-use std::time::{Duration, Instant};
-use ospf_rust_core::error::{CoreError, Result, SolverErrorClass};
-use ospf_rust_core::model::intermediate::LinearTriadModel;
-use ospf_rust_core::model::LinearObjectiveEvaluationFlt64;
-use ospf_rust_core::solver::audit::evaluate_linear_solution;
-use ospf_rust_core::solver::{ProblemStatus, ProofStatus, SolveReport, SolveHandle, SolveSolution, SolutionPresence, TerminationReason,
-    linear_model_fingerprint, linear_model_mapping};
-use ospf_rust_quantities::unit::UnitTrait;
-use super::{DiscreteLoadingApplicationService, DiscreteLoadingSolveOptions, DiscreteLoadingSolveResult, RegisteredDiscreteLoading, invalid};
 use super::benders::{recoverable, same_domain_bindings, same_numeric_model};
+use super::{
+    DiscreteLoadingApplicationService, DiscreteLoadingSolveOptions, DiscreteLoadingSolveResult,
+    RegisteredDiscreteLoading, invalid,
+};
+use ospf_rust_core::error::{CoreError, Result, SolverErrorClass};
+use ospf_rust_core::model::LinearObjectiveEvaluationFlt64;
+use ospf_rust_core::model::intermediate::LinearTriadModel;
+use ospf_rust_core::solver::audit::evaluate_linear_solution;
+use ospf_rust_core::solver::{
+    ProblemStatus, ProofStatus, SolutionPresence, SolveHandle, SolveReport, SolveSolution,
+    TerminationReason, linear_model_fingerprint, linear_model_mapping,
+};
+use ospf_rust_quantities::unit::UnitTrait;
+use std::time::{Duration, Instant};
 
 /// 完整源收尾结果，实际认证报告与最终保留方案分别保存。 / Complete-source finishing result, separating the actual certification report from the retained plan.
 pub struct DiscreteLoadingCertificationResult<U: UnitTrait> {
@@ -38,20 +43,36 @@ pub fn retain_source_incumbent_report<C>(
 where
     C: Copy + Ord + TryFrom<usize> + Default,
 {
-    if !tolerance.is_finite() || tolerance <= 0.0 || tolerance >= 0.5 { return Err(invalid("invalid source retention tolerance")); }
+    if !tolerance.is_finite() || tolerance <= 0.0 || tolerance >= 0.5 {
+        return Err(invalid("invalid source retention tolerance"));
+    }
     let mut selected = SolveSolution::vector(incumbent.values.clone());
     selected.objective_value = incumbent.objective_value.or(incumbent.objective);
     report.problem_status = ProblemStatus::Feasible;
     report.solution_presence = SolutionPresence::Incumbent;
     report.proof = None;
     report.diagnostics = evaluate_linear_solution(model, &selected.values, tolerance)?;
-    report.diagnostics.extensions.insert("selected_incumbent".into(), "validated_accelerator".into());
+    report
+        .diagnostics
+        .extensions
+        .insert("selected_incumbent".into(), "validated_accelerator".into());
     report.solution = Some(selected);
     report.trace = Default::default();
     let statistics = &mut report.statistics;
-    statistics.absolute_gap = report.solution.as_ref().and_then(|solution| solution.objective_value)
-        .zip(statistics.best_bound_value).map(|(objective, bound)| (objective - bound).abs());
-    statistics.relative_gap = statistics.absolute_gap.zip(report.solution.as_ref().and_then(|solution| solution.objective_value))
+    statistics.absolute_gap = report
+        .solution
+        .as_ref()
+        .and_then(|solution| solution.objective_value)
+        .zip(statistics.best_bound_value)
+        .map(|(objective, bound)| (objective - bound).abs());
+    statistics.relative_gap = statistics
+        .absolute_gap
+        .zip(
+            report
+                .solution
+                .as_ref()
+                .and_then(|solution| solution.objective_value),
+        )
         .map(|(gap, objective)| gap / objective.abs().max(1.0));
     report.validate()
 }
@@ -59,27 +80,66 @@ where
 impl DiscreteLoadingCertificationService {
     /// 只复核原注册、源身份、完整可行向量和目标，不创建模型、不启动求解、不改写终止原因。
     /// Validate the original registration, source identity, complete feasible vector and objective without creating models, solving or rewriting termination.
-    pub fn validate<U: UnitTrait>(previous: &mut DiscreteLoadingSolveResult<U>, tolerance: f64) -> Result<()> {
+    pub fn validate<U: UnitTrait>(
+        previous: &mut DiscreteLoadingSolveResult<U>,
+        tolerance: f64,
+    ) -> Result<()> {
         if !tolerance.is_finite() || tolerance <= 0.0 || tolerance >= 0.5 {
             return Err(invalid("invalid source certification tolerance"));
         }
         previous.report.validate()?;
-        let registration = previous.registration.as_ref().ok_or_else(|| invalid("source certification requires an original registration"))?;
-        let original = registration.model().linear_model_snapshot()?.compile_flt64()?;
+        let registration = previous
+            .registration
+            .as_ref()
+            .ok_or_else(|| invalid("source certification requires an original registration"))?;
+        let original = registration
+            .model()
+            .linear_model_snapshot()?
+            .compile_flt64()?;
         let mapping = linear_model_mapping(&original.model)?;
         let fingerprint = linear_model_fingerprint(&original.model)?;
-        if previous.report.model_mapping.as_ref().is_some_and(|actual| actual != &mapping)
-            || previous.report.fingerprints.model.as_ref().is_some_and(|actual| actual != &fingerprint)
-            || ((previous.report.problem_status != ProblemStatus::Unknown || previous.report.solution.is_some() || previous.report.proof.is_some())
-                && (previous.report.model_mapping.is_none() || previous.report.fingerprints.model.is_none())) {
-            return Err(invalid("previous report must identify its actual source registration"));
+        if previous
+            .report
+            .model_mapping
+            .as_ref()
+            .is_some_and(|actual| actual != &mapping)
+            || previous
+                .report
+                .fingerprints
+                .model
+                .as_ref()
+                .is_some_and(|actual| actual != &fingerprint)
+            || ((previous.report.problem_status != ProblemStatus::Unknown
+                || previous.report.solution.is_some()
+                || previous.report.proof.is_some())
+                && (previous.report.model_mapping.is_none()
+                    || previous.report.fingerprints.model.is_none()))
+        {
+            return Err(invalid(
+                "previous report must identify its actual source registration",
+            ));
         }
         previous.report.model_mapping = Some(mapping);
         previous.report.fingerprints.model = Some(fingerprint);
         if let Some(incumbent) = &previous.report.solution {
-            previous.solution = Some(registration.context().extract_solution(registration.model(), &incumbent.values, &tolerance)?);
-            let evaluation = LinearObjectiveEvaluationFlt64::new(original.model.c.iter().copied().zip(incumbent.values.iter().copied()), original.objective_constant)?;
-            evaluation.validate_reported(incumbent.objective_value.or(incumbent.objective), tolerance.max(1e-7))?;
+            previous.solution = Some(registration.context().extract_solution(
+                registration.model(),
+                &incumbent.values,
+                &tolerance,
+            )?);
+            let evaluation = LinearObjectiveEvaluationFlt64::new(
+                original
+                    .model
+                    .c
+                    .iter()
+                    .copied()
+                    .zip(incumbent.values.iter().copied()),
+                original.model.objective_constant,
+            )?;
+            evaluation.validate_total_reported(
+                incumbent.objective_value.or(incumbent.objective),
+                tolerance.max(1e-7),
+            )?;
             previous.objective = Some(evaluation.total_value()?);
         } else if previous.solution.is_some() || previous.objective.is_some() {
             return Err(invalid("source plan requires a complete report incumbent"));
@@ -103,79 +163,172 @@ impl DiscreteLoadingCertificationService {
     {
         let started = Instant::now();
         Self::validate(&mut previous, options.tolerance)?;
-        let registration = previous.registration.as_ref().ok_or_else(|| invalid("source certification requires an original registration"))?;
-        let original = registration.model().linear_model_snapshot()?.compile_flt64()?;
-        let warm = previous.report.solution.as_ref().map(|incumbent| incumbent.values.clone());
-        let certified_terminal = matches!(previous.report.problem_status,
-            ProblemStatus::Infeasible | ProblemStatus::Unbounded | ProblemStatus::InfeasibleOrUnbounded)
-            && previous.report.proof.as_ref().is_some_and(|proof| proof.status == ProofStatus::Verified);
+        let registration = previous
+            .registration
+            .as_ref()
+            .ok_or_else(|| invalid("source certification requires an original registration"))?;
+        let original = registration
+            .model()
+            .linear_model_snapshot()?
+            .compile_flt64()?;
+        let warm = previous
+            .report
+            .solution
+            .as_ref()
+            .map(|incumbent| incumbent.values.clone());
+        let certified_terminal = matches!(
+            previous.report.problem_status,
+            ProblemStatus::Infeasible
+                | ProblemStatus::Unbounded
+                | ProblemStatus::InfeasibleOrUnbounded
+        ) && previous
+            .report
+            .proof
+            .as_ref()
+            .is_some_and(|proof| proof.status == ProofStatus::Verified);
         if previous.report.is_optimal() || certified_terminal {
-            return Ok(DiscreteLoadingCertificationResult { result: previous, certification_report: None, certification_error: None });
+            return Ok(DiscreteLoadingCertificationResult {
+                result: previous,
+                certification_report: None,
+                certification_error: None,
+            });
         }
-        let stopped = if handle.is_cancelled() { Some(TerminationReason::Cancelled) }
-            else if matches!(previous.report.termination_reason, TerminationReason::Cancelled | TerminationReason::Interrupted) { Some(previous.report.termination_reason) }
-            else if options.time_limit.is_zero() { Some(TerminationReason::TimeLimit) } else { None };
+        let stopped = if handle.is_cancelled() {
+            Some(TerminationReason::Cancelled)
+        } else if matches!(
+            previous.report.termination_reason,
+            TerminationReason::Cancelled | TerminationReason::Interrupted
+        ) {
+            Some(previous.report.termination_reason)
+        } else if options.time_limit.is_zero() {
+            Some(TerminationReason::TimeLimit)
+        } else {
+            None
+        };
         if let Some(reason) = stopped {
             previous.report.termination_reason = reason;
             previous.report.validate()?;
-            return Ok(DiscreteLoadingCertificationResult { result: previous, certification_report: None, certification_error: None });
+            return Ok(DiscreteLoadingCertificationResult {
+                result: previous,
+                certification_report: None,
+                certification_error: None,
+            });
         }
         let mut invoked = false;
-        let attempt = DiscreteLoadingApplicationService::solve(|| {
-            let fresh = factory()?;
-            let snapshot = fresh.model().linear_model_snapshot()?;
-            let compiled = snapshot.compile_flt64()?;
-            if snapshot.revision.owner == original.revision.owner || compiled.objective_constant != original.objective_constant
-                || !same_numeric_model(&original.model, &compiled.model) || !same_domain_bindings(registration, &fresh)
-            { return Err(invalid("certification factory must create a fresh equivalent complete source model")); }
-            Ok(fresh)
-        }, DiscreteLoadingSolveOptions { time_limit: options.time_limit.saturating_sub(started.elapsed()), ..options }, handle, |model, remaining, handle| {
-            // 仅复制完整可行数值，不复制旧身份、受限池证明或对偶。 / Copy only complete feasible values, never old identity, restricted-pool proofs or duals.
-            if let Some(values) = &warm {
-                for (token, value) in model.basic.variables.iter().zip(values) { token.set_result(*value); }
-            }
-            invoked = true;
-            solve(model, remaining, handle)
-        });
+        let attempt = DiscreteLoadingApplicationService::solve(
+            || {
+                let fresh = factory()?;
+                let snapshot = fresh.model().linear_model_snapshot()?;
+                let compiled = snapshot.compile_flt64()?;
+                if snapshot.revision.owner == original.revision.owner
+                    || compiled.objective_constant != original.objective_constant
+                    || !same_numeric_model(&original.model, &compiled.model)
+                    || !same_domain_bindings(registration, &fresh)
+                {
+                    return Err(invalid(
+                        "certification factory must create a fresh equivalent complete source model",
+                    ));
+                }
+                Ok(fresh)
+            },
+            DiscreteLoadingSolveOptions {
+                time_limit: options.time_limit.saturating_sub(started.elapsed()),
+                ..options
+            },
+            handle,
+            |model, remaining, handle| {
+                // 仅复制完整可行数值，不复制旧身份、受限池证明或对偶。 / Copy only complete feasible values, never old identity, restricted-pool proofs or duals.
+                if let Some(values) = &warm {
+                    for (token, value) in model.basic.variables.iter().zip(values) {
+                        token.set_result(*value);
+                    }
+                }
+                invoked = true;
+                solve(model, remaining, handle)
+            },
+        );
         let mut candidate = match attempt {
             Ok(candidate) => candidate,
             Err(error) if invoked && recoverable(&error) => {
-                previous.report.termination_reason = if handle.is_cancelled() { TerminationReason::Cancelled }
-                    else if error.solver_error_class() == SolverErrorClass::Numerical { TerminationReason::NumericalFailure }
-                    else { TerminationReason::BackendFailure };
+                previous.report.termination_reason = if handle.is_cancelled() {
+                    TerminationReason::Cancelled
+                } else if error.solver_error_class() == SolverErrorClass::Numerical {
+                    TerminationReason::NumericalFailure
+                } else {
+                    TerminationReason::BackendFailure
+                };
                 previous.report.validate()?;
-                return Ok(DiscreteLoadingCertificationResult { result: previous, certification_report: None, certification_error: Some(error) });
+                return Ok(DiscreteLoadingCertificationResult {
+                    result: previous,
+                    certification_report: None,
+                    certification_error: Some(error),
+                });
             }
             Err(error) => return Err(error),
         };
         if !invoked {
             previous.report.termination_reason = candidate.report.termination_reason;
             previous.report.validate()?;
-            return Ok(DiscreteLoadingCertificationResult { result: previous, certification_report: None, certification_error: None });
+            return Ok(DiscreteLoadingCertificationResult {
+                result: previous,
+                certification_report: None,
+                certification_error: None,
+            });
         }
         let certification_report = invoked.then(|| candidate.report.clone());
         if warm.is_some() && candidate.report.problem_status == ProblemStatus::Infeasible {
-            return Err(invalid("source infeasibility contradicts the validated incumbent"));
+            return Err(invalid(
+                "source infeasibility contradicts the validated incumbent",
+            ));
         }
         if candidate.report.is_optimal() {
-            if previous.objective.zip(candidate.objective).is_some_and(|(old, new)| old < new - options.tolerance * old.abs().max(new.abs()).max(1.0)) {
-                return Err(invalid("source optimality contradicts a better validated incumbent"));
+            if previous
+                .objective
+                .zip(candidate.objective)
+                .is_some_and(|(old, new)| {
+                    old < new - options.tolerance * old.abs().max(new.abs()).max(1.0)
+                })
+            {
+                return Err(invalid(
+                    "source optimality contradicts a better validated incumbent",
+                ));
             }
-        } else if !matches!(candidate.report.problem_status, ProblemStatus::Unbounded | ProblemStatus::InfeasibleOrUnbounded)
-            && previous.objective.is_some_and(|old| candidate.objective.is_none_or(|new| old <= new)) {
+        } else if !matches!(
+            candidate.report.problem_status,
+            ProblemStatus::Unbounded | ProblemStatus::InfeasibleOrUnbounded
+        ) && previous
+            .objective
+            .is_some_and(|old| candidate.objective.is_none_or(|new| old <= new))
+        {
             if let Some(fresh) = candidate.registration.as_ref() {
                 let values = warm.ok_or_else(|| invalid("missing source incumbent values"))?;
-                candidate.solution = Some(fresh.context().extract_solution(fresh.model(), &values, &options.tolerance)?);
+                candidate.solution = Some(fresh.context().extract_solution(
+                    fresh.model(),
+                    &values,
+                    &options.tolerance,
+                )?);
                 candidate.objective = previous.objective;
                 let compiled = fresh.model().linear_model_snapshot()?.compile_flt64()?;
-                retain_source_incumbent_report(&compiled.model, &mut candidate.report,
-                    previous.report.solution.as_ref().ok_or_else(|| invalid("missing retained incumbent"))?, options.tolerance)?;
+                retain_source_incumbent_report(
+                    &compiled.model,
+                    &mut candidate.report,
+                    previous
+                        .report
+                        .solution
+                        .as_ref()
+                        .ok_or_else(|| invalid("missing retained incumbent"))?,
+                    options.tolerance,
+                )?;
             } else {
                 previous.report.termination_reason = candidate.report.termination_reason;
                 previous.report.validate()?;
                 candidate = previous;
             }
         }
-        Ok(DiscreteLoadingCertificationResult { result: candidate, certification_report, certification_error: None })
+        Ok(DiscreteLoadingCertificationResult {
+            result: candidate,
+            certification_report,
+            certification_error: None,
+        })
     }
 }

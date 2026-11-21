@@ -1,14 +1,33 @@
 //! BPP2D 领域错误 / BPP2D domain errors
 
+use ospf_rust_base::error;
 use ospf_rust_base::error::{Error, ErrorCode, ErrorPosition, WithErrorPosition};
 use ospf_rust_base::error_type;
-use ospf_rust_base::error;
 use std::fmt::{Debug, Display, Formatter};
+
+/// 结构化 BPP2D 校验类别 / Structured BPP2D validation category
+///
+/// 类别是跨领域调用方可依赖的稳定诊断身份；展示消息仅用于人或日志阅读。
+/// The category is the stable diagnostic identity relied on by cross-domain callers;
+/// display text is only for people and logs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Bpp2dValidationKind {
+    /// 通用输入校验 / General input validation
+    InvalidInput,
+    /// 放置位置越出板材 / Placement falls outside the sheet
+    BoundaryViolated,
+    /// 使用了物品不允许的旋转 / Placement uses a disallowed rotation
+    RotationNotAllowed,
+    /// 两个放置发生重叠或刀缝不足 / Placements overlap or have insufficient kerf
+    OverlapDetected,
+}
 
 // BPP2D 校验错误 / BPP2D validation error
 error_type!(
     #[derive(Clone, Debug)]
     pub struct Bpp2dValidationError {
+        /// 稳定校验类别 / Stable validation category
+        pub kind: Bpp2dValidationKind,
         /// 错误详情 / Error detail
         pub detail: Option<String>,
     }
@@ -30,6 +49,10 @@ impl Error for Bpp2dValidationError {
 
     fn msg(&self) -> String {
         format!("{}", self)
+    }
+
+    fn as_any(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        Some(self)
     }
 }
 
@@ -119,22 +142,39 @@ impl Error for Bpp2dInternalError {
 
 /// 构造校验错误 / Build a validation error
 pub fn validation_error(detail: impl Into<String>) -> Box<dyn Error> {
-    Box::new(error!(Bpp2dValidationError { detail: Some(detail.into()) }))
+    typed_validation_error(Bpp2dValidationKind::InvalidInput, detail)
+}
+
+/// 构造带稳定类别的校验错误 / Build a validation error with a stable category
+pub fn typed_validation_error(
+    kind: Bpp2dValidationKind,
+    detail: impl Into<String>,
+) -> Box<dyn Error> {
+    Box::new(error!(Bpp2dValidationError {
+        kind: kind,
+        detail: Some(detail.into())
+    }))
 }
 
 /// 构造求解错误 / Build a solving error
 pub fn solving_error(detail: impl Into<String>) -> Box<dyn Error> {
-    Box::new(error!(Bpp2dSolvingError { detail: Some(detail.into()) }))
+    Box::new(error!(Bpp2dSolvingError {
+        detail: Some(detail.into())
+    }))
 }
 
 /// 构造能力错误 / Build a capability error
 pub fn capability_error(detail: impl Into<String>) -> Box<dyn Error> {
-    Box::new(error!(Bpp2dCapabilityError { detail: Some(detail.into()) }))
+    Box::new(error!(Bpp2dCapabilityError {
+        detail: Some(detail.into())
+    }))
 }
 
 /// 构造内部错误 / Build an internal error
 pub fn internal_error(detail: impl Into<String>) -> Box<dyn Error> {
-    Box::new(error!(Bpp2dInternalError { detail: Some(detail.into()) }))
+    Box::new(error!(Bpp2dInternalError {
+        detail: Some(detail.into())
+    }))
 }
 
 /// BPP2D 结果类型 / BPP2D result type

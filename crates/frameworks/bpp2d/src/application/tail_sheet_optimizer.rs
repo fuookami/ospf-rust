@@ -97,7 +97,10 @@ impl TailSheetOptimizer {
                 .then_with(|| left.wasted.cmp(&right.wasted))
                 .then_with(|| left_index.cmp(right_index))
         });
-        evaluated.into_iter().next().map(|(_, evaluation)| evaluation.layer)
+        evaluated
+            .into_iter()
+            .next()
+            .map(|(_, evaluation)| evaluation.layer)
     }
 
     /// 按需求裁剪单个层的件数 / Trim one layer's pieces to the demand

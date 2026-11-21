@@ -868,7 +868,12 @@ mod tests {
     fn axes_fixture(names: &[&str]) -> BTreeMap<String, Quantity<f64, Unit>> {
         names
             .iter()
-            .map(|name| ((*name).to_owned(), Quantity::new(0.0, Meter::INSTANT.clone())))
+            .map(|name| {
+                (
+                    (*name).to_owned(),
+                    Quantity::new(0.0, Meter::INSTANT.clone()),
+                )
+            })
             .collect()
     }
 
@@ -948,7 +953,13 @@ mod tests {
 
     /// 跳过构造器校验直接构造弧，用于覆盖校验器的拒绝路径。
     /// Build an arc past its constructor validation to reach the validator rejection paths.
-    fn raw_arc(id: &str, from: &str, to: &str, distance: f64, travel_seconds: i64) -> VrptwArc<f64> {
+    fn raw_arc(
+        id: &str,
+        from: &str,
+        to: &str,
+        distance: f64,
+        travel_seconds: i64,
+    ) -> VrptwArc<f64> {
         VrptwArc {
             id: NetworkArcId::from(id),
             from: NetworkNodeId::from(from),
@@ -1079,7 +1090,9 @@ mod tests {
 
     #[test]
     fn valid_instance_is_created_and_revalidated() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
 
         assert_eq!(instance.name, "valid-instance");
         assert_eq!(instance.customers.len(), 1);
@@ -1095,7 +1108,9 @@ mod tests {
 
     #[test]
     fn create_without_arcs_keeps_an_empty_arc_catalog() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let copied = VrptwValidator::create(
             instance.name.clone(),
             instance.start_depot.clone(),
@@ -1114,8 +1129,12 @@ mod tests {
 
     #[test]
     fn created_instances_receive_distinct_identities_and_clones_keep_them() {
-        let first = InstanceFixture::new().build().expect("合法实例 / valid instance");
-        let second = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let first = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
+        let second = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
 
         assert_ne!(first.instance_identity(), second.instance_identity());
         assert_eq!(first.clone().instance_identity(), first.instance_identity());
@@ -1200,7 +1219,9 @@ mod tests {
         let error = InstanceFixture::new()
             .with_customers(vec![raw_customer("   ", "c1-node", 1.0)])
             .build()
-            .expect_err("纯空白客户 ID 必须被拒绝 / a whitespace-only customer ID must be rejected");
+            .expect_err(
+                "纯空白客户 ID 必须被拒绝 / a whitespace-only customer ID must be rejected",
+            );
         assert_validation_error(&error, "客户 ID 不能为空");
     }
 
@@ -1337,7 +1358,9 @@ mod tests {
         let error = InstanceFixture::new()
             .with_customers(vec![first, second])
             .build()
-            .expect_err("重复网络节点 ID 必须被拒绝 / a duplicate network node ID must be rejected");
+            .expect_err(
+                "重复网络节点 ID 必须被拒绝 / a duplicate network node ID must be rejected",
+            );
         assert_validation_error(&error, "网络节点 ID 重复");
     }
 
@@ -1360,7 +1383,9 @@ mod tests {
                 vehicle_type_fixture("v1", 20.0, 2.0),
             ])
             .build()
-            .expect_err("重复车辆类型 ID 必须被拒绝 / a duplicate vehicle-type ID must be rejected");
+            .expect_err(
+                "重复车辆类型 ID 必须被拒绝 / a duplicate vehicle-type ID must be rejected",
+            );
         assert_validation_error(&error, "车辆类型 ID 重复");
     }
 
@@ -1433,7 +1458,9 @@ mod tests {
         let error = InstanceFixture::new()
             .with_start_depot(invalid)
             .build()
-            .expect_err("坐标单位量纲不匹配必须被拒绝 / a dimensional coordinate mismatch must be rejected");
+            .expect_err(
+                "坐标单位量纲不匹配必须被拒绝 / a dimensional coordinate mismatch must be rejected",
+            );
         assert_conversion_error(&error);
     }
 
@@ -1488,7 +1515,9 @@ mod tests {
         let error = InstanceFixture::new()
             .with_customers(vec![customer])
             .build()
-            .expect_err("需求单位量纲不匹配必须被拒绝 / a dimensional demand mismatch must be rejected");
+            .expect_err(
+                "需求单位量纲不匹配必须被拒绝 / a dimensional demand mismatch must be rejected",
+            );
         assert_conversion_error(&error);
     }
 
@@ -1509,7 +1538,8 @@ mod tests {
         let window = scheduling_window_fixture().window;
         let result = ServiceTimeWindow::new(window.start + Duration::seconds(10), window.start);
 
-        let error = result.expect_err("ready > due 必须被拒绝 / ready greater than due must be rejected");
+        let error =
+            result.expect_err("ready > due 必须被拒绝 / ready greater than due must be rejected");
         assert_validation_error(&error, "截止时刻早于起始时刻");
     }
 
@@ -1524,7 +1554,9 @@ mod tests {
         let error = InstanceFixture::new()
             .with_customers(vec![customer])
             .build()
-            .expect_err("越出业务时间轴必须被拒绝 / a window outside the timeline must be rejected");
+            .expect_err(
+                "越出业务时间轴必须被拒绝 / a window outside the timeline must be rejected",
+            );
         assert_validation_error(&error, "服务时间窗超出业务时间轴");
     }
 
@@ -1657,7 +1689,9 @@ mod tests {
         let error = InstanceFixture::new()
             .with_vehicle_types(vec![invalid])
             .build()
-            .expect_err("容量单位量纲不匹配必须被拒绝 / a dimensional capacity mismatch must be rejected");
+            .expect_err(
+                "容量单位量纲不匹配必须被拒绝 / a dimensional capacity mismatch must be rejected",
+            );
         assert_conversion_error(&error);
     }
 
@@ -1733,7 +1767,9 @@ mod tests {
         let error = InstanceFixture::new()
             .with_arcs(vec![arc])
             .build()
-            .expect_err("弧成本单位量纲不匹配必须被拒绝 / a dimensional arc-cost mismatch must be rejected");
+            .expect_err(
+                "弧成本单位量纲不匹配必须被拒绝 / a dimensional arc-cost mismatch must be rejected",
+            );
         assert_conversion_error(&error);
     }
 
@@ -1743,7 +1779,9 @@ mod tests {
 
     #[test]
     fn revalidation_rejects_a_mutated_instance() {
-        let mut instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let mut instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         instance.customers.push(instance.customers[0].clone());
 
         let error = VrptwValidator::validate(&instance)
@@ -1818,15 +1856,20 @@ mod tests {
 
     #[test]
     fn valid_route_passes_route_validator() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let route = route_fixture(&instance, "v1");
 
-        validate_route(&instance, &route, None).expect("合法路线必须通过 / a valid route must pass");
+        validate_route(&instance, &route, None)
+            .expect("合法路线必须通过 / a valid route must pass");
     }
 
     #[test]
     fn route_with_unknown_vehicle_type_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let route = route_fixture(&instance, "ghost");
 
         let error = validate_route(&instance, &route, None)
@@ -1836,7 +1879,9 @@ mod tests {
 
     #[test]
     fn route_without_customer_stop_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         route.stops.remove(1);
 
@@ -1847,7 +1892,9 @@ mod tests {
 
     #[test]
     fn route_not_starting_at_the_start_depot_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         route.stops.swap(0, 1);
 
@@ -1858,7 +1905,9 @@ mod tests {
 
     #[test]
     fn route_referencing_a_missing_customer_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         route.stops[1].customer_id = Some(CustomerId::from("ghost"));
 
@@ -1869,7 +1918,9 @@ mod tests {
 
     #[test]
     fn route_repeating_a_customer_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         let repeated = route.stops[1].clone();
         route.stops.insert(2, repeated);
@@ -1881,7 +1932,9 @@ mod tests {
 
     #[test]
     fn route_with_mismatched_customer_node_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         route.stops[1].node_id = NetworkNodeId::from("c1-node-other");
 
@@ -1892,7 +1945,9 @@ mod tests {
 
     #[test]
     fn route_incompatible_with_the_branch_mask_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let route = route_fixture(&instance, "v1");
         let mask = BranchMask::new(
             instance.start_depot.node.id.clone(),
@@ -1914,7 +1969,9 @@ mod tests {
 
     #[test]
     fn route_with_inconsistent_arrival_time_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         route.stops[1].arrival = instance.scheduling_window.window.start + Duration::seconds(5);
 
@@ -1925,7 +1982,9 @@ mod tests {
 
     #[test]
     fn route_with_load_beyond_capacity_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         route.stops[1].accumulated_load = Quantity::new(100.0, instance.units.load_unit.clone());
         route.stops[2].accumulated_load = Quantity::new(100.0, instance.units.load_unit.clone());
@@ -1937,7 +1996,9 @@ mod tests {
 
     #[test]
     fn route_with_mismatched_total_distance_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         route.distance = Quantity::new(99.0, instance.units.distance_unit.clone());
 
@@ -1948,7 +2009,9 @@ mod tests {
 
     #[test]
     fn route_with_mismatched_total_cost_is_rejected() {
-        let instance = InstanceFixture::new().build().expect("合法实例 / valid instance");
+        let instance = InstanceFixture::new()
+            .build()
+            .expect("合法实例 / valid instance");
         let mut route = route_fixture(&instance, "v1");
         route.cost = Quantity::new(99.0, instance.units.cost_unit.clone());
 
@@ -1969,7 +2032,12 @@ mod tests {
                 1.0,
             )
             .with_feasibility(feasible),
-            arc_fixture(default_arc_id(&customer, &end).as_str(), "c1-node", "end", 1.0),
+            arc_fixture(
+                default_arc_id(&customer, &end).as_str(),
+                "c1-node",
+                "end",
+                1.0,
+            ),
         ]
     }
 

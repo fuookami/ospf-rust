@@ -28,10 +28,10 @@
 //! **the report's schema version is never compared with the constant.**
 
 use ospf_rust_core::solver::report::{
-    require_infeasibility_certificate_for_model, require_optimal_lp_certificate, AuditFingerprint,
-    ProblemStatus, ProofCompleteness, ProofKind, ProofReliability, ProofStatus, SolveDiagnostics,
-    SolveFingerprints, SolveProof, SolveReport, SolveSolution, SolveStatistics, SolveTrace,
-    SolutionPresence, SolverProvenance, TerminationReason,
+    AuditFingerprint, ProblemStatus, ProofCompleteness, ProofKind, ProofReliability, ProofStatus,
+    SolutionPresence, SolveDiagnostics, SolveFingerprints, SolveProof, SolveReport, SolveSolution,
+    SolveStatistics, SolveTrace, SolverProvenance, TerminationReason,
+    require_infeasibility_certificate_for_model, require_optimal_lp_certificate,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -109,8 +109,14 @@ pub struct FingerprintProbeReport {
 /// 造一个指纹。 / Build one fingerprint.
 fn fingerprint_of(spec: &AuditFingerprintSpec) -> AuditFingerprint {
     AuditFingerprint {
-        schema_version: spec.schema_version.clone().unwrap_or_else(|| "1".to_owned()),
-        algorithm: spec.algorithm.clone().unwrap_or_else(|| "sha256".to_owned()),
+        schema_version: spec
+            .schema_version
+            .clone()
+            .unwrap_or_else(|| "1".to_owned()),
+        algorithm: spec
+            .algorithm
+            .clone()
+            .unwrap_or_else(|| "sha256".to_owned()),
         value: spec.value.clone().unwrap_or_else(|| "00".to_owned()),
     }
 }
@@ -133,12 +139,21 @@ fn report_of(request: &FingerprintProbeRequest) -> SolveReport<f64, u32> {
         })
     };
     SolveReport {
-        schema_version: request.schema_version.clone().unwrap_or_else(|| "whatever".to_owned()),
-        problem_status: if infeasible { ProblemStatus::Infeasible } else {
-            ProblemStatus::Feasible },
+        schema_version: request
+            .schema_version
+            .clone()
+            .unwrap_or_else(|| "whatever".to_owned()),
+        problem_status: if infeasible {
+            ProblemStatus::Infeasible
+        } else {
+            ProblemStatus::Feasible
+        },
         termination_reason: TerminationReason::Completed,
-        solution_presence: if infeasible { SolutionPresence::None } else {
-            SolutionPresence::Optimal },
+        solution_presence: if infeasible {
+            SolutionPresence::None
+        } else {
+            SolutionPresence::Optimal
+        },
         solution,
         proof: Some(if infeasible {
             SolveProof::infeasibility()
@@ -171,12 +186,14 @@ fn report_of(request: &FingerprintProbeRequest) -> SolveReport<f64, u32> {
 }
 
 /// 走一遍指纹探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
-pub fn verify_fingerprint_probe(request: &FingerprintProbeRequest) -> Result<FingerprintProbeReport> {
+pub fn verify_fingerprint_probe(
+    request: &FingerprintProbeRequest,
+) -> Result<FingerprintProbeReport> {
     let findings = canonical_findings();
     let report = report_of(request);
     let validation = report.validate();
     let expected = request.expected.as_ref().map(fingerprint_of);
-    // 不可行的报告走不可行证书闸门（带模型比对），否则走精确定价闸门。 
+    // 不可行的报告走不可行证书闸门（带模型比对），否则走精确定价闸门。
     // An infeasible report goes through the infeasibility gate with the model comparison, otherwise through pricing.
     let gate = if request.infeasible.unwrap_or(false) {
         match &expected {
@@ -189,20 +206,27 @@ pub fn verify_fingerprint_probe(request: &FingerprintProbeRequest) -> Result<Fin
     };
     Ok(FingerprintProbeReport {
         report_valid: validation.is_ok(),
-        report_error: validation.err().map(|error| error.to_string()).unwrap_or_default(),
+        report_error: validation
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
         gate_ok: gate.is_ok(),
-        gate_error: gate.err().map(|error| error.to_string()).unwrap_or_default(),
-        the_provenance_default_names_an_unknown_solver: findings.the_provenance_default_names_an_unknown_solver,
+        gate_error: gate
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
+        the_provenance_default_names_an_unknown_solver: findings
+            .the_provenance_default_names_an_unknown_solver,
         the_fingerprints_default_to_nothing: findings.the_fingerprints_default_to_nothing,
         the_fingerprint_equality_is_structural: findings.the_fingerprint_equality_is_structural,
         the_comparison_reads_every_field: findings.the_comparison_reads_every_field,
-        the_fingerprint_schema_version_is_never_checked:
-            findings.the_fingerprint_schema_version_is_never_checked,
-        a_missing_model_fingerprint_fails_the_gate:
-            findings.a_missing_model_fingerprint_fails_the_gate,
+        the_fingerprint_schema_version_is_never_checked: findings
+            .the_fingerprint_schema_version_is_never_checked,
+        a_missing_model_fingerprint_fails_the_gate: findings
+            .a_missing_model_fingerprint_fails_the_gate,
         the_provenance_is_never_validated: findings.the_provenance_is_never_validated,
-        the_report_schema_version_is_never_compared:
-            findings.the_report_schema_version_is_never_compared,
+        the_report_schema_version_is_never_compared: findings
+            .the_report_schema_version_is_never_compared,
     })
 }
 
@@ -223,13 +247,25 @@ struct Findings {
 
 /// 一份全默认的请求。 / A fully defaulted request.
 fn plain() -> FingerprintProbeRequest {
-    FingerprintProbeRequest { model: None, expected: None, solver_id: None, backend_name: None,
-        deterministic: None, random_seed: None, schema_version: None, infeasible: None }
+    FingerprintProbeRequest {
+        model: None,
+        expected: None,
+        solver_id: None,
+        backend_name: None,
+        deterministic: None,
+        random_seed: None,
+        schema_version: None,
+        infeasible: None,
+    }
 }
 
 /// 一个全默认的指纹。 / A fully defaulted fingerprint.
 fn fingerprint() -> AuditFingerprintSpec {
-    AuditFingerprintSpec { schema_version: None, algorithm: None, value: None }
+    AuditFingerprintSpec {
+        schema_version: None,
+        algorithm: None,
+        value: None,
+    }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -364,46 +400,83 @@ mod tests {
         assert_eq!(provenance.backend_name, "unknown");
         assert!(provenance.deterministic.is_none());
         let fingerprints = SolveFingerprints::default();
-        assert!(fingerprints.model.is_none() && fingerprints.configuration.is_none()
-            && fingerprints.solver.is_none());
+        assert!(
+            fingerprints.model.is_none()
+                && fingerprints.configuration.is_none()
+                && fingerprints.solver.is_none()
+        );
     }
 
     #[test]
     fn a_matching_fingerprint_passes_the_gate_and_a_missing_one_does_not() {
-        let matching = ask(FingerprintProbeRequest { model: Some(fingerprint()),
-            expected: Some(fingerprint()), infeasible: Some(true), ..plain() });
+        let matching = ask(FingerprintProbeRequest {
+            model: Some(fingerprint()),
+            expected: Some(fingerprint()),
+            infeasible: Some(true),
+            ..plain()
+        });
         assert!(matching.gate_ok, "{}", matching.gate_error);
-        let bare = ask(FingerprintProbeRequest { model: None, expected: Some(fingerprint()),
-            infeasible: Some(true), ..plain() });
+        let bare = ask(FingerprintProbeRequest {
+            model: None,
+            expected: Some(fingerprint()),
+            infeasible: Some(true),
+            ..plain()
+        });
         assert!(bare.report_valid);
         assert!(!bare.gate_ok);
-        assert!(bare.gate_error.contains("fingerprint"), "{}", bare.gate_error);
+        assert!(
+            bare.gate_error.contains("fingerprint"),
+            "{}",
+            bare.gate_error
+        );
     }
 
     #[test]
     fn a_different_algorithm_breaks_the_match() {
-        let different = ask(FingerprintProbeRequest { model: Some(fingerprint()),
-            expected: Some(AuditFingerprintSpec { algorithm: Some("blake3".to_owned()),
-                ..fingerprint() }), infeasible: Some(true), ..plain() });
+        let different = ask(FingerprintProbeRequest {
+            model: Some(fingerprint()),
+            expected: Some(AuditFingerprintSpec {
+                algorithm: Some("blake3".to_owned()),
+                ..fingerprint()
+            }),
+            infeasible: Some(true),
+            ..plain()
+        });
         assert!(!different.gate_ok);
         // 同一个 value 配同一个 algorithm 就放行。 / The same value with the same algorithm passes.
-        let same = ask(FingerprintProbeRequest { model: Some(fingerprint()),
-            expected: Some(fingerprint()), infeasible: Some(true), ..plain() });
+        let same = ask(FingerprintProbeRequest {
+            model: Some(fingerprint()),
+            expected: Some(fingerprint()),
+            infeasible: Some(true),
+            ..plain()
+        });
         assert!(same.gate_ok);
     }
 
     #[test]
     fn the_provenance_and_schema_versions_are_never_validated() {
-        let absurd = ask(FingerprintProbeRequest { solver_id: Some(String::new()),
-            backend_name: Some("   ".to_owned()), deterministic: Some(true),
-            random_seed: Some(7), schema_version: Some(String::new()), ..plain() });
+        let absurd = ask(FingerprintProbeRequest {
+            solver_id: Some(String::new()),
+            backend_name: Some("   ".to_owned()),
+            deterministic: Some(true),
+            random_seed: Some(7),
+            schema_version: Some(String::new()),
+            ..plain()
+        });
         assert!(absurd.report_valid, "{}", absurd.report_error);
-        let odd = ask(FingerprintProbeRequest { model: Some(AuditFingerprintSpec {
-            schema_version: Some("  ".to_owned()), algorithm: Some(String::new()),
-            value: Some(String::new()) }), ..plain() });
+        let odd = ask(FingerprintProbeRequest {
+            model: Some(AuditFingerprintSpec {
+                schema_version: Some("  ".to_owned()),
+                algorithm: Some(String::new()),
+                value: Some(String::new()),
+            }),
+            ..plain()
+        });
         assert!(odd.report_valid);
         let wrong_version = ask(FingerprintProbeRequest {
-            schema_version: Some("9999-not-the-constant".to_owned()), ..plain() });
+            schema_version: Some("9999-not-the-constant".to_owned()),
+            ..plain()
+        });
         assert!(wrong_version.report_valid);
     }
 

@@ -1,13 +1,22 @@
 //! BPP2D 完整原生流程的源绑定 codec；受限模型结论不提升为源问题证明。
 //! Source-bound codec for complete native BPP2D workflows, without promoting restricted-model conclusions to source proofs.
 
+use crate::bpp2d::{BPP2D_MAX_BYTES, BPP2D_MAX_POOL};
+use crate::{
+    Bpp2dLayer, BridgeError, ModelArtifact, NativeBackend, Result, decode_bpp2d_layers,
+    decode_bpp2d_problem, encode_bpp2d_layer, invalid,
+};
+use ospf_rust_framework::solver::remote::{
+    CompiledLinearModelArtifact, encode_compiled_linear_model,
+};
+use ospf_rust_framework_bpp2d::{
+    application::{
+        Bpp2dColumnGenerationConfig, Bpp2dColumnGenerationResult, Bpp2dColumnGenerationStop,
+    },
+    domain::{layer_assignment::LayerAssignmentStage, layer_generation::Bpp2dLayerGenerator},
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use ospf_rust_framework::solver::remote::{CompiledLinearModelArtifact, encode_compiled_linear_model};
-use ospf_rust_framework_bpp2d::{application::{Bpp2dColumnGenerationConfig, Bpp2dColumnGenerationResult, Bpp2dColumnGenerationStop},
-    domain::{layer_assignment::LayerAssignmentStage, layer_generation::Bpp2dLayerGenerator}};
-use crate::{Bpp2dLayer, BridgeError, ModelArtifact, NativeBackend, Result, decode_bpp2d_layers, decode_bpp2d_problem, encode_bpp2d_layer, invalid};
-use crate::bpp2d::{BPP2D_MAX_BYTES, BPP2D_MAX_POOL};
 
 mod production;
 mod stage;
@@ -68,33 +77,59 @@ pub struct Bpp2dOptions {
 impl Bpp2dOptions {
     /// 校验有限预算并构造原领域配置，不改变 Rust 默认入口。 / Validate bounded budgets and construct original-domain configuration without changing Rust defaults.
     pub fn config(&self) -> Result<Bpp2dColumnGenerationConfig> {
-        let config = Bpp2dColumnGenerationConfig { iteration_limit: self.iteration_limit.unwrap_or(8) as usize,
-            max_candidates_per_iteration: self.candidates_per_iteration.unwrap_or(128) as usize, column_limit: self.pool_limit.unwrap_or(512) as usize,
-            final_milp_enabled: self.final_milp_enabled.unwrap_or(true), reduced_cost_tolerance: self.reduced_cost_tolerance.unwrap_or(1e-6) };
-        if config.iteration_limit > 64 || !(1..=512).contains(&config.max_candidates_per_iteration) || !(1..=BPP2D_MAX_POOL).contains(&config.column_limit)
-            || !config.reduced_cost_tolerance.is_finite() || !(0.0..0.5).contains(&config.reduced_cost_tolerance)
-            || !(1..=1024).contains(&self.report_limit.unwrap_or(196)) {
+        let config = Bpp2dColumnGenerationConfig {
+            iteration_limit: self.iteration_limit.unwrap_or(8) as usize,
+            max_candidates_per_iteration: self.candidates_per_iteration.unwrap_or(128) as usize,
+            column_limit: self.pool_limit.unwrap_or(512) as usize,
+            final_milp_enabled: self.final_milp_enabled.unwrap_or(true),
+            reduced_cost_tolerance: self.reduced_cost_tolerance.unwrap_or(1e-6),
+        };
+        if config.iteration_limit > 64
+            || !(1..=512).contains(&config.max_candidates_per_iteration)
+            || !(1..=BPP2D_MAX_POOL).contains(&config.column_limit)
+            || !config.reduced_cost_tolerance.is_finite()
+            || !(0.0..0.5).contains(&config.reduced_cost_tolerance)
+            || !(1..=1024).contains(&self.report_limit.unwrap_or(196))
+        {
             return Err(invalid("invalid BPP2D execution budgets or tolerance"));
         }
         if let Some(generators) = &self.generators {
             let unique = generators.iter().collect::<std::collections::BTreeSet<_>>();
-            if generators.is_empty() || generators.len() > 8 || unique.len() != generators.len() { return Err(invalid("BPP2D generator chain must contain 1..8 unique registered strategies")); }
+            if generators.is_empty() || generators.len() > 8 || unique.len() != generators.len() {
+                return Err(invalid(
+                    "BPP2D generator chain must contain 1..8 unique registered strategies",
+                ));
+            }
         }
         Ok(config)
     }
 
     /// 按显式类型构造原生成器，不动态加载任意回调。 / Construct original generators by explicit kind without dynamically loading arbitrary callbacks.
-    pub fn generators(&self) -> Result<Vec<Box<dyn Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>>>> {
+    pub fn generators(
+        &self,
+    ) -> Result<Vec<Box<dyn Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>>>>
+    {
         use ospf_rust_framework_bpp2d::domain::layer_generation::*;
         self.config()?;
-        let Some(kinds) = &self.generators else { return Ok(LayerGenerationContext::default_generators()); };
-        Ok(kinds.iter().map(|kind| match kind {
-            Bpp2dGeneratorKind::BlockLocal => Box::new(BlockLocalLayerGenerator) as Box<dyn Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>>,
-            Bpp2dGeneratorKind::BlockGlobal => Box::new(BlockGlobalLayerGenerator), Bpp2dGeneratorKind::SpaceSplit => Box::new(SpaceSplitLayerGenerator),
-            Bpp2dGeneratorKind::Bla => Box::new(BlaLayerGenerator), Bpp2dGeneratorKind::Pattern => Box::new(PatternLayerGenerator),
-            Bpp2dGeneratorKind::CircleGrid => Box::new(CircleGridLayerGenerator), Bpp2dGeneratorKind::MixedShape => Box::new(MixedShapeLayerGenerator),
-            Bpp2dGeneratorKind::History => Box::new(HistoryLayerGenerator),
-        }).collect())
+        let Some(kinds) = &self.generators else {
+            return Ok(LayerGenerationContext::default_generators());
+        };
+        Ok(kinds
+            .iter()
+            .map(|kind| match kind {
+                Bpp2dGeneratorKind::BlockLocal => Box::new(BlockLocalLayerGenerator)
+                    as Box<
+                        dyn Bpp2dLayerGenerator<f64, ospf_rust_quantities::unit::derived::Meter>,
+                    >,
+                Bpp2dGeneratorKind::BlockGlobal => Box::new(BlockGlobalLayerGenerator),
+                Bpp2dGeneratorKind::SpaceSplit => Box::new(SpaceSplitLayerGenerator),
+                Bpp2dGeneratorKind::Bla => Box::new(BlaLayerGenerator),
+                Bpp2dGeneratorKind::Pattern => Box::new(PatternLayerGenerator),
+                Bpp2dGeneratorKind::CircleGrid => Box::new(CircleGridLayerGenerator),
+                Bpp2dGeneratorKind::MixedShape => Box::new(MixedShapeLayerGenerator),
+                Bpp2dGeneratorKind::History => Box::new(HistoryLayerGenerator),
+            })
+            .collect())
     }
 }
 
@@ -112,12 +147,22 @@ pub enum Bpp2dStageKind {
 
 impl Bpp2dStageKind {
     pub(crate) fn domain(self) -> LayerAssignmentStage {
-        match self { Self::Rmp => LayerAssignmentStage::Rmp, Self::FeasibilityLp => LayerAssignmentStage::FeasibilityLp, Self::Integer => LayerAssignmentStage::Integer }
+        match self {
+            Self::Rmp => LayerAssignmentStage::Rmp,
+            Self::FeasibilityLp => LayerAssignmentStage::FeasibilityLp,
+            Self::Integer => LayerAssignmentStage::Integer,
+        }
     }
 }
 
 impl From<LayerAssignmentStage> for Bpp2dStageKind {
-    fn from(value: LayerAssignmentStage) -> Self { match value { LayerAssignmentStage::Rmp => Self::Rmp, LayerAssignmentStage::FeasibilityLp => Self::FeasibilityLp, LayerAssignmentStage::Integer => Self::Integer } }
+    fn from(value: LayerAssignmentStage) -> Self {
+        match value {
+            LayerAssignmentStage::Rmp => Self::Rmp,
+            LayerAssignmentStage::FeasibilityLp => Self::FeasibilityLp,
+            LayerAssignmentStage::Integer => Self::Integer,
+        }
+    }
 }
 
 /// 定价停止原因，不是源问题最优性或可行性结论。 / Pricing stop reason, not a source-problem optimality or feasibility conclusion.
@@ -141,12 +186,17 @@ pub enum Bpp2dExecutionStop {
 }
 
 impl From<Bpp2dColumnGenerationStop> for Bpp2dExecutionStop {
-    fn from(value: Bpp2dColumnGenerationStop) -> Self { match value {
-        Bpp2dColumnGenerationStop::NoImprovingColumns => Self::NoImprovingColumns, Bpp2dColumnGenerationStop::IterationLimit => Self::IterationLimit,
-        Bpp2dColumnGenerationStop::ColumnLimit => Self::ColumnLimit, Bpp2dColumnGenerationStop::ReportLimit => Self::ReportLimit,
-        Bpp2dColumnGenerationStop::TimeLimit => Self::TimeLimit, Bpp2dColumnGenerationStop::Cancelled => Self::Cancelled,
-        Bpp2dColumnGenerationStop::MasterStopped => Self::MasterStopped,
-    } }
+    fn from(value: Bpp2dColumnGenerationStop) -> Self {
+        match value {
+            Bpp2dColumnGenerationStop::NoImprovingColumns => Self::NoImprovingColumns,
+            Bpp2dColumnGenerationStop::IterationLimit => Self::IterationLimit,
+            Bpp2dColumnGenerationStop::ColumnLimit => Self::ColumnLimit,
+            Bpp2dColumnGenerationStop::ReportLimit => Self::ReportLimit,
+            Bpp2dColumnGenerationStop::TimeLimit => Self::TimeLimit,
+            Bpp2dColumnGenerationStop::Cancelled => Self::Cancelled,
+            Bpp2dColumnGenerationStop::MasterStopped => Self::MasterStopped,
+        }
+    }
 }
 
 /// 实际编译模型及原报告，内部精确 u64 从不经 JS number。 / Actual compiled model and original report, whose exact u64 values never pass through JS number.
@@ -279,16 +329,64 @@ pub fn encode_bpp2d_execution_report(
     configuration: Bpp2dOptions,
     result: &Bpp2dColumnGenerationResult,
 ) -> Result<String> {
-    if result.candidate_complete { return Err(invalid("BPP2D heuristic execution cannot claim complete pricing")); }
-    let artifact = Bpp2dExecutionReportArtifact { schema_version: "1.0".into(), source_fingerprint: source.fingerprint.clone(), configuration,
-        columns: result.columns.iter().map(encode_bpp2d_layer).collect::<Result<_>>()?,
-        stages: result.stages.iter().map(|record| Ok(Bpp2dStageReportArtifact { stage: record.result.stage_report.stage.into(), pool_size: u32::try_from(record.pool_size).map_err(invalid)?,
-            model: encode_compiled_linear_model(&record.result.stage_report.model).map_err(invalid)?, solver_report_json: serde_json::to_string(&record.result.stage_report.report).map_err(invalid)?,
-            objective_constant: record.result.stage_report.objective_constant })).collect::<Result<_>>()?,
-        iterations: result.iterations.iter().map(|record| Ok(Bpp2dPricingIteration { stage_index: u32::try_from(record.stage_index).map_err(invalid)?,
-            candidates_evaluated: u32::try_from(record.candidates_evaluated).map_err(invalid)?, candidate_limit_reached: record.candidate_limit_reached,
-            added_columns: record.added_columns.iter().map(|(index, cost)| Ok(Bpp2dPricedColumn { index: u32::try_from(*index).map_err(invalid)?, reduced_cost: *cost })).collect::<Result<_>>()?,
-        })).collect::<Result<_>>()?, stop: result.stop.into(), final_stage: result.final_stage.map(u32::try_from).transpose().map_err(invalid)? };
+    if result.candidate_complete {
+        return Err(invalid(
+            "BPP2D heuristic execution cannot claim complete pricing",
+        ));
+    }
+    let artifact = Bpp2dExecutionReportArtifact {
+        schema_version: "1.0".into(),
+        source_fingerprint: source.fingerprint.clone(),
+        configuration,
+        columns: result
+            .columns
+            .iter()
+            .map(encode_bpp2d_layer)
+            .collect::<Result<_>>()?,
+        stages: result
+            .stages
+            .iter()
+            .map(|record| {
+                Ok(Bpp2dStageReportArtifact {
+                    stage: record.result.stage_report.stage.into(),
+                    pool_size: u32::try_from(record.pool_size).map_err(invalid)?,
+                    model: encode_compiled_linear_model(&record.result.stage_report.model)
+                        .map_err(invalid)?,
+                    solver_report_json: serde_json::to_string(&record.result.stage_report.report)
+                        .map_err(invalid)?,
+                    objective_constant: record.result.stage_report.objective_constant,
+                })
+            })
+            .collect::<Result<_>>()?,
+        iterations: result
+            .iterations
+            .iter()
+            .map(|record| {
+                Ok(Bpp2dPricingIteration {
+                    stage_index: u32::try_from(record.stage_index).map_err(invalid)?,
+                    candidates_evaluated: u32::try_from(record.candidates_evaluated)
+                        .map_err(invalid)?,
+                    candidate_limit_reached: record.candidate_limit_reached,
+                    added_columns: record
+                        .added_columns
+                        .iter()
+                        .map(|(index, cost)| {
+                            Ok(Bpp2dPricedColumn {
+                                index: u32::try_from(*index).map_err(invalid)?,
+                                reduced_cost: *cost,
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        stop: result.stop.into(),
+        final_stage: result
+            .final_stage
+            .map(u32::try_from)
+            .transpose()
+            .map_err(invalid)?,
+    };
     let text = serde_json::to_string(&artifact).map_err(invalid)?;
     decode_bpp2d_execution_report(&text, source)?;
     Ok(text)
@@ -296,26 +394,74 @@ pub fn encode_bpp2d_execution_report(
 
 /// 复验全池、每个源主问题、真实报告和定价生命周期，再从实际 final 向量提取精确产出。
 /// Revalidate the full pool, every source master, actual report and pricing lifecycle, then extract exact production from the actual final vector.
-pub fn decode_bpp2d_execution_report(text: &str, source: &ModelArtifact) -> Result<Bpp2dExecutionReport> {
-    if text.len() > BPP2D_MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP2D execution report exceeds 8 MiB")); }
+pub fn decode_bpp2d_execution_report(
+    text: &str,
+    source: &ModelArtifact,
+) -> Result<Bpp2dExecutionReport> {
+    if text.len() > BPP2D_MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP2D execution report exceeds 8 MiB",
+        ));
+    }
     let artifact: Bpp2dExecutionReportArtifact = serde_json::from_str(text).map_err(invalid)?;
-    if artifact.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP2D execution schema")); }
+    if artifact.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported BPP2D execution schema",
+        ));
+    }
     let (problem, mut input) = decode_bpp2d_problem(source)?;
-    if artifact.source_fingerprint != source.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "BPP2D execution belongs to a different source problem")); }
+    if artifact.source_fingerprint != source.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "BPP2D execution belongs to a different source problem",
+        ));
+    }
     input.config = artifact.configuration.config()?;
-    if input.request.existing_layers.len() > input.config.column_limit || artifact.columns.len() > input.config.column_limit
-        || artifact.stages.len() > artifact.configuration.report_limit.unwrap_or(196) as usize || artifact.iterations.len() > input.config.iteration_limit {
-        return Err(invalid("BPP2D execution exceeds configured pool, stage or batch budgets"));
+    if input.request.existing_layers.len() > input.config.column_limit
+        || artifact.columns.len() > input.config.column_limit
+        || artifact.stages.len() > artifact.configuration.report_limit.unwrap_or(196) as usize
+        || artifact.iterations.len() > input.config.iteration_limit
+    {
+        return Err(invalid(
+            "BPP2D execution exceeds configured pool, stage or batch budgets",
+        ));
     }
     let layers = decode_bpp2d_layers(&input.request, &input.demands, &artifact.columns)?;
-    let decoded = artifact.stages.iter().map(|record| stage::decode(record, &input, &layers)).collect::<Result<Vec<_>>>()?;
+    let decoded = artifact
+        .stages
+        .iter()
+        .map(|record| stage::decode(record, &input, &layers))
+        .collect::<Result<Vec<_>>>()?;
     trace::validate(&artifact, &input, &layers, &decoded)?;
-    let production = artifact.final_stage.map(|index| production::derive(&problem, &input, &layers, &decoded[index as usize])).transpose()?.flatten();
-    let stages = decoded.iter().map(|stage| stage.summary.clone()).collect::<Vec<_>>();
-    let summary = Bpp2dExecutionSummary { source_fingerprint: source.fingerprint.clone(), stop: artifact.stop, candidate_complete: false,
-        column_count: layers.len() as u32, stage_count: stages.len() as u32, iteration_count: artifact.iterations.len() as u32,
-        integer: artifact.final_stage.map(|index| stages[index as usize].clone()), has_production: production.is_some() };
-    Ok(Bpp2dExecutionReport { artifact, summary, stages, production })
+    let production = artifact
+        .final_stage
+        .map(|index| production::derive(&problem, &input, &layers, &decoded[index as usize]))
+        .transpose()?
+        .flatten();
+    let stages = decoded
+        .iter()
+        .map(|stage| stage.summary.clone())
+        .collect::<Vec<_>>();
+    let summary = Bpp2dExecutionSummary {
+        source_fingerprint: source.fingerprint.clone(),
+        stop: artifact.stop,
+        candidate_complete: false,
+        column_count: layers.len() as u32,
+        stage_count: stages.len() as u32,
+        iteration_count: artifact.iterations.len() as u32,
+        integer: artifact
+            .final_stage
+            .map(|index| stages[index as usize].clone()),
+        has_production: production.is_some(),
+    };
+    Ok(Bpp2dExecutionReport {
+        artifact,
+        summary,
+        stages,
+        production,
+    })
 }
 
 #[cfg(test)]

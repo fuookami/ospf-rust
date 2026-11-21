@@ -179,9 +179,8 @@ pub(crate) mod test_support {
 
     /// 解析十进制字面量 / Parse a decimal literal
     pub(crate) fn decimal(text: &str) -> BigDecimal {
-        BigDecimal::from_str(text).expect(
-            "无法解析测试用十进制字面量 / Failed to parse test decimal literal",
-        )
+        BigDecimal::from_str(text)
+            .expect("无法解析测试用十进制字面量 / Failed to parse test decimal literal")
     }
 
     /// 断言比例尺值精确等于期望值 / Assert the scale value exactly equals the expected value
@@ -399,13 +398,20 @@ mod tests {
     #[test]
     fn test_none_unit_scale_is_one() {
         // 无量纲单位比例尺为 1 / Dimensionless unit scale is one
-        assert_scale_exact(None::SCALE.value(), "1", "无量纲单位比例尺 / dimensionless unit scale");
+        assert_scale_exact(
+            None::SCALE.value(),
+            "1",
+            "无量纲单位比例尺 / dimensionless unit scale",
+        );
     }
 
     #[test]
     fn test_none_unit_dimension_is_dimensionless() {
         // 无量纲单位量纲为 DimLess / Dimensionless unit dimension is DimLess
-        assert_eq!(None::INSTANT.dimension().symbol(), DimLess::INSTANT.symbol());
+        assert_eq!(
+            None::INSTANT.dimension().symbol(),
+            DimLess::INSTANT.symbol()
+        );
         assert_eq!(None::INSTANT.dimension().symbol(), "1");
     }
 
@@ -509,7 +515,11 @@ mod tests {
         let composite = kilometer.reciprocal().build();
 
         assert_eq!(composite.dimension().symbol(), "L^-1");
-        assert_scale_exact(composite.scale().value(), "0.001", "千米倒数 / kilometer reciprocal");
+        assert_scale_exact(
+            composite.scale().value(),
+            "0.001",
+            "千米倒数 / kilometer reciprocal",
+        );
     }
 
     #[test]
@@ -531,7 +541,10 @@ mod tests {
         let square_kilometer = (&kilometer * &kilometer).build();
 
         assert_eq!(square_kilometer.dimension().symbol(), "L^2");
-        assert_eq!(square_kilometer.scale().value(), SquareKilometer::SCALE.value());
+        assert_eq!(
+            square_kilometer.scale().value(),
+            SquareKilometer::SCALE.value()
+        );
     }
 
     #[test]
@@ -609,10 +622,15 @@ mod tests {
         let predefined = KilometerPerHour::INSTANT.clone();
 
         assert!(composite.same_dimension(&predefined));
-        let factor = composite
-            .conversion_factor_to(&predefined)
-            .expect("同量纲复合单位应可换算 / composite units of equal dimension should be convertible");
-        assert_scale_relative(&factor, "1", "1e-15", "复合单位换算系数 / composite unit conversion factor");
+        let factor = composite.conversion_factor_to(&predefined).expect(
+            "同量纲复合单位应可换算 / composite units of equal dimension should be convertible",
+        );
+        assert_scale_relative(
+            &factor,
+            "1",
+            "1e-15",
+            "复合单位换算系数 / composite unit conversion factor",
+        );
     }
 
     #[test]
@@ -622,9 +640,9 @@ mod tests {
         use crate::quantity::Quantity;
 
         let speed = Quantity::new(BigDecimal::from(1), KilometerPerHour::INSTANT.clone());
-        let converted = speed
-            .to_unit(&MeterPerSecond::INSTANT)
-            .expect("千米每小时应能转换为米每秒 / kilometer per hour should convert to meter per second");
+        let converted = speed.to_unit(&MeterPerSecond::INSTANT).expect(
+            "千米每小时应能转换为米每秒 / kilometer per hour should convert to meter per second",
+        );
 
         assert_scale_relative(
             &converted.value,
@@ -676,11 +694,17 @@ mod tests {
     fn test_composite_unit_integer_scaling_uses_exponent_semantics() {
         // 带前缀单位：1000^3 = 1e9 / Prefixed unit: 1000^3 = 1e9
         let kilometer = Kilometer::INSTANT.clone();
-        assert_eq!((&kilometer * 3_i64).build().scale().value(), &BigDecimal::from(1_000_000_000));
+        assert_eq!(
+            (&kilometer * 3_i64).build().scale().value(),
+            &BigDecimal::from(1_000_000_000)
+        );
 
         // 基准单位：内部无因子，缩放不产生任何效果 / Base unit: no internal factors, so scaling has no effect
         let meter = Meter::INSTANT.clone();
-        assert_eq!((&meter * 3_i64).build().scale().value(), &BigDecimal::from(1));
+        assert_eq!(
+            (&meter * 3_i64).build().scale().value(),
+            &BigDecimal::from(1)
+        );
     }
 
     #[test]

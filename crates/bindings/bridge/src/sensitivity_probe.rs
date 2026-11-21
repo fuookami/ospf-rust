@@ -31,11 +31,11 @@
 //! and **it ignores validity**, counting even a non-finite dual that `validate()` refuses. **The lookup is first wins.** And
 //! **the scope name differs from the wire name.**
 
+use ospf_rust_core::analysis::AnalysisStatus;
 use ospf_rust_core::analysis::fixed_integer::{
     FixedIntegerLpSensitivityCache, FixedIntegerLpSensitivityConfig, LocalConstraintSensitivity,
     LocalConstraintSensitivityReport, SensitivityScope,
 };
-use ospf_rust_core::analysis::AnalysisStatus;
 use ospf_rust_core::solver::StableConstraintId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -120,8 +120,12 @@ fn local_of(spec: &LocalSensitivitySpec) -> Result<LocalConstraintSensitivity> {
         Some("zero") => Some(0.0),
         Some("infinite") => Some(f64::INFINITY),
         Some("none") => None,
-        Some(_) => return Err(BridgeError::new("InvalidInput",
-            "sensitivity probe failed validation: dual reads none/zero/one/infinite")),
+        Some(_) => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "sensitivity probe failed validation: dual reads none/zero/one/infinite",
+            ));
+        }
     };
     Ok(LocalConstraintSensitivity {
         constraint_id: StableConstraintId(spec.id.clone()),
@@ -134,10 +138,15 @@ fn local_of(spec: &LocalSensitivitySpec) -> Result<LocalConstraintSensitivity> {
 }
 
 /// 走一遍灵敏度探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
-pub fn verify_sensitivity_probe(request: &SensitivityProbeRequest) -> Result<SensitivityProbeReport> {
+pub fn verify_sensitivity_probe(
+    request: &SensitivityProbeRequest,
+) -> Result<SensitivityProbeReport> {
     if request.constraints.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "sensitivity probe failed validation: \
-            at most eight constraints are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "sensitivity probe failed validation: \
+            at most eight constraints are accepted",
+        ));
     }
     let findings = canonical_findings();
     let config = FixedIntegerLpSensitivityConfig {
@@ -145,13 +154,18 @@ pub fn verify_sensitivity_probe(request: &SensitivityProbeRequest) -> Result<Sen
         dual_tolerance: request.dual_tolerance.unwrap_or(1e-9),
     };
     let report = LocalConstraintSensitivityReport {
-        schema_version: request.schema_version.clone()
+        schema_version: request
+            .schema_version
+            .clone()
             .unwrap_or_else(|| "sensitivity".to_owned()),
         scope: SensitivityScope::FixedIntegerIncumbent,
         baseline_objective: request.baseline_objective.unwrap_or(0.0),
         lp_objective: request.lp_objective,
         fixed_integer_count: 0,
-        constraints: request.constraints.iter().map(local_of)
+        constraints: request
+            .constraints
+            .iter()
+            .map(local_of)
             .collect::<Result<Vec<_>>>()?,
         status: AnalysisStatus::Unknown,
         termination_reason: None,
@@ -159,22 +173,29 @@ pub fn verify_sensitivity_probe(request: &SensitivityProbeRequest) -> Result<Sen
     };
     let config_result = config.validate();
     let report_result = report.validate();
-    let queried = request.query.as_ref()
+    let queried = request
+        .query
+        .as_ref()
         .and_then(|id| report.constraint(&StableConstraintId(id.clone())));
     Ok(SensitivityProbeReport {
         config_valid: config_result.is_ok(),
-        config_error: config_result.err().map(|error| error.to_string()).unwrap_or_default(),
+        config_error: config_result
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
         report_valid: report_result.is_ok(),
-        report_error: report_result.err().map(|error| error.to_string()).unwrap_or_default(),
+        report_error: report_result
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
         has_duals: report.has_duals(),
         query_dual: queried.and_then(|record| record.dual_value),
         query_hit: queried.is_some(),
-        the_tolerances_must_be_finite_and_non_negative:
-            findings.the_tolerances_must_be_finite_and_non_negative,
+        the_tolerances_must_be_finite_and_non_negative: findings
+            .the_tolerances_must_be_finite_and_non_negative,
         the_tolerances_are_not_ordered: findings.the_tolerances_are_not_ordered,
         the_defaults_are_the_documented_pair: findings.the_defaults_are_the_documented_pair,
-        the_report_validation_covers_five_fields:
-            findings.the_report_validation_covers_five_fields,
+        the_report_validation_covers_five_fields: findings.the_report_validation_covers_five_fields,
         has_duals_counts_any_some: findings.has_duals_counts_any_some,
         has_duals_ignores_validity: findings.has_duals_ignores_validity,
         the_lookup_is_first_wins: findings.the_lookup_is_first_wins,
@@ -232,7 +253,11 @@ fn canonical_findings() -> &'static Findings {
         let the_tolerances_must_be_finite_and_non_negative = {
             let bad = |integrality: f64, dual: f64| {
                 FixedIntegerLpSensitivityConfig {
-                    integrality_tolerance: integrality, dual_tolerance: dual }.validate().is_err()
+                    integrality_tolerance: integrality,
+                    dual_tolerance: dual,
+                }
+                .validate()
+                .is_err()
             };
             FixedIntegerLpSensitivityConfig::default().validate().is_ok()
                 && bad(f64::NAN, 1e-9) && bad(-1.0, 1e-9)
@@ -243,12 +268,20 @@ fn canonical_findings() -> &'static Findings {
         };
         // 2) 容差之间没有顺序约束。 / The tolerances carry no ordering constraint.
         let the_tolerances_are_not_ordered = {
-            // 整数性容差比零对偶容差小，这在 activity 配置里是非法的，这里合法。 
+            // 整数性容差比零对偶容差小，这在 activity 配置里是非法的，这里合法。
             // A smaller integrality tolerance is illegal in the activity config yet legal here.
-            FixedIntegerLpSensitivityConfig { integrality_tolerance: 1e-12,
-                dual_tolerance: 1e-3 }.validate().is_ok()
-                && FixedIntegerLpSensitivityConfig { integrality_tolerance: 1e-3,
-                    dual_tolerance: 1e-12 }.validate().is_ok()
+            FixedIntegerLpSensitivityConfig {
+                integrality_tolerance: 1e-12,
+                dual_tolerance: 1e-3,
+            }
+            .validate()
+            .is_ok()
+                && FixedIntegerLpSensitivityConfig {
+                    integrality_tolerance: 1e-3,
+                    dual_tolerance: 1e-12,
+                }
+                .validate()
+                .is_ok()
         };
         // 3) 默认值是 1e-7 与 1e-9。 / The defaults are one e minus seven and one e minus nine.
         let the_defaults_are_the_documented_pair = {
@@ -259,18 +292,31 @@ fn canonical_findings() -> &'static Findings {
         let the_report_validation_covers_five_fields = {
             let honest = report_of(vec![local("c1", Some(1.0))]);
             honest.validate().is_ok()
-                && { let mut blank = honest.clone(); blank.schema_version = "  ".to_owned();
-                    blank.validate().is_err() }
-                && { let mut nan = honest.clone(); nan.baseline_objective = f64::NAN;
-                    nan.validate().is_err() }
-                && { let mut blank_id = honest.clone();
+                && {
+                    let mut blank = honest.clone();
+                    blank.schema_version = "  ".to_owned();
+                    blank.validate().is_err()
+                }
+                && {
+                    let mut nan = honest.clone();
+                    nan.baseline_objective = f64::NAN;
+                    nan.validate().is_err()
+                }
+                && {
+                    let mut blank_id = honest.clone();
                     blank_id.constraints = vec![local("   ", Some(1.0))];
-                    blank_id.validate().is_err() }
-                && { let mut nan_dual = honest.clone();
+                    blank_id.validate().is_err()
+                }
+                && {
+                    let mut nan_dual = honest.clone();
                     nan_dual.constraints = vec![local("c1", Some(f64::NAN))];
-                    nan_dual.validate().is_err() }
-                && { let mut nan_lp = honest.clone(); nan_lp.lp_objective = Some(f64::INFINITY);
-                    nan_lp.validate().is_err() }
+                    nan_dual.validate().is_err()
+                }
+                && {
+                    let mut nan_lp = honest.clone();
+                    nan_lp.lp_objective = Some(f64::INFINITY);
+                    nan_lp.validate().is_err()
+                }
         };
         // 5) has_duals 只问有没有 Some。 / has_duals only asks whether a Some exists.
         let has_duals_counts_any_some = {
@@ -283,7 +329,7 @@ fn canonical_findings() -> &'static Findings {
         };
         // 6) has_duals 不看有效性。 / has_duals ignores validity.
         let has_duals_ignores_validity = {
-            // 非有限对偶：validate 拒，has_duals 仍为真。 
+            // 非有限对偶：validate 拒，has_duals 仍为真。
             // A non-finite dual is refused by validate yet still counts as a dual.
             let broken = report_of(vec![local("c1", Some(f64::NAN))]);
             broken.validate().is_err() && broken.has_duals()
@@ -291,9 +337,12 @@ fn canonical_findings() -> &'static Findings {
         // 7) 查记录先到先得。 / The lookup is first wins.
         let the_lookup_is_first_wins = {
             let duplicated = report_of(vec![local("c1", Some(1.0)), local("c1", Some(9.0))]);
-            duplicated.constraint(&StableConstraintId("c1".to_owned()))
+            duplicated
+                .constraint(&StableConstraintId("c1".to_owned()))
                 .is_some_and(|record| record.dual_value == Some(1.0))
-                && duplicated.constraint(&StableConstraintId("c2".to_owned())).is_none()
+                && duplicated
+                    .constraint(&StableConstraintId("c2".to_owned()))
+                    .is_none()
         };
         // 8) 范围名与线上名不一致。 / The scope name differs from the wire name.
         let the_scope_name_differs_from_the_wire = {
@@ -329,14 +378,23 @@ mod tests {
     }
 
     fn spec(id: &str, dual: Option<&str>) -> LocalSensitivitySpec {
-        LocalSensitivitySpec { id: id.to_owned(), dual: dual.map(str::to_owned),
-            local_effective: None }
+        LocalSensitivitySpec {
+            id: id.to_owned(),
+            dual: dual.map(str::to_owned),
+            local_effective: None,
+        }
     }
 
     fn request() -> SensitivityProbeRequest {
-        SensitivityProbeRequest { integrality_tolerance: None, dual_tolerance: None,
-            schema_version: None, baseline_objective: None, lp_objective: None,
-            constraints: vec![spec("c1", Some("one"))], query: None }
+        SensitivityProbeRequest {
+            integrality_tolerance: None,
+            dual_tolerance: None,
+            schema_version: None,
+            baseline_objective: None,
+            lp_objective: None,
+            constraints: vec![spec("c1", Some("one"))],
+            query: None,
+        }
     }
 
     #[test]
@@ -357,46 +415,110 @@ mod tests {
 
     #[test]
     fn the_tolerances_are_only_bounded_not_ordered() {
-        assert!(ask(SensitivityProbeRequest { integrality_tolerance: Some(1e-12),
-            dual_tolerance: Some(1e-3), ..request() }).config_valid);
-        assert!(ask(SensitivityProbeRequest { integrality_tolerance: Some(1e-3),
-            dual_tolerance: Some(1e-12), ..request() }).config_valid);
-        let negative = ask(SensitivityProbeRequest { integrality_tolerance: Some(-1.0),
-            ..request() });
+        assert!(
+            ask(SensitivityProbeRequest {
+                integrality_tolerance: Some(1e-12),
+                dual_tolerance: Some(1e-3),
+                ..request()
+            })
+            .config_valid
+        );
+        assert!(
+            ask(SensitivityProbeRequest {
+                integrality_tolerance: Some(1e-3),
+                dual_tolerance: Some(1e-12),
+                ..request()
+            })
+            .config_valid
+        );
+        let negative = ask(SensitivityProbeRequest {
+            integrality_tolerance: Some(-1.0),
+            ..request()
+        });
         assert!(!negative.config_valid);
-        assert!(negative.config_error.contains("finite and non-negative"),
-            "{}", negative.config_error);
-        assert!(!ask(SensitivityProbeRequest { dual_tolerance: Some(f64::NAN), ..request() })
-            .config_valid);
+        assert!(
+            negative.config_error.contains("finite and non-negative"),
+            "{}",
+            negative.config_error
+        );
+        assert!(
+            !ask(SensitivityProbeRequest {
+                dual_tolerance: Some(f64::NAN),
+                ..request()
+            })
+            .config_valid
+        );
     }
 
     #[test]
     fn the_report_validation_covers_five_fields() {
-        assert!(!ask(SensitivityProbeRequest { schema_version: Some("  ".to_owned()),
-            ..request() }).report_valid);
-        assert!(!ask(SensitivityProbeRequest { baseline_objective: Some(f64::NAN),
-            ..request() }).report_valid);
-        assert!(!ask(SensitivityProbeRequest { lp_objective: Some(f64::INFINITY),
-            ..request() }).report_valid);
-        assert!(!ask(SensitivityProbeRequest { constraints: vec![spec("  ", Some("one"))],
-            ..request() }).report_valid);
-        assert!(!ask(SensitivityProbeRequest { constraints: vec![spec("c1", Some("infinite"))],
-            ..request() }).report_valid);
+        assert!(
+            !ask(SensitivityProbeRequest {
+                schema_version: Some("  ".to_owned()),
+                ..request()
+            })
+            .report_valid
+        );
+        assert!(
+            !ask(SensitivityProbeRequest {
+                baseline_objective: Some(f64::NAN),
+                ..request()
+            })
+            .report_valid
+        );
+        assert!(
+            !ask(SensitivityProbeRequest {
+                lp_objective: Some(f64::INFINITY),
+                ..request()
+            })
+            .report_valid
+        );
+        assert!(
+            !ask(SensitivityProbeRequest {
+                constraints: vec![spec("  ", Some("one"))],
+                ..request()
+            })
+            .report_valid
+        );
+        assert!(
+            !ask(SensitivityProbeRequest {
+                constraints: vec![spec("c1", Some("infinite"))],
+                ..request()
+            })
+            .report_valid
+        );
     }
 
     #[test]
     fn has_duals_counts_any_some_and_ignores_validity() {
         // 零对偶算有对偶。 / A zero dual counts.
-        assert!(ask(SensitivityProbeRequest { constraints: vec![spec("c1", Some("zero"))],
-            ..request() }).has_duals);
-        assert!(!ask(SensitivityProbeRequest { constraints: vec![spec("c1", Some("none"))],
-            ..request() }).has_duals);
-        assert!(!ask(SensitivityProbeRequest { constraints: Vec::new(), ..request() })
-            .has_duals);
-        // 非有限对偶：报告非法，但仍算"有对偶"。 
+        assert!(
+            ask(SensitivityProbeRequest {
+                constraints: vec![spec("c1", Some("zero"))],
+                ..request()
+            })
+            .has_duals
+        );
+        assert!(
+            !ask(SensitivityProbeRequest {
+                constraints: vec![spec("c1", Some("none"))],
+                ..request()
+            })
+            .has_duals
+        );
+        assert!(
+            !ask(SensitivityProbeRequest {
+                constraints: Vec::new(),
+                ..request()
+            })
+            .has_duals
+        );
+        // 非有限对偶：报告非法，但仍算"有对偶"。
         // A non-finite dual makes the report illegal yet still counts.
         let broken = ask(SensitivityProbeRequest {
-            constraints: vec![spec("c1", Some("infinite"))], ..request() });
+            constraints: vec![spec("c1", Some("infinite"))],
+            ..request()
+        });
         assert!(!broken.report_valid);
         assert!(broken.has_duals);
     }
@@ -405,22 +527,41 @@ mod tests {
     fn the_lookup_is_first_wins() {
         let duplicated = ask(SensitivityProbeRequest {
             constraints: vec![spec("c1", Some("one")), spec("c1", Some("zero"))],
-            query: Some("c1".to_owned()), ..request() });
+            query: Some("c1".to_owned()),
+            ..request()
+        });
         assert!(duplicated.query_hit);
         assert_eq!(duplicated.query_dual, Some(1.0));
-        let missing = ask(SensitivityProbeRequest { query: Some("c2".to_owned()), ..request() });
+        let missing = ask(SensitivityProbeRequest {
+            query: Some("c2".to_owned()),
+            ..request()
+        });
         assert!(!missing.query_hit);
         assert_eq!(missing.query_dual, None);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_sensitivity_probe(&SensitivityProbeRequest {
-            constraints: (0..9).map(|index| spec(&format!("c{index}"), None)).collect(),
-            ..request() }).unwrap_err().message.contains("at most eight constraints"));
-        assert!(verify_sensitivity_probe(&SensitivityProbeRequest {
-            constraints: vec![spec("c1", Some("two"))], ..request() }).unwrap_err()
-            .message.contains("none/zero/one/infinite"));
+        assert!(
+            verify_sensitivity_probe(&SensitivityProbeRequest {
+                constraints: (0..9)
+                    .map(|index| spec(&format!("c{index}"), None))
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight constraints")
+        );
+        assert!(
+            verify_sensitivity_probe(&SensitivityProbeRequest {
+                constraints: vec![spec("c1", Some("two"))],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("none/zero/one/infinite")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -430,7 +571,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"configValid\""), "{json}");
         assert!(json.contains("\"hasDuals\""), "{json}");
-        assert!(json.contains("\"theScopeNameDiffersFromTheWire\""), "{json}");
+        assert!(
+            json.contains("\"theScopeNameDiffersFromTheWire\""),
+            "{json}"
+        );
         assert!(!json.contains("config_valid"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

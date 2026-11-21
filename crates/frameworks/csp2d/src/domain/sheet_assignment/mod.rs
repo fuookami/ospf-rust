@@ -83,7 +83,10 @@ impl SheetAssignment {
     /// 每个方案使用一次即消耗一块（定尺）或一段（卷材）物料。
     /// Using a plan once consumes one piece (sheet) or one segment (coil) of material.
     pub fn from_usage(
-        plans: &[(CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>, u64)],
+        plans: &[(
+            CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>,
+            u64,
+        )],
     ) -> Ret<Self> {
         if plans.is_empty() {
             return Ok(Self::default());
@@ -207,7 +210,10 @@ impl SheetAssignment {
 
 /// 由使用量构造并立即校验 / Build from usage and validate immediately
 pub fn assign_sheets(
-    plans: &[(CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>, u64)],
+    plans: &[(
+        CuttingPlan2<f64, ospf_rust_quantities::unit::derived::Meter>,
+        u64,
+    )],
 ) -> Ret<SheetAssignment> {
     let assignment = SheetAssignment::from_usage(plans)?;
     assignment.validate()?;

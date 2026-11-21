@@ -3,6 +3,9 @@
 //! 提供计算最大公约数（GCD）的功能。
 //! Provides functionality to calculate the Greatest Common Divisor (GCD).
 
+use num_bigint::BigInt;
+use num_traits::{Signed, Zero};
+
 /// 计算两个数的最大公约数（欧几里得算法）
 /// Calculate GCD of two numbers (Euclidean algorithm)
 ///
@@ -129,6 +132,22 @@ pub fn gcd_i64(x: i64, y: i64) -> i64 {
     gcd_mod(x as usize, y as usize) as i64
 }
 
+/// 计算两个任意精度整数的最大公约数。
+/// Calculate the greatest common divisor of two arbitrary-precision integers.
+///
+/// 结果非负；零与零的最大公约数为零。
+/// The result is nonnegative; the greatest common divisor of two zeros is zero.
+pub fn gcd_bigint(x: &BigInt, y: &BigInt) -> BigInt {
+    let mut a = x.abs();
+    let mut b = y.abs();
+    while !b.is_zero() {
+        let remainder = &a % &b;
+        a = b;
+        b = remainder;
+    }
+    a
+}
+
 /// 计算两个 u64 数的最大公约数
 /// Calculate GCD of two u64 numbers
 ///
@@ -192,6 +211,22 @@ pub fn extended_gcd(a: i64, b: i64) -> (i64, i64, i64) {
     }
 }
 
+/// 计算任意精度整数的 Bézout 系数。
+/// Calculate Bézout coefficients for arbitrary-precision integers.
+///
+/// 返回值 `(g, x, y)` 满足 `a*x + b*y = g`。为兼容既有 Python 入口，
+/// 当 `b` 为零时 `g` 保留 `a` 的符号；一般递归路径也保留该入口的符号行为。
+/// The returned `(g, x, y)` satisfies `a*x + b*y = g`. For compatibility
+/// with the existing Python entry, `g` retains the sign of `a` when `b` is
+/// zero, and the general recursive path preserves that entry's sign behavior.
+pub fn extended_gcd_bigint(a: &BigInt, b: &BigInt) -> (BigInt, BigInt, BigInt) {
+    if b.is_zero() {
+        return (a.clone(), BigInt::from(1), BigInt::zero());
+    }
+    let (g, x, y) = extended_gcd_bigint(b, &(a % b));
+    (g, y.clone(), x - (a / b) * y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,6 +268,18 @@ mod tests {
     }
 
     #[test]
+    fn arbitrary_precision_gcd_preserves_sign_and_width() {
+        let huge = BigInt::from(2_u8).pow(4096);
+        assert_eq!(gcd_bigint(&huge, &-&huge), huge);
+        assert_eq!(
+            gcd_bigint(&(BigInt::from(12) * &huge), &(BigInt::from(8) * &huge)),
+            BigInt::from(4) * huge
+        );
+        assert_eq!(gcd_bigint(&BigInt::zero(), &BigInt::zero()), BigInt::zero());
+        assert_eq!(gcd_bigint(&BigInt::from(-12), &BigInt::from(8)), 4.into());
+    }
+
+    #[test]
     fn test_extended_gcd() {
         let (g, x, y) = extended_gcd(12, 8);
         assert_eq!(g, 4);
@@ -245,5 +292,28 @@ mod tests {
         let (g, x, y) = extended_gcd(48, 18);
         assert_eq!(g, 6);
         assert_eq!(48 * x + 18 * y, 6);
+    }
+
+    #[test]
+    fn arbitrary_precision_extended_gcd_preserves_existing_signed_behavior() {
+        let cases = [
+            (BigInt::from(0), BigInt::from(0)),
+            (BigInt::from(-5), BigInt::from(0)),
+            (BigInt::from(-5), BigInt::from(3)),
+            (BigInt::from(5), BigInt::from(-3)),
+            (BigInt::from(-12), BigInt::from(-8)),
+            (
+                (BigInt::from(1) << 2048_u32) + BigInt::from(3),
+                -((BigInt::from(1) << 1024_u32) + BigInt::from(1)),
+            ),
+        ];
+        for (a, b) in cases {
+            let (g, x, y) = extended_gcd_bigint(&a, &b);
+            assert_eq!(&a * &x + &b * &y, g);
+        }
+        assert_eq!(
+            extended_gcd_bigint(&BigInt::from(-5), &BigInt::zero()),
+            (BigInt::from(-5), BigInt::from(1), BigInt::zero())
+        );
     }
 }

@@ -151,7 +151,7 @@ impl ShelfPatternGenerator2 {
                         pick.width.unit.clone(),
                     )
                     .value
-                    * V::from(col as f64).unwrap_or_else(V::zero);
+                        * V::from(col as f64).unwrap_or_else(V::zero);
                 let (width, height) = request.products[index].0.size_of(pick.rotated);
                 placements.push(
                     Placement2::new(
@@ -326,8 +326,10 @@ impl ShelfPatternGenerator2 {
         if rest.is_empty() {
             return Self::cut_pieces(region, placements, process, 2, kerf);
         }
-        let position =
-            Quantity::new(V::from(*first).unwrap_or_else(V::zero), region.height.unit.clone());
+        let position = Quantity::new(
+            V::from(*first).unwrap_or_else(V::zero),
+            region.height.unit.clone(),
+        );
         let (bottom, upper) = region
             .cut(CutOrientation2::Horizontal, &position, kerf)
             .ok()?;
@@ -413,8 +415,10 @@ impl ShelfPatternGenerator2 {
             .to_f64()
             .unwrap_or(row_height);
         if process == CuttingProcess2::GuillotineThreeStage && piece_height + 1e-9 < row_height {
-            let position =
-                Quantity::new(V::from(piece_height).unwrap_or_else(V::zero), region.height.unit.clone());
+            let position = Quantity::new(
+                V::from(piece_height).unwrap_or_else(V::zero),
+                region.height.unit.clone(),
+            );
             let (block, above) = region
                 .cut(CutOrientation2::Horizontal, &position, kerf)
                 .ok()?;
@@ -462,13 +466,17 @@ impl ShelfPatternGenerator2 {
         // the cut outside the region.
         let region_left = region.x.value.to_f64().unwrap_or(0.0);
         let cut_at = region_left + piece_width;
-        let region_right = region.x.value.to_f64().unwrap_or(0.0) + region.width.value.to_f64().unwrap_or(0.0);
+        let region_right =
+            region.x.value.to_f64().unwrap_or(0.0) + region.width.value.to_f64().unwrap_or(0.0);
         if cut_at + 1e-9 >= region_right {
             // 该件占满剩余宽度，直接成为叶子。
             // The piece fills the remaining width and becomes a leaf.
             return Some(CutTree2::leaf(region, piece.item_id.clone()));
         }
-        let position = Quantity::new(V::from(cut_at).unwrap_or_else(V::zero), region.width.unit.clone());
+        let position = Quantity::new(
+            V::from(cut_at).unwrap_or_else(V::zero),
+            region.width.unit.clone(),
+        );
         let (left, right) = region
             .cut(CutOrientation2::Vertical, &position, kerf)
             .ok()?;
@@ -509,9 +517,7 @@ where
 /// The first row starts at 0; every other row takes the previous entry. The row band is therefore exactly
 /// `[lower, upper)` and never swallows an adjacent row.
 fn row_bottom_of(row_tops: &[f64], upper: f64) -> f64 {
-    let position = row_tops
-        .iter()
-        .position(|top| (*top - upper).abs() < 1e-9);
+    let position = row_tops.iter().position(|top| (*top - upper).abs() < 1e-9);
     match position {
         Some(0) | None => 0.0,
         Some(index) => row_tops[index - 1],

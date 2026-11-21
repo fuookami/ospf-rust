@@ -21,6 +21,7 @@ Key features:
 | `exp_log` | Exponential and logarithm operations (`Exp`, `Log`, `ExpWithPrecision`, `LogWithPrecision`) |
 | `exponent` | Exponent marker trait (`Exponent`) |
 | `power` | Power operations (`Pow`, `PowF`, `PowFWithPrecision`) |
+| `range` | Integer half-open range construction (`range_to`) |
 | `reciprocal` | Reciprocal operations (`Reciprocal`, `ReciprocalRef`) |
 | `ref_additive` | Reference additive operations (`AddRef`, `SubRef`, `NegRef`) |
 | `ref_multiplicative` | Reference multiplicative operations (`MulRef`, `DivRef`) |

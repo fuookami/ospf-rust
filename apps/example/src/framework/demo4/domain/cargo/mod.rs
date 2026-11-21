@@ -11,7 +11,9 @@ pub struct Aggregation {
 }
 
 impl Default for Aggregation {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Aggregation {

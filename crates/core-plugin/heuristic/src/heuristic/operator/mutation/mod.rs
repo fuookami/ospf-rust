@@ -4,10 +4,10 @@
 //! Mutation is the slot after solution update: it perturbs one individual, so it is kept separate from the
 //! solution-update contract that emits a batch from a parent group.
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel};
+use ospf_rust_core::model::callback::Solution;
 
 pub mod continuous;
 pub mod no_mutation;

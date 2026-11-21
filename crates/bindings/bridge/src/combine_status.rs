@@ -21,8 +21,8 @@
 //! statuses is order-independent — which is why the report can accumulate in blocks and merge at the end. **`None` does break
 //! commutativity**, since it only works as the right-hand identity.
 
-use ospf_rust_core::analysis::pipeline::combine_status;
 use ospf_rust_core::analysis::AnalysisStatus;
+use ospf_rust_core::analysis::pipeline::combine_status;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -95,18 +95,28 @@ const RANKED: [(&str, AnalysisStatus); 4] = [
 /// Walk the merge: the full twenty-cell table, the three laws and a fold.
 pub fn verify_combine_status(request: &CombineStatusRequest) -> Result<CombineStatusReport> {
     if request.sequence.len() > MAX_SEQUENCE {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "combine status failed validation: at most {MAX_SEQUENCE} statuses are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "combine status failed validation: at most {MAX_SEQUENCE} statuses are accepted"
+            ),
+        ));
     }
     // 全表：4 个左侧 ×（4 个右侧 + `None`）。 / The full table: 4 lefts × (4 rights + `None`).
     let mut table = Vec::with_capacity(RANKED.len() * (RANKED.len() + 1));
     for (left_name, left) in RANKED {
         for (right_name, right) in RANKED {
-            table.push(CombineCell { current: left_name.to_owned(), next: right_name.to_owned(),
-                combined: name_of(combine_status(left, Some(right))) });
+            table.push(CombineCell {
+                current: left_name.to_owned(),
+                next: right_name.to_owned(),
+                combined: name_of(combine_status(left, Some(right))),
+            });
         }
-        table.push(CombineCell { current: left_name.to_owned(), next: "none".to_owned(),
-            combined: name_of(combine_status(left, None)) });
+        table.push(CombineCell {
+            current: left_name.to_owned(),
+            next: "none".to_owned(),
+            combined: name_of(combine_status(left, None)),
+        });
     }
     // 四条代数性质，穷举验证而不是嘴上说。 / Four algebraic properties, checked exhaustively.
     let mut none_is_identity = true;
@@ -127,20 +137,26 @@ pub fn verify_combine_status(request: &CombineStatusRequest) -> Result<CombineSt
     // 两条"谁压谁"的实测。 / The two dominance findings.
     let unsupported = AnalysisStatus::Unsupported;
     let reachable = AnalysisStatus::Reachable;
-    let unsupported_dominates = RANKED.iter()
-        .all(|(_, other)| combine_status(*other, Some(unsupported)) == unsupported
-            && combine_status(unsupported, Some(*other)) == unsupported);
-    let reachable_is_weakest = RANKED.iter()
-        .all(|(name, other)| *name == "reachable"
-            || combine_status(reachable, Some(*other)) == *other);
-    let unknown_beats_unsupported = combine_status(AnalysisStatus::Unknown,
-        Some(AnalysisStatus::Unsupported)) == AnalysisStatus::Unknown;
+    let unsupported_dominates = RANKED.iter().all(|(_, other)| {
+        combine_status(*other, Some(unsupported)) == unsupported
+            && combine_status(unsupported, Some(*other)) == unsupported
+    });
+    let reachable_is_weakest = RANKED.iter().all(|(name, other)| {
+        *name == "reachable" || combine_status(reachable, Some(*other)) == *other
+    });
+    let unknown_beats_unsupported =
+        combine_status(AnalysisStatus::Unknown, Some(AnalysisStatus::Unsupported))
+            == AnalysisStatus::Unknown;
     // 折叠：从第一个开始，逐个与后续合并。 / Fold from the first element onwards.
     let mut trace = Vec::with_capacity(request.sequence.len());
     let mut folded = AnalysisStatus::Unknown;
     for (position, name) in request.sequence.iter().enumerate() {
         let status = status_of(name)?;
-        folded = if position == 0 { status } else { combine_status(folded, Some(status)) };
+        folded = if position == 0 {
+            status
+        } else {
+            combine_status(folded, Some(status))
+        };
         trace.push(name_of(folded));
     }
     Ok(CombineStatusReport {
@@ -160,9 +176,16 @@ pub fn verify_combine_status(request: &CombineStatusRequest) -> Result<CombineSt
 
 /// 状态名 → 枚举。 / A status name into the enum.
 fn status_of(name: &str) -> Result<AnalysisStatus> {
-    RANKED.iter().find(|(candidate, _)| *candidate == name).map(|(_, status)| *status)
-        .ok_or_else(|| BridgeError::new("InvalidInput", &format!(
-            "combine status failed validation: unknown status `{name}`")))
+    RANKED
+        .iter()
+        .find(|(candidate, _)| *candidate == name)
+        .map(|(_, status)| *status)
+        .ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("combine status failed validation: unknown status `{name}`"),
+            )
+        })
 }
 
 /// 枚举 → 状态名。 / The enum into a status name.
@@ -172,7 +195,8 @@ fn name_of(status: AnalysisStatus) -> String {
         AnalysisStatus::Unreachable => "unreachable",
         AnalysisStatus::Unknown => "unknown",
         AnalysisStatus::Unsupported => "unsupported",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 #[cfg(test)]
@@ -180,13 +204,15 @@ mod tests {
     use super::*;
 
     fn request(sequence: &[&str]) -> CombineStatusRequest {
-        CombineStatusRequest { sequence: sequence.iter().map(|name| (*name).to_owned()).collect() }
+        CombineStatusRequest {
+            sequence: sequence.iter().map(|name| (*name).to_owned()).collect(),
+        }
     }
 
-    fn cell<'a>(report: &'a CombineStatusReport, current: &str, next: &str)
-        -> &'a CombineCell
-    {
-        report.table.iter()
+    fn cell<'a>(report: &'a CombineStatusReport, current: &str, next: &str) -> &'a CombineCell {
+        report
+            .table
+            .iter()
             .find(|cell| cell.current == current && cell.next == next)
             .unwrap_or_else(|| panic!("cell {current}/{next}"))
     }
@@ -195,9 +221,15 @@ mod tests {
     fn the_table_is_twenty_cells_and_none_is_the_identity() {
         let report = verify_combine_status(&request(&[])).unwrap();
         assert_eq!(report.table.len(), 20);
-        assert_eq!(report.vocabulary,
-            vec!["reachable".to_owned(), "unreachable".to_owned(), "unknown".to_owned(),
-                "unsupported".to_owned()]);
+        assert_eq!(
+            report.vocabulary,
+            vec![
+                "reachable".to_owned(),
+                "unreachable".to_owned(),
+                "unknown".to_owned(),
+                "unsupported".to_owned()
+            ]
+        );
         assert!(report.none_is_identity);
         // `None` 列原样返回当前状态。 / The `none` column returns the current status untouched.
         for name in ["reachable", "unreachable", "unknown", "unsupported"] {
@@ -214,20 +246,40 @@ mod tests {
         assert!(report.unsupported_dominates);
         // `Unsupported` 压住一切，包括 `Unknown` 与 `Reachable`。 / It overrides everything, `Unknown` included.
         for name in ["reachable", "unreachable", "unknown"] {
-            assert_eq!(cell(&report, name, "unsupported").combined, "unsupported", "{name}");
-            assert_eq!(cell(&report, "unsupported", name).combined, "unsupported", "{name}");
+            assert_eq!(
+                cell(&report, name, "unsupported").combined,
+                "unsupported",
+                "{name}"
+            );
+            assert_eq!(
+                cell(&report, "unsupported", name).combined,
+                "unsupported",
+                "{name}"
+            );
         }
         // 反直觉的一条：`Unknown` **不**压住 `Unsupported`。 / `Unknown` does **not** override `Unsupported`.
         assert!(!report.unknown_beats_unsupported);
-        assert_eq!(cell(&report, "unknown", "unsupported").combined, "unsupported");
+        assert_eq!(
+            cell(&report, "unknown", "unsupported").combined,
+            "unsupported"
+        );
         // `Reachable` 是最弱的：遇到任何别的状态都被换掉。 / `Reachable` is the weakest.
         assert!(report.reachable_is_weakest);
-        assert_eq!(cell(&report, "reachable", "unreachable").combined, "unreachable");
+        assert_eq!(
+            cell(&report, "reachable", "unreachable").combined,
+            "unreachable"
+        );
         assert_eq!(cell(&report, "reachable", "unknown").combined, "unknown");
         // `Unreachable` 只被 `Unsupported` 换掉。 / `Unreachable` only loses to `Unsupported`.
-        assert_eq!(cell(&report, "unreachable", "reachable").combined, "unreachable");
+        assert_eq!(
+            cell(&report, "unreachable", "reachable").combined,
+            "unreachable"
+        );
         assert_eq!(cell(&report, "unreachable", "unknown").combined, "unknown");
-        assert_eq!(cell(&report, "unreachable", "unsupported").combined, "unsupported");
+        assert_eq!(
+            cell(&report, "unreachable", "unsupported").combined,
+            "unsupported"
+        );
     }
 
     #[test]
@@ -238,15 +290,28 @@ mod tests {
         // 折叠：顺序无关，只看有没有 `Unsupported`。 / The fold is order-independent.
         let a = verify_combine_status(&request(&["reachable", "unknown", "unreachable"])).unwrap();
         assert_eq!(a.folded, "unknown");
-        assert_eq!(a.trace, vec!["reachable".to_owned(), "unknown".to_owned(),
-            "unknown".to_owned()]);
+        assert_eq!(
+            a.trace,
+            vec![
+                "reachable".to_owned(),
+                "unknown".to_owned(),
+                "unknown".to_owned()
+            ]
+        );
         let b = verify_combine_status(&request(&["unreachable", "unknown", "reachable"])).unwrap();
         assert_eq!(b.folded, a.folded);
         // 一旦出现 `Unsupported`，后面再也翻不了身。 / An early `Unsupported` is final.
-        let c = verify_combine_status(&request(&["reachable", "unsupported", "reachable"])).unwrap();
+        let c =
+            verify_combine_status(&request(&["reachable", "unsupported", "reachable"])).unwrap();
         assert_eq!(c.folded, "unsupported");
-        assert_eq!(c.trace, vec!["reachable".to_owned(), "unsupported".to_owned(),
-            "unsupported".to_owned()]);
+        assert_eq!(
+            c.trace,
+            vec![
+                "reachable".to_owned(),
+                "unsupported".to_owned(),
+                "unsupported".to_owned()
+            ]
+        );
         // 单元素序列：就是它自己。 / A single-element sequence is itself.
         let d = verify_combine_status(&request(&["unreachable"])).unwrap();
         assert_eq!(d.folded, "unreachable");
@@ -262,6 +327,11 @@ mod tests {
         let report = verify_combine_status(&request(&["reachable", "unknownish"]));
         assert!(report.unwrap_err().message.contains("unknown status"));
         let many = request(&vec!["unknown"; MAX_SEQUENCE + 1]);
-        assert!(verify_combine_status(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_combine_status(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 }

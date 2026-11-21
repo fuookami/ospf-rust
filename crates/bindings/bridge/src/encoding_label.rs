@@ -135,25 +135,45 @@ fn label(encoding: &MasterCutEncoding) -> &'static str {
 /// Build a cut. **The `name` is pinned** so that two cuts differing only in encoding are comparable: `PartialEq` compares
 /// the whole struct, so any difference in id, origin or reason alone would make it false.
 fn cut(request: &EncodingLabelRequest, name: &str) -> MasterCut {
-    MasterCut::new(name, request.terms.iter().map(|term| {
-        (StableVariableId(term.variable.clone()), term.coefficient)
-    }).collect::<Vec<_>>(), CutSense::LessOrEqual, request.rhs, MasterCutValidity::Global,
-        MasterCutProofStatus::None, None, "probe", "probe")
+    MasterCut::new(
+        name,
+        request
+            .terms
+            .iter()
+            .map(|term| (StableVariableId(term.variable.clone()), term.coefficient))
+            .collect::<Vec<_>>(),
+        CutSense::LessOrEqual,
+        request.rhs,
+        MasterCutValidity::Global,
+        MasterCutProofStatus::None,
+        None,
+        "probe",
+        "probe",
+    )
 }
 
 /// 按请求声明编码。 / Claim the requested encoding.
 fn claim(cut: MasterCut, request: &EncodingLabelRequest) -> Result<MasterCut> {
-    let assignment: BTreeMap<StableVariableId, i64> = request.assignment.iter()
-        .map(|row| (StableVariableId(row.variable.clone()), row.value)).collect();
+    let assignment: BTreeMap<StableVariableId, i64> = request
+        .assignment
+        .iter()
+        .map(|row| (StableVariableId(row.variable.clone()), row.value))
+        .collect();
     let mut cut = cut;
     cut.encoding = match request.encoding.as_deref().unwrap_or("linear") {
         "linear" => MasterCutEncoding::Linear,
         "binaryNoGood" => MasterCutEncoding::BinaryNoGood { assignment },
-        "boundedIntegerNoGood" => MasterCutEncoding::BoundedIntegerNoGood { assignment,
+        "boundedIntegerNoGood" => MasterCutEncoding::BoundedIntegerNoGood {
+            assignment,
             family_id: request.family_id.clone().unwrap_or_default(),
-            row: BoundedIntegerNoGoodRow::RequireDifference },
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "encoding label failed validation: unknown encoding `{other}`"))),
+            row: BoundedIntegerNoGoodRow::RequireDifference,
+        },
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("encoding label failed validation: unknown encoding `{other}`"),
+            ));
+        }
     };
     Ok(cut)
 }
@@ -162,8 +182,10 @@ fn claim(cut: MasterCut, request: &EncodingLabelRequest) -> Result<MasterCut> {
 pub fn verify_encoding_label(request: &EncodingLabelRequest) -> Result<EncodingLabelReport> {
     for term in &request.terms {
         if term.variable.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "encoding label failed validation: variable IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "encoding label failed validation: variable IDs must not be blank",
+            ));
         }
     }
     let plain = cut(request, "cut");
@@ -212,42 +234,59 @@ struct Findings {
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
-    let probe = EncodingLabelRequest { encoding: None, assignment: Vec::new(), family_id: None,
-        terms: vec![EncodingTerm { variable: "x".to_owned(), coefficient: 1.0 }], rhs: 2.0 };
+    let probe = EncodingLabelRequest {
+        encoding: None,
+        assignment: Vec::new(),
+        family_id: None,
+        terms: vec![EncodingTerm {
+            variable: "x".to_owned(),
+            coefficient: 1.0,
+        }],
+        rhs: 2.0,
+    };
     let plain = cut(&probe, "probe");
     // 1) `new` 恒给线性。 / `new` always claims linear.
     let new_always_claims_linear = label(&plain.encoding) == "linear";
-    // 2) key 不读编码：换成二元 no-good 后 key 不变。 
+    // 2) key 不读编码：换成二元 no-good 后 key 不变。
     // 2) The key ignores the encoding: switching to a binary no-good leaves the key unchanged.
     let mut binary = plain.clone();
     binary.encoding = MasterCutEncoding::BinaryNoGood {
-        assignment: BTreeMap::from([(StableVariableId("x".to_owned()), 1i64)]) };
+        assignment: BTreeMap::from([(StableVariableId("x".to_owned()), 1i64)]),
+    };
     let mut bounded = plain.clone();
     // 一条**故意不自洽**的声明：赋值空、族 ID 空白。 / A deliberately inconsistent claim: empty assignment, blank family.
     bounded.encoding = MasterCutEncoding::BoundedIntegerNoGood {
-        assignment: BTreeMap::new(), family_id: String::new(),
-        row: BoundedIntegerNoGoodRow::RequireDifference };
+        assignment: BTreeMap::new(),
+        family_id: String::new(),
+        row: BoundedIntegerNoGoodRow::RequireDifference,
+    };
     let key_ignores_the_encoding = plain.expression_key() == binary.expression_key()
         && plain.expression_key() == bounded.expression_key();
-    // 3) `normalize()` 不校验编码：那条不自洽的声明仍然通过。 
+    // 3) `normalize()` 不校验编码：那条不自洽的声明仍然通过。
     // 3) `normalize()` does not validate the encoding: the inconsistent claim still passes.
     let normalize_ignores_the_encoding = {
         let mut inconsistent = plain.clone();
         inconsistent.encoding = MasterCutEncoding::BoundedIntegerNoGood {
-            assignment: BTreeMap::new(), family_id: String::new(),
-            row: BoundedIntegerNoGoodRow::RequireDifference };
+            assignment: BTreeMap::new(),
+            family_id: String::new(),
+            row: BoundedIntegerNoGoodRow::RequireDifference,
+        };
         match inconsistent.normalize() {
             Ok(value) => matches!(value.encoding, MasterCutEncoding::BoundedIntegerNoGood {
                 family_id: ref name, .. } if name.is_empty()),
             Err(_) => false,
         }
     };
-    // 4) `==` 读编码：表达式相同、编码不同 → 不相等。 
+    // 4) `==` 读编码：表达式相同、编码不同 → 不相等。
     // 4) `==` sees the encoding: identical expressions with different encodings are not equal.
-    let equality_sees_the_encoding = plain.expression_key() == binary.expression_key()
-        && plain != binary && binary != bounded;
-    Findings { new_always_claims_linear, key_ignores_the_encoding,
-        normalize_ignores_the_encoding, equality_sees_the_encoding }
+    let equality_sees_the_encoding =
+        plain.expression_key() == binary.expression_key() && plain != binary && binary != bounded;
+    Findings {
+        new_always_claims_linear,
+        key_ignores_the_encoding,
+        normalize_ignores_the_encoding,
+        equality_sees_the_encoding,
+    }
 }
 
 #[cfg(test)]
@@ -255,10 +294,19 @@ mod tests {
     use super::*;
 
     fn request() -> EncodingLabelRequest {
-        EncodingLabelRequest { encoding: Some("binaryNoGood".to_owned()),
-            assignment: vec![EncodingAssignmentRow { variable: "x".to_owned(), value: 1 }],
+        EncodingLabelRequest {
+            encoding: Some("binaryNoGood".to_owned()),
+            assignment: vec![EncodingAssignmentRow {
+                variable: "x".to_owned(),
+                value: 1,
+            }],
             family_id: None,
-            terms: vec![EncodingTerm { variable: "x".to_owned(), coefficient: 1.0 }], rhs: 2.0 }
+            terms: vec![EncodingTerm {
+                variable: "x".to_owned(),
+                coefficient: 1.0,
+            }],
+            rhs: 2.0,
+        }
     }
 
     #[test]
@@ -282,12 +330,19 @@ mod tests {
 
     #[test]
     fn an_inconsistent_bounded_claim_still_normalizes() {
-        let document = EncodingLabelRequest { encoding: Some("boundedIntegerNoGood".to_owned()),
-            assignment: Vec::new(), family_id: Some("   ".to_owned()),
-            terms: vec![EncodingTerm { variable: "x".to_owned(), coefficient: 1.0 }], rhs: 2.0 };
+        let document = EncodingLabelRequest {
+            encoding: Some("boundedIntegerNoGood".to_owned()),
+            assignment: Vec::new(),
+            family_id: Some("   ".to_owned()),
+            terms: vec![EncodingTerm {
+                variable: "x".to_owned(),
+                coefficient: 1.0,
+            }],
+            rhs: 2.0,
+        };
         let report = verify_encoding_label(&document).unwrap();
         assert_eq!(report.claimed_label, "boundedIntegerNoGood");
-        // 空赋值 + 空白族 ID 的声明照样过 `normalize()`。 
+        // 空赋值 + 空白族 ID 的声明照样过 `normalize()`。
         // An empty assignment with a blank family id still normalizes.
         assert!(report.normalize_accepted);
         assert_eq!(report.normalized_label, "boundedIntegerNoGood");
@@ -317,8 +372,13 @@ mod tests {
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
         let report = verify_encoding_label(&EncodingLabelRequest {
-            encoding: Some("linear".to_owned()), assignment: Vec::new(), family_id: None,
-            terms: Vec::new(), rhs: 0.0 }).unwrap();
+            encoding: Some("linear".to_owned()),
+            assignment: Vec::new(),
+            family_id: None,
+            terms: Vec::new(),
+            rhs: 0.0,
+        })
+        .unwrap();
         assert!(report.new_always_claims_linear);
         assert!(report.key_ignores_the_encoding);
         assert!(report.normalize_ignores_the_encoding);
@@ -329,12 +389,20 @@ mod tests {
     fn bad_input_is_refused() {
         let mut unknown = request();
         unknown.encoding = Some("quadraticNoGood".to_owned());
-        assert!(verify_encoding_label(&unknown).unwrap_err().message
-            .contains("unknown encoding"));
+        assert!(
+            verify_encoding_label(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown encoding")
+        );
         let mut blank = request();
         blank.terms[0].variable = "  ".to_owned();
-        assert!(verify_encoding_label(&blank).unwrap_err().message
-            .contains("variable IDs must not be blank"));
+        assert!(
+            verify_encoding_label(&blank)
+                .unwrap_err()
+                .message
+                .contains("variable IDs must not be blank")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

@@ -79,8 +79,15 @@ details of its own.
 | `ColumnGenerationAlgorithm` | RMP → pricing → add columns → final MILP orchestration. | migration |
 | `ColumnGenerationApplicationService` | End-to-end entry point. | migration |
 | `PackingGeometryGuard` / `Packer` / `FreeSpaceAnalyzer` | Final geometry validation, packing and remnant reporting. | migration |
+| `pack_positioned_sheet_flt64` | Validate and summarise a single already-positioned sheet using metre-based input and detached output. | bare-value boundary |
+| `classify_positioned_items_with_host` / `positioned_items_input_with_host` | Group dynamic host objects and build the ordered catalogue while preserving host numeric callbacks. | host protocol |
 | `TailSheetOptimizer` | Re-selects the tail column against the residual demand. | migration |
 | `CsvDatasetLoader` | `grouped-layer` and `material-width-amount` datasets. | migration |
+
+The positioned-sheet entry point does not generate placements or enforce item weights. It checks
+catalogue identities, placed shapes, rotation, bounds and overlap before returning the existing
+packing and remnant conventions. For compatibility, an invalid shape in an unused catalogue entry
+does not by itself reject an empty sheet.
 
 ## Modelling extension points
 

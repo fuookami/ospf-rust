@@ -115,41 +115,64 @@ const MAX_INDEX: u64 = u32::MAX as u64;
 /// 走一遍三态升幂。非法输入是**错误**。 / Walk the three-state lifting.
 pub fn verify_polynomial_lift(request: &PolynomialLiftRequest) -> Result<PolynomialLiftReport> {
     if request.terms.len() > MAX_TERMS || request.powers.len() > MAX_TERMS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "polynomial lift failed validation: at most {MAX_TERMS} entries are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("polynomial lift failed validation: at most {MAX_TERMS} entries are accepted"),
+        ));
     }
     if !request.constant.is_finite() {
-        return Err(BridgeError::new("InvalidInput",
-            "polynomial lift failed validation: the constant must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "polynomial lift failed validation: the constant must be finite",
+        ));
     }
     for term in &request.terms {
         if !term.coefficient.is_finite() {
-            return Err(BridgeError::new("InvalidInput",
-                "polynomial lift failed validation: every coefficient must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polynomial lift failed validation: every coefficient must be finite",
+            ));
         }
         if term.variable > MAX_INDEX {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "polynomial lift failed validation: variable indices must be below {MAX_INDEX}")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "polynomial lift failed validation: variable indices must be below {MAX_INDEX}"
+                ),
+            ));
         }
     }
     for power in &request.powers {
         if power.variable > MAX_INDEX {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "polynomial lift failed validation: variable indices must be below {MAX_INDEX}")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "polynomial lift failed validation: variable indices must be below {MAX_INDEX}"
+                ),
+            ));
         }
         if power.power < 0 {
-            return Err(BridgeError::new("InvalidInput",
-                "polynomial lift failed validation: powers must be non-negative"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polynomial lift failed validation: powers must be non-negative",
+            ));
         }
     }
     if request.missing_variable > MAX_INDEX {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "polynomial lift failed validation: variable indices must be below {MAX_INDEX}")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "polynomial lift failed validation: variable indices must be below {MAX_INDEX}"
+            ),
+        ));
     }
     let linear = build_linear(request);
     let quadratic = Quadratic::from_linear(&linear);
-    let powers: std::collections::HashMap<usize, i32> = request.powers.iter()
-        .map(|power| (power.variable as usize, power.power)).collect();
+    let powers: std::collections::HashMap<usize, i32> = request
+        .powers
+        .iter()
+        .map(|power| (power.variable as usize, power.power))
+        .collect();
     let canonical_monomial = CanonicalMonomial::new(request.constant, powers);
     let canonical = Canonical::new(vec![canonical_monomial.clone()], request.constant);
     let findings = canonical_findings();
@@ -159,7 +182,9 @@ pub fn verify_polynomial_lift(request: &PolynomialLiftRequest) -> Result<Polynom
         linear_is_constant_only: linear.is_constant_only(),
         quadratic_count: quadratic.len() as u64,
         quadratic_constant: *quadratic.constant(),
-        quadratic_all_linear_kind: quadratic.monomials().iter()
+        quadratic_all_linear_kind: quadratic
+            .monomials()
+            .iter()
             .all(|monomial| monomial.kind() == QuadraticMonomialKind::Linear),
         canonical_count: canonical.len() as u64,
         canonical_constant: *canonical.constant(),
@@ -176,7 +201,9 @@ pub fn verify_polynomial_lift(request: &PolynomialLiftRequest) -> Result<Polynom
 
 /// 按请求造线性态。 / Build the linear state from the request.
 fn build_linear(request: &PolynomialLiftRequest) -> Linear<f64> {
-    let monomials: Vec<LinearMonomial<f64>> = request.terms.iter()
+    let monomials: Vec<LinearMonomial<f64>> = request
+        .terms
+        .iter()
         .map(|term| LinearMonomial::new(term.coefficient, term.variable as usize))
         .collect();
     Linear::new(monomials, request.constant)
@@ -204,15 +231,22 @@ fn canonical_findings() -> Findings {
         && zero.is_constant_only() == constant.is_constant_only();
     // `from_linear` 保留常数项与项数，且每一项都是线性 kind。
     // `from_linear` keeps the constant and the arity, and every term is a linear kind.
-    let source = Linear::new(vec![LinearMonomial::new(1.5, 0), LinearMonomial::new(-2.0, 3)], 4.25);
+    let source = Linear::new(
+        vec![LinearMonomial::new(1.5, 0), LinearMonomial::new(-2.0, 3)],
+        4.25,
+    );
     let lifted = Quadratic::from_linear(&source);
     let from_linear_keeps_constant = *lifted.constant() == *source.constant_term();
     let from_linear_keeps_arity = lifted.len() == source.len()
-        && lifted.monomials().iter().all(|monomial| monomial.kind() == QuadraticMonomialKind::Linear);
+        && lifted
+            .monomials()
+            .iter()
+            .all(|monomial| monomial.kind() == QuadraticMonomialKind::Linear);
     // 规范化态没有升幂构造器：只能 `new` / `from_constant`（源码层面的事实，这里用"两个入口都能用"来锚定）。
     // The canonical state has no lifting constructor: only `new` / `from_constant`, anchored here by both working.
     let from_constant = Canonical::<f64>::from_constant(3.5);
-    let canonical_has_no_lift = from_constant.len() == 0 && *from_constant.constant() == 3.5
+    let canonical_has_no_lift = from_constant.len() == 0
+        && *from_constant.constant() == 3.5
         && Canonical::new(Vec::new(), 3.5).len() == 0;
     // `add_monomial` 不合并：同一变量两次 → 两个单项式。
     // `add_monomial` does not merge: the same variable twice yields two monomials.
@@ -221,10 +255,18 @@ fn canonical_findings() -> Findings {
     growing.add_monomial(LinearMonomial::new(1.0, 2));
     let add_monomial_does_not_merge = growing.len() == 2;
     // 只有常数时同时是"空"。 / A constant-only state is also "empty".
-    let constant_only_is_empty = constant.is_constant_only() && constant.is_empty()
-        && !source.is_empty() && !source.is_constant_only();
-    Findings { zero_matches_constant, from_linear_keeps_constant, from_linear_keeps_arity,
-        canonical_has_no_lift, add_monomial_does_not_merge, constant_only_is_empty }
+    let constant_only_is_empty = constant.is_constant_only()
+        && constant.is_empty()
+        && !source.is_empty()
+        && !source.is_constant_only();
+    Findings {
+        zero_matches_constant,
+        from_linear_keeps_constant,
+        from_linear_keeps_arity,
+        canonical_has_no_lift,
+        add_monomial_does_not_merge,
+        constant_only_is_empty,
+    }
 }
 
 #[cfg(test)]
@@ -232,12 +274,30 @@ mod tests {
     use super::*;
 
     fn request() -> PolynomialLiftRequest {
-        PolynomialLiftRequest { constant: 4.25,
-            terms: vec![LinearTermSpec { variable: 0, coefficient: 1.5 },
-                LinearTermSpec { variable: 3, coefficient: -2.0 }],
-            powers: vec![PowerSpec { variable: 1, power: 2 },
-                PowerSpec { variable: 4, power: 1 }],
-            missing_variable: 7 }
+        PolynomialLiftRequest {
+            constant: 4.25,
+            terms: vec![
+                LinearTermSpec {
+                    variable: 0,
+                    coefficient: 1.5,
+                },
+                LinearTermSpec {
+                    variable: 3,
+                    coefficient: -2.0,
+                },
+            ],
+            powers: vec![
+                PowerSpec {
+                    variable: 1,
+                    power: 2,
+                },
+                PowerSpec {
+                    variable: 4,
+                    power: 1,
+                },
+            ],
+            missing_variable: 7,
+        }
     }
 
     #[test]
@@ -283,8 +343,16 @@ mod tests {
     #[test]
     fn add_monomial_does_not_merge_duplicates() {
         let mut document = request();
-        document.terms = vec![LinearTermSpec { variable: 2, coefficient: 1.0 },
-            LinearTermSpec { variable: 2, coefficient: 1.0 }];
+        document.terms = vec![
+            LinearTermSpec {
+                variable: 2,
+                coefficient: 1.0,
+            },
+            LinearTermSpec {
+                variable: 2,
+                coefficient: 1.0,
+            },
+        ];
         let report = verify_polynomial_lift(&document).unwrap();
         // 同一变量两次 → 两个单项式（不合并）。 / The same variable twice yields two monomials.
         assert_eq!(report.linear_count, 2);
@@ -312,19 +380,42 @@ mod tests {
     fn bad_input_is_refused() {
         let mut infinite = request();
         infinite.constant = f64::NAN;
-        assert!(verify_polynomial_lift(&infinite).unwrap_err().message
-            .contains("constant must be finite"));
+        assert!(
+            verify_polynomial_lift(&infinite)
+                .unwrap_err()
+                .message
+                .contains("constant must be finite")
+        );
         let mut bad_coefficient = request();
-        bad_coefficient.terms = vec![LinearTermSpec { variable: 0, coefficient: f64::INFINITY }];
-        assert!(verify_polynomial_lift(&bad_coefficient).unwrap_err().message
-            .contains("coefficient must be finite"));
+        bad_coefficient.terms = vec![LinearTermSpec {
+            variable: 0,
+            coefficient: f64::INFINITY,
+        }];
+        assert!(
+            verify_polynomial_lift(&bad_coefficient)
+                .unwrap_err()
+                .message
+                .contains("coefficient must be finite")
+        );
         let mut negative = request();
-        negative.powers = vec![PowerSpec { variable: 1, power: -1 }];
-        assert!(verify_polynomial_lift(&negative).unwrap_err().message
-            .contains("powers must be non-negative"));
+        negative.powers = vec![PowerSpec {
+            variable: 1,
+            power: -1,
+        }];
+        assert!(
+            verify_polynomial_lift(&negative)
+                .unwrap_err()
+                .message
+                .contains("powers must be non-negative")
+        );
         let mut index = request();
         index.missing_variable = MAX_INDEX + 1;
-        assert!(verify_polynomial_lift(&index).unwrap_err().message.contains("must be below"));
+        assert!(
+            verify_polynomial_lift(&index)
+                .unwrap_err()
+                .message
+                .contains("must be below")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

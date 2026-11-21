@@ -1,8 +1,8 @@
 //! CSP2D 领域错误 / CSP2D domain errors
 
+use ospf_rust_base::error;
 use ospf_rust_base::error::{Error, ErrorCode, ErrorPosition, WithErrorPosition};
 use ospf_rust_base::error_type;
-use ospf_rust_base::error;
 use std::fmt::{Debug, Display, Formatter};
 
 // CSP2D 校验错误 / CSP2D validation error
@@ -119,17 +119,23 @@ impl Error for Csp2dInternalError {
 
 /// 构造校验错误 / Build a validation error
 pub fn validation_error(detail: impl Into<String>) -> Box<dyn Error> {
-    Box::new(error!(Csp2dValidationError { detail: Some(detail.into()) }))
+    Box::new(error!(Csp2dValidationError {
+        detail: Some(detail.into())
+    }))
 }
 
 /// 构造求解错误 / Build a solving error
 pub fn solving_error(detail: impl Into<String>) -> Box<dyn Error> {
-    Box::new(error!(Csp2dSolvingError { detail: Some(detail.into()) }))
+    Box::new(error!(Csp2dSolvingError {
+        detail: Some(detail.into())
+    }))
 }
 
 /// 构造能力错误 / Build a capability error
 pub fn capability_error(detail: impl Into<String>) -> Box<dyn Error> {
-    Box::new(error!(Csp2dCapabilityError { detail: Some(detail.into()) }))
+    Box::new(error!(Csp2dCapabilityError {
+        detail: Some(detail.into())
+    }))
 }
 
 /// CSP2D 结果类型 / CSP2D result type

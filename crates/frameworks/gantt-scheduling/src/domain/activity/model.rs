@@ -1,11 +1,11 @@
 //! 活动领域输入及完整候选。 / Activity domain inputs and complete choices.
 
-use std::collections::{BTreeMap, BTreeSet};
-use time::{Duration, OffsetDateTime};
-use ospf_rust_quantities::{Quantity, unit::Unit};
+use crate::GanttResult;
 use crate::domain::common::{ExecutorId, TaskId};
 use crate::infrastructure::TimeRange;
-use crate::GanttResult;
+use ospf_rust_quantities::{Quantity, unit::Unit};
+use std::collections::{BTreeMap, BTreeSet};
+use time::{Duration, OffsetDateTime};
 
 /// 时变资源容量覆盖，覆盖之间不允许重叠。 / Non-overlapping time-varying resource capacity override.
 #[derive(Debug, Clone)]
@@ -336,7 +336,9 @@ pub struct ActivityScheduleValidation {
 
 impl ActivityScheduleValidation {
     /// 是否满足全部原域业务规则。 / Whether all native-domain business rules hold.
-    pub fn feasible(&self) -> bool { self.violations.is_empty() }
+    pub fn feasible(&self) -> bool {
+        self.violations.is_empty()
+    }
 }
 
 /// 声明有限域内的完整结果；本类型不产生最优证书。 / Complete declared-finite-domain result; this type produces no optimality certificate.

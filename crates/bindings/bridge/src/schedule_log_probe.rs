@@ -130,12 +130,23 @@ fn canonical(value: &Value) -> String {
         Value::Object(entries) => {
             let mut keys: Vec<_> = entries.keys().collect();
             keys.sort_by(|lhs, rhs| lhs.encode_utf16().cmp(rhs.encode_utf16()));
-            format!("{{{}}}", keys.iter()
-                .map(|key| format!("{}:{}", Value::String((*key).clone()), canonical(&entries[*key])))
-                .collect::<Vec<_>>().join(", "))
+            format!(
+                "{{{}}}",
+                keys.iter()
+                    .map(|key| format!(
+                        "{}:{}",
+                        Value::String((*key).clone()),
+                        canonical(&entries[*key])
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         }
         Value::Array(values) => {
-            format!("[{}]", values.iter().map(canonical).collect::<Vec<_>>().join(", "))
+            format!(
+                "[{}]",
+                values.iter().map(canonical).collect::<Vec<_>>().join(", ")
+            )
         }
         _ => value.to_string(),
     }
@@ -145,10 +156,14 @@ fn canonical(value: &Value) -> String {
 fn digest(log: &ScheduleLog) -> Result<String> {
     let mut value = serde_json::to_value(log)
         .map_err(|error| BridgeError::new("InvalidInput", error.to_string()))?;
-    value.as_object_mut().map(|object| object.remove("checksum"))
+    value
+        .as_object_mut()
+        .map(|object| object.remove("checksum"))
         .ok_or_else(|| BridgeError::new("InvalidInput", "schedule log is not an object"))?;
-    Ok(Sha256::digest(canonical(&value).as_bytes()).iter()
-        .map(|byte| format!("{byte:02x}")).collect())
+    Ok(Sha256::digest(canonical(&value).as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// 造一条事件。 / Build one event.
@@ -156,8 +171,12 @@ fn event_of(spec: &ScheduleEventSpec) -> Result<ScheduleEvent> {
     let integer = |value: Option<f64>, what: &str| -> Result<u64> {
         let value = value.unwrap_or(0.0);
         if !value.is_finite() || value < 0.0 || value.trunc() != value {
-            return Err(BridgeError::new("InvalidInput", format!(
-                "schedule log probe failed validation: {what} reads a non-negative integer")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                format!(
+                    "schedule log probe failed validation: {what} reads a non-negative integer"
+                ),
+            ));
         }
         Ok(value as u64)
     };
@@ -178,15 +197,21 @@ fn event_of(spec: &ScheduleEventSpec) -> Result<ScheduleEvent> {
 fn log_of(spec: &ScheduleLogSpec) -> Result<ScheduleLog> {
     let mut log = ScheduleLog {
         version: spec.version.unwrap_or(1),
-        // 空串是被框架明确拒的一种身份，所以缺省给非空占位。 
+        // 空串是被框架明确拒的一种身份，所以缺省给非空占位。
         // An empty string is an identity the framework refuses, so the default is a non-empty placeholder.
         configuration: match &spec.configuration {
-            Some(text) => text.clone(), None => "probe-config".to_owned(),
+            Some(text) => text.clone(),
+            None => "probe-config".to_owned(),
         },
         problem: match &spec.problem {
-            Some(text) => text.clone(), None => "probe-problem".to_owned(),
+            Some(text) => text.clone(),
+            None => "probe-problem".to_owned(),
         },
-        events: spec.events.iter().map(event_of).collect::<Result<Vec<_>>>()?,
+        events: spec
+            .events
+            .iter()
+            .map(event_of)
+            .collect::<Result<Vec<_>>>()?,
         checksum: String::new(),
     };
     log.checksum = match spec.checksum.clone().filter(|text| !text.is_empty()) {
@@ -200,8 +225,11 @@ fn log_of(spec: &ScheduleLogSpec) -> Result<ScheduleLog> {
 /// Walk the probe. An illegal input is an error; a log that fails validation is a result.
 pub fn verify_schedule_log(request: &ScheduleLogRequest) -> Result<ScheduleLogReport> {
     if request.logs.len() > 16 {
-        return Err(BridgeError::new("InvalidInput", "schedule log probe failed validation: at \
-            most sixteen logs are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "schedule log probe failed validation: at \
+            most sixteen logs are accepted",
+        ));
     }
     let findings = canonical_findings();
     let mut rows = Vec::with_capacity(request.logs.len());
@@ -209,15 +237,26 @@ pub fn verify_schedule_log(request: &ScheduleLogRequest) -> Result<ScheduleLogRe
         let log = log_of(spec)?;
         let computed_checksum = digest(&log)?;
         let events = u32::try_from(log.events.len()).unwrap_or(u32::MAX);
-        // 被框架当作"在册"的事件数：`dispatch` 成功一次算一件。探针自己数，不读框架内部。 
+        // 被框架当作"在册"的事件数：`dispatch` 成功一次算一件。探针自己数，不读框架内部。
         // The events the framework has to track: every accepted dispatch. The probe counts them itself.
-        let dispatched = log.events.iter().filter(|event| event.kind == "dispatch")
-            .count().try_into().unwrap_or(u32::MAX);
+        let dispatched = log
+            .events
+            .iter()
+            .filter(|event| event.kind == "dispatch")
+            .count()
+            .try_into()
+            .unwrap_or(u32::MAX);
         let (valid, error) = match log.validate() {
             Ok(()) => (true, String::new()),
             Err(error) => (false, error.to_string()),
         };
-        rows.push(ScheduleLogRow { valid, error, computed_checksum, dispatched, events });
+        rows.push(ScheduleLogRow {
+            valid,
+            error,
+            computed_checksum,
+            dispatched,
+            events,
+        });
     }
     Ok(ScheduleLogReport {
         rows,
@@ -248,28 +287,54 @@ struct Findings {
 }
 
 /// 一条事件的简写。 / A terse event.
-fn event(kind: &str) -> ScheduleEvent { ScheduleEvent { kind: kind.to_owned(), ..ScheduleEvent::default() } }
+fn event(kind: &str) -> ScheduleEvent {
+    ScheduleEvent {
+        kind: kind.to_owned(),
+        ..ScheduleEvent::default()
+    }
+}
 
 /// 一次派发。 / One dispatch.
 fn dispatch(decision: u64, action: &str, evaluations: u64, steps: u64) -> ScheduleEvent {
-    ScheduleEvent { decision, action: action.to_owned(), evaluations, steps,
-        available: vec![action.to_owned()], ..event("dispatch") }
+    ScheduleEvent {
+        decision,
+        action: action.to_owned(),
+        evaluations,
+        steps,
+        available: vec![action.to_owned()],
+        ..event("dispatch")
+    }
 }
 
 /// 一次完成，预算按预留给满。 / One completion with the full reserved budget.
 fn complete(decision: u64, action: &str, evaluations: u64, steps: u64) -> ScheduleEvent {
-    ScheduleEvent { decision, action: action.to_owned(), evaluations, steps, ..event("complete") }
+    ScheduleEvent {
+        decision,
+        action: action.to_owned(),
+        evaluations,
+        steps,
+        ..event("complete")
+    }
 }
 
 /// 收尾事件。 / The closing event.
 fn end(evaluations: u64, steps: u64) -> ScheduleEvent {
-    ScheduleEvent { evaluations, steps, ..event("end") }
+    ScheduleEvent {
+        evaluations,
+        steps,
+        ..event("end")
+    }
 }
 
 /// 一份封好的日志。 / One sealed log.
 fn sealed(events: Vec<ScheduleEvent>) -> ScheduleLog {
-    let mut log = ScheduleLog { version: 1, configuration: "probe-config".to_owned(),
-        problem: "probe-problem".to_owned(), events, checksum: String::new() };
+    let mut log = ScheduleLog {
+        version: 1,
+        configuration: "probe-config".to_owned(),
+        problem: "probe-problem".to_owned(),
+        events,
+        checksum: String::new(),
+    };
     log.checksum = digest(&log).expect("the canonical form is computable");
     log
 }
@@ -395,35 +460,70 @@ mod tests {
     }
 
     fn spec(kind: &str) -> ScheduleEventSpec {
-        ScheduleEventSpec { kind: kind.to_owned(), decision: None, action: None,
-            evaluations: None, steps: None, random: None, available: None, stopped: None,
-            failed: None }
+        ScheduleEventSpec {
+            kind: kind.to_owned(),
+            decision: None,
+            action: None,
+            evaluations: None,
+            steps: None,
+            random: None,
+            available: None,
+            stopped: None,
+            failed: None,
+        }
     }
 
     fn dispatch(decision: f64, action: &str, evaluations: f64, steps: f64) -> ScheduleEventSpec {
-        ScheduleEventSpec { decision: Some(decision), action: Some(action.to_owned()),
-            evaluations: Some(evaluations), steps: Some(steps),
-            available: Some(vec![action.to_owned()]), ..spec("dispatch") }
+        ScheduleEventSpec {
+            decision: Some(decision),
+            action: Some(action.to_owned()),
+            evaluations: Some(evaluations),
+            steps: Some(steps),
+            available: Some(vec![action.to_owned()]),
+            ..spec("dispatch")
+        }
     }
 
     fn complete(decision: f64, action: &str, evaluations: f64, steps: f64) -> ScheduleEventSpec {
-        ScheduleEventSpec { decision: Some(decision), action: Some(action.to_owned()),
-            evaluations: Some(evaluations), steps: Some(steps), ..spec("complete") }
+        ScheduleEventSpec {
+            decision: Some(decision),
+            action: Some(action.to_owned()),
+            evaluations: Some(evaluations),
+            steps: Some(steps),
+            ..spec("complete")
+        }
     }
 
     fn end(evaluations: f64, steps: f64) -> ScheduleEventSpec {
-        ScheduleEventSpec { evaluations: Some(evaluations), steps: Some(steps), ..spec("end") }
+        ScheduleEventSpec {
+            evaluations: Some(evaluations),
+            steps: Some(steps),
+            ..spec("end")
+        }
     }
 
     fn log(events: Vec<ScheduleEventSpec>) -> ScheduleLogRequest {
-        ScheduleLogRequest { logs: vec![ScheduleLogSpec { version: None, configuration: None,
-            problem: None, checksum: None, events }] }
+        ScheduleLogRequest {
+            logs: vec![ScheduleLogSpec {
+                version: None,
+                configuration: None,
+                problem: None,
+                checksum: None,
+                events,
+            }],
+        }
     }
 
     fn sound() -> ScheduleLogRequest {
-        log(vec![spec("begin"), dispatch(0.0, "a", 4.0, 2.0), complete(0.0, "a", 4.0, 2.0),
-            dispatch(1.0, "b", 3.0, 1.0), complete(1.0, "b", 3.0, 1.0), spec("yield"),
-            end(7.0, 3.0)])
+        log(vec![
+            spec("begin"),
+            dispatch(0.0, "a", 4.0, 2.0),
+            complete(0.0, "a", 4.0, 2.0),
+            dispatch(1.0, "b", 3.0, 1.0),
+            complete(1.0, "b", 3.0, 1.0),
+            spec("yield"),
+            end(7.0, 3.0),
+        ])
     }
 
     #[test]
@@ -446,21 +546,35 @@ mod tests {
 
     #[test]
     fn the_identity_gate_rejects_four_kinds_of_identity() {
-        // 版本、配置、问题、校验和四种坏法：都能从请求侧制造。 
+        // 版本、配置、问题、校验和四种坏法：都能从请求侧制造。
         // Four broken identities are all reachable from the request side.
         let variants = vec![
-            ScheduleLogSpec { version: Some(2), ..log(Vec::new()).logs[0].clone() },
-            ScheduleLogSpec { configuration: Some(String::new()),
-                ..log(Vec::new()).logs[0].clone() },
-            ScheduleLogSpec { problem: Some(String::new()), ..log(Vec::new()).logs[0].clone() },
-            ScheduleLogSpec { checksum: Some("probe".to_owned()),
-                ..log(Vec::new()).logs[0].clone() },
+            ScheduleLogSpec {
+                version: Some(2),
+                ..log(Vec::new()).logs[0].clone()
+            },
+            ScheduleLogSpec {
+                configuration: Some(String::new()),
+                ..log(Vec::new()).logs[0].clone()
+            },
+            ScheduleLogSpec {
+                problem: Some(String::new()),
+                ..log(Vec::new()).logs[0].clone()
+            },
+            ScheduleLogSpec {
+                checksum: Some("probe".to_owned()),
+                ..log(Vec::new()).logs[0].clone()
+            },
         ];
         let report = ask(ScheduleLogRequest { logs: variants });
         for row in &report.rows {
             assert!(!row.valid);
-            assert!(row.error.contains("invalid schedule identity, version or checksum"), "{}",
-                row.error);
+            assert!(
+                row.error
+                    .contains("invalid schedule identity, version or checksum"),
+                "{}",
+                row.error
+            );
             assert_eq!(row.computed_checksum.len(), 64);
         }
     }
@@ -469,54 +583,121 @@ mod tests {
     fn the_ordering_violations_report_their_own_messages() {
         let cases = vec![
             // begin 重复。 / A repeated begin.
-            (vec![spec("begin"), spec("begin"), end(0.0, 0.0)],
-                "invalid schedule event ordering"),
+            (
+                vec![spec("begin"), spec("begin"), end(0.0, 0.0)],
+                "invalid schedule event ordering",
+            ),
             // 跳号的 dispatch。 / A dispatch with a skipped decision.
-            (vec![spec("begin"), dispatch(1.0, "a", 1.0, 1.0), end(0.0, 0.0)],
-                "invalid schedule event ordering"),
+            (
+                vec![spec("begin"), dispatch(1.0, "a", 1.0, 1.0), end(0.0, 0.0)],
+                "invalid schedule event ordering",
+            ),
             // 未知完成。 / An unknown completion.
-            (vec![spec("begin"), complete(0.0, "a", 4.0, 2.0), end(4.0, 2.0)],
-                "unexpected schedule completion"),
+            (
+                vec![spec("begin"), complete(0.0, "a", 4.0, 2.0), end(4.0, 2.0)],
+                "unexpected schedule completion",
+            ),
             // 超出预留。 / Growing beyond the reservation.
-            (vec![spec("begin"), dispatch(0.0, "a", 4.0, 2.0), complete(0.0, "a", 5.0, 2.0),
-                end(5.0, 2.0)], "inconsistent schedule completion allowances"),
+            (
+                vec![
+                    spec("begin"),
+                    dispatch(0.0, "a", 4.0, 2.0),
+                    complete(0.0, "a", 5.0, 2.0),
+                    end(5.0, 2.0),
+                ],
+                "inconsistent schedule completion allowances",
+            ),
             // 空转 drain。 / An idle drain.
-            (vec![spec("begin"), spec("drain"), end(0.0, 0.0)],
-                "invalid schedule event ordering"),
+            (
+                vec![spec("begin"), spec("drain"), end(0.0, 0.0)],
+                "invalid schedule event ordering",
+            ),
             // end 总数不符。 / The end totals disagreeing.
-            (vec![spec("begin"), dispatch(0.0, "a", 4.0, 2.0), complete(0.0, "a", 4.0, 2.0),
-                spec("yield"), end(5.0, 2.0)], "invalid schedule event ordering"),
+            (
+                vec![
+                    spec("begin"),
+                    dispatch(0.0, "a", 4.0, 2.0),
+                    complete(0.0, "a", 4.0, 2.0),
+                    spec("yield"),
+                    end(5.0, 2.0),
+                ],
+                "invalid schedule event ordering",
+            ),
             // end 之后还有事件。 / A trailing event after the end.
-            (vec![spec("begin"), spec("yield"), end(0.0, 0.0), spec("dispatch")],
-                "schedule contains events after end"),
+            (
+                vec![
+                    spec("begin"),
+                    spec("yield"),
+                    end(0.0, 0.0),
+                    spec("dispatch"),
+                ],
+                "schedule contains events after end",
+            ),
             // 没 end。 / An unsealed log.
-            (vec![spec("begin"), dispatch(0.0, "a", 1.0, 1.0), complete(0.0, "a", 1.0, 1.0)],
-                "truncated or non-quiescent schedule"),
+            (
+                vec![
+                    spec("begin"),
+                    dispatch(0.0, "a", 1.0, 1.0),
+                    complete(0.0, "a", 1.0, 1.0),
+                ],
+                "truncated or non-quiescent schedule",
+            ),
         ];
         let report = ask(ScheduleLogRequest {
-            logs: cases.iter().map(|(events, _)| log(events.clone()).logs[0].clone())
-                .collect() });
+            logs: cases
+                .iter()
+                .map(|(events, _)| log(events.clone()).logs[0].clone())
+                .collect(),
+        });
         assert_eq!(report.rows.len(), cases.len());
         for (row, (_, expected)) in report.rows.iter().zip(&cases) {
             assert!(!row.valid, "{:?}", row);
-            assert!(row.error.contains(expected), "expected {expected}, got {}", row.error);
+            assert!(
+                row.error.contains(expected),
+                "expected {expected}, got {}",
+                row.error
+            );
         }
     }
 
     #[test]
     fn a_shrinking_completion_and_a_sound_drain_both_pass() {
-        let report = ask(ScheduleLogRequest { logs: vec![
-            // 只报 3 次评估 / 1 步（<= 预留 4/2）。 / A completion reporting less than its reservation.
-            log(vec![spec("begin"), dispatch(0.0, "a", 4.0, 2.0), complete(0.0, "a", 3.0, 1.0),
-                spec("yield"), end(3.0, 1.0)]).logs[0].clone(),
-            // 在册时 drain 合法。 / A drain with something active is legal.
-            log(vec![spec("begin"), dispatch(0.0, "a", 1.0, 1.0), spec("drain"),
-                complete(0.0, "a", 1.0, 1.0), spec("yield"), end(1.0, 1.0)]).logs[0].clone(),
-            // yield 之后再 begin、再 yield、再 end 也合法。 
-            // A yield, then a begin, then another yield and an end are legal too.
-            log(vec![spec("begin"), spec("yield"), spec("begin"), spec("yield"), end(0.0, 0.0)])
-                .logs[0].clone(),
-        ] });
+        let report = ask(ScheduleLogRequest {
+            logs: vec![
+                // 只报 3 次评估 / 1 步（<= 预留 4/2）。 / A completion reporting less than its reservation.
+                log(vec![
+                    spec("begin"),
+                    dispatch(0.0, "a", 4.0, 2.0),
+                    complete(0.0, "a", 3.0, 1.0),
+                    spec("yield"),
+                    end(3.0, 1.0),
+                ])
+                .logs[0]
+                    .clone(),
+                // 在册时 drain 合法。 / A drain with something active is legal.
+                log(vec![
+                    spec("begin"),
+                    dispatch(0.0, "a", 1.0, 1.0),
+                    spec("drain"),
+                    complete(0.0, "a", 1.0, 1.0),
+                    spec("yield"),
+                    end(1.0, 1.0),
+                ])
+                .logs[0]
+                    .clone(),
+                // yield 之后再 begin、再 yield、再 end 也合法。
+                // A yield, then a begin, then another yield and an end are legal too.
+                log(vec![
+                    spec("begin"),
+                    spec("yield"),
+                    spec("begin"),
+                    spec("yield"),
+                    end(0.0, 0.0),
+                ])
+                .logs[0]
+                    .clone(),
+            ],
+        });
         assert!(report.rows.iter().all(|row| row.valid), "{:?}", report.rows);
     }
 
@@ -524,36 +705,76 @@ mod tests {
     fn the_checksum_is_sixteen_byte_hex_and_repeatable() {
         let report = ask(sound());
         let again = ask(sound());
-        assert_eq!(report.rows[0].computed_checksum, again.rows[0].computed_checksum);
+        assert_eq!(
+            report.rows[0].computed_checksum,
+            again.rows[0].computed_checksum
+        );
         assert_eq!(report.rows[0].computed_checksum.len(), 64);
-        assert!(report.rows[0].computed_checksum.chars()
-            .all(|character| character.is_ascii_hexdigit()));
+        assert!(
+            report.rows[0]
+                .computed_checksum
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+        );
         // 显式但正确以外的校验和一律拒。 / Any explicit checksum other than the right one is refused.
-        let explicit_right = ask(ScheduleLogRequest { logs: vec![ScheduleLogSpec {
-            checksum: Some(report.rows[0].computed_checksum.clone()),
-            ..sound().logs[0].clone() }] });
-        // 把这份日志**自己**算出来的摘要显式钉回去 → 通过。 
+        let explicit_right = ask(ScheduleLogRequest {
+            logs: vec![ScheduleLogSpec {
+                checksum: Some(report.rows[0].computed_checksum.clone()),
+                ..sound().logs[0].clone()
+            }],
+        });
+        // 把这份日志**自己**算出来的摘要显式钉回去 → 通过。
         // Pinning the log's own digest back explicitly passes.
-        assert!(explicit_right.rows[0].valid, "{}", explicit_right.rows[0].error);
-        let mismatched = ask(ScheduleLogRequest { logs: vec![ScheduleLogSpec {
-            checksum: Some("0".repeat(64)), ..sound().logs[0].clone() }] });
+        assert!(
+            explicit_right.rows[0].valid,
+            "{}",
+            explicit_right.rows[0].error
+        );
+        let mismatched = ask(ScheduleLogRequest {
+            logs: vec![ScheduleLogSpec {
+                checksum: Some("0".repeat(64)),
+                ..sound().logs[0].clone()
+            }],
+        });
         assert!(!mismatched.rows[0].valid);
-        assert!(mismatched.rows[0].error
-            .contains("invalid schedule identity, version or checksum"));
+        assert!(
+            mismatched.rows[0]
+                .error
+                .contains("invalid schedule identity, version or checksum")
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_schedule_log(&ScheduleLogRequest {
-            logs: vec![log(vec![dispatch(-1.0, "a", 1.0, 1.0)]).logs[0].clone()] })
-            .unwrap_err().message.contains("reads a non-negative integer"));
-        assert!(verify_schedule_log(&ScheduleLogRequest {
-            logs: vec![log(vec![dispatch(0.5, "a", 1.0, 1.0)]).logs[0].clone()] })
-            .unwrap_err().message.contains("reads a non-negative integer"));
-        assert!(verify_schedule_log(&ScheduleLogRequest {
-            logs: (0..17).map(|index| ScheduleLogSpec { problem: Some(format!("p{index}")),
-                ..log(Vec::new()).logs[0].clone() }).collect() })
-            .unwrap_err().message.contains("sixteen logs"));
+        assert!(
+            verify_schedule_log(&ScheduleLogRequest {
+                logs: vec![log(vec![dispatch(-1.0, "a", 1.0, 1.0)]).logs[0].clone()]
+            })
+            .unwrap_err()
+            .message
+            .contains("reads a non-negative integer")
+        );
+        assert!(
+            verify_schedule_log(&ScheduleLogRequest {
+                logs: vec![log(vec![dispatch(0.5, "a", 1.0, 1.0)]).logs[0].clone()]
+            })
+            .unwrap_err()
+            .message
+            .contains("reads a non-negative integer")
+        );
+        assert!(
+            verify_schedule_log(&ScheduleLogRequest {
+                logs: (0..17)
+                    .map(|index| ScheduleLogSpec {
+                        problem: Some(format!("p{index}")),
+                        ..log(Vec::new()).logs[0].clone()
+                    })
+                    .collect()
+            })
+            .unwrap_err()
+            .message
+            .contains("sixteen logs")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

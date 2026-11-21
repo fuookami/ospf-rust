@@ -35,9 +35,7 @@ impl Distribution for Beta {
             ));
         }
         if self.beta <= 0.0 {
-            return Err(DistributionError::new(
-                "beta must be positive / β 必须为正",
-            ));
+            return Err(DistributionError::new("beta must be positive / β 必须为正"));
         }
         Ok(())
     }

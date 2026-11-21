@@ -5,21 +5,26 @@
 
 use std::sync::Arc;
 
-use ospf_rust_core::model::callback::{AbstractCallBackModel, Solution};
 use crate::heuristic::composition;
+use crate::heuristic::contract::HeuristicSolver;
 use crate::heuristic::entropy::SeededEntropy;
 use crate::heuristic::iteration::Iteration;
-use crate::heuristic::contract::HeuristicSolver;
 use crate::heuristic::model::{VariableModel, from_f64};
-use crate::heuristic::operator::value_at;
 use crate::heuristic::operator::neighborhood::Neighborhood;
 use crate::heuristic::operator::set_value_at;
 use crate::heuristic::operator::stopping::IterationLimit;
+use crate::heuristic::operator::value_at;
 use crate::heuristic::result::HeuristicSolutionStatus;
+use ospf_rust_core::model::callback::{AbstractCallBackModel, Solution};
 use ospf_rust_core::variable::new_standalone_id;
 
 /// 构造一维二次模型 `f(x) = (x - 1)^2`，区间 `[-10, 10]` / Build the 1D quadratic `(x - 1)^2` on `[-10, 10]`
-fn quadratic_model(initial: f64) -> (ospf_rust_core::variable::VariableId, AbstractCallBackModel<f64>) {
+fn quadratic_model(
+    initial: f64,
+) -> (
+    ospf_rust_core::variable::VariableId,
+    AbstractCallBackModel<f64>,
+) {
     let x = new_standalone_id();
     let mut model = AbstractCallBackModel::<f64>::new("heuristic_parity_quadratic");
     model.register_variable_name(x, "x".to_string());
@@ -186,9 +191,7 @@ fn particle_swarm_converges_on_a_quadratic() {
 
 #[test]
 fn nsga2_returns_a_mutually_non_dominated_front() {
-    use crate::heuristic::operator::multi_objective::dominance::{
-        Dominance, ParetoDominance,
-    };
+    use crate::heuristic::operator::multi_objective::dominance::{Dominance, ParetoDominance};
     use crate::heuristic::operator::mutation::GaussianMutation;
     use crate::heuristic::operator::update::SimulatedBinaryCrossover;
     use crate::heuristic::result::MultiObjectiveSolver;
@@ -263,7 +266,9 @@ fn nsga3_reports_its_name_and_a_front() {
             vec![value * value, (value - 1.0) * (value - 1.0)]
         }),
         Box::new(
-            crate::heuristic::operator::multi_objective::dominance::ParetoDominance::minimization(2),
+            crate::heuristic::operator::multi_objective::dominance::ParetoDominance::minimization(
+                2,
+            ),
         ),
         Box::new(SimulatedBinaryCrossover::default()),
         Box::new(GaussianMutation::default()),
@@ -280,7 +285,10 @@ fn nsga3_reports_its_name_and_a_front() {
 }
 
 /// 构造初始种群分散的一维二次模型 / Build a 1D quadratic model with a spread initial population
-fn spread_quadratic_model() -> (ospf_rust_core::variable::VariableId, AbstractCallBackModel<f64>) {
+fn spread_quadratic_model() -> (
+    ospf_rust_core::variable::VariableId,
+    AbstractCallBackModel<f64>,
+) {
     let (x, mut model) = quadratic_model(5.0);
     model.set_initial_solution_provider(Arc::new(move |amount| {
         (0..amount)
@@ -375,12 +383,11 @@ fn composed_nsga2_reports_a_front() {
 #[test]
 fn clpso_improves_on_a_quadratic() {
     let (_x, mut model) = spread_quadratic_model();
-    let mut solver =
-        crate::heuristic::facade::comprehensive_learning_particle_swarm::<f64>(
-            16,
-            Box::new(IterationLimit::new(200)),
-            Box::new(SeededEntropy::new(29)),
-        );
+    let mut solver = crate::heuristic::facade::comprehensive_learning_particle_swarm::<f64>(
+        16,
+        Box::new(IterationLimit::new(200)),
+        Box::new(SeededEntropy::new(29)),
+    );
 
     assert_eq!(solver.name(), "clpso");
     let result = solver

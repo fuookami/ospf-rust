@@ -1,7 +1,5 @@
 //! 领域层 / Domain layer
-use ospf_rust_framework::solver::{
-    BendersIterationSnapshot, BendersRuntimeMetrics,
-};
+use ospf_rust_framework::solver::{BendersIterationSnapshot, BendersRuntimeMetrics};
 use std::error::Error;
 
 use self::shared::pipeline_mode::Demo2PipelineMode;
@@ -130,7 +128,10 @@ struct BendersQualityGuardConfig {
 fn supported_aircraft(aircraft_type: AircraftTypeInput) -> bool {
     matches!(
         aircraft_type,
-        AircraftTypeInput::B737 | AircraftTypeInput::B757 | AircraftTypeInput::B767 | AircraftTypeInput::B747
+        AircraftTypeInput::B737
+            | AircraftTypeInput::B757
+            | AircraftTypeInput::B767
+            | AircraftTypeInput::B747
     )
 }
 
@@ -335,11 +336,20 @@ fn tune_benders_adaptive_config(
 /// 解析求解模式（MILP 或 Benders） / Resolve solve mode (MILP or Benders)
 #[cfg(test)]
 fn resolve_solve_mode(request: &Demo2Request, notes: &mut Vec<String>) -> SolveMode {
-    resolve_solve_mode_for_size(request, request.cargos.len() * request.positions.len(), notes)
+    resolve_solve_mode_for_size(
+        request,
+        request.cargos.len() * request.positions.len(),
+        notes,
+    )
 }
 
-pub(crate) fn resolve_solve_mode_for_size(request: &Demo2Request, binary_variables: usize, notes: &mut Vec<String>) -> SolveMode {
-    let mut tuned_adaptive = tune_benders_adaptive_config(request.benders_adaptive, binary_variables);
+pub(crate) fn resolve_solve_mode_for_size(
+    request: &Demo2Request,
+    binary_variables: usize,
+    notes: &mut Vec<String>,
+) -> SolveMode {
+    let mut tuned_adaptive =
+        tune_benders_adaptive_config(request.benders_adaptive, binary_variables);
     // 安全固定追索没有旧版启发式停滞开关，不报告未执行的控制项。
     // Safe fixed recourse has no legacy heuristic stall switches; never report inactive controls as effective.
     tuned_adaptive.max_stall_iterations = None;
@@ -739,22 +749,50 @@ fn resolve_benders_quality_score(
 
 /// 基于实际分解证据观察质量，不据启发式评分改写证明或丢弃 incumbent。
 /// Observe quality from actual decomposition evidence without rewriting proofs or discarding incumbents based on heuristic scores.
-pub(crate) fn append_decomposition_quality_notes(request: &Demo2Request, result: &ospf_rust_framework::solver::FixedRecourseResult,
-    elapsed_ms: u128, notes: &mut Vec<String>) {
+pub(crate) fn append_decomposition_quality_notes(
+    request: &Demo2Request,
+    result: &ospf_rust_framework::solver::FixedRecourseResult,
+    elapsed_ms: u128,
+    notes: &mut Vec<String>,
+) {
     let adaptive = tune_benders_adaptive_config(request.benders_adaptive, result.values.len());
     let guard = resolve_benders_quality_guard_config(request.benders_quality_overrides);
     if let (Some(objective), Some(lower)) = (result.objective, result.lower_bound) {
         let gap = (objective - lower).abs() / objective.abs().max(1.0);
-        let metrics = BendersRuntimeMetrics { executed_iterations: result.iterations,
-            total_cuts: result.feasibility_cuts + result.optimality_cuts, best_solution_iteration: None, no_cut_iterations: 0,
-            no_obj_improvement_iterations: 0, stop_reason: None, iteration_snapshots: vec![] };
+        let metrics = BendersRuntimeMetrics {
+            executed_iterations: result.iterations,
+            total_cuts: result.feasibility_cuts + result.optimality_cuts,
+            best_solution_iteration: None,
+            no_cut_iterations: 0,
+            no_obj_improvement_iterations: 0,
+            stop_reason: None,
+            iteration_snapshots: vec![],
+        };
         push_benders_runtime_notes(notes, result.iterations, gap, elapsed_ms);
-        push_benders_quality_score_note(notes, resolve_benders_quality_score(&adaptive, &guard, result.iterations,
-            gap, elapsed_ms, Some(&metrics)));
-        if let Some(reason) = resolve_benders_quality_reason(&adaptive, &guard, result.iterations, gap, elapsed_ms, Some(&metrics)) {
+        push_benders_quality_score_note(
+            notes,
+            resolve_benders_quality_score(
+                &adaptive,
+                &guard,
+                result.iterations,
+                gap,
+                elapsed_ms,
+                Some(&metrics),
+            ),
+        );
+        if let Some(reason) = resolve_benders_quality_reason(
+            &adaptive,
+            &guard,
+            result.iterations,
+            gap,
+            elapsed_ms,
+            Some(&metrics),
+        ) {
             push_benders_quality_action_note(notes, "observe_only", reason);
         }
-    } else { notes.push("benders_quality_gap=unknown; no fabricated bound or trajectory".into()); }
+    } else {
+        notes.push("benders_quality_gap=unknown; no fabricated bound or trajectory".into());
+    }
 }
 
 /// 记录 Benders 质量评分诊断 / Push Benders quality score diagnostic note
@@ -845,8 +883,14 @@ pub(crate) fn no_solution_response(status: &str, notes: Vec<String>) -> Demo2Res
         assignments: Vec::new(),
         notes,
         diagnostics,
-        solve_report: None, algorithm_reports: vec![], render: None, kpi: None,
-        framework_path: String::new(), selected_layouts: Default::default(), occupied_positions: Default::default(), additional_weights: Default::default(),
+        solve_report: None,
+        algorithm_reports: vec![],
+        render: None,
+        kpi: None,
+        framework_path: String::new(),
+        selected_layouts: Default::default(),
+        occupied_positions: Default::default(),
+        additional_weights: Default::default(),
     }
 }
 
@@ -864,8 +908,14 @@ pub(crate) fn demo2_response(
         assignments,
         notes,
         diagnostics,
-        solve_report: None, algorithm_reports: vec![], render: None, kpi: None,
-        framework_path: String::new(), selected_layouts: Default::default(), occupied_positions: Default::default(), additional_weights: Default::default(),
+        solve_report: None,
+        algorithm_reports: vec![],
+        render: None,
+        kpi: None,
+        framework_path: String::new(),
+        selected_layouts: Default::default(),
+        occupied_positions: Default::default(),
+        additional_weights: Default::default(),
     }
 }
 
@@ -926,7 +976,15 @@ pub(crate) fn append_core_feasibility_diagnostics(request: &Demo2Request, notes:
         );
     }
     for cargo in &request.cargos {
-        if request.loading.cargos.get(&cargo.name).and_then(|policy| policy.required) == Some(false) { continue; }
+        if request
+            .loading
+            .cargos
+            .get(&cargo.name)
+            .and_then(|policy| policy.required)
+            == Some(false)
+        {
+            continue;
+        }
         let can_fit = request
             .positions
             .iter()
@@ -953,7 +1011,13 @@ fn append_critical_constraint_notes(
     solution: &[f64],
     notes: &mut Vec<String>,
 ) {
-    append_critical_constraint_notes_with_weights(request, x_idx, solution, &vec![0.0; request.positions.len()], notes);
+    append_critical_constraint_notes_with_weights(
+        request,
+        x_idx,
+        solution,
+        &vec![0.0; request.positions.len()],
+        notes,
+    );
 }
 
 /// 使用最终源模型的完整重量诊断。 / Diagnose complete weights from the final source model.
@@ -1026,8 +1090,16 @@ pub(crate) fn append_critical_constraint_notes_with_weights(
         );
     }
 
-    let longitudinal_moment = position_loads.iter().zip(&request.positions).map(|(weight, position)| weight * position.longitudinal_arm).sum::<f64>();
-    let lateral_moment = position_loads.iter().zip(&request.positions).map(|(weight, position)| weight * position.lateral_arm).sum::<f64>();
+    let longitudinal_moment = position_loads
+        .iter()
+        .zip(&request.positions)
+        .map(|(weight, position)| weight * position.longitudinal_arm)
+        .sum::<f64>();
+    let lateral_moment = position_loads
+        .iter()
+        .zip(&request.positions)
+        .map(|(weight, position)| weight * position.lateral_arm)
+        .sum::<f64>();
 
     let upper_gap = request.envelope_longitudinal_moment_max - longitudinal_moment;
     let lower_gap = longitudinal_moment - request.envelope_longitudinal_moment_min;
@@ -1126,18 +1198,24 @@ impl FullLoadApplication {
     }
 
     /// 使用外部取消句柄执行。 / Execute with an external cancellation handle.
-    pub fn execute_with_handle(&self, request: Demo2Request, handle: &ospf_rust_core::solver::SolveHandle) -> Result<Demo2Response, Box<dyn Error>> {
+    pub fn execute_with_handle(
+        &self,
+        request: Demo2Request,
+        handle: &ospf_rust_core::solver::SolveHandle,
+    ) -> Result<Demo2Response, Box<dyn Error>> {
         Ok(crate::framework::demo2::infrastructure::application_service::Demo2ApplicationService::solve(request,
             Demo2PipelineMode::FullLoad, handle)?)
     }
 
     /// 使用心跳、完成通知和最终渲染选项执行。 / Execute with heartbeat, completion and final-render options.
-    pub fn execute_with_options(&self, request: Demo2Request,
-        options: crate::framework::demo2::infrastructure::application_service::Demo2ExecutionOptions<'_>) -> Result<Demo2Response, Box<dyn Error>> {
+    pub fn execute_with_options(
+        &self,
+        request: Demo2Request,
+        options: crate::framework::demo2::infrastructure::application_service::Demo2ExecutionOptions<'_>,
+    ) -> Result<Demo2Response, Box<dyn Error>> {
         Ok(crate::framework::demo2::infrastructure::application_service::Demo2ApplicationService::solve_with_execution_options(
             request, Demo2PipelineMode::FullLoad, options)?)
     }
-
 }
 
 impl PredistributionApplication {
@@ -1147,18 +1225,24 @@ impl PredistributionApplication {
     }
 
     /// 使用外部取消句柄执行。 / Execute with an external cancellation handle.
-    pub fn execute_with_handle(&self, request: Demo2Request, handle: &ospf_rust_core::solver::SolveHandle) -> Result<Demo2Response, Box<dyn Error>> {
+    pub fn execute_with_handle(
+        &self,
+        request: Demo2Request,
+        handle: &ospf_rust_core::solver::SolveHandle,
+    ) -> Result<Demo2Response, Box<dyn Error>> {
         Ok(crate::framework::demo2::infrastructure::application_service::Demo2ApplicationService::solve(request,
             Demo2PipelineMode::Predistribution, handle)?)
     }
 
     /// 使用心跳、完成通知和最终渲染选项执行。 / Execute with heartbeat, completion and final-render options.
-    pub fn execute_with_options(&self, request: Demo2Request,
-        options: crate::framework::demo2::infrastructure::application_service::Demo2ExecutionOptions<'_>) -> Result<Demo2Response, Box<dyn Error>> {
+    pub fn execute_with_options(
+        &self,
+        request: Demo2Request,
+        options: crate::framework::demo2::infrastructure::application_service::Demo2ExecutionOptions<'_>,
+    ) -> Result<Demo2Response, Box<dyn Error>> {
         Ok(crate::framework::demo2::infrastructure::application_service::Demo2ApplicationService::solve_with_execution_options(
             request, Demo2PipelineMode::Predistribution, options)?)
     }
-
 }
 
 impl WeightRecommendationApplication {
@@ -1168,18 +1252,24 @@ impl WeightRecommendationApplication {
     }
 
     /// 使用外部取消句柄执行。 / Execute with an external cancellation handle.
-    pub fn execute_with_handle(&self, request: Demo2Request, handle: &ospf_rust_core::solver::SolveHandle) -> Result<Demo2Response, Box<dyn Error>> {
+    pub fn execute_with_handle(
+        &self,
+        request: Demo2Request,
+        handle: &ospf_rust_core::solver::SolveHandle,
+    ) -> Result<Demo2Response, Box<dyn Error>> {
         Ok(crate::framework::demo2::infrastructure::application_service::Demo2ApplicationService::solve(request,
             Demo2PipelineMode::WeightRecommendation, handle)?)
     }
 
     /// 使用心跳、完成通知和最终渲染选项执行。 / Execute with heartbeat, completion and final-render options.
-    pub fn execute_with_options(&self, request: Demo2Request,
-        options: crate::framework::demo2::infrastructure::application_service::Demo2ExecutionOptions<'_>) -> Result<Demo2Response, Box<dyn Error>> {
+    pub fn execute_with_options(
+        &self,
+        request: Demo2Request,
+        options: crate::framework::demo2::infrastructure::application_service::Demo2ExecutionOptions<'_>,
+    ) -> Result<Demo2Response, Box<dyn Error>> {
         Ok(crate::framework::demo2::infrastructure::application_service::Demo2ApplicationService::solve_with_execution_options(
             request, Demo2PipelineMode::WeightRecommendation, options)?)
     }
-
 }
 
 impl LoadingOrderApplication {

@@ -32,9 +32,9 @@
 //! must agree with that snapshot's own objective and bound.**
 
 use ospf_rust_core::solver::report::{
-    ProblemStatus, ProofKind, ProofReliability, ProofCompleteness, ProofStatus, SolveDiagnostics,
-    SolveFingerprints, SolveIterationSnapshot, SolveProof, SolveReport, SolveSolution,
-    SolveStatistics, SolveTrace, SolutionPresence, SolverProvenance, TerminationReason,
+    ProblemStatus, ProofCompleteness, ProofKind, ProofReliability, ProofStatus, SolutionPresence,
+    SolveDiagnostics, SolveFingerprints, SolveIterationSnapshot, SolveProof, SolveReport,
+    SolveSolution, SolveStatistics, SolveTrace, SolverProvenance, TerminationReason,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -180,28 +180,34 @@ fn report_of(request: &GapProbeRequest) -> SolveReport<f64, u32> {
 /// 走一遍 gap 探针。 / Walk the probe.
 pub fn verify_gap_probe(request: &GapProbeRequest) -> Result<GapProbeReport> {
     if request.snapshots.len() > 4 {
-        return Err(BridgeError::new("InvalidInput", "gap probe failed validation: \
-            at most four snapshots are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "gap probe failed validation: \
+            at most four snapshots are accepted",
+        ));
     }
     let findings = canonical_findings();
     let report = report_of(request);
     let validation = report.validate();
     Ok(GapProbeReport {
         report_valid: validation.is_ok(),
-        report_error: validation.err().map(|error| error.to_string()).unwrap_or_default(),
-        the_absolute_gap_must_match_the_incumbent_and_bound:
-            findings.the_absolute_gap_must_match_the_incumbent_and_bound,
-        the_relative_gap_floors_its_denominator_at_one:
-            findings.the_relative_gap_floors_its_denominator_at_one,
+        report_error: validation
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
+        the_absolute_gap_must_match_the_incumbent_and_bound: findings
+            .the_absolute_gap_must_match_the_incumbent_and_bound,
+        the_relative_gap_floors_its_denominator_at_one: findings
+            .the_relative_gap_floors_its_denominator_at_one,
         a_negative_gap_is_refused: findings.a_negative_gap_is_refused,
         a_non_finite_gap_is_refused: findings.a_non_finite_gap_is_refused,
-        the_iteration_numbers_are_one_based_and_contiguous:
-            findings.the_iteration_numbers_are_one_based_and_contiguous,
+        the_iteration_numbers_are_one_based_and_contiguous: findings
+            .the_iteration_numbers_are_one_based_and_contiguous,
         a_blank_iteration_stage_is_refused: findings.a_blank_iteration_stage_is_refused,
-        the_cumulative_item_count_never_decreases:
-            findings.the_cumulative_item_count_never_decreases,
-        the_snapshot_gap_must_match_its_own_numbers:
-            findings.the_snapshot_gap_must_match_its_own_numbers,
+        the_cumulative_item_count_never_decreases: findings
+            .the_cumulative_item_count_never_decreases,
+        the_snapshot_gap_must_match_its_own_numbers: findings
+            .the_snapshot_gap_must_match_its_own_numbers,
     })
 }
 
@@ -222,14 +228,26 @@ struct Findings {
 
 /// 一份全默认的请求。 / A fully defaulted request.
 fn plain() -> GapProbeRequest {
-    GapProbeRequest { objective_value: Some(2.0), best_bound_value: Some(0.0),
-        absolute_gap: Some(2.0), relative_gap: Some(1.0), snapshots: Vec::new() }
+    GapProbeRequest {
+        objective_value: Some(2.0),
+        best_bound_value: Some(0.0),
+        absolute_gap: Some(2.0),
+        relative_gap: Some(1.0),
+        snapshots: Vec::new(),
+    }
 }
 
 /// 一条全默认的快照。 / A fully defaulted snapshot.
 fn snapshot(iteration: u32) -> SnapshotSpec {
-    SnapshotSpec { iteration, stage: "master".to_owned(), objective_value: None,
-        best_bound: None, relative_gap: None, items_added: Some(1), items_total: Some(1) }
+    SnapshotSpec {
+        iteration,
+        stage: "master".to_owned(),
+        objective_value: None,
+        best_bound: None,
+        relative_gap: None,
+        items_added: Some(1),
+        items_total: Some(1),
+    }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -269,13 +287,23 @@ fn canonical_findings() -> &'static Findings {
         };
         // 3) 负 gap 被拒。 / A negative gap is refused.
         let a_negative_gap_is_refused = {
-            !valid(GapProbeRequest { absolute_gap: Some(-1.0), ..plain() })
-                && !valid(GapProbeRequest { relative_gap: Some(-0.5), ..plain() })
+            !valid(GapProbeRequest {
+                absolute_gap: Some(-1.0),
+                ..plain()
+            }) && !valid(GapProbeRequest {
+                relative_gap: Some(-0.5),
+                ..plain()
+            })
         };
         // 4) 非有限 gap 被拒。 / A non-finite gap is refused.
         let a_non_finite_gap_is_refused = {
-            !valid(GapProbeRequest { absolute_gap: Some(f64::INFINITY), ..plain() })
-                && !valid(GapProbeRequest { relative_gap: Some(f64::NAN), ..plain() })
+            !valid(GapProbeRequest {
+                absolute_gap: Some(f64::INFINITY),
+                ..plain()
+            }) && !valid(GapProbeRequest {
+                relative_gap: Some(f64::NAN),
+                ..plain()
+            })
         };
         // 5) 逐轮编号从 1 起且连续。 / Iteration numbers are one-based and contiguous.
         let the_iteration_numbers_are_one_based_and_contiguous = {
@@ -287,14 +315,23 @@ fn canonical_findings() -> &'static Findings {
         };
         // 6) 阶段名不得为空。 / A blank stage is refused.
         let a_blank_iteration_stage_is_refused = {
-            let blank = SnapshotSpec { stage: "   ".to_owned(), ..snapshot(1) };
-            !valid(GapProbeRequest { snapshots: vec![blank], ..plain() })
+            let blank = SnapshotSpec {
+                stage: "   ".to_owned(),
+                ..snapshot(1)
+            };
+            !valid(GapProbeRequest {
+                snapshots: vec![blank],
+                ..plain()
+            })
         };
         // 7) 累计条目数不得下降。 / The cumulative item count never decreases.
         let the_cumulative_item_count_never_decreases = {
             // 单轮里"累计小于新增"被拒。 / Within one snapshot the total may not be below the increment.
-            let inverted = SnapshotSpec { items_added: Some(3), items_total: Some(2),
-                ..snapshot(1) };
+            let inverted = SnapshotSpec {
+                items_added: Some(3),
+                items_total: Some(2),
+                ..snapshot(1)
+            };
             !valid(GapProbeRequest { snapshots: vec![inverted], ..plain() })
                 // 跨轮下降被拒。 / A decrease across iterations is refused.
                 && !valid(GapProbeRequest { snapshots: vec![
@@ -310,9 +347,16 @@ fn canonical_findings() -> &'static Findings {
         // 8) 每轮 gap 与该轮自己的数字自洽。 / Each snapshot's gap agrees with its own numbers.
         let the_snapshot_gap_must_match_its_own_numbers = {
             // 目标 4、下界 2 → gap 0.5。 / Objective four and bound two give a gap of a half.
-            let honest = SnapshotSpec { objective_value: Some(4.0), best_bound: Some(2.0),
-                relative_gap: Some(0.5), ..snapshot(1) };
-            let lying = SnapshotSpec { relative_gap: Some(0.25), ..honest.clone() };
+            let honest = SnapshotSpec {
+                objective_value: Some(4.0),
+                best_bound: Some(2.0),
+                relative_gap: Some(0.5),
+                ..snapshot(1)
+            };
+            let lying = SnapshotSpec {
+                relative_gap: Some(0.25),
+                ..honest.clone()
+            };
             valid(GapProbeRequest { snapshots: vec![honest], ..plain() })
                 && !valid(GapProbeRequest { snapshots: vec![lying], ..plain() })
                 // 三缺一时不做这条算术。 / With any of the three missing the arithmetic is skipped.
@@ -342,8 +386,15 @@ mod tests {
     }
 
     fn snapshot(iteration: u32) -> SnapshotSpec {
-        SnapshotSpec { iteration, stage: "master".to_owned(), objective_value: None,
-            best_bound: None, relative_gap: None, items_added: Some(1), items_total: Some(1) }
+        SnapshotSpec {
+            iteration,
+            stage: "master".to_owned(),
+            objective_value: None,
+            best_bound: None,
+            relative_gap: None,
+            items_added: Some(1),
+            items_total: Some(1),
+        }
     }
 
     #[test]
@@ -362,95 +413,245 @@ mod tests {
 
     #[test]
     fn the_absolute_gap_must_match() {
-        let wrong = ask(GapProbeRequest { absolute_gap: Some(3.0), ..plain() });
+        let wrong = ask(GapProbeRequest {
+            absolute_gap: Some(3.0),
+            ..plain()
+        });
         assert!(!wrong.report_valid);
-        assert!(wrong.report_error.contains("absolute gap"), "{}", wrong.report_error);
+        assert!(
+            wrong.report_error.contains("absolute gap"),
+            "{}",
+            wrong.report_error
+        );
         // 缺任一侧时 gap 整体不许出现。 / A gap is forbidden when either side is missing.
-        let orphan = ask(GapProbeRequest { best_bound_value: None, absolute_gap: Some(2.0),
-            ..plain() });
+        let orphan = ask(GapProbeRequest {
+            best_bound_value: None,
+            absolute_gap: Some(2.0),
+            ..plain()
+        });
         assert!(!orphan.report_valid);
-        assert!(orphan.report_error.contains("requires both"), "{}", orphan.report_error);
-        assert!(ask(GapProbeRequest { objective_value: None, best_bound_value: None,
-            absolute_gap: None, relative_gap: None, ..plain() }).report_valid);
+        assert!(
+            orphan.report_error.contains("requires both"),
+            "{}",
+            orphan.report_error
+        );
+        assert!(
+            ask(GapProbeRequest {
+                objective_value: None,
+                best_bound_value: None,
+                absolute_gap: None,
+                relative_gap: None,
+                ..plain()
+            })
+            .report_valid
+        );
     }
 
     #[test]
     fn the_relative_gap_floors_its_denominator_at_one() {
-        // 目标 0.5、下界 0 → 分母取 1，相对 gap 0.5。 
+        // 目标 0.5、下界 0 → 分母取 1，相对 gap 0.5。
         // With objective a half the denominator floors at one, so the gap is 0.5.
-        assert!(ask(GapProbeRequest { objective_value: Some(0.5), absolute_gap: Some(0.5),
-            relative_gap: Some(0.5), ..plain() }).report_valid);
+        assert!(
+            ask(GapProbeRequest {
+                objective_value: Some(0.5),
+                absolute_gap: Some(0.5),
+                relative_gap: Some(0.5),
+                ..plain()
+            })
+            .report_valid
+        );
         // 按"不设地板"算成 1 就被拒。 / Computed without the floor it is refused.
-        let floored = ask(GapProbeRequest { objective_value: Some(0.5), absolute_gap: Some(0.5),
-            relative_gap: Some(1.0), ..plain() });
+        let floored = ask(GapProbeRequest {
+            objective_value: Some(0.5),
+            absolute_gap: Some(0.5),
+            relative_gap: Some(1.0),
+            ..plain()
+        });
         assert!(!floored.report_valid);
-        assert!(floored.report_error.contains("relative gap"), "{}", floored.report_error);
-        // 目标 0.5 配下界 −3 → 绝对与相对都是 3.5，可以大于 1。 
+        assert!(
+            floored.report_error.contains("relative gap"),
+            "{}",
+            floored.report_error
+        );
+        // 目标 0.5 配下界 −3 → 绝对与相对都是 3.5，可以大于 1。
         // Objective a half against a bound of minus three gives 3.5 twice, which exceeds one.
-        assert!(ask(GapProbeRequest { objective_value: Some(0.5), best_bound_value: Some(-3.0),
-            absolute_gap: Some(3.5), relative_gap: Some(3.5), ..plain() }).report_valid);
+        assert!(
+            ask(GapProbeRequest {
+                objective_value: Some(0.5),
+                best_bound_value: Some(-3.0),
+                absolute_gap: Some(3.5),
+                relative_gap: Some(3.5),
+                ..plain()
+            })
+            .report_valid
+        );
     }
 
     #[test]
     fn negative_and_non_finite_gaps_are_refused() {
-        assert!(!ask(GapProbeRequest { absolute_gap: Some(-1.0), ..plain() }).report_valid);
-        assert!(!ask(GapProbeRequest { relative_gap: Some(-0.5), ..plain() }).report_valid);
-        assert!(!ask(GapProbeRequest { absolute_gap: Some(f64::INFINITY), ..plain() })
-            .report_valid);
-        assert!(!ask(GapProbeRequest { relative_gap: Some(f64::NAN), ..plain() }).report_valid);
+        assert!(
+            !ask(GapProbeRequest {
+                absolute_gap: Some(-1.0),
+                ..plain()
+            })
+            .report_valid
+        );
+        assert!(
+            !ask(GapProbeRequest {
+                relative_gap: Some(-0.5),
+                ..plain()
+            })
+            .report_valid
+        );
+        assert!(
+            !ask(GapProbeRequest {
+                absolute_gap: Some(f64::INFINITY),
+                ..plain()
+            })
+            .report_valid
+        );
+        assert!(
+            !ask(GapProbeRequest {
+                relative_gap: Some(f64::NAN),
+                ..plain()
+            })
+            .report_valid
+        );
     }
 
     #[test]
     fn iteration_numbers_are_one_based_and_contiguous() {
-        assert!(ask(GapProbeRequest { snapshots: vec![snapshot(1), snapshot(2)], ..plain() })
-            .report_valid);
-        let zero = ask(GapProbeRequest { snapshots: vec![snapshot(0)], ..plain() });
+        assert!(
+            ask(GapProbeRequest {
+                snapshots: vec![snapshot(1), snapshot(2)],
+                ..plain()
+            })
+            .report_valid
+        );
+        let zero = ask(GapProbeRequest {
+            snapshots: vec![snapshot(0)],
+            ..plain()
+        });
         assert!(!zero.report_valid);
-        assert!(zero.report_error.contains("one-based"), "{}", zero.report_error);
-        assert!(!ask(GapProbeRequest { snapshots: vec![snapshot(1), snapshot(3)], ..plain() })
-            .report_valid);
+        assert!(
+            zero.report_error.contains("one-based"),
+            "{}",
+            zero.report_error
+        );
+        assert!(
+            !ask(GapProbeRequest {
+                snapshots: vec![snapshot(1), snapshot(3)],
+                ..plain()
+            })
+            .report_valid
+        );
     }
 
     #[test]
     fn a_blank_stage_is_refused() {
-        let blank = ask(GapProbeRequest { snapshots: vec![SnapshotSpec {
-            stage: "  ".to_owned(), ..snapshot(1) }], ..plain() });
+        let blank = ask(GapProbeRequest {
+            snapshots: vec![SnapshotSpec {
+                stage: "  ".to_owned(),
+                ..snapshot(1)
+            }],
+            ..plain()
+        });
         assert!(!blank.report_valid);
-        assert!(blank.report_error.contains("blank"), "{}", blank.report_error);
+        assert!(
+            blank.report_error.contains("blank"),
+            "{}",
+            blank.report_error
+        );
     }
 
     #[test]
     fn the_cumulative_item_count_never_decreases() {
-        let inverted = ask(GapProbeRequest { snapshots: vec![SnapshotSpec {
-            items_added: Some(3), items_total: Some(2), ..snapshot(1) }], ..plain() });
+        let inverted = ask(GapProbeRequest {
+            snapshots: vec![SnapshotSpec {
+                items_added: Some(3),
+                items_total: Some(2),
+                ..snapshot(1)
+            }],
+            ..plain()
+        });
         assert!(!inverted.report_valid);
-        let falling = ask(GapProbeRequest { snapshots: vec![
-            SnapshotSpec { items_added: Some(2), items_total: Some(5), ..snapshot(1) },
-            SnapshotSpec { items_added: Some(1), items_total: Some(3), ..snapshot(2) },
-        ], ..plain() });
+        let falling = ask(GapProbeRequest {
+            snapshots: vec![
+                SnapshotSpec {
+                    items_added: Some(2),
+                    items_total: Some(5),
+                    ..snapshot(1)
+                },
+                SnapshotSpec {
+                    items_added: Some(1),
+                    items_total: Some(3),
+                    ..snapshot(2)
+                },
+            ],
+            ..plain()
+        });
         assert!(!falling.report_valid);
-        assert!(ask(GapProbeRequest { snapshots: vec![
-            SnapshotSpec { items_added: Some(2), items_total: Some(5), ..snapshot(1) },
-            SnapshotSpec { items_added: Some(1), items_total: Some(5), ..snapshot(2) },
-        ], ..plain() }).report_valid);
+        assert!(
+            ask(GapProbeRequest {
+                snapshots: vec![
+                    SnapshotSpec {
+                        items_added: Some(2),
+                        items_total: Some(5),
+                        ..snapshot(1)
+                    },
+                    SnapshotSpec {
+                        items_added: Some(1),
+                        items_total: Some(5),
+                        ..snapshot(2)
+                    },
+                ],
+                ..plain()
+            })
+            .report_valid
+        );
     }
 
     #[test]
     fn a_snapshot_gap_must_match_its_own_numbers() {
-        let honest = SnapshotSpec { objective_value: Some(4.0), best_bound: Some(2.0),
-            relative_gap: Some(0.5), ..snapshot(1) };
-        assert!(ask(GapProbeRequest { snapshots: vec![honest.clone()], ..plain() }).report_valid);
-        let lying = ask(GapProbeRequest { snapshots: vec![SnapshotSpec {
-            relative_gap: Some(0.25), ..honest }], ..plain() });
+        let honest = SnapshotSpec {
+            objective_value: Some(4.0),
+            best_bound: Some(2.0),
+            relative_gap: Some(0.5),
+            ..snapshot(1)
+        };
+        assert!(
+            ask(GapProbeRequest {
+                snapshots: vec![honest.clone()],
+                ..plain()
+            })
+            .report_valid
+        );
+        let lying = ask(GapProbeRequest {
+            snapshots: vec![SnapshotSpec {
+                relative_gap: Some(0.25),
+                ..honest
+            }],
+            ..plain()
+        });
         assert!(!lying.report_valid);
-        assert!(lying.report_error.contains("iteration trace gap"), "{}", lying.report_error);
+        assert!(
+            lying.report_error.contains("iteration trace gap"),
+            "{}",
+            lying.report_error
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_gap_probe(&GapProbeRequest {
-            snapshots: (0..5).map(snapshot).collect(), ..plain() }).unwrap_err()
-            .message.contains("at most four snapshots"));
+        assert!(
+            verify_gap_probe(&GapProbeRequest {
+                snapshots: (0..5).map(snapshot).collect(),
+                ..plain()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most four snapshots")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -459,7 +660,10 @@ mod tests {
         let report = ask(plain());
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"reportValid\""), "{json}");
-        assert!(json.contains("\"theRelativeGapFloorsItsDenominatorAtOne\""), "{json}");
+        assert!(
+            json.contains("\"theRelativeGapFloorsItsDenominatorAtOne\""),
+            "{json}"
+        );
         assert!(!json.contains("report_valid"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

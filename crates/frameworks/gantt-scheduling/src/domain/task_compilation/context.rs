@@ -40,7 +40,8 @@ pub trait IterativeTaskCompilationContext: Send + Sync {
     /// 任务到原模型行的显式映射，允许下游覆盖命名。 / Explicit task-to-original-row mapping, with downstream naming overrides.
     fn task_pricing_rows(&self) -> BTreeMap<usize, String> {
         (0..self.task_count_for_shadow_price())
-            .map(|task| (task, format!("task_compilation_{task}"))).collect()
+            .map(|task| (task, format!("task_compilation_{task}")))
+            .collect()
     }
 
     /// 注册到模型 / Register to model
@@ -146,7 +147,10 @@ impl BasicTaskCompilationContext {
 
 impl IterativeTaskCompilationContext for BasicTaskCompilationContext {
     fn pricing_domain(&self) -> Option<TaskPricingDomain> {
-        Some(TaskPricingDomain::unslotted(self.compilation.n_tasks, self.compilation.n_executors))
+        Some(TaskPricingDomain::unslotted(
+            self.compilation.n_tasks,
+            self.compilation.n_executors,
+        ))
     }
 
     fn pricing_revision(&self) -> Option<String> {
@@ -226,6 +230,27 @@ impl IterativeTaskCompilationContext for BasicTaskCompilationContext {
 }
 
 #[cfg(test)]
+impl BasicTaskCompilationContext {
+    pub(crate) fn pricing_revision_reference(&self) -> Option<String> {
+        let mut removed: Vec<_> = self.compilation.removed_columns.iter().copied().collect();
+        removed.sort_unstable();
+        let mut fixed: Vec<_> = self.compilation.fixed_columns.iter().copied().collect();
+        fixed.sort_unstable();
+        Some(format!(
+            "{:?}:{removed:?}:{fixed:?}:{:?}:{:?}:{:?}:{:?}:{:?}:{}:{}",
+            self.compilation.columns,
+            self.compilation.task_assignment_terms,
+            self.compilation.task_compilation_terms,
+            self.compilation.executor_compilation_terms,
+            self.compilation.y_indices,
+            self.compilation.z_indices,
+            self.compilation.task_cancel_enabled,
+            self.compilation.with_executor_leisure
+        ))
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -287,19 +312,5 @@ mod tests {
         assert_eq!(prices.get(&0), Some(&1.25));
         assert_eq!(prices.get(&2), Some(&3.5));
         assert!(!prices.contains_key(&1));
-    }
-}
-
-#[cfg(test)]
-impl BasicTaskCompilationContext {
-    pub(crate) fn pricing_revision_reference(&self) -> Option<String> {
-        let mut removed: Vec<_> = self.compilation.removed_columns.iter().copied().collect();
-        removed.sort_unstable();
-        let mut fixed: Vec<_> = self.compilation.fixed_columns.iter().copied().collect();
-        fixed.sort_unstable();
-        Some(format!("{:?}:{removed:?}:{fixed:?}:{:?}:{:?}:{:?}:{:?}:{:?}:{}:{}", self.compilation.columns,
-            self.compilation.task_assignment_terms, self.compilation.task_compilation_terms,
-            self.compilation.executor_compilation_terms, self.compilation.y_indices, self.compilation.z_indices,
-            self.compilation.task_cancel_enabled, self.compilation.with_executor_leisure))
     }
 }

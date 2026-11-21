@@ -32,11 +32,11 @@ use crate::solver::{LinearSolver, StableVariableId};
 use super::{
     ActivityStatus, AnalysisCacheKind, AnalysisCapability, AnalysisStatus, CapabilityMatrix,
     ConflictAnalysisOptions, ConflictAnalyzer, ConflictExplanation, ConstraintActivityAnalyzer,
-    ConstraintActivityReport, ConstraintId,
-    ConstraintPerturbationPolicy, ConstraintPerturbationReport, CriticalConstraintAnalysisSession,
-    DiagnosticSource, FixedIntegerLpSensitivityAnalyzer, FixedIntegerLpSensitivityConfig,
-    LocalConstraintSensitivityReport, ObjectiveTarget,
-    TargetFeasibilityAnalyzer, TargetFeasibilityReport, invalid_analysis,
+    ConstraintActivityReport, ConstraintId, ConstraintPerturbationPolicy,
+    ConstraintPerturbationReport, CriticalConstraintAnalysisSession, DiagnosticSource,
+    FixedIntegerLpSensitivityAnalyzer, FixedIntegerLpSensitivityConfig,
+    LocalConstraintSensitivityReport, ObjectiveTarget, TargetFeasibilityAnalyzer,
+    TargetFeasibilityReport, invalid_analysis,
 };
 
 /// 统一报告 schema / Unified report schema.
@@ -235,7 +235,9 @@ impl CandidateFunnelRanking {
                     let dual = candidate.dual_value.ok_or_else(|| {
                         invalid_analysis("tier A candidate requires a dual value")
                     })?;
-                    if dual.abs().partial_cmp(&self.dual_threshold) != Some(std::cmp::Ordering::Greater) {
+                    if dual.abs().partial_cmp(&self.dual_threshold)
+                        != Some(std::cmp::Ordering::Greater)
+                    {
                         return Err(invalid_analysis(
                             "tier A candidate requires a dual above the threshold",
                         ));
@@ -253,9 +255,7 @@ impl CandidateFunnelRanking {
                 }
                 CandidateTier::TierC => {
                     if candidate.activity.is_active() {
-                        return Err(invalid_analysis(
-                            "tier C candidate must not be active",
-                        ));
+                        return Err(invalid_analysis("tier C candidate must not be active"));
                     }
                 }
                 CandidateTier::Unclassified => {}
@@ -476,9 +476,7 @@ impl EffectivenessRanking {
                     "effectiveness ranking contains duplicate constraints",
                 ));
             }
-            if entry
-                .dual_value
-                .is_some_and(|value| !value.is_finite())
+            if entry.dual_value.is_some_and(|value| !value.is_finite())
                 || entry
                     .max_improvement
                     .is_some_and(|value| !value.is_finite())
@@ -570,7 +568,10 @@ pub fn build_effectiveness_ranking(
                 .unwrap_or(ActivityStatus::Unknown),
             dual_value: candidate.and_then(|candidate| candidate.dual_value),
             local_effective: candidate.and_then(|candidate| candidate.local_effective),
-            removal_effective: report.removal.as_ref().and_then(|removal| removal.effective),
+            removal_effective: report
+                .removal
+                .as_ref()
+                .and_then(|removal| removal.effective),
             first_effective_delta,
             max_improvement,
             marginal_effect,
@@ -637,7 +638,7 @@ pub fn summarize_groups(
     // checker satisfied without giving up the deterministic `BTreeMap` ordering.
     // 先物化所有被引用的组，再按键修改；既满足借用检查，又保留 `BTreeMap` 的确定性顺序。
     let ensure = |groups: &mut BTreeMap<Option<String>, AnalysisGroupSummary>,
-                      group: Option<String>| {
+                  group: Option<String>| {
         groups
             .entry(group.clone())
             .or_insert_with(|| AnalysisGroupSummary {
@@ -771,7 +772,9 @@ impl CriticalConstraintAnalysisReport {
     /// stage is missing or unproven.
     pub fn validate(&self) -> Result<()> {
         if self.schema_version.trim().is_empty() {
-            return Err(invalid_analysis("analysis report schema version must not be blank"));
+            return Err(invalid_analysis(
+                "analysis report schema version must not be blank",
+            ));
         }
         if self.baseline.objective_id.trim().is_empty() || self.baseline.sense.trim().is_empty() {
             return Err(invalid_analysis(
@@ -803,7 +806,12 @@ impl CriticalConstraintAnalysisReport {
         }
         // The public report must never mention a solver artifact kind.
         // 公开报告绝不能出现 solver 生成物的痕迹。
-        for forbidden in ["solver_row", "solver_column", "auxiliary_variable", "native_handle"] {
+        for forbidden in [
+            "solver_row",
+            "solver_column",
+            "auxiliary_variable",
+            "native_handle",
+        ] {
             let mention = format!("{self:?}");
             if mention.contains(forbidden) {
                 return Err(invalid_analysis(format!(
@@ -903,10 +911,7 @@ impl CriticalConstraintAnalysisReportBuilder {
     }
 
     /// 设置局部有效性报告 / Set the local sensitivity report.
-    pub fn with_local_sensitivity(
-        mut self,
-        report: LocalConstraintSensitivityReport,
-    ) -> Self {
+    pub fn with_local_sensitivity(mut self, report: LocalConstraintSensitivityReport) -> Self {
         self.local_sensitivity = Some(report);
         self
     }
@@ -954,9 +959,7 @@ impl CriticalConstraintAnalysisReportBuilder {
             None
         } else {
             let baseline_objective = baseline.optimal_value.ok_or_else(|| {
-                invalid_analysis(
-                    "effectiveness ranking requires a proven baseline objective value",
-                )
+                invalid_analysis("effectiveness ranking requires a proven baseline objective value")
             })?;
             Some(build_effectiveness_ranking(
                 baseline_objective,
@@ -1088,10 +1091,7 @@ impl<'a> CriticalConstraintAnalysisOptions<'a> {
     }
 
     /// 设置固定整数 LP 配置 / Set the fixed-integer LP configuration.
-    pub const fn with_fixed_integer(
-        mut self,
-        config: FixedIntegerLpSensitivityConfig,
-    ) -> Self {
+    pub const fn with_fixed_integer(mut self, config: FixedIntegerLpSensitivityConfig) -> Self {
         self.fixed_integer = config;
         self
     }
@@ -1153,8 +1153,10 @@ pub struct FixedIntegerLpAnalysisRequest<'a> {
 /// 与 backend 无关的固定整数 LP adapter / Backend-neutral fixed-integer LP adapter.
 pub trait FixedIntegerLpAnalysisAdapter {
     /// 针对不可变原始快照执行固定整数灵敏度分析 / Run fixed-integer sensitivity against the immutable source snapshot.
-    fn analyze(&self, request: FixedIntegerLpAnalysisRequest<'_>)
-        -> Result<LocalConstraintSensitivityReport>;
+    fn analyze(
+        &self,
+        request: FixedIntegerLpAnalysisRequest<'_>,
+    ) -> Result<LocalConstraintSensitivityReport>;
 }
 
 /// 固定整数 LP adapter 的兼容名称 / Compatibility name for fixed-integer LP adapters.
@@ -1164,8 +1166,10 @@ impl<F> FixedIntegerLpAnalysisAdapter for F
 where
     F: for<'a> Fn(FixedIntegerLpAnalysisRequest<'a>) -> Result<LocalConstraintSensitivityReport>,
 {
-    fn analyze(&self, request: FixedIntegerLpAnalysisRequest<'_>)
-        -> Result<LocalConstraintSensitivityReport> {
+    fn analyze(
+        &self,
+        request: FixedIntegerLpAnalysisRequest<'_>,
+    ) -> Result<LocalConstraintSensitivityReport> {
         self(request)
     }
 }
@@ -1188,8 +1192,10 @@ pub struct ConstraintPerturbationAnalysisRequest<'a> {
 /// 与 backend 无关的 RHS 扰动与删除 adapter / Backend-neutral RHS perturbation/removal adapter.
 pub trait ConstraintPerturbationAnalysisAdapter {
     /// 针对一个原始约束执行扰动与删除 / Run perturbation/removal for one original constraint.
-    fn analyze(&self, request: ConstraintPerturbationAnalysisRequest<'_>)
-        -> Result<ConstraintPerturbationReport>;
+    fn analyze(
+        &self,
+        request: ConstraintPerturbationAnalysisRequest<'_>,
+    ) -> Result<ConstraintPerturbationReport>;
 }
 
 /// 扰动 adapter 的兼容名称 / Compatibility name for perturbation adapters.
@@ -1197,10 +1203,14 @@ pub use ConstraintPerturbationAnalysisAdapter as ConstraintPerturbationAdapter;
 
 impl<F> ConstraintPerturbationAnalysisAdapter for F
 where
-    F: for<'a> Fn(ConstraintPerturbationAnalysisRequest<'a>) -> Result<ConstraintPerturbationReport>,
+    F: for<'a> Fn(
+        ConstraintPerturbationAnalysisRequest<'a>,
+    ) -> Result<ConstraintPerturbationReport>,
 {
-    fn analyze(&self, request: ConstraintPerturbationAnalysisRequest<'_>)
-        -> Result<ConstraintPerturbationReport> {
+    fn analyze(
+        &self,
+        request: ConstraintPerturbationAnalysisRequest<'_>,
+    ) -> Result<ConstraintPerturbationReport> {
         self(request)
     }
 }
@@ -1228,8 +1238,10 @@ impl<'a> ConstraintProgrammingFixedIntegerLpAdapter<'a> {
 }
 
 impl FixedIntegerLpAnalysisAdapter for ConstraintProgrammingFixedIntegerLpAdapter<'_> {
-    fn analyze(&self, request: FixedIntegerLpAnalysisRequest<'_>)
-        -> Result<LocalConstraintSensitivityReport> {
+    fn analyze(
+        &self,
+        request: FixedIntegerLpAnalysisRequest<'_>,
+    ) -> Result<LocalConstraintSensitivityReport> {
         FixedIntegerLpSensitivityAnalyzer::new(*request.config)?.analyze_constraint_programming(
             self.solver,
             request.snapshot,
@@ -1287,10 +1299,7 @@ impl<'a> CriticalConstraintAnalysisPipeline<'a> {
     /// This convenience method only wraps the real [`FixedIntegerLpSensitivityAnalyzer`]. The
     /// backend still supplies LP solving, and Rust does not claim that Gurobi or SCIP is wired
     /// automatically by this method.
-    pub fn with_constraint_programming_fixed_integer_solver<S>(
-        self,
-        solver: &'a S,
-    ) -> Self
+    pub fn with_constraint_programming_fixed_integer_solver<S>(self, solver: &'a S) -> Self
     where
         S: LinearSolver + 'a,
     {
@@ -1493,7 +1502,9 @@ impl<'a> CriticalConstraintAnalysisPipeline<'a> {
         let baseline = AnalysisBaselineSummary {
             objective_id: objective.id.clone(),
             sense: objective_sense(objective.category).to_owned(),
-            optimal_value: baseline_proven_optimal.then_some(baseline_objective).flatten(),
+            optimal_value: baseline_proven_optimal
+                .then_some(baseline_objective)
+                .flatten(),
             status: baseline_status,
             proven_optimal: baseline_proven_optimal,
         };
@@ -1554,16 +1565,17 @@ impl<'a> CriticalConstraintAnalysisPipeline<'a> {
                     );
                 }
                 if baseline_objective.is_none() {
-                    builder = builder.note_unavailable(
-                        "fixed-integer LP requires a finite baseline objective",
-                    );
+                    builder = builder
+                        .note_unavailable("fixed-integer LP requires a finite baseline objective");
                 }
             }
         }
 
         let funnel = activity
             .as_ref()
-            .map(|report| build_candidate_funnel(report, local_sensitivity.as_ref(), &options.funnel))
+            .map(|report| {
+                build_candidate_funnel(report, local_sensitivity.as_ref(), &options.funnel)
+            })
             .transpose()?;
 
         let mut perturbation_reports = Vec::new();
@@ -1576,9 +1588,8 @@ impl<'a> CriticalConstraintAnalysisPipeline<'a> {
         } else if capability.support(AnalysisCapability::RhsPerturbation)
             == crate::solver::CapabilitySupport::Unsupported
         {
-            builder = builder.note_unavailable(
-                "capability matrix marks RHS perturbation Unsupported",
-            );
+            builder =
+                builder.note_unavailable("capability matrix marks RHS perturbation Unsupported");
         } else if baseline_objective.is_none() || !baseline_proven_optimal {
             builder = builder.note_unavailable(
                 "perturbation ranking requires a proven finite baseline objective",
@@ -1623,21 +1634,14 @@ impl<'a> CriticalConstraintAnalysisPipeline<'a> {
                 );
             }
         } else if baseline_values.is_none() {
-            builder = builder.note_unavailable(
-                "perturbation requires a complete baseline incumbent",
-            );
+            builder =
+                builder.note_unavailable("perturbation requires a complete baseline incumbent");
         }
         if !perturbation_reports.is_empty() {
             builder = builder.with_perturbation(perturbation_reports);
         }
 
-        self.append_target_and_conflict(
-            builder,
-            session,
-            target,
-            options,
-            capability,
-        )
+        self.append_target_and_conflict(builder, session, target, options, capability)
     }
 
     fn append_target_and_conflict<'b>(
@@ -1666,7 +1670,11 @@ impl<'a> CriticalConstraintAnalysisPipeline<'a> {
             &capability,
         )?;
         target_report.validate()?;
-        session.cache_status(AnalysisCacheKind::Target, &target_report.source, target_report.status)?;
+        session.cache_status(
+            AnalysisCacheKind::Target,
+            &target_report.source,
+            target_report.status,
+        )?;
         builder = builder.with_target(target_report.clone());
 
         if target_report.status != AnalysisStatus::Unreachable {
@@ -1684,20 +1692,27 @@ impl<'a> CriticalConstraintAnalysisPipeline<'a> {
             &capability,
         )?;
         conflict.validate()?;
-        session.cache_status(AnalysisCacheKind::Conflict, &conflict.target_source, conflict.status)?;
+        session.cache_status(
+            AnalysisCacheKind::Conflict,
+            &conflict.target_source,
+            conflict.status,
+        )?;
         builder.with_conflict(conflict).build(&options.funnel)
     }
 
     fn capability_for(&self, snapshot: &ConstraintProgrammingSnapshot) -> CapabilityMatrix {
         let support = self.solver.analyze_support(snapshot);
         let descriptor = self.solver.descriptor();
-        let mut capability = CapabilityMatrix::from_constraint_programming_support(&descriptor, &support);
+        let mut capability =
+            CapabilityMatrix::from_constraint_programming_support(&descriptor, &support);
         if let Some(override_matrix) = &self.capability_override {
             for (kind, level) in &override_matrix.analysis_capabilities {
                 capability.analysis_capabilities.insert(*kind, *level);
             }
             for (feature, level) in &override_matrix.constraint_programming_features {
-                capability.constraint_programming_features.insert(*feature, *level);
+                capability
+                    .constraint_programming_features
+                    .insert(*feature, *level);
             }
             if !override_matrix.model_types.is_empty() {
                 capability.model_types = override_matrix.model_types.clone();
@@ -1797,7 +1812,7 @@ mod tests {
     use super::*;
     use crate::analysis::{
         ActivitySummary, ConstraintActivity, ConstraintPerturbationObservation,
-        LocalConstraintSensitivity, SensitivityScope, PERTURBATION_REPORT_SCHEMA_VERSION,
+        LocalConstraintSensitivity, PERTURBATION_REPORT_SCHEMA_VERSION, SensitivityScope,
     };
     use crate::model::constraint_programming::{
         ConstraintDefinition, ConstraintProgrammingConstraint, ConstraintProgrammingModel,
@@ -1953,19 +1968,26 @@ mod tests {
             report.target.as_ref().map(|entry| entry.status),
             Some(AnalysisStatus::Unreachable)
         );
-        let conflict = report.conflict.as_ref().expect("conflict after unreachable target");
+        let conflict = report
+            .conflict
+            .as_ref()
+            .expect("conflict after unreachable target");
         assert!(conflict.members.iter().any(|source| {
             matches!(source, DiagnosticSource::Constraint { id } if id.0 == "capacity")
         }));
         assert_eq!(report.status, AnalysisStatus::Unsupported);
-        assert!(report
-            .unavailable_reasons
-            .iter()
-            .any(|reason| reason.contains("fixed-integer LP adapter")));
-        assert!(report
-            .unavailable_reasons
-            .iter()
-            .any(|reason| reason.contains("perturbation adapter")));
+        assert!(
+            report
+                .unavailable_reasons
+                .iter()
+                .any(|reason| reason.contains("fixed-integer LP adapter"))
+        );
+        assert!(
+            report
+                .unavailable_reasons
+                .iter()
+                .any(|reason| reason.contains("perturbation adapter"))
+        );
         report.validate().expect("valid pipeline report");
     }
 
@@ -2023,10 +2045,7 @@ mod tests {
 
         assert_eq!(lp_solver.calls.load(Ordering::SeqCst), 1);
         assert_eq!(
-            report
-                .local_sensitivity
-                .as_ref()
-                .map(|entry| entry.status),
+            report.local_sensitivity.as_ref().map(|entry| entry.status),
             Some(AnalysisStatus::Unsupported)
         );
         let sensitivity = report
@@ -2034,10 +2053,12 @@ mod tests {
             .as_ref()
             .expect("local sensitivity report");
         assert!(sensitivity.constraints.is_empty());
-        assert!(sensitivity
-            .unavailable_reason
-            .as_deref()
-            .is_some_and(|reason| reason.contains("no original CP constraint maps")));
+        assert!(
+            sensitivity
+                .unavailable_reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("no original CP constraint maps"))
+        );
         report.validate().expect("valid pipeline report");
     }
 
@@ -2097,10 +2118,12 @@ mod tests {
                 &options,
             )
             .expect("pipeline report without adapter");
-        assert!(without_adapter
-            .unavailable_reasons
-            .iter()
-            .any(|reason| reason.contains("no perturbation adapter")));
+        assert!(
+            without_adapter
+                .unavailable_reasons
+                .iter()
+                .any(|reason| reason.contains("no perturbation adapter"))
+        );
         without_adapter.validate().expect("valid pipeline report");
     }
 
@@ -2133,7 +2156,11 @@ mod tests {
             activity_record("strong", Some("Capacity"), ActivityStatus::Active),
             activity_record("degenerate", Some("Capacity"), ActivityStatus::Active),
             activity_record("slack", Some("Slot"), ActivityStatus::Inactive),
-            activity_record("semantic", Some("Slot"), ActivityStatus::SatisfiedWithoutSlackMetric),
+            activity_record(
+                "semantic",
+                Some("Slot"),
+                ActivityStatus::SatisfiedWithoutSlackMetric,
+            ),
         ]);
         let sensitivity = sensitivity_report(vec![
             ("strong", Some(12.5)),
@@ -2165,16 +2192,11 @@ mod tests {
 
     #[test]
     fn missing_dual_evidence_never_becomes_a_tier() {
-        let activity = activity_report(vec![activity_record(
-            "x",
-            None,
-            ActivityStatus::Active,
-        )]);
+        let activity = activity_report(vec![activity_record("x", None, ActivityStatus::Active)]);
         // No sensitivity report at all: tiering is impossible and must stay unclassified.
         // 完全没有灵敏度报告：无法分层，必须保持未分层。
-        let ranking =
-            build_candidate_funnel(&activity, None, &CandidateFunnelConfig::default())
-                .expect("funnel");
+        let ranking = build_candidate_funnel(&activity, None, &CandidateFunnelConfig::default())
+            .expect("funnel");
         assert_eq!(ranking.unclassified, 1);
         assert_eq!(ranking.tier_a, 0);
         assert_eq!(ranking.candidates[0].tier, CandidateTier::Unclassified);
@@ -2203,8 +2225,8 @@ mod tests {
             baseline_objective: baseline,
             observations: points
                 .into_iter()
-                .map(|(delta, objective, proven, improved)| {
-                    ConstraintPerturbationObservation {
+                .map(
+                    |(delta, objective, proven, improved)| ConstraintPerturbationObservation {
                         delta,
                         perturbed_rhs: 1.0 + delta,
                         status: if proven {
@@ -2220,8 +2242,8 @@ mod tests {
                         integer_pattern_changed: None,
                         solve_time: std::time::Duration::ZERO,
                         objective_proven: proven,
-                    }
-                })
+                    },
+                )
                 .collect(),
             removal: None,
             adaptive_outcome: None,
@@ -2272,7 +2294,11 @@ mod tests {
         // A constraint that is neither locally effective nor removal-effective must not be
         // labelled irrelevant anywhere in the public structure.
         // 既不局部有效、单删也无收益的约束，不得在公共结构中的任何位置被标记为无关。
-        let reports = vec![perturbation_report("quiet", 10.0, vec![(1.0, Some(10.0), true, false)])];
+        let reports = vec![perturbation_report(
+            "quiet",
+            10.0,
+            vec![(1.0, Some(10.0), true, false)],
+        )];
         let ranking = build_effectiveness_ranking(10.0, None, &reports).expect("ranking");
         let entry = &ranking.entries[0];
         assert_eq!(entry.max_improvement, Some(0.0));

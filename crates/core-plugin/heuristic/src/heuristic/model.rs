@@ -4,11 +4,11 @@
 //! Generic value bounds and model capability traits for heuristic operators. Algorithms depend only on the
 //! capabilities declared here, never on a concrete model implementation.
 
+use num_traits::{Float, NumCast};
 use ospf_rust_core::model::callback::{
     AbstractCallBackModel, AbstractCallBackModelInterface, MultiObjectiveCallBackModel, Solution,
 };
 use ospf_rust_core::variable::VariableId;
-use num_traits::{Float, NumCast};
 use std::cmp::Ordering;
 
 pub mod local_evaluation;
@@ -42,7 +42,9 @@ impl<T> HeuristicValue for T where T: Float + Default + Send + Sync + 'static {}
 /// - `V`: 值类型 / Value type
 pub trait VariableModel<V: HeuristicValue> {
     /// 显式已计费局部评估能力；普通变量模型默认不提供 / Explicit metered local evaluation, absent by default for ordinary variable models
-    fn local_evaluation(&self) -> Option<&dyn LocalEvaluation<V>> { None }
+    fn local_evaluation(&self) -> Option<&dyn LocalEvaluation<V>> {
+        None
+    }
     /// 变量数量 / Variable count
     fn num_variables(&self) -> usize;
 
@@ -113,7 +115,10 @@ pub trait ObjectiveModel<O, V: HeuristicValue>: VariableModel<V> {
         lhs: &crate::heuristic::individual::Individual<O, V>,
         rhs: &crate::heuristic::individual::Individual<O, V>,
     ) -> Ordering {
-        match (self.compare_objective(&lhs.fitness, &rhs.fitness), self.compare_objective(&rhs.fitness, &lhs.fitness)) {
+        match (
+            self.compare_objective(&lhs.fitness, &rhs.fitness),
+            self.compare_objective(&rhs.fitness, &lhs.fitness),
+        ) {
             (Some(Ordering::Less), Some(Ordering::Less)) => Ordering::Equal,
             (Some(Ordering::Less), _) => Ordering::Less,
             (_, Some(Ordering::Less)) => Ordering::Greater,
@@ -122,17 +127,24 @@ pub trait ObjectiveModel<O, V: HeuristicValue>: VariableModel<V> {
     }
 
     /// 批量排序下标；允许独立随机扫描而非随机比较器 / Batch rank indices, permitting independent random scans rather than random comparators
-    fn rank_indices(&self, entries: &[crate::heuristic::individual::Individual<O, V>]) -> Vec<usize> {
+    fn rank_indices(
+        &self,
+        entries: &[crate::heuristic::individual::Individual<O, V>],
+    ) -> Vec<usize> {
         let mut indices: Vec<usize> = (0..entries.len()).collect();
         indices.sort_by(|&a, &b| self.compare_individuals(&entries[a], &entries[b]));
         indices
     }
 
     /// 是否必须使用批量排序进行环境选择 / Whether survivor selection must use batch ordering
-    fn stochastic_constraints(&self) -> bool { false }
+    fn stochastic_constraints(&self) -> bool {
+        false
+    }
 
     /// 仅比较约束层级，供接受策略保护可行域 / Compare constraint tiers alone so acceptance protects feasibility
-    fn compare_constraint_tiers(&self, _lhs: &Solution<V>, _rhs: &Solution<V>) -> Ordering { Ordering::Equal }
+    fn compare_constraint_tiers(&self, _lhs: &Solution<V>, _rhs: &Solution<V>) -> Ordering {
+        Ordering::Equal
+    }
 }
 
 /// 模型变量顺序辅助 / Model variable order helper

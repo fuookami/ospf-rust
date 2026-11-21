@@ -39,7 +39,10 @@ where
 
     /// 最近一次迭代的层 / Layers of the last iteration
     pub fn last_iteration_layers(&self) -> &[Layer<V, U>] {
-        self.iterations.last().map(|layers| layers.as_slice()).unwrap_or(&[])
+        self.iterations
+            .last()
+            .map(|layers| layers.as_slice())
+            .unwrap_or(&[])
     }
 
     /// 添加新层并去重 / Add new layers with deduplication

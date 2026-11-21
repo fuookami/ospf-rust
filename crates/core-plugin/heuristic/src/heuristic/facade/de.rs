@@ -1,7 +1,7 @@
 //! 差分进化入口 / Differential evolution entry
 
-use crate::heuristic::composition::population::position_update;
 use crate::heuristic::composition::PopulationSolver;
+use crate::heuristic::composition::population::position_update;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::model::HeuristicValue;
 use crate::heuristic::operator::stopping::StoppingCriterion;

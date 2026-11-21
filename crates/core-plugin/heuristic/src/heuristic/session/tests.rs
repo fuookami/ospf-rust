@@ -11,9 +11,7 @@ use ospf_rust_core::variable::{VariableId, new_standalone_id};
 
 use crate::heuristic::individual::Individual;
 use crate::heuristic::iteration::Iteration;
-use crate::heuristic::session::budget::{
-    SearchBudget, SearchSlice,
-};
+use crate::heuristic::session::budget::{SearchBudget, SearchSlice};
 use crate::heuristic::session::codecs::{
     ClpsoStateCodec, CmaEsStateCodec, IndividualListCodec, IslandStateCodec, NumberMatrixCodec,
     NumberVectorCodec, ParticleStateCodec, ShadeStateCodec, TrajectoryStateCodec,
@@ -22,9 +20,7 @@ use crate::heuristic::session::json::{JsonValue, SearchCodec};
 use crate::heuristic::session::protocol::{
     SearchProblem, SearchSession, SearchStepResult, SearchTermination,
 };
-use crate::heuristic::session::runner_session::{
-    HookedSkeleton, RunnerSession, SessionCodecs,
-};
+use crate::heuristic::session::runner_session::{HookedSkeleton, RunnerSession, SessionCodecs};
 
 /// 纯函数二次问题 / Pure-function quadratic problem
 struct QuadraticProblem {
@@ -99,7 +95,10 @@ fn quadratic_session(
             let population = (0..4)
                 .filter_map(|index| {
                     let value = index as f64 * 2.0 - 1.0;
-                    problem.evaluate(Solution::from([(x, value)]), slice).unwrap().candidate
+                    problem
+                        .evaluate(Solution::from([(x, value)]), slice)
+                        .unwrap()
+                        .candidate
                 })
                 .collect::<Vec<_>>();
             Ok(population)
@@ -113,7 +112,16 @@ fn quadratic_session(
                 .filter_map(|individual| {
                     let value = individual.solution.values().next().copied().unwrap_or(0.0);
                     let next = value + 0.5 * (1.0 - value);
-                    problem.evaluate(Solution::from([(individual.solution.keys().next().copied().unwrap(), next)]), slice).unwrap().candidate
+                    problem
+                        .evaluate(
+                            Solution::from([(
+                                individual.solution.keys().next().copied().unwrap(),
+                                next,
+                            )]),
+                            slice,
+                        )
+                        .unwrap()
+                        .candidate
                 })
                 .collect();
             Ok(advanced)
@@ -121,10 +129,7 @@ fn quadratic_session(
         |state: &Vec<Individual<f64, f64>>| state.clone(),
     );
 
-    let codecs = SessionCodecs::new(
-        None,
-        Some(Box::new(IndividualListCodec::new(order))),
-    );
+    let codecs = SessionCodecs::new(None, Some(Box::new(IndividualListCodec::new(order))));
     let session = RunnerSession::new(Box::new(hooks), QuadraticProblem::new(), codecs);
     if with_importer {
         session.with_importer(|state: &Vec<Individual<f64, f64>>, candidates| {
@@ -174,7 +179,9 @@ fn generic_session_distinguishes_slice_admission_failure_from_complete_steps() {
     ] {
         let mut session = quadratic_session(false);
         let budget = Arc::new(SearchBudget::new(global_limit));
-        let report = session.step(&mut SearchSlice::new(budget.clone(), allowance, steps)).unwrap();
+        let report = session
+            .step(&mut SearchSlice::new(budget.clone(), allowance, steps))
+            .unwrap();
         assert_eq!(report.steps, expected_steps);
         assert_eq!(report.termination, expected_termination);
         assert_eq!(budget.used(), allowance);
@@ -186,12 +193,16 @@ fn generic_session_distinguishes_slice_admission_failure_from_complete_steps() {
 fn generic_import_reports_local_admission_failure_without_exhausting_global_budget() {
     let mut session = quadratic_session(true);
     let budget = Arc::new(SearchBudget::new(100));
-    session.step(&mut SearchSlice::new(budget.clone(), 4, 1)).unwrap();
+    session
+        .step(&mut SearchSlice::new(budget.clone(), 4, 1))
+        .unwrap();
     let x = session.variable_order()[0];
-    let report = session.import_solutions(
-        vec![Solution::from([(x, 0.0)]), Solution::from([(x, 1.0)])],
-        &mut SearchSlice::new(budget.clone(), 1, 0),
-    ).unwrap();
+    let report = session
+        .import_solutions(
+            vec![Solution::from([(x, 0.0)]), Solution::from([(x, 1.0)])],
+            &mut SearchSlice::new(budget.clone(), 1, 0),
+        )
+        .unwrap();
     assert_eq!(report.termination, SearchTermination::EvaluationLimit);
     assert_eq!(report.candidates.len(), 1);
     assert_eq!(report.evaluations, 1);
@@ -206,7 +217,11 @@ fn generic_session_rejects_import_without_importer() {
     session.step(&mut slice).expect("step should succeed");
 
     let solution = Solution::from([(new_standalone_id(), 1.0)]);
-    assert!(session.import_solutions(vec![solution], &mut slice).is_err());
+    assert!(
+        session
+            .import_solutions(vec![solution], &mut slice)
+            .is_err()
+    );
 }
 
 #[test]
@@ -250,9 +265,8 @@ fn nested_slice_charges_parent_and_global_budget() {
 #[test]
 fn nested_slice_inherits_time_limit() {
     let global = Arc::new(SearchBudget::new(10));
-    let parent = Arc::new(
-        SearchSlice::new(global, 5, 10).with_duration(std::time::Duration::from_nanos(1)),
-    );
+    let parent =
+        Arc::new(SearchSlice::new(global, 5, 10).with_duration(std::time::Duration::from_nanos(1)));
     std::thread::sleep(std::time::Duration::from_millis(2));
     let child = SearchSlice::child(&parent, 5, 10);
     assert!(child.expired());
@@ -337,7 +351,9 @@ fn seven_state_codecs_round_trip() {
 
     // 人口 / population
     let population = IndividualListCodec::new(order.clone());
-    let encoded = population.encode(&vec![individual.clone()]).expect("encodable");
+    let encoded = population
+        .encode(&vec![individual.clone()])
+        .expect("encodable");
     let decoded = population.decode(&encoded).expect("decodable");
     assert_eq!(decoded.len(), 1);
     assert_eq!(decoded[0].solution, individual.solution);
@@ -354,19 +370,26 @@ fn seven_state_codecs_round_trip() {
 
     // 轨迹 / trajectory
     let trajectory = TrajectoryStateCodec::new(order.clone());
-    let encoded = trajectory.encode(&Some(individual.clone())).expect("encodable");
-    let decoded = trajectory.decode(&encoded).expect("decodable").expect("present");
+    let encoded = trajectory
+        .encode(&Some(individual.clone()))
+        .expect("encodable");
+    let decoded = trajectory
+        .decode(&encoded)
+        .expect("decodable")
+        .expect("present");
     assert_eq!(decoded.solution, individual.solution);
     let encoded = trajectory.encode(&None).expect("encodable");
     assert!(trajectory.decode(&encoded).expect("decodable").is_none());
 
     // 粒子 / particles
     let particles = ParticleStateCodec::new(order.clone());
-    let value = vec![crate::heuristic::runner::particle_swarm_runner::ParticleState {
-        individual: individual.clone(),
-        velocity: vec![0.1],
-        best: individual.clone(),
-    }];
+    let value = vec![
+        crate::heuristic::runner::particle_swarm_runner::ParticleState {
+            individual: individual.clone(),
+            velocity: vec![0.1],
+            best: individual.clone(),
+        },
+    ];
     let encoded = particles.encode(&value).expect("encodable");
     let decoded = particles.decode(&encoded).expect("decodable");
     assert_eq!(decoded.len(), 1);
@@ -427,7 +450,11 @@ fn seven_state_codecs_round_trip() {
 fn codecs_reject_malformed_state() {
     let order = QuadraticProblem::new().variable_order();
     let trajectory = TrajectoryStateCodec::new(order.clone());
-    assert!(trajectory.decode(&JsonValue::from("bad".to_string())).is_err());
+    assert!(
+        trajectory
+            .decode(&JsonValue::from("bad".to_string()))
+            .is_err()
+    );
 
     let matrix = NumberMatrixCodec;
     assert!(matrix.decode(&JsonValue::from(1.0)).is_err());
@@ -439,9 +466,18 @@ fn codecs_reject_malformed_state() {
     let malformed = crate::heuristic::session::json::object([
         ("mean", crate::heuristic::session::json::numbers([1.0, 2.0])),
         ("sigma", JsonValue::from(0.3)),
-        ("covariance", JsonValue::Array(vec![crate::heuristic::session::json::numbers([1.0])])),
-        ("path_sigma", crate::heuristic::session::json::numbers([0.0, 0.0])),
-        ("path_covariance", crate::heuristic::session::json::numbers([0.0, 0.0])),
+        (
+            "covariance",
+            JsonValue::Array(vec![crate::heuristic::session::json::numbers([1.0])]),
+        ),
+        (
+            "path_sigma",
+            crate::heuristic::session::json::numbers([0.0, 0.0]),
+        ),
+        (
+            "path_covariance",
+            crate::heuristic::session::json::numbers([0.0, 0.0]),
+        ),
         ("generation", JsonValue::from(1.0)),
         ("best", JsonValue::Null),
     ]);
@@ -452,7 +488,6 @@ fn codecs_reject_malformed_state() {
 mod population_adapter {
     use std::sync::Arc;
 
-    use ospf_rust_core::model::callback::Solution;
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::individual::Individual;
     use crate::heuristic::operator::mutation::GaussianMutation;
@@ -462,10 +497,9 @@ mod population_adapter {
     use crate::heuristic::session::adapters::PopulationHooks;
     use crate::heuristic::session::budget::{SearchBudget, SearchSlice};
     use crate::heuristic::session::codecs::IndividualListCodec;
-    use crate::heuristic::session::protocol::{
-        SearchProblem, SearchSession, SearchTermination,
-    };
+    use crate::heuristic::session::protocol::{SearchProblem, SearchSession, SearchTermination};
     use crate::heuristic::session::runner_session::{RunnerSession, SessionCodecs};
+    use ospf_rust_core::model::callback::Solution;
     use ospf_rust_core::variable::{VariableId, new_standalone_id};
 
     struct Quadratic {
@@ -525,7 +559,9 @@ mod population_adapter {
         }
     }
 
-    fn session(order: Vec<VariableId>) -> RunnerSession<Quadratic, f64, f64, Vec<Individual<f64, f64>>> {
+    fn session(
+        order: Vec<VariableId>,
+    ) -> RunnerSession<Quadratic, f64, f64, Vec<Individual<f64, f64>>> {
         let runner = PopulationRunner::new(
             10,
             Box::new(ArithmeticCrossover),
@@ -580,7 +616,9 @@ mod population_adapter {
         // 恢复后继续推进仍然有效 / Advancing after restore still works
         let budget = Arc::new(SearchBudget::new(10_000));
         let mut slice = SearchSlice::new(budget, 500, 2);
-        let report = resumed.step(&mut slice).expect("resumed step should succeed");
+        let report = resumed
+            .step(&mut slice)
+            .expect("resumed step should succeed");
         assert_eq!(report.steps, 2);
         assert_ne!(report.termination, SearchTermination::Failed);
     }
@@ -639,16 +677,14 @@ fn generic_session_broadcasts_observers_with_improvement_flag() {
 mod snapshot_persistence {
     use std::sync::Arc;
 
-    use ospf_rust_core::model::callback::Solution;
     use crate::heuristic::individual::Individual;
     use crate::heuristic::session::budget::{SearchBudget, SearchSlice};
     use crate::heuristic::session::codecs::IndividualListCodec;
     use crate::heuristic::session::protocol::{
         SearchProblem, SearchSession, SearchSessionSnapshot,
     };
-    use crate::heuristic::session::runner_session::{
-        HookedSkeleton, RunnerSession, SessionCodecs,
-    };
+    use crate::heuristic::session::runner_session::{HookedSkeleton, RunnerSession, SessionCodecs};
+    use ospf_rust_core::model::callback::Solution;
     use ospf_rust_core::variable::{VariableId, new_standalone_id};
 
     struct Quadratic {
@@ -766,7 +802,10 @@ mod snapshot_persistence {
 
         let mut target = persistent_session();
         target.restore(&restored).expect("restore should succeed");
-        assert_eq!(target.iteration().iteration(), session.iteration().iteration());
+        assert_eq!(
+            target.iteration().iteration(),
+            session.iteration().iteration()
+        );
         assert_eq!(target.archive().len(), session.archive().len());
     }
 }
@@ -776,16 +815,14 @@ mod snapshot_persistence {
 mod kotlin_wire_format {
     use std::sync::Arc;
 
-    use ospf_rust_core::model::callback::Solution;
     use crate::heuristic::individual::Individual;
     use crate::heuristic::session::budget::{SearchBudget, SearchSlice};
     use crate::heuristic::session::codecs::IndividualListCodec;
     use crate::heuristic::session::protocol::{
         SearchProblem, SearchSession, SearchSessionSnapshot,
     };
-    use crate::heuristic::session::runner_session::{
-        HookedSkeleton, RunnerSession, SessionCodecs,
-    };
+    use crate::heuristic::session::runner_session::{HookedSkeleton, RunnerSession, SessionCodecs};
+    use ospf_rust_core::model::callback::Solution;
     use ospf_rust_core::variable::{VariableId, new_standalone_id};
 
     /// 与 Kotlin 导出用例一致的双变量问题（x、y 两个分量）。
@@ -870,8 +907,7 @@ mod kotlin_wire_format {
 
         // activeNanos 依赖真实耗时，先剔除再比较其余字段。
         // activeNanos depends on wall-clock time, so drop it before comparing the remaining fields.
-        let mut value: serde_json::Value =
-            serde_json::from_str(&text).expect("valid json");
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("valid json");
         value.as_object_mut().expect("object").remove("activeNanos");
 
         assert_eq!(
@@ -904,10 +940,7 @@ mod kotlin_wire_format {
         assert!(snapshot.initialized);
 
         // 状态是种群数组：4 个个体，每个含 solution 与 fitness / The state is a population array of 4 individuals
-        let population = snapshot
-            .state
-            .as_array()
-            .expect("state should be an array");
+        let population = snapshot.state.as_array().expect("state should be an array");
         assert_eq!(population.len(), 4);
         assert_eq!(population[0]["fitness"], serde_json::json!("1.0"));
 
@@ -977,20 +1010,18 @@ mod kotlin_wire_format {
 mod multi_objective_adapter {
     use std::sync::Arc;
 
-    use ospf_rust_core::model::callback::Solution;
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::individual::Individual;
     use crate::heuristic::operator::multi_objective::dominance::{Dominance, ParetoDominance};
     use crate::heuristic::operator::mutation::PolynomialMutation;
     use crate::heuristic::operator::update::SimulatedBinaryCrossover;
     use crate::heuristic::session::adapters::NsgaSessionHooks;
-    use crate::heuristic::session::codecs::MultiObjectiveArchiveCodec;
     use crate::heuristic::session::budget::{SearchBudget, SearchSlice};
+    use crate::heuristic::session::codecs::MultiObjectiveArchiveCodec;
     use crate::heuristic::session::json::SearchCodec;
-    use crate::heuristic::session::protocol::{
-        SearchProblem, SearchSession, SearchTermination,
-    };
+    use crate::heuristic::session::protocol::{SearchProblem, SearchSession, SearchTermination};
     use crate::heuristic::session::runner_session::{RunnerSession, SessionCodecs};
+    use ospf_rust_core::model::callback::Solution;
     use ospf_rust_core::variable::{VariableId, new_standalone_id};
 
     /// 双目标问题：min x^2 与 min (x-1)^2 / Bi-objective problem: min x^2 and min (x-1)^2
@@ -1065,11 +1096,10 @@ mod multi_objective_adapter {
             Box::new(SeededEntropy::new(41)),
             None,
         );
-        let codecs: FrontCodecs =
-            SessionCodecs::new(
-                Some(Box::new(MultiObjectiveArchiveCodec::new(order.clone()))),
-                Some(Box::new(MultiObjectiveArchiveCodec::new(order))),
-            );
+        let codecs: FrontCodecs = SessionCodecs::new(
+            Some(Box::new(MultiObjectiveArchiveCodec::new(order.clone()))),
+            Some(Box::new(MultiObjectiveArchiveCodec::new(order))),
+        );
         RunnerSession::new(Box::new(hooks), BiObjective::new(), codecs)
     }
 
@@ -1112,7 +1142,9 @@ mod multi_objective_adapter {
 
         let budget = Arc::new(SearchBudget::new(10_000));
         let mut slice = SearchSlice::new(budget, 500, 1);
-        let report = resumed.step(&mut slice).expect("resumed step should succeed");
+        let report = resumed
+            .step(&mut slice)
+            .expect("resumed step should succeed");
         assert_ne!(report.termination, SearchTermination::Failed);
     }
 
@@ -1136,17 +1168,12 @@ mod multi_objective_adapter {
             Box::new(SeededEntropy::new(41)),
             None,
         );
-        let codecs: FrontCodecs =
-            SessionCodecs::new(
-                Some(Box::new(MultiObjectiveArchiveCodec::new(order.clone()))),
-                Some(Box::new(MultiObjectiveArchiveCodec::new(order))),
-            );
-        let mut bounded = RunnerSession::with_archive_capacity(
-            Box::new(hooks),
-            BiObjective::new(),
-            codecs,
-            1,
+        let codecs: FrontCodecs = SessionCodecs::new(
+            Some(Box::new(MultiObjectiveArchiveCodec::new(order.clone()))),
+            Some(Box::new(MultiObjectiveArchiveCodec::new(order))),
         );
+        let mut bounded =
+            RunnerSession::with_archive_capacity(Box::new(hooks), BiObjective::new(), codecs, 1);
         assert_eq!(bounded.archive_capacity(), 1);
         let budget = Arc::new(SearchBudget::new(10_000));
         let mut slice = SearchSlice::new(budget, 500, 2);
@@ -1205,7 +1232,10 @@ mod kotlin_native_state_wire {
             .expect("Kotlin PSO state should decode");
 
         assert_eq!(particles.len(), 4);
-        assert_eq!(particles[0].velocity, vec![2.3459770750119855, 0.7973410345514189]);
+        assert_eq!(
+            particles[0].velocity,
+            vec![2.3459770750119855, 0.7973410345514189]
+        );
         assert_eq!(particles[3].velocity, vec![0.0, 0.0]);
         assert_eq!(particles[1].individual.fitness, 0.1445806330108407);
         assert_eq!(particles[1].best.fitness, 0.1445806330108407);
@@ -1276,7 +1306,8 @@ mod kotlin_native_state_wire {
             // 与 Kotlin 原文等价（浮点最短表示可能差一位，数值相同）
             // Equivalent to the Kotlin original; shortest float forms may differ textually but not numerically.
             assert_eq!(
-                encoded, decode(text),
+                encoded,
+                decode(text),
                 "{name}: Rust re-encoding must match Kotlin's text"
             );
         }
@@ -1290,7 +1321,10 @@ mod kotlin_native_state_wire {
         let encoded = state.encode();
         assert_eq!(encoded, decode(PSO_STATE));
         assert_eq!(encoded["vectors"][0][0], json!(2.3459770750119855));
-        assert_eq!(encoded["individuals"][0]["fitness"], json!("6.663360804528834"));
+        assert_eq!(
+            encoded["individuals"][0]["fitness"],
+            json!("6.663360804528834")
+        );
     }
 }
 
@@ -1318,5 +1352,8 @@ fn native_state_wire_shape_matches_kotlin() {
     // 再编码回去应保持同一形状 / Re-encoding keeps the same shape
     let encoded = state.encode();
     assert_eq!(encoded.get("counters"), Some(&serde_json::json!([3, 0])));
-    assert_eq!(encoded.get("vectors"), Some(&serde_json::json!([[0.5, -0.5]])));
+    assert_eq!(
+        encoded.get("vectors"),
+        Some(&serde_json::json!([[0.5, -0.5]]))
+    );
 }

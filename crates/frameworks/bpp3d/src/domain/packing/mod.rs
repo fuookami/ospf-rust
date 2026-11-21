@@ -12,9 +12,9 @@ pub use model::{
 };
 
 pub use service::{
-    KnownCoordinatePlacement, LayerAssignmentTraceReplayRequest, LayerPlacementAdapter, LayerTraceReplayAdapter,
-    LayerTraceReplayResult, MaterialPacker, Packer, PackingAggregation, PackingGeometryContract,
-    PackingGeometryGuard, PackingRendererAdapter, PackingResult,
+    KnownCoordinatePlacement, LayerAssignmentTraceReplayRequest, LayerPlacementAdapter,
+    LayerTraceReplayAdapter, LayerTraceReplayResult, MaterialPacker, Packer, PackingAggregation,
+    PackingGeometryContract, PackingGeometryGuard, PackingRendererAdapter, PackingResult,
 };
 
 use crate::domain::item::MaterialKey;

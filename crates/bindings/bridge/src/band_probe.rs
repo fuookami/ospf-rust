@@ -29,11 +29,11 @@
 //! it.** **The nearly band never sits below active**, which lets an illegal configuration still classify while
 //! `validate()` refuses it. And the report's **merged and per-group counts must both equal a recount**.
 
+use ospf_rust_core::analysis::ActivityStatus;
 use ospf_rust_core::analysis::activity::{
     ActivityConfig, ActivityEvidence, ActivityGroupSummary, ActivitySummary, ConstraintActivity,
     ConstraintActivityReport,
 };
-use ospf_rust_core::analysis::ActivityStatus;
 use ospf_rust_core::solver::StableConstraintId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -113,7 +113,8 @@ fn status_name(status: ActivityStatus) -> String {
         ActivityStatus::SatisfiedWithoutSlackMetric => "SatisfiedWithoutSlackMetric",
         ActivityStatus::Violated => "Violated",
         ActivityStatus::Unknown => "Unknown",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 造一条约束记录。 / Build one constraint record.
@@ -133,27 +134,40 @@ fn record(id: &str, group: Option<&str>, status: ActivityStatus) -> ConstraintAc
 }
 
 /// 按记录重算合并计数与组计数。 / Recount both the merged and the per-group counts.
-fn recount(records: &[ConstraintActivity])
-    -> (ActivitySummary, Vec<ActivityGroupSummary>, Vec<ConstraintActivity>)
-{
+fn recount(
+    records: &[ConstraintActivity],
+) -> (
+    ActivitySummary,
+    Vec<ActivityGroupSummary>,
+    Vec<ConstraintActivity>,
+) {
     let mut summary = ActivitySummary::default();
     let mut by_group: std::collections::BTreeMap<Option<String>, ActivitySummary> =
         std::collections::BTreeMap::new();
     for record in records {
         summary.add(record.status);
-        by_group.entry(record.group.clone()).or_default().add(record.status);
+        by_group
+            .entry(record.group.clone())
+            .or_default()
+            .add(record.status);
     }
-    let groups = by_group.into_iter().map(|(group, summary)| ActivityGroupSummary {
-        group, summary }).collect();
+    let groups = by_group
+        .into_iter()
+        .map(|(group, summary)| ActivityGroupSummary { group, summary })
+        .collect();
     (summary, groups, records.to_vec())
 }
 
 /// 造一份报告。 / Build one report.
-fn report_of(config: &ActivityConfig, records: Vec<ConstraintActivity>,
-    break_summary: bool) -> ConstraintActivityReport
-{
+fn report_of(
+    config: &ActivityConfig,
+    records: Vec<ConstraintActivity>,
+    break_summary: bool,
+) -> ConstraintActivityReport {
     let (mut summary, groups, constraints) = recount(&records);
-    if break_summary { summary.active = summary.active.saturating_add(1); }
+    if break_summary {
+        summary.active = summary.active.saturating_add(1);
+    }
     ConstraintActivityReport {
         schema_version: "band-probe".to_owned(),
         constraints,
@@ -169,8 +183,11 @@ fn report_of(config: &ActivityConfig, records: Vec<ConstraintActivity>,
 /// 走一遍活动性分档探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
 pub fn verify_band_probe(request: &BandProbeRequest) -> Result<BandProbeReport> {
     if request.probes.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "band probe failed validation: \
-            at most eight probes are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "band probe failed validation: \
+            at most eight probes are accepted",
+        ));
     }
     let config = ActivityConfig {
         tolerance: request.tolerance.unwrap_or(1e-7),
@@ -179,36 +196,49 @@ pub fn verify_band_probe(request: &BandProbeRequest) -> Result<BandProbeReport> 
         include_variable_bounds: false,
     };
     let findings = canonical_findings();
-    let rows = request.probes.iter().map(|probe| {
-        let active = config.effective_tolerance(probe.scale);
-        let nearly = config.effective_nearly_active_tolerance(probe.scale).max(active);
-        BandProbeRow {
-            status: status_name(config.classify(probe.slack, probe.scale)),
-            active_tolerance: active,
-            nearly_tolerance: nearly,
-        }
-    }).collect();
-    // 报告只用来量两条计数口径：记录按分类结果给出。 
+    let rows = request
+        .probes
+        .iter()
+        .map(|probe| {
+            let active = config.effective_tolerance(probe.scale);
+            let nearly = config
+                .effective_nearly_active_tolerance(probe.scale)
+                .max(active);
+            BandProbeRow {
+                status: status_name(config.classify(probe.slack, probe.scale)),
+                active_tolerance: active,
+                nearly_tolerance: nearly,
+            }
+        })
+        .collect();
+    // 报告只用来量两条计数口径：记录按分类结果给出。
     // The report only exercises the two counting rules, with records derived from the classifications.
-    let records: Vec<ConstraintActivity> = request.probes.iter().enumerate().map(|(index, probe)| {
-        record(&format!("c{index}"), if index % 2 == 0 { Some("even") } else { None },
-            config.classify(probe.slack, probe.scale))
-    }).collect();
+    let records: Vec<ConstraintActivity> = request
+        .probes
+        .iter()
+        .enumerate()
+        .map(|(index, probe)| {
+            record(
+                &format!("c{index}"),
+                if index % 2 == 0 { Some("even") } else { None },
+                config.classify(probe.slack, probe.scale),
+            )
+        })
+        .collect();
     let report = report_of(&config, records, request.break_summary.unwrap_or(false));
     Ok(BandProbeReport {
         rows,
         config_valid: config.validate().is_ok(),
         report_valid: report.validate().is_ok(),
         a_non_finite_slack_or_scale_is_unknown: findings.a_non_finite_slack_or_scale_is_unknown,
-        minus_the_tolerance_is_active_not_violated:
-            findings.minus_the_tolerance_is_active_not_violated,
+        minus_the_tolerance_is_active_not_violated: findings
+            .minus_the_tolerance_is_active_not_violated,
         beyond_the_active_band_is_violated: findings.beyond_the_active_band_is_violated,
         the_scale_widens_the_tolerance: findings.the_scale_widens_the_tolerance,
         the_scale_never_shrinks_the_tolerance: findings.the_scale_never_shrinks_the_tolerance,
         the_nearly_band_never_sits_below_active: findings.the_nearly_band_never_sits_below_active,
         the_summary_must_match_the_records: findings.the_summary_must_match_the_records,
-        the_group_summary_must_match_the_records:
-            findings.the_group_summary_must_match_the_records,
+        the_group_summary_must_match_the_records: findings.the_group_summary_must_match_the_records,
     })
 }
 
@@ -241,13 +271,13 @@ fn canonical_findings() -> &'static Findings {
         };
         // 2) 恰好 `-active` 落在 Active 档。 / Exactly `-active` lands in Active.
         let minus_the_tolerance_is_active_not_violated = {
-            // `slack < -active` 是严格不等，所以恰好等于边界不算违反。 
+            // `slack < -active` 是严格不等，所以恰好等于边界不算违反。
             // The comparison `slack < -active` is strict, so exactly the edge is not a violation.
             config.classify(-1e-7, 1.0) == ActivityStatus::Active
                 // 再往前一点点才违反。 / A hair beyond it violates.
                 && config.classify(-(1e-7 + 1e-12), 1.0) == ActivityStatus::Violated
         };
-        // 3) 越过 active 带才违反，且 nearly 带只对"正侧"分档。 
+        // 3) 越过 active 带才违反，且 nearly 带只对"正侧"分档。
         // Only beyond the active band is violated, and the nearly band only subdivides non-violations.
         let beyond_the_active_band_is_violated = {
             config.classify(-2e-6, 1.0) == ActivityStatus::Violated
@@ -258,7 +288,10 @@ fn canonical_findings() -> &'static Findings {
         };
         // 4) 尺度放大容差。 / The scale widens the tolerance.
         let the_scale_widens_the_tolerance = {
-            let scaled = ActivityConfig { relative_tolerance: 0.1, ..config };
+            let scaled = ActivityConfig {
+                relative_tolerance: 0.1,
+                ..config
+            };
             // `max(1e-7, 0.1 * 100) = 10`。 / `max(1e-7, 0.1 * 100)` is ten.
             scaled.effective_tolerance(100.0) == 10.0
                 && scaled.effective_nearly_active_tolerance(100.0).max(
@@ -268,8 +301,11 @@ fn canonical_findings() -> &'static Findings {
         };
         // 5) 尺度永不缩小容差。 / The scale never shrinks the tolerance.
         let the_scale_never_shrinks_the_tolerance = {
-            let scaled = ActivityConfig { relative_tolerance: 0.1, ..config };
-            // `|scale|.max(1.0)` 让 scale 0 与 0.5 都回落到 1 倍相对容差，也就是 0.1（大于 active 容差）。 
+            let scaled = ActivityConfig {
+                relative_tolerance: 0.1,
+                ..config
+            };
+            // `|scale|.max(1.0)` 让 scale 0 与 0.5 都回落到 1 倍相对容差，也就是 0.1（大于 active 容差）。
             // `|scale|.max(1.0)` makes both zero and a half fall back to one unit of relative tolerance, i.e. 0.1.
             scaled.effective_tolerance(0.0) == 0.1_f64
                 && scaled.effective_tolerance(0.5) == 0.1_f64
@@ -277,7 +313,7 @@ fn canonical_findings() -> &'static Findings {
         };
         // 6) nearly 档永不低于 active 档。 / The nearly band never sits below active.
         let the_nearly_band_never_sits_below_active = {
-            // 非法配置（nearly 小于 active）照样能分类，因为 `classify` 用 `.max(active)`。 
+            // 非法配置（nearly 小于 active）照样能分类，因为 `classify` 用 `.max(active)`。
             // An illegal configuration still classifies, since `classify` applies `.max(active)`.
             let illegal = ActivityConfig::new(1e-5, 1e-7);
             illegal.validate().is_err()
@@ -288,20 +324,28 @@ fn canonical_findings() -> &'static Findings {
         };
         // 7) 合并计数必须等于重算结果。 / The merged counts must equal a recount.
         let the_summary_must_match_the_records = {
-            let records = vec![record("a", Some("g"), ActivityStatus::Active),
-                record("b", Some("g"), ActivityStatus::Inactive)];
-            report_of(&config, records.clone(), false).validate().is_ok()
+            let records = vec![
+                record("a", Some("g"), ActivityStatus::Active),
+                record("b", Some("g"), ActivityStatus::Inactive),
+            ];
+            report_of(&config, records.clone(), false)
+                .validate()
+                .is_ok()
                 && report_of(&config, records, true).validate().is_err()
         };
         // 8) 组计数必须等于重算结果。 / The per-group counts must equal a recount.
         let the_group_summary_must_match_the_records = {
-            let records = vec![record("a", Some("g"), ActivityStatus::Active),
-                record("b", None, ActivityStatus::Active)];
-            // 把组汇总整段换成一个错的：`g` 记成 0 个 active。 
+            let records = vec![
+                record("a", Some("g"), ActivityStatus::Active),
+                record("b", None, ActivityStatus::Active),
+            ];
+            // 把组汇总整段换成一个错的：`g` 记成 0 个 active。
             // Replace the group summaries with a wrong one that counts zero actives in `g`.
             let mut broken = report_of(&config, records.clone(), false);
-            broken.groups = vec![ActivityGroupSummary { group: Some("g".to_owned()),
-                summary: ActivitySummary::default() }];
+            broken.groups = vec![ActivityGroupSummary {
+                group: Some("g".to_owned()),
+                summary: ActivitySummary::default(),
+            }];
             let honest = report_of(&config, records, false);
             broken.validate().is_err() && honest.validate().is_ok()
                 // 缺一组也算错。 / A missing group is wrong too.
@@ -331,11 +375,19 @@ mod tests {
     }
 
     fn request() -> BandProbeRequest {
-        BandProbeRequest { tolerance: Some(1e-7), nearly_active_tolerance: Some(1e-5),
+        BandProbeRequest {
+            tolerance: Some(1e-7),
+            nearly_active_tolerance: Some(1e-5),
             relative_tolerance: Some(0.0),
-            probes: vec![probe(0.0, 1.0), probe(-1e-7, 1.0), probe(2e-6, 1.0),
-                probe(2e-5, 1.0), probe(-2e-6, 1.0)],
-            break_summary: None }
+            probes: vec![
+                probe(0.0, 1.0),
+                probe(-1e-7, 1.0),
+                probe(2e-6, 1.0),
+                probe(2e-5, 1.0),
+                probe(-2e-6, 1.0),
+            ],
+            break_summary: None,
+        }
     }
 
     #[test]
@@ -352,8 +404,14 @@ mod tests {
         assert!(report.config_valid);
         assert!(report.report_valid);
         // 五条探针的分类结果。 / The five classifications.
-        assert_eq!(report.rows.iter().map(|row| row.status.as_str()).collect::<Vec<_>>(),
-            vec!["Active", "Active", "NearlyActive", "Inactive", "Violated"]);
+        assert_eq!(
+            report
+                .rows
+                .iter()
+                .map(|row| row.status.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Active", "Active", "NearlyActive", "Inactive", "Violated"]
+        );
         assert_eq!(report.rows[0].active_tolerance, 1e-7);
         assert_eq!(report.rows[0].nearly_tolerance, 1e-5);
     }
@@ -361,15 +419,22 @@ mod tests {
     #[test]
     fn a_non_finite_probe_is_unknown() {
         let report = verify_band_probe(&BandProbeRequest {
-            probes: vec![probe(f64::NAN, 1.0), probe(1.0, f64::NAN)], ..request() }).unwrap();
+            probes: vec![probe(f64::NAN, 1.0), probe(1.0, f64::NAN)],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.rows[0].status, "Unknown");
         assert_eq!(report.rows[1].status, "Unknown");
     }
 
     #[test]
     fn the_scale_widens_and_never_shrinks() {
-        let report = verify_band_probe(&BandProbeRequest { relative_tolerance: Some(0.1),
-            probes: vec![probe(5.0, 100.0), probe(5.0, 0.0)], ..request() }).unwrap();
+        let report = verify_band_probe(&BandProbeRequest {
+            relative_tolerance: Some(0.1),
+            probes: vec![probe(5.0, 100.0), probe(5.0, 0.0)],
+            ..request()
+        })
+        .unwrap();
         // 尺度 100 → 容差 10，slack 5 算 Active。 / Scale one hundred widens to ten, so five is active.
         assert_eq!(report.rows[0].status, "Active");
         assert_eq!(report.rows[0].active_tolerance, 10.0);
@@ -380,30 +445,46 @@ mod tests {
 
     #[test]
     fn an_illegal_band_configuration_still_classifies_but_does_not_validate() {
-        let report = verify_band_probe(&BandProbeRequest { tolerance: Some(1e-5),
-            nearly_active_tolerance: Some(1e-7), probes: vec![probe(5e-6, 1.0)],
-            ..request() }).unwrap();
+        let report = verify_band_probe(&BandProbeRequest {
+            tolerance: Some(1e-5),
+            nearly_active_tolerance: Some(1e-7),
+            probes: vec![probe(5e-6, 1.0)],
+            ..request()
+        })
+        .unwrap();
         assert!(!report.config_valid);
-        // `classify` 用 `.max(active)`，于是 5e-6 仍落在 Active。 
+        // `classify` 用 `.max(active)`，于是 5e-6 仍落在 Active。
         // `classify` applies `.max(active)`, so 5e-6 still reads as active.
         assert_eq!(report.rows[0].status, "Active");
     }
 
     #[test]
     fn a_broken_summary_is_refused() {
-        let broken = verify_band_probe(&BandProbeRequest { break_summary: Some(true),
-            ..request() }).unwrap();
+        let broken = verify_band_probe(&BandProbeRequest {
+            break_summary: Some(true),
+            ..request()
+        })
+        .unwrap();
         assert!(!broken.report_valid);
-        let honest = verify_band_probe(&BandProbeRequest { break_summary: Some(false),
-            ..request() }).unwrap();
+        let honest = verify_band_probe(&BandProbeRequest {
+            break_summary: Some(false),
+            ..request()
+        })
+        .unwrap();
         assert!(honest.report_valid);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_band_probe(&BandProbeRequest { probes: (0..9).map(|index|
-            probe(index as f64, 1.0)).collect(), ..request() }).unwrap_err()
-            .message.contains("at most eight probes"));
+        assert!(
+            verify_band_probe(&BandProbeRequest {
+                probes: (0..9).map(|index| probe(index as f64, 1.0)).collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight probes")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -413,7 +494,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"activeTolerance\""), "{json}");
         assert!(json.contains("\"configValid\""), "{json}");
-        assert!(json.contains("\"minusTheToleranceIsActiveNotViolated\""), "{json}");
+        assert!(
+            json.contains("\"minusTheToleranceIsActiveNotViolated\""),
+            "{json}"
+        );
         assert!(!json.contains("active_tolerance"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

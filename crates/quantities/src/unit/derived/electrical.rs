@@ -160,7 +160,10 @@ mod tests {
         // 电流单位到安培的换算系数 / Conversion factors of electric current units to ampere
         assert_factor_exact::<Ampere, Ampere>("1", "安培到安培 / ampere to ampere");
         assert_factor_exact::<Milliampere, Ampere>("0.001", "毫安到安培 / milliampere to ampere");
-        assert_factor_exact::<Microampere, Ampere>("0.000001", "微安到安培 / microampere to ampere");
+        assert_factor_exact::<Microampere, Ampere>(
+            "0.000001",
+            "微安到安培 / microampere to ampere",
+        );
         assert_factor_exact::<Kiloampere, Ampere>("1000", "千安到安培 / kiloampere to ampere");
     }
 
@@ -178,49 +181,97 @@ mod tests {
     fn test_electric_charge_conversion_to_coulomb() {
         // 电荷单位到库仑的换算系数 / Conversion factors of electric charge units to coulomb
         assert_factor_exact::<Coulomb, Coulomb>("1", "库仑到库仑 / coulomb to coulomb");
-        assert_factor_exact::<Millicoulomb, Coulomb>("0.001", "毫库仑到库仑 / millicoulomb to coulomb");
-        assert_factor_exact::<Microcoulomb, Coulomb>("0.000001", "微库仑到库仑 / microcoulomb to coulomb");
-        assert_factor_exact::<Kilocoulomb, Coulomb>("1000", "千库仑到库仑 / kilocoulomb to coulomb");
+        assert_factor_exact::<Millicoulomb, Coulomb>(
+            "0.001",
+            "毫库仑到库仑 / millicoulomb to coulomb",
+        );
+        assert_factor_exact::<Microcoulomb, Coulomb>(
+            "0.000001",
+            "微库仑到库仑 / microcoulomb to coulomb",
+        );
+        assert_factor_exact::<Kilocoulomb, Coulomb>(
+            "1000",
+            "千库仑到库仑 / kilocoulomb to coulomb",
+        );
     }
 
     #[test]
     fn test_coulomb_equals_ampere_second() {
         // 1 库仑等于 1 安培秒 / One coulomb equals one ampere-second
-        assert_factor_exact::<Coulomb, AmpereSecond>("1", "库仑到安培秒 / coulomb to ampere-second");
-        assert_scale_equals::<Coulomb, CTUnitMul<Ampere, Second>>("库仑分解 / coulomb decomposition");
+        assert_factor_exact::<Coulomb, AmpereSecond>(
+            "1",
+            "库仑到安培秒 / coulomb to ampere-second",
+        );
+        assert_scale_equals::<Coulomb, CTUnitMul<Ampere, Second>>(
+            "库仑分解 / coulomb decomposition",
+        );
     }
 
     #[test]
     fn test_ampere_hour_symbols_and_names() {
         // 安时单位的符号与名称 / Symbols and names of ampere-hour units
-        assert_symbol_and_name::<MilliampereHour>("mAh", "milliampere-hour", "毫安时 / milliampere-hour");
-        assert_symbol_and_name::<MicroampereHour>("uAh", "microampere-hour", "微安时 / microampere-hour");
+        assert_symbol_and_name::<MilliampereHour>(
+            "mAh",
+            "milliampere-hour",
+            "毫安时 / milliampere-hour",
+        );
+        assert_symbol_and_name::<MicroampereHour>(
+            "uAh",
+            "microampere-hour",
+            "微安时 / microampere-hour",
+        );
         assert_symbol_and_name::<AmpereHour>("Ah", "ampere-hour", "安时 / ampere-hour");
-        assert_symbol_and_name::<KiloampereHour>("kAh", "kiloampere-hour", "千安时 / kiloampere-hour");
+        assert_symbol_and_name::<KiloampereHour>(
+            "kAh",
+            "kiloampere-hour",
+            "千安时 / kiloampere-hour",
+        );
     }
 
     #[test]
     fn test_ampere_hour_conversions() {
         // 安时单位到库仑的换算系数：1 Ah = 3600 C / Conversion factors of ampere-hour units to coulomb: 1 Ah = 3600 C
         assert_factor_exact::<AmpereHour, Coulomb>("3600", "安时到库仑 / ampere-hour to coulomb");
-        assert_factor_exact::<MilliampereHour, Coulomb>("3.6", "毫安时到库仑 / milliampere-hour to coulomb");
-        assert_factor_exact::<MicroampereHour, Coulomb>("0.0036", "微安时到库仑 / microampere-hour to coulomb");
-        assert_factor_exact::<KiloampereHour, Coulomb>("3600000", "千安时到库仑 / kiloampere-hour to coulomb");
+        assert_factor_exact::<MilliampereHour, Coulomb>(
+            "3.6",
+            "毫安时到库仑 / milliampere-hour to coulomb",
+        );
+        assert_factor_exact::<MicroampereHour, Coulomb>(
+            "0.0036",
+            "微安时到库仑 / microampere-hour to coulomb",
+        );
+        assert_factor_exact::<KiloampereHour, Coulomb>(
+            "3600000",
+            "千安时到库仑 / kiloampere-hour to coulomb",
+        );
     }
 
     #[test]
     fn test_ampere_hour_prefix_series() {
         // 安时单位按 1000 递进 / Ampere-hour units advance by 1000
-        assert_factor_exact::<AmpereHour, MilliampereHour>("1000", "安时到毫安时 / ampere-hour to milliampere-hour");
-        assert_factor_exact::<MilliampereHour, MicroampereHour>("1000", "毫安时到微安时 / milliampere-hour to microampere-hour");
-        assert_factor_exact::<KiloampereHour, AmpereHour>("1000", "千安时到安时 / kiloampere-hour to ampere-hour");
+        assert_factor_exact::<AmpereHour, MilliampereHour>(
+            "1000",
+            "安时到毫安时 / ampere-hour to milliampere-hour",
+        );
+        assert_factor_exact::<MilliampereHour, MicroampereHour>(
+            "1000",
+            "毫安时到微安时 / milliampere-hour to microampere-hour",
+        );
+        assert_factor_exact::<KiloampereHour, AmpereHour>(
+            "1000",
+            "千安时到安时 / kiloampere-hour to ampere-hour",
+        );
     }
 
     #[test]
     fn test_ampere_hour_is_ampere_times_hour() {
         // 安时应为安培乘以小时，比例尺一致 / Ampere-hour should equal ampere times hour, with a matching scale
-        assert_scale_equals::<AmpereHour, CTUnitMul<Ampere, Hour>>("安时分解 / ampere-hour decomposition");
-        assert_scale_equals::<MilliampereHour, CTUnitMul<Milliampere, Hour>>("毫安时分解 / milliampere-hour decomposition");
+        assert_scale_equals::<AmpereHour, CTUnitMul<Ampere, Hour>>(
+            "安时分解 / ampere-hour decomposition",
+        );
+        assert_scale_equals::<MilliampereHour, CTUnitMul<Milliampere, Hour>>(
+            "毫安时分解 / milliampere-hour decomposition",
+        );
     }
 
     #[test]
@@ -307,7 +358,15 @@ mod tests {
     #[test]
     fn test_electrical_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<AmpereHour>("Ah", "ampere-hour", "安时实例 / ampere-hour instance");
-        assert_instance_symbol_and_name::<Picofarad>("pF", "picofarad", "皮法拉实例 / picofarad instance");
+        assert_instance_symbol_and_name::<AmpereHour>(
+            "Ah",
+            "ampere-hour",
+            "安时实例 / ampere-hour instance",
+        );
+        assert_instance_symbol_and_name::<Picofarad>(
+            "pF",
+            "picofarad",
+            "皮法拉实例 / picofarad instance",
+        );
     }
 }

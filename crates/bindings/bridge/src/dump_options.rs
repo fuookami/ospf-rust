@@ -124,10 +124,19 @@ const MAX_VARIABLES: usize = 256;
 /// 造一次转储选项。 / Build one set of dump options.
 fn options_of(spec: &DumpOptionsSpec) -> Result<DumpOptions> {
     if spec.fixed_variables.len() > MAX_VARIABLES
-        || spec.replaced_variables.as_ref().map(|items| items.len()).unwrap_or(0) > MAX_VARIABLES
+        || spec
+            .replaced_variables
+            .as_ref()
+            .map(|items| items.len())
+            .unwrap_or(0)
+            > MAX_VARIABLES
     {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "dump options failed validation: at most {MAX_VARIABLES} fixed variables are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "dump options failed validation: at most {MAX_VARIABLES} fixed variables are accepted"
+            ),
+        ));
     }
     let mut options = DumpOptions::new();
     if let Some(concurrent) = spec.concurrent {
@@ -141,18 +150,25 @@ fn options_of(spec: &DumpOptionsSpec) -> Result<DumpOptions> {
     }
     for variable in &spec.fixed_variables {
         if !variable.value.is_finite() {
-            return Err(BridgeError::new("InvalidInput",
-                "dump options failed validation: a fixed value must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "dump options failed validation: a fixed value must be finite",
+            ));
         }
         options = options.with_fixed_variable(variable.index as usize, variable.value);
     }
     if let Some(replaced) = &spec.replaced_variables {
         if replaced.iter().any(|variable| !variable.value.is_finite()) {
-            return Err(BridgeError::new("InvalidInput",
-                "dump options failed validation: a fixed value must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "dump options failed validation: a fixed value must be finite",
+            ));
         }
-        options = options.with_fixed_variables(replaced.iter()
-            .map(|variable| (variable.index as usize, variable.value)));
+        options = options.with_fixed_variables(
+            replaced
+                .iter()
+                .map(|variable| (variable.index as usize, variable.value)),
+        );
     }
     if spec.clear_variables {
         options = options.without_fixed_variables();
@@ -165,26 +181,38 @@ pub fn verify_dump_options(request: &DumpOptionsSpec) -> Result<DumpOptionsRepor
     let options = options_of(request)?;
     let defaults = DumpOptions::new();
     let findings = canonical_findings();
-    Ok(DumpOptionsReport { concurrent: options.concurrent,
-        include_bounds: options.include_bounds, force_bounds: options.force_bounds,
+    Ok(DumpOptionsReport {
+        concurrent: options.concurrent,
+        include_bounds: options.include_bounds,
+        force_bounds: options.force_bounds,
         fixed_count: options.fixed_variables.len() as u64,
-        fixed_indices: options.fixed_variables.keys().map(|index| *index as u64).collect(),
+        fixed_indices: options
+            .fixed_variables
+            .keys()
+            .map(|index| *index as u64)
+            .collect(),
         fixed_values: options.fixed_variables.values().copied().collect(),
-        defaults: DumpOptionsReportDefaults { concurrent: defaults.concurrent,
-            include_bounds: defaults.include_bounds, force_bounds: defaults.force_bounds,
-            fixed_count: defaults.fixed_variables.len() as u64 },
-        extensions: vec![ModelFileFormat::Lp.extension().to_owned(),
-            ModelFileFormat::Opm.extension().to_owned()],
+        defaults: DumpOptionsReportDefaults {
+            concurrent: defaults.concurrent,
+            include_bounds: defaults.include_bounds,
+            force_bounds: defaults.force_bounds,
+            fixed_count: defaults.fixed_variables.len() as u64,
+        },
+        extensions: vec![
+            ModelFileFormat::Lp.extension().to_owned(),
+            ModelFileFormat::Opm.extension().to_owned(),
+        ],
         the_defaults_are_measured: findings.the_defaults_are_measured,
         the_two_bound_switches_are_independent: findings.the_two_bound_switches_are_independent,
-        fixed_variable_inserts_are_last_write_wins:
-            findings.fixed_variable_inserts_are_last_write_wins,
-        with_fixed_variables_replaces_the_whole_map:
-            findings.with_fixed_variables_replaces_the_whole_map,
-        without_fixed_variables_clears_only_the_map:
-            findings.without_fixed_variables_clears_only_the_map,
+        fixed_variable_inserts_are_last_write_wins: findings
+            .fixed_variable_inserts_are_last_write_wins,
+        with_fixed_variables_replaces_the_whole_map: findings
+            .with_fixed_variables_replaces_the_whole_map,
+        without_fixed_variables_clears_only_the_map: findings
+            .without_fixed_variables_clears_only_the_map,
         the_extensions_are_lowercase: findings.the_extensions_are_lowercase,
-        new_equals_default: findings.new_equals_default })
+        new_equals_default: findings.new_equals_default,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -204,35 +232,50 @@ fn canonical_findings() -> Findings {
     // 1) 默认值就是那三个开关的组合。 / The defaults are exactly that combination.
     let the_defaults_are_measured = {
         let defaults = DumpOptions::default();
-        !defaults.concurrent && defaults.include_bounds && defaults.force_bounds
+        !defaults.concurrent
+            && defaults.include_bounds
+            && defaults.force_bounds
             && defaults.fixed_variables.is_empty()
     };
     // 2) 两个边界开关互相独立（可以互相矛盾）。 / The two bound switches are independent, even contradictory.
     let the_two_bound_switches_are_independent = {
-        let contradictory = DumpOptions::new().with_bounds(false).with_force_bounds(true);
-        !contradictory.include_bounds && contradictory.force_bounds
+        let contradictory = DumpOptions::new()
+            .with_bounds(false)
+            .with_force_bounds(true);
+        !contradictory.include_bounds
+            && contradictory.force_bounds
             && DumpOptions::new().with_force_bounds(false).include_bounds
     };
     // 3) 同 index 后来居上、不同 index 累加。 / The same index is last-write-wins; different indices accumulate.
     let fixed_variable_inserts_are_last_write_wins = {
-        let options = DumpOptions::new().with_fixed_variable(3, 1.5)
-            .with_fixed_variable(3, 2.5).with_fixed_variable(7, 9.0);
+        let options = DumpOptions::new()
+            .with_fixed_variable(3, 1.5)
+            .with_fixed_variable(3, 2.5)
+            .with_fixed_variable(7, 9.0);
         options.fixed_variables.len() == 2
             && options.fixed_variables.get(&3).copied() == Some(2.5)
             && options.fixed_variables.get(&7).copied() == Some(9.0)
     };
     // 4) `with_fixed_variables` 整表替换。 / `with_fixed_variables` replaces the whole map.
     let with_fixed_variables_replaces_the_whole_map = {
-        let options = DumpOptions::new().with_fixed_variable(1, 1.0)
+        let options = DumpOptions::new()
+            .with_fixed_variable(1, 1.0)
             .with_fixed_variables([(2usize, 2.0)]);
-        options.fixed_variables.len() == 1 && options.fixed_variables.get(&1).is_none()
+        options.fixed_variables.len() == 1
+            && options.fixed_variables.get(&1).is_none()
             && options.fixed_variables.get(&2).copied() == Some(2.0)
     };
     // 5) `without_fixed_variables` 只清 map。 / `without_fixed_variables` clears only the map.
     let without_fixed_variables_clears_only_the_map = {
-        let options = DumpOptions::new().with_concurrent(true).with_bounds(false)
-            .with_force_bounds(false).with_fixed_variable(5, 1.0).without_fixed_variables();
-        options.fixed_variables.is_empty() && options.concurrent && !options.include_bounds
+        let options = DumpOptions::new()
+            .with_concurrent(true)
+            .with_bounds(false)
+            .with_force_bounds(false)
+            .with_fixed_variable(5, 1.0)
+            .without_fixed_variables();
+        options.fixed_variables.is_empty()
+            && options.concurrent
+            && !options.include_bounds
             && !options.force_bounds
     };
     // 6) 扩展名是小写二值。 / The extensions are two lowercase values.
@@ -241,10 +284,15 @@ fn canonical_findings() -> Findings {
         && ModelFileFormat::Lp != ModelFileFormat::Opm;
     // 7) `new()` 与 `Default` 相同。 / `new()` equals `Default`.
     let new_equals_default = DumpOptions::new() == DumpOptions::default();
-    Findings { the_defaults_are_measured, the_two_bound_switches_are_independent,
-        fixed_variable_inserts_are_last_write_wins, with_fixed_variables_replaces_the_whole_map,
-        without_fixed_variables_clears_only_the_map, the_extensions_are_lowercase,
-        new_equals_default }
+    Findings {
+        the_defaults_are_measured,
+        the_two_bound_switches_are_independent,
+        fixed_variable_inserts_are_last_write_wins,
+        with_fixed_variables_replaces_the_whole_map,
+        without_fixed_variables_clears_only_the_map,
+        the_extensions_are_lowercase,
+        new_equals_default,
+    }
 }
 
 #[cfg(test)]
@@ -256,16 +304,27 @@ mod tests {
     }
 
     fn request() -> DumpOptionsSpec {
-        DumpOptionsSpec { concurrent: Some(true), include_bounds: Some(false),
-            force_bounds: Some(true), fixed_variables: vec![fixed(3, 1.5), fixed(3, 2.5)],
-            replaced_variables: None, clear_variables: false }
+        DumpOptionsSpec {
+            concurrent: Some(true),
+            include_bounds: Some(false),
+            force_bounds: Some(true),
+            fixed_variables: vec![fixed(3, 1.5), fixed(3, 2.5)],
+            replaced_variables: None,
+            clear_variables: false,
+        }
     }
 
     #[test]
     fn the_defaults_are_measured() {
-        let report = verify_dump_options(&DumpOptionsSpec { concurrent: None,
-            include_bounds: None, force_bounds: None, fixed_variables: Vec::new(),
-            replaced_variables: None, clear_variables: false }).unwrap();
+        let report = verify_dump_options(&DumpOptionsSpec {
+            concurrent: None,
+            include_bounds: None,
+            force_bounds: None,
+            fixed_variables: Vec::new(),
+            replaced_variables: None,
+            clear_variables: false,
+        })
+        .unwrap();
         assert!(!report.defaults.concurrent);
         assert!(report.defaults.include_bounds);
         assert!(report.defaults.force_bounds);
@@ -302,13 +361,18 @@ mod tests {
         let report = verify_dump_options(&DumpOptionsSpec {
             fixed_variables: vec![fixed(1, 1.0)],
             replaced_variables: Some(vec![fixed(2, 2.0), fixed(4, 4.0)]),
-            ..request() }).unwrap();
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.fixed_indices, vec![2, 4]);
         assert!(report.with_fixed_variables_replaces_the_whole_map);
         assert!(report.without_fixed_variables_clears_only_the_map);
         // 清空之后开关不动。 / Clearing leaves the switches alone.
-        let report = verify_dump_options(&DumpOptionsSpec { clear_variables: true,
-            ..request() }).unwrap();
+        let report = verify_dump_options(&DumpOptionsSpec {
+            clear_variables: true,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.fixed_count, 0);
         assert!(report.concurrent);
         assert!(!report.include_bounds);
@@ -317,15 +381,26 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        let non_finite = DumpOptionsSpec { fixed_variables: vec![fixed(0, f64::NAN)],
-            ..request() };
-        assert!(verify_dump_options(&non_finite).unwrap_err().message
-            .contains("must be finite"));
+        let non_finite = DumpOptionsSpec {
+            fixed_variables: vec![fixed(0, f64::NAN)],
+            ..request()
+        };
+        assert!(
+            verify_dump_options(&non_finite)
+                .unwrap_err()
+                .message
+                .contains("must be finite")
+        );
         let too_many = DumpOptionsSpec {
             fixed_variables: (0..257).map(|index| fixed(index as u32, 0.0)).collect(),
-            ..request() };
-        assert!(verify_dump_options(&too_many).unwrap_err().message
-            .contains("at most 256 fixed variables"));
+            ..request()
+        };
+        assert!(
+            verify_dump_options(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 256 fixed variables")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -335,7 +410,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"includeBounds\""), "{json}");
         assert!(json.contains("\"fixedIndices\""), "{json}");
-        assert!(json.contains("\"theTwoBoundSwitchesAreIndependent\""), "{json}");
+        assert!(
+            json.contains("\"theTwoBoundSwitchesAreIndependent\""),
+            "{json}"
+        );
         assert!(!json.contains("include_bounds"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

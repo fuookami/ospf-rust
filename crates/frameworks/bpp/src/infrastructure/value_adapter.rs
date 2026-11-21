@@ -21,7 +21,10 @@ impl<V: LinearModelValue, U: UnitTrait> PackingValueAdapter<V, U> for SameUnitPa
             || quantity.unit.scale_value() != target.scale_value()
             || !quantity.value.is_finite_value()
         {
-            return Err(ModelError::InvalidConstraint("incompatible packing units or nonfinite value".into()).into());
+            return Err(ModelError::InvalidConstraint(
+                "incompatible packing units or nonfinite value".into(),
+            )
+            .into());
         }
         Ok(quantity.value.clone())
     }
@@ -31,12 +34,18 @@ impl<V: LinearModelValue, U: UnitTrait> PackingValueAdapter<V, U> for SameUnitPa
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RuntimePackingValueAdapter;
 
-impl<V: LinearModelValue + UnitConversionValue> PackingValueAdapter<V, Unit> for RuntimePackingValueAdapter {
+impl<V: LinearModelValue + UnitConversionValue> PackingValueAdapter<V, Unit>
+    for RuntimePackingValueAdapter
+{
     fn quantity(&self, quantity: &Quantity<V, Unit>, target: &Unit) -> Result<V> {
-        let normalized = quantity.to_unit(target).map_err(|error|
-            ModelError::InvalidConstraint(format!("packing unit conversion failed: {error}")))?;
+        let normalized = quantity.to_unit(target).map_err(|error| {
+            ModelError::InvalidConstraint(format!("packing unit conversion failed: {error}"))
+        })?;
         if !normalized.value.is_finite_value() {
-            return Err(ModelError::InvalidConstraint("nonfinite normalized packing quantity".into()).into());
+            return Err(ModelError::InvalidConstraint(
+                "nonfinite normalized packing quantity".into(),
+            )
+            .into());
         }
         Ok(normalized.value)
     }

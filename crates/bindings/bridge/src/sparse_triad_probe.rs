@@ -25,7 +25,7 @@
 //! never merges and never drops zeros** (`add_never_merges_or_drops_zeros()`): duplicate indices and `0.0` stay in the table, so
 //! `len()` counts **entries**, not non-zeros. **A token without bounds becomes unbounded**
 //! (`a_token_without_bounds_becomes_infinite()`), because `add_variable` uses
-//! `lower_bound().unwrap_or(NEG_INFINITY)`. **Explicit bounds fully override the token's** 
+//! `lower_bound().unwrap_or(NEG_INFINITY)`. **Explicit bounds fully override the token's**
 //! (`explicit_bounds_override_the_token()`). **A duplicate ID only overwrites the index**
 //! (`a_duplicate_id_overwrites_the_index_only()`): the variable count grows while `find_variable_index` points at the **later**
 //! one, leaving the earlier copy reachable only by index. **Row names default to `c{index}`**
@@ -33,9 +33,7 @@
 //! `lb > ub` is stored and returned verbatim. And **an out-of-range `set_bounds` is silently ignored**
 //! (`set_bounds_out_of_range_is_silently_ignored()`), while `get_bounds` and `find_variable` return `None` instead.
 
-use ospf_rust_core::model::intermediate::{
-    BasicLinearTriadModel, SparseVector,
-};
+use ospf_rust_core::model::intermediate::{BasicLinearTriadModel, SparseVector};
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
 use serde::{Deserialize, Serialize};
@@ -127,46 +125,69 @@ pub struct SparseBoundsRow {
 
 /// 界文本。 / Bound text.
 fn bound_text(value: f64) -> String {
-    if value == f64::NEG_INFINITY { "-inf".to_owned() }
-    else if value == f64::INFINITY { "inf".to_owned() }
-    else { format!("{value}") }
+    if value == f64::NEG_INFINITY {
+        "-inf".to_owned()
+    } else if value == f64::INFINITY {
+        "inf".to_owned()
+    } else {
+        format!("{value}")
+    }
 }
 
 /// 把一对界转成 row。 / Turn a bound pair into a row.
 fn bounds_row(lower: f64, upper: f64) -> SparseBoundsRow {
-    SparseBoundsRow { lower: bound_text(lower), upper: bound_text(upper) }
+    SparseBoundsRow {
+        lower: bound_text(lower),
+        upper: bound_text(upper),
+    }
 }
 
 /// 造一个变量 token。 / Build one variable token.
 fn token_of(id: &str, group: usize) -> Token<f64> {
-    Token::from_generic(ContinuousVariableItem::create(VariableId::standalone(group), id), group)
+    Token::from_generic(
+        ContinuousVariableItem::create(VariableId::standalone(group), id),
+        group,
+    )
 }
 
 /// 走一遍稀疏三角模型。非法输入是**错误**。 / Walk the sparse triad model.
 pub fn verify_sparse_triad(request: &SparseTriadRequest) -> Result<SparseTriadReport> {
     if request.entries.len() > 64 {
-        return Err(BridgeError::new("InvalidInput",
-            "sparse triad failed validation: at most 64 entries are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "sparse triad failed validation: at most 64 entries are accepted",
+        ));
     }
     let rows = usize::try_from(request.constraint_rows.unwrap_or(2)).unwrap_or(2);
     if rows > 16 {
-        return Err(BridgeError::new("InvalidInput",
-            "sparse triad failed validation: at most 16 constraint rows are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "sparse triad failed validation: at most 16 constraint rows are accepted",
+        ));
     }
     for entry in &request.entries {
         if !entry.value.is_finite() {
-            return Err(BridgeError::new("InvalidInput",
-                "sparse triad failed validation: entry values must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "sparse triad failed validation: entry values must be finite",
+            ));
         }
     }
     let mut row = SparseVector::<f64>::new();
     for entry in &request.entries {
-        row.add(usize::try_from(entry.index).unwrap_or(usize::MAX), entry.value);
+        row.add(
+            usize::try_from(entry.index).unwrap_or(usize::MAX),
+            entry.value,
+        );
     }
     let entry_count = row.len() as u64;
-    let entry_indices = row.entries.iter().map(|(index, _)| *index as u64).collect::<Vec<_>>();
+    let entry_indices = row
+        .entries
+        .iter()
+        .map(|(index, _)| *index as u64)
+        .collect::<Vec<_>>();
     let mut model = BasicLinearTriadModel::new("sparse_probe");
-    // 第一个变量用 token 自己的界（没有声明 → 无穷界）。 
+    // 第一个变量用 token 自己的界（没有声明 → 无穷界）。
     // The first variable uses the token's own bounds (none declared → unbounded).
     model.add_variable(token_of("x", 0));
     if request.duplicate_variable {
@@ -176,29 +197,49 @@ pub fn verify_sparse_triad(request: &SparseTriadRequest) -> Result<SparseTriadRe
         model.add_constraint(row.clone(), index as f64);
     }
     if let Some(bounds) = &request.set_bounds {
-        model.set_bounds(usize::try_from(bounds.index).unwrap_or(usize::MAX), bounds.lower,
-            bounds.upper);
+        model.set_bounds(
+            usize::try_from(bounds.index).unwrap_or(usize::MAX),
+            bounds.lower,
+            bounds.upper,
+        );
     }
     let variables = model.num_variables() as u64;
     let constraint_names = model.constraint_names.clone();
-    let bounds = (0..model.num_variables()).filter_map(|index| model.get_bounds(index)
-        .map(|(lower, upper)| bounds_row(lower, upper))).collect::<Vec<_>>();
-    let first_index = model.find_variable_index(VariableId::standalone(0)).map(|index| index as u64);
-    let missing_index = model.find_variable_index(VariableId::standalone(99))
+    let bounds = (0..model.num_variables())
+        .filter_map(|index| {
+            model
+                .get_bounds(index)
+                .map(|(lower, upper)| bounds_row(lower, upper))
+        })
+        .collect::<Vec<_>>();
+    let first_index = model
+        .find_variable_index(VariableId::standalone(0))
         .map(|index| index as u64);
-    let out_of_range_bounds = model.get_bounds(999).map(|(lower, upper)| bounds_row(lower, upper));
+    let missing_index = model
+        .find_variable_index(VariableId::standalone(99))
+        .map(|index| index as u64);
+    let out_of_range_bounds = model
+        .get_bounds(999)
+        .map(|(lower, upper)| bounds_row(lower, upper));
     let findings = canonical_findings();
-    Ok(SparseTriadReport { entry_count, entry_indices, variables, constraint_names, bounds,
-        first_index, missing_index, out_of_range_bounds,
+    Ok(SparseTriadReport {
+        entry_count,
+        entry_indices,
+        variables,
+        constraint_names,
+        bounds,
+        first_index,
+        missing_index,
+        out_of_range_bounds,
         add_never_merges_or_drops_zeros: findings.add_never_merges_or_drops_zeros,
         a_token_without_bounds_becomes_infinite: findings.a_token_without_bounds_becomes_infinite,
         explicit_bounds_override_the_token: findings.explicit_bounds_override_the_token,
-        a_duplicate_id_overwrites_the_index_only:
-            findings.a_duplicate_id_overwrites_the_index_only,
+        a_duplicate_id_overwrites_the_index_only: findings.a_duplicate_id_overwrites_the_index_only,
         constraint_names_default_to_c: findings.constraint_names_default_to_c,
         set_bounds_accepts_an_empty_domain: findings.set_bounds_accepts_an_empty_domain,
-        set_bounds_out_of_range_is_silently_ignored:
-            findings.set_bounds_out_of_range_is_silently_ignored })
+        set_bounds_out_of_range_is_silently_ignored: findings
+            .set_bounds_out_of_range_is_silently_ignored,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -229,8 +270,9 @@ fn canonical_findings() -> Findings {
     let a_token_without_bounds_becomes_infinite = {
         let mut model = BasicLinearTriadModel::new("bounds");
         model.add_variable(token_of("x", 0));
-        model.get_bounds(0).is_some_and(|(lower, upper)| lower == f64::NEG_INFINITY
-            && upper == f64::INFINITY)
+        model
+            .get_bounds(0)
+            .is_some_and(|(lower, upper)| lower == f64::NEG_INFINITY && upper == f64::INFINITY)
     };
     // 3) 显式界覆盖 token 的界。 / Explicit bounds override the token's.
     let explicit_bounds_override_the_token = {
@@ -238,7 +280,7 @@ fn canonical_findings() -> Findings {
         model.add_variable_with_bounds(token_of("x", 0), 1.5, 2.5, VariableType::Continuous);
         model.get_bounds(0) == Some((1.5, 2.5))
     };
-    // 4) 重复 ID 只覆盖索引：变量数 +1，索引指向后加的那个。 
+    // 4) 重复 ID 只覆盖索引：变量数 +1，索引指向后加的那个。
     // 4) A duplicate ID only overwrites the index: the count grows and the index points at the later one.
     let a_duplicate_id_overwrites_the_index_only = {
         let mut model = BasicLinearTriadModel::new("duplicate");
@@ -254,10 +296,12 @@ fn canonical_findings() -> Findings {
         model.add_variable(token_of("x", 0));
         let first = model.add_constraint(SparseVector::new(), 0.0);
         let second = model.add_constraint(SparseVector::new(), 1.0);
-        first == 0 && second == 1 && model.constraint_names == vec!["c0".to_owned(),
-            "c1".to_owned()] && model.num_constraints() == 2
+        first == 0
+            && second == 1
+            && model.constraint_names == vec!["c0".to_owned(), "c1".to_owned()]
+            && model.num_constraints() == 2
     };
-    // 6) `set_bounds` 接受空域（`lb > ub`），原样存回。 
+    // 6) `set_bounds` 接受空域（`lb > ub`），原样存回。
     // 6) `set_bounds` accepts an empty domain (`lb > ub`) and stores it verbatim.
     let set_bounds_accepts_an_empty_domain = {
         let mut model = BasicLinearTriadModel::new("empty-domain");
@@ -265,7 +309,7 @@ fn canonical_findings() -> Findings {
         model.set_bounds(0, 5.0, 1.0);
         model.get_bounds(0) == Some((5.0, 1.0))
     };
-    // 7) 越界 `set_bounds` 静默忽略；`get_bounds` / `find_variable` 返回 `None`。 
+    // 7) 越界 `set_bounds` 静默忽略；`get_bounds` / `find_variable` 返回 `None`。
     // 7) An out-of-range `set_bounds` is ignored; `get_bounds` / `find_variable` return `None`.
     let set_bounds_out_of_range_is_silently_ignored = {
         let mut model = BasicLinearTriadModel::new("out-of-range");
@@ -277,10 +321,15 @@ fn canonical_findings() -> Findings {
             && model.find_variable(VariableId::standalone(42)).is_none()
             && model.num_variables() == 1
     };
-    Findings { add_never_merges_or_drops_zeros, a_token_without_bounds_becomes_infinite,
-        explicit_bounds_override_the_token, a_duplicate_id_overwrites_the_index_only,
-        constraint_names_default_to_c, set_bounds_accepts_an_empty_domain,
-        set_bounds_out_of_range_is_silently_ignored }
+    Findings {
+        add_never_merges_or_drops_zeros,
+        a_token_without_bounds_becomes_infinite,
+        explicit_bounds_override_the_token,
+        a_duplicate_id_overwrites_the_index_only,
+        constraint_names_default_to_c,
+        set_bounds_accepts_an_empty_domain,
+        set_bounds_out_of_range_is_silently_ignored,
+    }
 }
 
 #[cfg(test)]
@@ -289,10 +338,24 @@ mod tests {
 
     fn request() -> SparseTriadRequest {
         SparseTriadRequest {
-            entries: vec![SparseEntrySpec { index: 3, value: 1.0 },
-                SparseEntrySpec { index: 3, value: 2.0 },
-                SparseEntrySpec { index: 0, value: 0.0 }],
-            duplicate_variable: false, constraint_rows: Some(2), set_bounds: None }
+            entries: vec![
+                SparseEntrySpec {
+                    index: 3,
+                    value: 1.0,
+                },
+                SparseEntrySpec {
+                    index: 3,
+                    value: 2.0,
+                },
+                SparseEntrySpec {
+                    index: 0,
+                    value: 0.0,
+                },
+            ],
+            duplicate_variable: false,
+            constraint_rows: Some(2),
+            set_bounds: None,
+        }
     }
 
     #[test]
@@ -301,9 +364,17 @@ mod tests {
         assert_eq!(report.entry_count, 3);
         assert_eq!(report.entry_indices, vec![3, 3, 0]);
         assert_eq!(report.variables, 1);
-        assert_eq!(report.constraint_names, vec!["c0".to_owned(), "c1".to_owned()]);
-        assert_eq!(report.bounds, vec![SparseBoundsRow { lower: "-inf".to_owned(),
-            upper: "inf".to_owned() }]);
+        assert_eq!(
+            report.constraint_names,
+            vec!["c0".to_owned(), "c1".to_owned()]
+        );
+        assert_eq!(
+            report.bounds,
+            vec![SparseBoundsRow {
+                lower: "-inf".to_owned(),
+                upper: "inf".to_owned()
+            }]
+        );
         assert_eq!(report.first_index, Some(0));
         assert_eq!(report.missing_index, None);
         assert_eq!(report.out_of_range_bounds, None);
@@ -318,8 +389,11 @@ mod tests {
 
     #[test]
     fn a_duplicate_id_leaves_two_variables_but_one_index() {
-        let report = verify_sparse_triad(&SparseTriadRequest { duplicate_variable: true,
-            ..request() }).unwrap();
+        let report = verify_sparse_triad(&SparseTriadRequest {
+            duplicate_variable: true,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.variables, 2);
         assert_eq!(report.bounds.len(), 2);
         // 索引指向后加的那个。 / The index points at the later variable.
@@ -329,26 +403,52 @@ mod tests {
     #[test]
     fn an_empty_domain_is_stored_verbatim() {
         let report = verify_sparse_triad(&SparseTriadRequest {
-            set_bounds: Some(SparseBoundsSpec { index: 0, lower: 5.0, upper: 1.0 }),
-            ..request() }).unwrap();
-        assert_eq!(report.bounds, vec![SparseBoundsRow { lower: "5".to_owned(),
-            upper: "1".to_owned() }]);
+            set_bounds: Some(SparseBoundsSpec {
+                index: 0,
+                lower: 5.0,
+                upper: 1.0,
+            }),
+            ..request()
+        })
+        .unwrap();
+        assert_eq!(
+            report.bounds,
+            vec![SparseBoundsRow {
+                lower: "5".to_owned(),
+                upper: "1".to_owned()
+            }]
+        );
     }
 
     #[test]
     fn an_out_of_range_set_bounds_changes_nothing() {
         let report = verify_sparse_triad(&SparseTriadRequest {
-            set_bounds: Some(SparseBoundsSpec { index: 9, lower: 8.0, upper: 9.0 }),
-            ..request() }).unwrap();
-        assert_eq!(report.bounds, vec![SparseBoundsRow { lower: "-inf".to_owned(),
-            upper: "inf".to_owned() }]);
+            set_bounds: Some(SparseBoundsSpec {
+                index: 9,
+                lower: 8.0,
+                upper: 9.0,
+            }),
+            ..request()
+        })
+        .unwrap();
+        assert_eq!(
+            report.bounds,
+            vec![SparseBoundsRow {
+                lower: "-inf".to_owned(),
+                upper: "inf".to_owned()
+            }]
+        );
         assert_eq!(report.variables, 1);
     }
 
     #[test]
     fn an_empty_row_and_no_rows_are_allowed() {
-        let report = verify_sparse_triad(&SparseTriadRequest { entries: Vec::new(),
-            constraint_rows: Some(0), ..request() }).unwrap();
+        let report = verify_sparse_triad(&SparseTriadRequest {
+            entries: Vec::new(),
+            constraint_rows: Some(0),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.entry_count, 0);
         assert!(report.entry_indices.is_empty());
         assert!(report.constraint_names.is_empty());
@@ -357,15 +457,38 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         let too_many = SparseTriadRequest {
-            entries: (0..65).map(|index| SparseEntrySpec { index, value: 1.0 }).collect(),
-            ..request() };
-        assert!(verify_sparse_triad(&too_many).unwrap_err().message
-            .contains("at most 64 entries"));
-        assert!(verify_sparse_triad(&SparseTriadRequest { constraint_rows: Some(17),
-            ..request() }).unwrap_err().message.contains("at most 16 constraint rows"));
-        assert!(verify_sparse_triad(&SparseTriadRequest {
-            entries: vec![SparseEntrySpec { index: 0, value: f64::INFINITY }],
-            ..request() }).unwrap_err().message.contains("must be finite"));
+            entries: (0..65)
+                .map(|index| SparseEntrySpec { index, value: 1.0 })
+                .collect(),
+            ..request()
+        };
+        assert!(
+            verify_sparse_triad(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 64 entries")
+        );
+        assert!(
+            verify_sparse_triad(&SparseTriadRequest {
+                constraint_rows: Some(17),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 constraint rows")
+        );
+        assert!(
+            verify_sparse_triad(&SparseTriadRequest {
+                entries: vec![SparseEntrySpec {
+                    index: 0,
+                    value: f64::INFINITY
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("must be finite")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

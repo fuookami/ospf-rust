@@ -37,6 +37,19 @@ pub enum Orientation {
 }
 
 impl Orientation {
+    /// 从稳定的外部代码创建朝向 / Create an orientation from its stable external code
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code {
+            "xyz" => Some(Self::Upright),
+            "xzy" => Some(Self::Lie),
+            "yxz" => Some(Self::Side),
+            "yzx" => Some(Self::LieRotated),
+            "zxy" => Some(Self::SideRotated),
+            "zyx" => Some(Self::UprightRotated),
+            _ => None,
+        }
+    }
+
     /// 获取朝向类别 / Get orientation category
     pub fn category(self) -> OrientationCategory {
         match self {
@@ -146,5 +159,25 @@ mod tests {
             Orientation::Upright.to_axis_permutation(),
             AxisPermutation3::XYZ
         );
+    }
+
+    #[test]
+    fn stable_codes_map_to_every_axis_permutation() {
+        let expected = [
+            ("xyz", AxisPermutation3::XYZ),
+            ("xzy", AxisPermutation3::XZY),
+            ("yxz", AxisPermutation3::YXZ),
+            ("yzx", AxisPermutation3::YZX),
+            ("zxy", AxisPermutation3::ZXY),
+            ("zyx", AxisPermutation3::ZYX),
+        ];
+
+        for (code, permutation) in expected {
+            assert_eq!(
+                Orientation::from_code(code).map(Orientation::to_axis_permutation),
+                Some(permutation)
+            );
+        }
+        assert_eq!(Orientation::from_code("unknown"), None);
     }
 }

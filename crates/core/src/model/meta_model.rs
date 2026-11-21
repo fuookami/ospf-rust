@@ -17,8 +17,8 @@ use crate::model::{
 use crate::symbol::{IntermediateSymbol, SymbolCombination};
 use crate::token::{IntoValue, Token};
 
-use crate::solver::config::SolverConfig;
 use crate::solver::SolverCapability;
+use crate::solver::config::SolverConfig;
 use crate::variable::{VariableCombination, VariableId, VariableRange, VariableTypeTrait};
 use num_traits::{One, Zero};
 use ospf_rust_math::symbol::{
@@ -151,13 +151,17 @@ where
     /// 构建为最大化目标。 / Build into a maximization objective.
     pub fn maximize(self, name: impl Into<String>) -> LinearObjectiveInput<V> {
         let (terms, constant_term) = self.into_parts();
-        LinearObjectiveInput::maximize(name).terms(terms).constant(constant_term)
+        LinearObjectiveInput::maximize(name)
+            .terms(terms)
+            .constant(constant_term)
     }
 
     /// 构建为最小化目标。 / Build into a minimization objective.
     pub fn minimize(self, name: impl Into<String>) -> LinearObjectiveInput<V> {
         let (terms, constant_term) = self.into_parts();
-        LinearObjectiveInput::minimize(name).terms(terms).constant(constant_term)
+        LinearObjectiveInput::minimize(name)
+            .terms(terms)
+            .constant(constant_term)
     }
 }
 
@@ -688,12 +692,19 @@ where
     /// 添加原数值域线性目标输入，保留权重及常数项。
     /// Add a native-value linear objective input, preserving its weight and constant.
     pub fn add_linear_objective_input(&mut self, input: LinearObjectiveInput<V>) {
-        let monomials = input.terms.into_iter()
-            .map(|(index, coefficient)| LinearMonomial::new(coefficient, index)).collect();
+        let monomials = input
+            .terms
+            .into_iter()
+            .map(|(index, coefficient)| LinearMonomial::new(coefficient, index))
+            .collect();
         let polynomial = Linear::new(monomials, input.constant_term);
-        self.objective.add_sub_objective(SubObjective::new_with_weight(
-            input.category, polynomial, &input.name, input.weight,
-        ));
+        self.objective
+            .add_sub_objective(SubObjective::new_with_weight(
+                input.category,
+                polynomial,
+                &input.name,
+                input.weight,
+            ));
     }
 
     /// 设置原数值域线性目标输入，替换已有目标。 / Set a native-value linear objective input, replacing existing objectives.
@@ -723,7 +734,10 @@ where
     /// 删除所有子目标中的指定变量项，保留常数、权重和方向。 / Remove variable terms from every sub-objective, preserving constants, weights and directions.
     pub fn remove_objective_terms(&mut self, variables: &std::collections::HashSet<usize>) {
         for objective in &mut self.objective.sub_objectives {
-            let terms = objective.polynomial.monomials().iter()
+            let terms = objective
+                .polynomial
+                .monomials()
+                .iter()
                 .filter(|term| !variables.contains(&term.var_index()))
                 .cloned()
                 .collect();
@@ -733,7 +747,10 @@ where
 
     /// 原位替换拥有的命名子目标，不覆盖其他组件的目标。 / Replace an owned named sub-objective in place without overwriting other components.
     pub fn replace_sub_objective(&mut self, name: &str, replacement: SubObjective<V>) {
-        if let Some(objective) = self.objective.sub_objectives.iter_mut()
+        if let Some(objective) = self
+            .objective
+            .sub_objectives
+            .iter_mut()
             .find(|objective| objective.name == name)
         {
             *objective = replacement;
@@ -1191,7 +1208,10 @@ where
 
         for (symbol_index, symbol) in self.basic.symbols().iter().enumerate() {
             let mut auxiliary_tokens = Vec::new();
-            symbol.register_auxiliary_tokens_with_context(&mut auxiliary_tokens, self.basic.tokens())?;
+            symbol.register_auxiliary_tokens_with_context(
+                &mut auxiliary_tokens,
+                self.basic.tokens(),
+            )?;
 
             // 非 EAGER 策略下优先保留求解器无关结构；没有结构的符号继续即时展开，
             // 作为通用 fallback，不产生空模型。
@@ -1212,11 +1232,10 @@ where
             let mut generated_quadratic_constraints = if deferred_structure.is_some() {
                 Vec::new()
             } else {
-                symbol
-                    .quadratic_mechanism_constraints_with_tokens(
-                        &symbol_to_index,
-                        self.basic.tokens(),
-                    )?
+                symbol.quadratic_mechanism_constraints_with_tokens(
+                    &symbol_to_index,
+                    self.basic.tokens(),
+                )?
             };
             if deferred_structure.is_none()
                 && !auxiliary_tokens.is_empty()
@@ -1435,13 +1454,38 @@ impl MetaModel<f64> {
     /// 不含解和求值缓存；消费者还须审计实际编译模型及其完整 incumbent。
     /// Excludes solutions and evaluation caches; consumers must also audit the compiled model and its complete incumbent.
     pub fn linear_source_snapshot(&self) -> String {
-        let tokens = self.tokens().iter().map(|token| (
-            token.id(), token.name(), token.var_type(), token.variable.lower_bound(), token.variable.upper_bound(),
-        )).collect::<Vec<_>>();
-        let dependencies = self.symbols().iter().map(|symbol| (symbol.id(), self.symbol_dependency_ids(symbol.id().id)))
+        let tokens = self
+            .tokens()
+            .iter()
+            .map(|token| {
+                (
+                    token.id(),
+                    token.name(),
+                    token.var_type(),
+                    token.variable.lower_bound(),
+                    token.variable.upper_bound(),
+                )
+            })
             .collect::<Vec<_>>();
-        format!("{:?}", (tokens, self.basic.constraints(), self.symbols(), dependencies,
-            &self.objective, &self.config, self.basic.config(), &self.symbolic_constraints, &self.symbolic_quadratic_constraints))
+        let dependencies = self
+            .symbols()
+            .iter()
+            .map(|symbol| (symbol.id(), self.symbol_dependency_ids(symbol.id().id)))
+            .collect::<Vec<_>>();
+        format!(
+            "{:?}",
+            (
+                tokens,
+                self.basic.constraints(),
+                self.symbols(),
+                dependencies,
+                &self.objective,
+                &self.config,
+                self.basic.config(),
+                &self.symbolic_constraints,
+                &self.symbolic_quadratic_constraints
+            )
+        )
     }
 
     /// 转换为线性三元组模型（带构建回调）。
@@ -1960,25 +2004,50 @@ where
 mod tests {
     #[test]
     fn symbol_batches_keep_dependency_order_and_nested_rollback_boundaries() {
-        use std::sync::Arc;
         use crate::symbol::{Category, ExpressionSymbol, IntermediateSymbol};
+        use std::sync::Arc;
         let mut model = MetaModel::<f64>::new("batch-symbol-boundaries");
-        let x = model.register_auto_variable_with_range::<crate::variable::Continuous>("x", VariableRange::bounded(-2.0, 3.0)).unwrap();
-        let baseline = Arc::new(AbsFunction::new(880_000, "baseline", Linear::new(vec![LinearMonomial::new(1.0, x)], 0.0)));
+        let x = model
+            .register_auto_variable_with_range::<crate::variable::Continuous>(
+                "x",
+                VariableRange::bounded(-2.0, 3.0),
+            )
+            .unwrap();
+        let baseline = Arc::new(AbsFunction::new(
+            880_000,
+            "baseline",
+            Linear::new(vec![LinearMonomial::new(1.0, x)], 0.0),
+        ));
         model.add_symbol(baseline).unwrap();
         model.set_solution(&[2.0, 2.0, 1.0]);
         assert_eq!(model.evaluate_registered_symbol(880_000), Some(2.0));
         let token_count = model.tokens().len();
         let original_solution = model.solution_by_solver_order();
         let error: Result<()> = model.transaction(|model| {
-            model.register_auto_variable::<crate::variable::Continuous>("outer").unwrap();
+            model
+                .register_auto_variable::<crate::variable::Continuous>("outer")
+                .unwrap();
             let before = model.tokens().len();
             for invalid in [
-                ExpressionSymbol::with_dependencies(880_002, "self", Category::Linear, vec![880_002]),
-                ExpressionSymbol::with_dependencies(880_002, "forward", Category::Linear, vec![880_003]),
+                ExpressionSymbol::with_dependencies(
+                    880_002,
+                    "self",
+                    Category::Linear,
+                    vec![880_002],
+                ),
+                ExpressionSymbol::with_dependencies(
+                    880_002,
+                    "forward",
+                    Category::Linear,
+                    vec![880_003],
+                ),
                 ExpressionSymbol::new(880_001, "duplicate", Category::Linear),
             ] {
-                let first = Arc::new(AbsFunction::new(880_001, "batch-aux", Linear::new(vec![LinearMonomial::new(1.0, x)], 0.0)));
+                let first = Arc::new(AbsFunction::new(
+                    880_001,
+                    "batch-aux",
+                    Linear::new(vec![LinearMonomial::new(1.0, x)], 0.0),
+                ));
                 let batch: Vec<Arc<dyn IntermediateSymbol>> = vec![first, Arc::new(invalid)];
                 assert!(model.add_symbols(batch).is_err());
                 assert_eq!(model.tokens().len(), before);
@@ -1987,7 +2056,12 @@ mod tests {
             }
             let ordered: Vec<Arc<dyn IntermediateSymbol>> = vec![
                 Arc::new(ExpressionSymbol::new(880_010, "leaf", Category::Linear)),
-                Arc::new(ExpressionSymbol::with_dependencies(880_011, "parent", Category::Linear, vec![880_010])),
+                Arc::new(ExpressionSymbol::with_dependencies(
+                    880_011,
+                    "parent",
+                    Category::Linear,
+                    vec![880_010],
+                )),
             ];
             model.add_symbols(ordered).unwrap();
             assert_eq!(model.symbol_dependency_ids(880_011), vec![880_010]);
@@ -2003,10 +2077,10 @@ mod tests {
     #[test]
     #[ignore = "手动 release 性能测量 / Manual release performance measurement"]
     fn performance_b06_symbol_batch_snapshots() {
+        use crate::symbol::{Category, ExpressionSymbol, IntermediateSymbol};
         use std::hint::black_box;
         use std::sync::Arc;
         use std::time::Instant;
-        use crate::symbol::{Category, ExpressionSymbol, IntermediateSymbol};
         macro_rules! measure {
             ($value:ty) => {
                 for count in [32, 128, 512] {
@@ -2045,41 +2119,79 @@ mod tests {
     fn owned_objective_replacement_and_term_removal_preserve_other_components() {
         use super::*;
         let mut model = MetaModel::<f64>::new("owned-objectives");
-        let x = model.register_auto_variable_with_range::<crate::variable::Continuous>("x", VariableRange::bounded(0.0, 1.0)).unwrap();
-        let y = model.register_auto_variable_with_range::<crate::variable::Continuous>("y", VariableRange::bounded(0.0, 1.0)).unwrap();
+        let x = model
+            .register_auto_variable_with_range::<crate::variable::Continuous>(
+                "x",
+                VariableRange::bounded(0.0, 1.0),
+            )
+            .unwrap();
+        let y = model
+            .register_auto_variable_with_range::<crate::variable::Continuous>(
+                "y",
+                VariableRange::bounded(0.0, 1.0),
+            )
+            .unwrap();
         model.set_objective_category(ObjectiveCategory::Minimum);
-        model.add_sub_objective(SubObjective::new_with_weight(ObjectiveCategory::Minimum,
-            Linear::new(vec![LinearMonomial::new(2.0, x), LinearMonomial::new(4.0, y)], 7.0), "business", 3.0));
+        model.add_sub_objective(SubObjective::new_with_weight(
+            ObjectiveCategory::Minimum,
+            Linear::new(
+                vec![LinearMonomial::new(2.0, x), LinearMonomial::new(4.0, y)],
+                7.0,
+            ),
+            "business",
+            3.0,
+        ));
         model.add_linear_objective(&[(x, 5.0)], "columns");
         let mut snapshot = model.objective_snapshot();
         snapshot.sub_objectives.clear();
         assert_eq!(model.objective().len(), 2);
-        model.replace_sub_objective("columns", SubObjective::minimize(
-            Linear::new(vec![LinearMonomial::new(6.0, y)], 0.0), "phase-two"));
+        model.replace_sub_objective(
+            "columns",
+            SubObjective::minimize(
+                Linear::new(vec![LinearMonomial::new(6.0, y)], 0.0),
+                "phase-two",
+            ),
+        );
         assert_eq!(model.objective().len(), 2);
         assert_eq!(model.objective().sub_objectives[0].weight, 3.0);
-        assert_eq!(model.try_to_linear_triad_model().unwrap().c, vec![6.0, 18.0]);
+        assert_eq!(
+            model.try_to_linear_triad_model().unwrap().c,
+            vec![6.0, 18.0]
+        );
         model.remove_objective_terms(&[x].into());
         let effective = model.objective_snapshot();
         assert_eq!(*effective.sub_objectives[0].polynomial.constant_term(), 7.0);
         assert_eq!(effective.sub_objectives[0].weight, 3.0);
-        assert_eq!(model.try_to_linear_triad_model().unwrap().c, vec![0.0, 18.0]);
+        assert_eq!(
+            model.try_to_linear_triad_model().unwrap().c,
+            vec![0.0, 18.0]
+        );
     }
 
     #[test]
     fn linear_source_snapshot_tracks_structure_but_not_solver_values() {
         let mut model = MetaModel::<f64>::new("source-snapshot");
-        let x = model.register_auto_variable_with_range::<crate::variable::Binary>("x", VariableRange::bounded(0.0, 1.0)).unwrap();
+        let x = model
+            .register_auto_variable_with_range::<crate::variable::Binary>(
+                "x",
+                VariableRange::bounded(0.0, 1.0),
+            )
+            .unwrap();
         let snapshot = model.linear_source_snapshot();
         model.set_solution(&[1.0]);
         assert_eq!(snapshot, model.linear_source_snapshot());
         model.add_le_constraint(&[(x, 1.0)], 0.0, "rule").unwrap();
         assert_ne!(snapshot, model.linear_source_snapshot());
         let snapshot = model.linear_source_snapshot();
-        model.add_sub_objective(crate::model::SubObjective::minimize(Linear::new(vec![], 7.0), "constant"));
+        model.add_sub_objective(crate::model::SubObjective::minimize(
+            Linear::new(vec![], 7.0),
+            "constant",
+        ));
         assert_ne!(snapshot, model.linear_source_snapshot());
         let snapshot = model.linear_source_snapshot();
-        model.set_variable_range_by_index(x, VariableRange::bounded(0.0, 0.0)).unwrap();
+        model
+            .set_variable_range_by_index(x, VariableRange::bounded(0.0, 0.0))
+            .unwrap();
         assert_ne!(snapshot, model.linear_source_snapshot());
     }
 
@@ -2099,9 +2211,9 @@ mod tests {
     use crate::symbol::function::{
         AbsFunction, AndFunction, BalanceTernaryzationFunction, BinaryzationFunction, CosFunction,
         FirstFunction, IfElseFunction, InStepRangeIndicatorFunction, InequalityFunction,
-        InequalityKind, MaxFunction, MinFunction, ModFunction, NotFunction, OneOfFunction,
-        OrFunction, RoundingFunction, SameAsFunction, SatisfiedAmountFunction, SemiFunction,
-        LogisticFunction, SinFunction, XorFunction,
+        InequalityKind, LogisticFunction, MaxFunction, MinFunction, ModFunction, NotFunction,
+        OneOfFunction, OrFunction, RoundingFunction, SameAsFunction, SatisfiedAmountFunction,
+        SemiFunction, SinFunction, XorFunction,
     };
     use crate::token::Token;
     use crate::variable::{BinaryVariableItem, ContinuousVariableItem, VariableId, VariableRange};
@@ -4311,7 +4423,8 @@ mod tests {
             mechanism
                 .tokens()
                 .iter()
-                .all(|token| !token.name().contains("_and_nz") && !token.name().contains("_and_side"))
+                .all(|token| !token.name().contains("_and_nz")
+                    && !token.name().contains("_and_side"))
         );
 
         let and_constraints = mechanism
@@ -4437,7 +4550,10 @@ mod tests {
         // 逐行比较：名称、列类型快照、右端项与稀疏系数都必须一致。
         // Compare row by row: name, column-type snapshot, right-hand side and sparse
         // coefficients must all match.
-        assert_eq!(eager, abs_rows(FunctionExpansionPolicy::DeferredNativeFirst));
+        assert_eq!(
+            eager,
+            abs_rows(FunctionExpansionPolicy::DeferredNativeFirst)
+        );
         assert_eq!(eager, abs_rows(FunctionExpansionPolicy::Auto));
     }
 
@@ -4539,7 +4655,8 @@ mod tests {
             LinearInequality::new(
                 Linear::new(vec![LinearMonomial::new(1.0, 0)], 0.0),
                 ConstraintRelation::LessEqual,
-                1.0_f64,            ),
+                1.0_f64,
+            ),
             "sentinel",
             Arc::new(abs.clone()),
         ));
@@ -4681,7 +4798,12 @@ mod tests {
         // referenced by another user constraint. Indices are column positions: result(1), side(2).
         model.add_linear_objective(&[(1, 1.0)], "abs_objective");
         model
-            .add_linear_constraint(&[(1, 1.0)], ConstraintRelation::LessEqual, 10.0, "result_cap")
+            .add_linear_constraint(
+                &[(1, 1.0)],
+                ConstraintRelation::LessEqual,
+                10.0,
+                "result_cap",
+            )
             .unwrap();
         model
             .add_linear_constraint(&[(2, 1.0)], ConstraintRelation::LessEqual, 1.0, "side_cap")
@@ -4835,8 +4957,8 @@ mod tests {
 
     #[test]
     fn solver_config_policy_reaches_the_mechanism_model() {
-        use crate::solver::config::SolverConfig;
         use crate::solver::SolverCapability;
+        use crate::solver::config::SolverConfig;
 
         fn build_model() -> MetaModel<f64> {
             let mut model = MetaModel::<f64>::new("solver_config_policy");
@@ -4916,7 +5038,10 @@ mod tests {
         let result_id = abs.result_variable().id();
         let side_id = abs.side_variable().id();
 
-        fn build(abs: &AbsFunction<f64>, fixed: bool) -> crate::model::mechanism::BasicMechanismModel<f64> {
+        fn build(
+            abs: &AbsFunction<f64>,
+            fixed: bool,
+        ) -> crate::model::mechanism::BasicMechanismModel<f64> {
             let mut mechanism =
                 crate::model::mechanism::BasicMechanismModel::<f64>::new("fixed_result");
             mechanism.add_token(Token::from_generic(
@@ -4939,7 +5064,8 @@ mod tests {
         // 未固定：允许原生写入。
         // Not fixed: a native write is allowed.
         let open = build(&abs, false);
-        let open_summary = open.function_usage_summary(975, result_id, std::slice::from_ref(&side_id));
+        let open_summary =
+            open.function_usage_summary(975, result_id, std::slice::from_ref(&side_id));
         assert!(!open_summary.result_is_fixed);
         assert!(!open_summary.forbids_native_write());
 
@@ -5030,7 +5156,11 @@ mod tests {
                 Linear::new(vec![LinearMonomial::new(1.0, y_index)], 0.0),
             ];
 
-            let name = if use_and { "and_pipeline" } else { "or_pipeline" };
+            let name = if use_and {
+                "and_pipeline"
+            } else {
+                "or_pipeline"
+            };
             if use_and {
                 model
                     .add_symbol(Arc::new(AndFunction::new(981, name, inputs)))
@@ -5492,7 +5622,10 @@ mod tests {
             assert_eq!(column.name, token.variable.name(), "column {index} name");
             assert_eq!(column.lb, triad.lb[index], "column {index} lower bound");
             assert_eq!(column.ub, triad.ub[index], "column {index} upper bound");
-            assert_eq!(column.var_type, triad.var_types[index], "column {index} type");
+            assert_eq!(
+                column.var_type, triad.var_types[index],
+                "column {index} type"
+            );
             assert!(column.start.is_none(), "column {index} start");
         }
         // 顺序与线性三角模型的列顺序一致：`x`、`y`、`w`。

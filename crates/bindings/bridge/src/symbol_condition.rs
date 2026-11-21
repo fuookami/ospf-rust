@@ -27,7 +27,8 @@
 //! certainly wrong when rewritten by hand.
 
 use ospf_rust_core::symbol::function::conditional::{
-    branch_coverage, classify, validate_relation_bounds, ConditionBounds, ConditionRelation, TruthValue,
+    ConditionBounds, ConditionRelation, TruthValue, branch_coverage, classify,
+    validate_relation_bounds,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -104,38 +105,59 @@ pub fn verify_symbol_condition(request: &SymbolConditionRequest) -> Result<Symbo
     let relation = parse_relation(&request.relation)?;
     // 非有限数值在 JSON 里会变成 `null`，只能在 DTO 边界拦。
     // Non-finite numbers become `null` in JSON, so they can only be refused at the DTO boundary.
-    for (label, value) in [("strict boundary", request.strict_boundary), ("lower bound", request.bounds.lower),
-        ("upper bound", request.bounds.upper)]
-    {
+    for (label, value) in [
+        ("strict boundary", request.strict_boundary),
+        ("lower bound", request.bounds.lower),
+        ("upper bound", request.bounds.upper),
+    ] {
         if !value.is_finite() {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "symbol condition failed validation: the {label} must be finite")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("symbol condition failed validation: the {label} must be finite"),
+            ));
         }
     }
-    let bounds = ConditionBounds::<f64> { lower: request.bounds.lower, upper: request.bounds.upper };
+    let bounds = ConditionBounds::<f64> {
+        lower: request.bounds.lower,
+        upper: request.bounds.upper,
+    };
     // 领域校验：范围有限有序、严格边界为正、且范围不得整个落在 `Undefined` 间隔内。
     // Domain validation: finite ordered bounds, a positive strict boundary, and no range wholly inside the `Undefined`
     // interval.
-    validate_relation_bounds(&bounds, relation, &request.strict_boundary)
-        .map_err(|error| BridgeError::new("InvalidInput", &format!(
-            "symbol condition failed validation: {error}")))?;
+    validate_relation_bounds(&bounds, relation, &request.strict_boundary).map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("symbol condition failed validation: {error}"),
+        )
+    })?;
     // 领域判定：范围是否把条件钉死在单一分支。 / Domain decision: whether the range pins the condition to one branch.
-    let coverage = branch_coverage(&bounds, relation, &request.strict_boundary)
-        .map_err(|error| BridgeError::new("InvalidInput", &format!(
-            "symbol condition failed validation: {error}")))?;
+    let coverage =
+        branch_coverage(&bounds, relation, &request.strict_boundary).map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("symbol condition failed validation: {error}"),
+            )
+        })?;
     let mut samples = Vec::with_capacity(request.differences.len());
     let mut true_count = 0u32;
     let mut false_count = 0u32;
     let mut undefined_count = 0u32;
     for difference in &request.differences {
-        let truth = classify(difference, relation, &request.strict_boundary).map_err(|error|
-            BridgeError::new("InvalidInput", &format!("symbol condition failed validation: {error}")))?;
+        let truth = classify(difference, relation, &request.strict_boundary).map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("symbol condition failed validation: {error}"),
+            )
+        })?;
         match truth {
             TruthValue::True => true_count = true_count.saturating_add(1),
             TruthValue::False => false_count = false_count.saturating_add(1),
             TruthValue::Undefined => undefined_count = undefined_count.saturating_add(1),
         }
-        samples.push(SymbolConditionSample { difference: *difference, truth: truth_name(truth) });
+        samples.push(SymbolConditionSample {
+            difference: *difference,
+            truth: truth_name(truth),
+        });
     }
     Ok(SymbolConditionReport {
         relation: relation_name(relation),
@@ -148,9 +170,17 @@ pub fn verify_symbol_condition(request: &SymbolConditionRequest) -> Result<Symbo
         true_count,
         false_count,
         undefined_count,
-        relation_vocabulary: vec!["greater".to_owned(), "greaterEqual".to_owned(), "less".to_owned(),
-            "lessEqual".to_owned()],
-        truth_vocabulary: vec!["true".to_owned(), "false".to_owned(), "undefined".to_owned()],
+        relation_vocabulary: vec![
+            "greater".to_owned(),
+            "greaterEqual".to_owned(),
+            "less".to_owned(),
+            "lessEqual".to_owned(),
+        ],
+        truth_vocabulary: vec![
+            "true".to_owned(),
+            "false".to_owned(),
+            "undefined".to_owned(),
+        ],
     })
 }
 
@@ -161,8 +191,10 @@ fn parse_relation(code: &str) -> Result<ConditionRelation> {
         "greaterEqual" => Ok(ConditionRelation::GreaterEqual),
         "less" => Ok(ConditionRelation::Less),
         "lessEqual" => Ok(ConditionRelation::LessEqual),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "symbol condition failed validation: unknown relation `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("symbol condition failed validation: unknown relation `{other}`"),
+        )),
     }
 }
 
@@ -190,8 +222,12 @@ mod tests {
     use super::*;
 
     fn request(relation: &str, boundary: f64, lower: f64, upper: f64) -> SymbolConditionRequest {
-        SymbolConditionRequest { relation: relation.to_owned(), strict_boundary: boundary,
-            bounds: SymbolConditionBounds { lower, upper }, differences: Vec::new() }
+        SymbolConditionRequest {
+            relation: relation.to_owned(),
+            strict_boundary: boundary,
+            bounds: SymbolConditionBounds { lower, upper },
+            differences: Vec::new(),
+        }
     }
 
     #[test]
@@ -202,8 +238,14 @@ mod tests {
         assert_eq!(report.coverage, "true");
         assert!(report.decidable);
         assert_eq!(report.relation_vocabulary.len(), 4);
-        assert_eq!(report.truth_vocabulary, vec!["true".to_owned(), "false".to_owned(),
-            "undefined".to_owned()]);
+        assert_eq!(
+            report.truth_vocabulary,
+            vec![
+                "true".to_owned(),
+                "false".to_owned(),
+                "undefined".to_owned()
+            ]
+        );
         // 范围钉死在假分支。 / A range pinned to the false branch.
         let report = verify_symbol_condition(&request("greater", 2.0, -5.0, 0.0)).unwrap();
         assert_eq!(report.coverage, "false");
@@ -220,7 +262,11 @@ mod tests {
         let mut document = request("greater", 2.0, -1.0, 5.0);
         document.differences = vec![2.0, 3.0, 0.0, -1.0, 1.0];
         let report = verify_symbol_condition(&document).unwrap();
-        let truths: Vec<&str> = report.samples.iter().map(|sample| sample.truth.as_str()).collect();
+        let truths: Vec<&str> = report
+            .samples
+            .iter()
+            .map(|sample| sample.truth.as_str())
+            .collect();
         assert_eq!(truths, vec!["true", "true", "false", "false", "undefined"]);
         assert_eq!(report.true_count, 2);
         assert_eq!(report.false_count, 2);
@@ -229,24 +275,43 @@ mod tests {
         let mut document = request("greaterEqual", 2.0, -5.0, 5.0);
         document.differences = vec![0.0, -3.0, -1.0];
         let report = verify_symbol_condition(&document).unwrap();
-        let truths: Vec<&str> = report.samples.iter().map(|sample| sample.truth.as_str()).collect();
+        let truths: Vec<&str> = report
+            .samples
+            .iter()
+            .map(|sample| sample.truth.as_str())
+            .collect();
         assert_eq!(truths, vec!["true", "false", "undefined"]);
         // `less`：`<= -boundary` 为真、`>= 0` 为假。 / `less`: `<= -boundary` true, `>= 0` false.
         let mut document = request("less", 2.0, -5.0, 5.0);
         document.differences = vec![-2.0, 0.0, -1.0];
         let report = verify_symbol_condition(&document).unwrap();
-        let truths: Vec<&str> = report.samples.iter().map(|sample| sample.truth.as_str()).collect();
+        let truths: Vec<&str> = report
+            .samples
+            .iter()
+            .map(|sample| sample.truth.as_str())
+            .collect();
         assert_eq!(truths, vec!["true", "false", "undefined"]);
         // `lessEqual`：`<= 0` 为真、`>= boundary` 为假。 / `lessEqual`: `<= 0` true, `>= boundary` false.
         let mut document = request("lessEqual", 2.0, -5.0, 5.0);
         document.differences = vec![0.0, 2.0, 1.0];
         let report = verify_symbol_condition(&document).unwrap();
-        let truths: Vec<&str> = report.samples.iter().map(|sample| sample.truth.as_str()).collect();
+        let truths: Vec<&str> = report
+            .samples
+            .iter()
+            .map(|sample| sample.truth.as_str())
+            .collect();
         assert_eq!(truths, vec!["true", "false", "undefined"]);
         // 无样本。 / No samples.
         let report = verify_symbol_condition(&request("lessEqual", 1.0, 0.0, 0.0)).unwrap();
         assert!(report.samples.is_empty());
-        assert_eq!((report.true_count, report.false_count, report.undefined_count), (0, 0, 0));
+        assert_eq!(
+            (
+                report.true_count,
+                report.false_count,
+                report.undefined_count
+            ),
+            (0, 0, 0)
+        );
         assert_eq!(report.coverage, "true");
     }
 
@@ -254,27 +319,50 @@ mod tests {
     fn illegal_parameters_are_refused() {
         // 严格边界必须为正。 / The strict boundary must be positive.
         for boundary in [0.0, -1.0] {
-            let error = verify_symbol_condition(&request("greater", boundary, 0.0, 5.0)).unwrap_err();
+            let error =
+                verify_symbol_condition(&request("greater", boundary, 0.0, 5.0)).unwrap_err();
             assert_eq!(error.code, "InvalidInput");
             assert!(error.message.contains("positive"), "{}", error.message);
         }
         // 下界不得超过上界。 / The lower bound must not exceed the upper bound.
         let error = verify_symbol_condition(&request("greater", 1.0, 5.0, 0.0)).unwrap_err();
-        assert!(error.message.contains("must not exceed"), "{}", error.message);
+        assert!(
+            error.message.contains("must not exceed"),
+            "{}",
+            error.message
+        );
         // 非有限数值在 DTO 边界被拒。 / Non-finite numbers are refused at the DTO boundary.
         let mut infinite = request("greater", 1.0, 0.0, 5.0);
         infinite.bounds.upper = f64::INFINITY;
-        assert!(verify_symbol_condition(&infinite).unwrap_err().message.contains("must be finite"));
+        assert!(
+            verify_symbol_condition(&infinite)
+                .unwrap_err()
+                .message
+                .contains("must be finite")
+        );
         // 整个范围落在 `Undefined` 间隔内：拒绝（否则永远无法判定，却又不像错的）。
         // A range wholly inside the `Undefined` interval is refused: it can never be decided, yet looks harmless.
         let error = verify_symbol_condition(&request("greater", 3.0, 0.5, 2.5)).unwrap_err();
-        assert!(error.message.contains("Undefined interval"), "{}", error.message);
+        assert!(
+            error.message.contains("Undefined interval"),
+            "{}",
+            error.message
+        );
         // 未知关系。 / An unknown relation.
         let error = verify_symbol_condition(&request("equal", 1.0, 0.0, 5.0)).unwrap_err();
-        assert!(error.message.contains("unknown relation"), "{}", error.message);
+        assert!(
+            error.message.contains("unknown relation"),
+            "{}",
+            error.message
+        );
         // 样本差值非有限。 / A non-finite sampled difference.
         let mut document = request("greater", 1.0, -5.0, 5.0);
         document.differences = vec![f64::NAN];
-        assert!(verify_symbol_condition(&document).unwrap_err().message.contains("must be finite"));
+        assert!(
+            verify_symbol_condition(&document)
+                .unwrap_err()
+                .message
+                .contains("must be finite")
+        );
     }
 }

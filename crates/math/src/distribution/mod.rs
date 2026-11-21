@@ -185,7 +185,11 @@ mod tests {
         let sampler = DirectionSampler::new(4);
         let direction = sampler.sample(&mut entropy);
         assert_eq!(direction.len(), 4);
-        let norm = direction.iter().map(|value| value * value).sum::<f64>().sqrt();
+        let norm = direction
+            .iter()
+            .map(|value| value * value)
+            .sum::<f64>()
+            .sqrt();
         assert!((norm - 1.0).abs() < 1.0e-9);
     }
 

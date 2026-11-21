@@ -1,18 +1,24 @@
 //! 单轮 BPP3D 完整执行的源绑定 codec；受限模型、启发式生成与装箱结论不提升为源问题证明。
 //! Source-bound codec for complete single-round BPP3D executions, without promoting restricted-model, heuristic-generation or packing conclusions to source-wide proofs.
 
-use std::collections::BTreeMap;
-use serde::Serialize;
-use ospf_rust_core::solver::{ProblemStatus, SolveReport, require_optimal_lp_certificate_for_linear_model};
-use ospf_rust_framework::solver::{LinearStageReport, MetaModelStage};
-use ospf_rust_framework_bpp3d::{
-    application::{Bpp3dOneRoundEvidence, ColumnGenerationApplicationState, replay_strict_grouped_packing},
-    domain::layer_assignment::PreciseAssignmentSelection,
-};
 use super::pool::{decode_bpp3d_column_pool, encode_bpp3d_column_pool};
 use super::stage::{encode_stage_child, revalidate_stage};
 use super::{Bpp3dPacking, MAX_BYTES, decode_bpp3d_problem, packed_bins};
-use crate::{BridgeError, Csp1dStageKind, Csp1dStageReportArtifact, ModelArtifact, Result, invalid};
+use crate::{
+    BridgeError, Csp1dStageKind, Csp1dStageReportArtifact, ModelArtifact, Result, invalid,
+};
+use ospf_rust_core::solver::{
+    ProblemStatus, SolveReport, require_optimal_lp_certificate_for_linear_model,
+};
+use ospf_rust_framework::solver::{LinearStageReport, MetaModelStage};
+use ospf_rust_framework_bpp3d::{
+    application::{
+        Bpp3dOneRoundEvidence, ColumnGenerationApplicationState, replay_strict_grouped_packing,
+    },
+    domain::layer_assignment::PreciseAssignmentSelection,
+};
+use serde::Serialize;
+use std::collections::BTreeMap;
 use ts_rs::TS;
 
 /// 严格物理回放的展开上限，与原领域单轮配置的同一上界。 / Strict-replay expansion limit, the same bound as the original one-round configuration.
@@ -150,50 +156,103 @@ struct DecodedStage {
 }
 
 fn json_name<T: Serialize>(value: T) -> Result<String> {
-    serde_json::to_value(value).map_err(invalid)?.as_str().map(str::to_owned)
+    serde_json::to_value(value)
+        .map_err(invalid)?
+        .as_str()
+        .map(str::to_owned)
         .ok_or_else(|| invalid("BPP3D execution status is not a JSON string"))
 }
 
 impl DecodedStage {
     fn summary(&self) -> Result<Bpp3dExecutionStageSummary> {
         let (problem_status, termination_reason) = match &self.report {
-            Some(report) => (Some(json_name(report.problem_status)?), Some(json_name(report.termination_reason)?)),
+            Some(report) => (
+                Some(json_name(report.problem_status)?),
+                Some(json_name(report.termination_reason)?),
+            ),
             None => (None, None),
         };
-        Ok(Bpp3dExecutionStageSummary { kind: self.kind, column_count: u32::try_from(self.state.layers.len()).map_err(invalid)?,
-            iteration: u32::try_from(self.state.iteration).map_err(invalid)?, model_fingerprint: self.model_fingerprint.clone(),
-            problem_status, termination_reason, restricted_optimal: self.report.as_ref().is_some_and(|report| report.is_optimal()),
-            restricted_infeasible: self.report.as_ref().is_some_and(|report| report.problem_status == ProblemStatus::Infeasible),
-            has_incumbent: self.report.as_ref().is_some_and(|report| report.solution.is_some()), objective_value: self.objective })
+        Ok(Bpp3dExecutionStageSummary {
+            kind: self.kind,
+            column_count: u32::try_from(self.state.layers.len()).map_err(invalid)?,
+            iteration: u32::try_from(self.state.iteration).map_err(invalid)?,
+            model_fingerprint: self.model_fingerprint.clone(),
+            problem_status,
+            termination_reason,
+            restricted_optimal: self
+                .report
+                .as_ref()
+                .is_some_and(|report| report.is_optimal()),
+            restricted_infeasible: self
+                .report
+                .as_ref()
+                .is_some_and(|report| report.problem_status == ProblemStatus::Infeasible),
+            has_incumbent: self
+                .report
+                .as_ref()
+                .is_some_and(|report| report.solution.is_some()),
+            objective_value: self.objective,
+        })
     }
 }
 
 /// 解码单个子阶段；空报告阶段只复验列池，不伪造模型或求解结论。
 /// Decode one child stage; report-free stages revalidate only the pool and never fabricate models or solve conclusions.
-fn decode_stage(stage: &Bpp3dExecutionStageArtifact, source: &ModelArtifact) -> Result<DecodedStage> {
-    let expected = match stage.kind { Bpp3dExecutionStageKind::Rmp => Csp1dStageKind::Lp, Bpp3dExecutionStageKind::Final => Csp1dStageKind::FinalMilp };
-    let Some(child) = &stage.child else {
-        return Ok(DecodedStage { kind: stage.kind, pool_json: stage.pool_json.clone(),
-            state: decode_bpp3d_column_pool(&stage.pool_json, source)?, report: None,
-            model_fingerprint: None, objective: None, selection: None });
+fn decode_stage(
+    stage: &Bpp3dExecutionStageArtifact,
+    source: &ModelArtifact,
+) -> Result<DecodedStage> {
+    let expected = match stage.kind {
+        Bpp3dExecutionStageKind::Rmp => Csp1dStageKind::Lp,
+        Bpp3dExecutionStageKind::Final => Csp1dStageKind::FinalMilp,
     };
-    if child.stage != expected { return Err(invalid("BPP3D execution child label contradicts its stage kind")); }
+    let Some(child) = &stage.child else {
+        return Ok(DecodedStage {
+            kind: stage.kind,
+            pool_json: stage.pool_json.clone(),
+            state: decode_bpp3d_column_pool(&stage.pool_json, source)?,
+            report: None,
+            model_fingerprint: None,
+            objective: None,
+            selection: None,
+        });
+    };
+    if child.stage != expected {
+        return Err(invalid(
+            "BPP3D execution child label contradicts its stage kind",
+        ));
+    }
     let decoded = revalidate_stage(&stage.pool_json, child, source)?;
     // 最优 LP 结论只能来自可精确复算的对偶证书，不能仅凭报告标签。
     // Optimal-LP claims must rest on an exactly rechecked dual certificate, never on a report label alone.
     if stage.kind == Bpp3dExecutionStageKind::Rmp && decoded.report.is_optimal() {
-        require_optimal_lp_certificate_for_linear_model(&decoded.report, &decoded.actual).map_err(invalid)?;
+        require_optimal_lp_certificate_for_linear_model(&decoded.report, &decoded.actual)
+            .map_err(invalid)?;
     }
-    Ok(DecodedStage { kind: stage.kind, pool_json: stage.pool_json.clone(), state: decoded.state,
-        report: Some(decoded.report), model_fingerprint: Some(child.model.model_fingerprint.value.clone()),
-        objective: decoded.objective, selection: decoded.selection })
+    Ok(DecodedStage {
+        kind: stage.kind,
+        pool_json: stage.pool_json.clone(),
+        state: decoded.state,
+        report: Some(decoded.report),
+        model_fingerprint: Some(child.model.model_fingerprint.value.clone()),
+        objective: decoded.objective,
+        selection: decoded.selection,
+    })
 }
 
 /// 继续到后续阶段的前提：该 RMP 是已认证最优 LP，且其证书已在解码阶段复验。
 /// Precondition for any later stage: this RMP is a certified optimal LP whose certificate was already rechecked while decoding.
 fn require_optimal_rmp(stage: &DecodedStage) -> Result<()> {
-    let Some(report) = &stage.report else { return Err(invalid("BPP3D execution continued from an RMP without an accepted report")); };
-    if !report.is_optimal() { return Err(invalid("BPP3D execution continued from an RMP that is not a certified optimal LP")); }
+    let Some(report) = &stage.report else {
+        return Err(invalid(
+            "BPP3D execution continued from an RMP without an accepted report",
+        ));
+    };
+    if !report.is_optimal() {
+        return Err(invalid(
+            "BPP3D execution continued from an RMP that is not a certified optimal LP",
+        ));
+    }
     Ok(())
 }
 
@@ -204,52 +263,123 @@ pub fn encode_bpp3d_execution_report(
     replay_limit: usize,
     evidence: &Bpp3dOneRoundEvidence,
 ) -> Result<String> {
-    if !(1..=MAX_REPLAY_PLACEMENTS).contains(&replay_limit) { return Err(invalid("BPP3D replay limit must be within 1..=100000")); }
+    if !(1..=MAX_REPLAY_PLACEMENTS).contains(&replay_limit) {
+        return Err(invalid("BPP3D replay limit must be within 1..=100000"));
+    }
     let child = |record: &LinearStageReport<MetaModelStage>| encode_stage_child(record);
-    let mut stages = evidence.rmp.iter().map(|record| Ok(Bpp3dExecutionStageArtifact {
-        kind: Bpp3dExecutionStageKind::Rmp, pool_json: encode_bpp3d_column_pool(source, &record.state)?,
-        child: record.report.as_ref().map(child).transpose()?,
-    })).collect::<Result<Vec<_>>>()?;
+    let mut stages = evidence
+        .rmp
+        .iter()
+        .map(|record| {
+            Ok(Bpp3dExecutionStageArtifact {
+                kind: Bpp3dExecutionStageKind::Rmp,
+                pool_json: encode_bpp3d_column_pool(source, &record.state)?,
+                child: record.report.as_ref().map(child).transpose()?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     if let Some(final_stage) = &evidence.final_stage {
-        stages.push(Bpp3dExecutionStageArtifact { kind: Bpp3dExecutionStageKind::Final,
-            pool_json: encode_bpp3d_column_pool(source, &final_stage.state)?, child: final_stage.report.as_ref().map(child).transpose()? });
+        stages.push(Bpp3dExecutionStageArtifact {
+            kind: Bpp3dExecutionStageKind::Final,
+            pool_json: encode_bpp3d_column_pool(source, &final_stage.state)?,
+            child: final_stage.report.as_ref().map(child).transpose()?,
+        });
     }
     // 连续半径解只在原流程成功时存在于 result info；按前缀过滤，避免把无关条目混进报告。
     // Continuous-radius solutions only exist in the result info of a successful flow; filter by prefix so unrelated
     // entries never leak into the report.
-    let continuous_radius = evidence.flow.as_ref().ok().map(|flow| flow.result.info.iter()
-        .filter(|(key, _)| key.starts_with("continuous_radius_") || key.starts_with("r_"))
-        .map(|(key, value)| (key.clone(), value.clone())).collect::<BTreeMap<_, _>>()).unwrap_or_default();
-    let artifact = Bpp3dExecutionReportArtifact { schema_version: "1.0".into(), source_fingerprint: source.fingerprint.clone(),
-        replay_limit: u32::try_from(replay_limit).map_err(invalid)?, stages,
-        failure: evidence.flow.as_ref().err().map(|errors| errors.join("; ")), continuous_radius };
+    let continuous_radius = evidence
+        .flow
+        .as_ref()
+        .ok()
+        .map(|flow| {
+            flow.result
+                .info
+                .iter()
+                .filter(|(key, _)| key.starts_with("continuous_radius_") || key.starts_with("r_"))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect::<BTreeMap<_, _>>()
+        })
+        .unwrap_or_default();
+    let artifact = Bpp3dExecutionReportArtifact {
+        schema_version: "1.0".into(),
+        source_fingerprint: source.fingerprint.clone(),
+        replay_limit: u32::try_from(replay_limit).map_err(invalid)?,
+        stages,
+        failure: evidence.flow.as_ref().err().map(|errors| errors.join("; ")),
+        continuous_radius,
+    };
     let text = serde_json::to_string(&artifact).map_err(invalid)?;
-    if text.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP3D execution report exceeds 8 MiB")); }
+    if text.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP3D execution report exceeds 8 MiB",
+        ));
+    }
     decode_bpp3d_execution_report(&text, source)?;
     Ok(text)
 }
 
 /// 复验两条 RMP、最终子阶段、原报告、生命周期与严格物理回放，再从实际 final 向量提取源绑定装箱。
 /// Revalidate both RMPs, the final child, the original reports, the lifecycle and strict physical replay, then derive source-bound packing from the actual final vector.
-pub fn decode_bpp3d_execution_report(text: &str, source: &ModelArtifact) -> Result<Bpp3dExecutionReport> {
-    if text.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP3D execution report exceeds 8 MiB")); }
+pub fn decode_bpp3d_execution_report(
+    text: &str,
+    source: &ModelArtifact,
+) -> Result<Bpp3dExecutionReport> {
+    if text.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP3D execution report exceeds 8 MiB",
+        ));
+    }
     let artifact: Bpp3dExecutionReportArtifact = serde_json::from_str(text).map_err(invalid)?;
-    if artifact.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP3D execution schema")); }
-    if artifact.source_fingerprint != source.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "BPP3D execution belongs to a different source problem")); }
+    if artifact.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported BPP3D execution schema",
+        ));
+    }
+    if artifact.source_fingerprint != source.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "BPP3D execution belongs to a different source problem",
+        ));
+    }
     let replay_limit = usize::try_from(artifact.replay_limit).map_err(invalid)?;
-    if !(1..=MAX_REPLAY_PLACEMENTS).contains(&replay_limit) { return Err(invalid("BPP3D execution replay limit is out of range")); }
-    let kinds = artifact.stages.iter().map(|stage| stage.kind).collect::<Vec<_>>();
+    if !(1..=MAX_REPLAY_PLACEMENTS).contains(&replay_limit) {
+        return Err(invalid("BPP3D execution replay limit is out of range"));
+    }
+    let kinds = artifact
+        .stages
+        .iter()
+        .map(|stage| stage.kind)
+        .collect::<Vec<_>>();
     match kinds.as_slice() {
-        [Bpp3dExecutionStageKind::Rmp] | [Bpp3dExecutionStageKind::Rmp, Bpp3dExecutionStageKind::Rmp]
-        | [Bpp3dExecutionStageKind::Rmp, Bpp3dExecutionStageKind::Rmp, Bpp3dExecutionStageKind::Final] => {}
-        _ => return Err(invalid("BPP3D execution stages must be the initial RMP, the refreshed RMP and an optional final child")),
+        [Bpp3dExecutionStageKind::Rmp]
+        | [Bpp3dExecutionStageKind::Rmp, Bpp3dExecutionStageKind::Rmp]
+        | [
+            Bpp3dExecutionStageKind::Rmp,
+            Bpp3dExecutionStageKind::Rmp,
+            Bpp3dExecutionStageKind::Final,
+        ] => {}
+        _ => {
+            return Err(invalid(
+                "BPP3D execution stages must be the initial RMP, the refreshed RMP and an optional final child",
+            ));
+        }
     }
     let (problem, request, _) = decode_bpp3d_problem(source)?;
-    let stages = artifact.stages.iter().map(|stage| decode_stage(stage, source)).collect::<Result<Vec<_>>>()?;
+    let stages = artifact
+        .stages
+        .iter()
+        .map(|stage| decode_stage(stage, source))
+        .collect::<Result<Vec<_>>>()?;
     let completed = artifact.failure.is_none();
     for (index, stage) in stages.iter().enumerate() {
         if stage.report.is_none() && (completed || index + 1 != stages.len()) {
-            return Err(invalid("BPP3D stage without an accepted report must terminate a failed execution"));
+            return Err(invalid(
+                "BPP3D stage without an accepted report must terminate a failed execution",
+            ));
         }
     }
     // 初始 RMP 只能使用源初始前缀；刷新 RMP 与 final 必须共用本轮的同一完整池。
@@ -257,32 +387,61 @@ pub fn decode_bpp3d_execution_report(text: &str, source: &ModelArtifact) -> Resu
     let initial = request.initial_layers.len();
     let first = &stages[0];
     if first.state.iteration != 0 || first.state.layers.len() != initial {
-        return Err(invalid("BPP3D initial RMP must solve exactly the source initial prefix at iteration 0"));
+        return Err(invalid(
+            "BPP3D initial RMP must solve exactly the source initial prefix at iteration 0",
+        ));
     }
     if let Some(refreshed) = stages.get(1) {
         if refreshed.state.iteration != 1 || refreshed.state.layers.len() < initial {
-            return Err(invalid("BPP3D refreshed RMP must solve the single-round pool at iteration 1"));
+            return Err(invalid(
+                "BPP3D refreshed RMP must solve the single-round pool at iteration 1",
+            ));
         }
         require_optimal_rmp(first)?;
         if let Some(final_stage) = stages.get(2) {
-            if final_stage.pool_json != refreshed.pool_json { return Err(invalid("BPP3D final child must reuse the refreshed complete pool verbatim")); }
+            if final_stage.pool_json != refreshed.pool_json {
+                return Err(invalid(
+                    "BPP3D final child must reuse the refreshed complete pool verbatim",
+                ));
+            }
             require_optimal_rmp(refreshed)?;
         }
     }
-    if completed && stages.len() != 3 { return Err(invalid("completed BPP3D execution must retain both RMPs and the final child")); }
-    let amounts = request.item_amounts.iter().map(|(_, amount)| *amount).collect::<Vec<_>>();
+    if completed && stages.len() != 3 {
+        return Err(invalid(
+            "completed BPP3D execution must retain both RMPs and the final child",
+        ));
+    }
+    let amounts = request
+        .item_amounts
+        .iter()
+        .map(|(_, amount)| *amount)
+        .collect::<Vec<_>>();
     let selection = stages.get(2).and_then(|stage| stage.selection.clone());
     let packing = match selection.as_ref() {
         Some(selection) => {
-            let stage = stages.get(2).ok_or_else(|| invalid("BPP3D selection without a final child"))?;
+            let stage = stages
+                .get(2)
+                .ok_or_else(|| invalid("BPP3D selection without a final child"))?;
             match replay_strict_grouped_packing(&stage.state, selection, &amounts, replay_limit) {
-                Ok(packed) => Some(Bpp3dPacking { source_fingerprint: source.fingerprint.clone(), bins: packed_bins(&problem, selection, packed)? }),
-                Err(_) if completed => return Err(invalid("completed BPP3D execution failed strict grouped physical replay")),
+                Ok(packed) => Some(Bpp3dPacking {
+                    source_fingerprint: source.fingerprint.clone(),
+                    bins: packed_bins(&problem, selection, packed)?,
+                }),
+                Err(_) if completed => {
+                    return Err(invalid(
+                        "completed BPP3D execution failed strict grouped physical replay",
+                    ));
+                }
                 // 物理失败保留原分配与诊断，不伪造装箱。 / Physical failures keep the original selection and diagnostics without fabricating packing.
                 Err(_) => None,
             }
         }
-        None if completed => return Err(invalid("completed BPP3D execution requires a final incumbent and selection")),
+        None if completed => {
+            return Err(invalid(
+                "completed BPP3D execution requires a final incumbent and selection",
+            ));
+        }
         None => None,
     };
     // 半径条目是原流程 info 的逐字副本，复验只能做自洽检查：选中数量与 `_selected_<var>` 键数一致，
@@ -294,29 +453,67 @@ pub fn decode_bpp3d_execution_report(text: &str, source: &ModelArtifact) -> Resu
         // 原型数量决定应有几个选中解；选中数量不得超过它，且每个数值键必须是有限非负数。
         // The prototype count bounds how many solutions can be selected; the selected count must not exceed it and
         // every numeric key must be finite and nonnegative.
-        let prototypes = artifact.continuous_radius.get("continuous_radius_prototype_count")
+        let prototypes = artifact
+            .continuous_radius
+            .get("continuous_radius_prototype_count")
             .ok_or_else(|| invalid("BPP3D radius entries require the prototype count"))?
-            .parse::<usize>().map_err(|_| invalid("BPP3D radius prototype count must be a canonical integer"))?;
-        let count = artifact.continuous_radius.get("continuous_radius_selected_count")
+            .parse::<usize>()
+            .map_err(|_| invalid("BPP3D radius prototype count must be a canonical integer"))?;
+        let count = artifact
+            .continuous_radius
+            .get("continuous_radius_selected_count")
             .ok_or_else(|| invalid("BPP3D radius entries require the selected count"))?
-            .parse::<usize>().map_err(|_| invalid("BPP3D radius selected count must be a canonical integer"))?;
-        if count > prototypes { return Err(invalid("BPP3D radius selected count exceeds the prototype count")); }
+            .parse::<usize>()
+            .map_err(|_| invalid("BPP3D radius selected count must be a canonical integer"))?;
+        if count > prototypes {
+            return Err(invalid(
+                "BPP3D radius selected count exceeds the prototype count",
+            ));
+        }
         for (key, value) in &artifact.continuous_radius {
             let key = key.as_str();
-            if key.ends_with("_count") || key.ends_with("_variables") || key.ends_with("_keys")
-                || key.ends_with("_policy") || key.ends_with("_diagnostics") { continue; }
-            let parsed = value.parse::<f64>().map_err(|_| invalid("BPP3D radius entry must be a finite decimal"))?;
-            if !parsed.is_finite() || parsed < 0.0 { return Err(invalid("BPP3D radius entry must be finite and nonnegative")); }
+            if key.ends_with("_count")
+                || key.ends_with("_variables")
+                || key.ends_with("_keys")
+                || key.ends_with("_policy")
+                || key.ends_with("_diagnostics")
+            {
+                continue;
+            }
+            let parsed = value
+                .parse::<f64>()
+                .map_err(|_| invalid("BPP3D radius entry must be a finite decimal"))?;
+            if !parsed.is_finite() || parsed < 0.0 {
+                return Err(invalid("BPP3D radius entry must be finite and nonnegative"));
+            }
         }
     }
-    let last = stages.last().ok_or_else(|| invalid("BPP3D execution has no stages"))?;
-    let summary = Bpp3dExecutionSummary { source_fingerprint: source.fingerprint.clone(), completed, candidate_complete: false,
+    let last = stages
+        .last()
+        .ok_or_else(|| invalid("BPP3D execution has no stages"))?;
+    let summary = Bpp3dExecutionSummary {
+        source_fingerprint: source.fingerprint.clone(),
+        completed,
+        candidate_complete: false,
         column_count: u32::try_from(last.state.layers.len()).map_err(invalid)?,
-        generated_count: u32::try_from(last.state.layers.len().saturating_sub(initial)).map_err(invalid)?,
-        stage_count: u32::try_from(stages.len()).map_err(invalid)?, final_stage: stages.get(2).map(|_| 2u32),
-        has_packing: packing.is_some(), failure: artifact.failure.clone() };
-    let summaries = stages.iter().map(DecodedStage::summary).collect::<Result<Vec<_>>>()?;
-    Ok(Bpp3dExecutionReport { artifact, summary, stages: summaries, packing, selection })
+        generated_count: u32::try_from(last.state.layers.len().saturating_sub(initial))
+            .map_err(invalid)?,
+        stage_count: u32::try_from(stages.len()).map_err(invalid)?,
+        final_stage: stages.get(2).map(|_| 2u32),
+        has_packing: packing.is_some(),
+        failure: artifact.failure.clone(),
+    };
+    let summaries = stages
+        .iter()
+        .map(DecodedStage::summary)
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Bpp3dExecutionReport {
+        artifact,
+        summary,
+        stages: summaries,
+        packing,
+        selection,
+    })
 }
 
 #[cfg(test)]

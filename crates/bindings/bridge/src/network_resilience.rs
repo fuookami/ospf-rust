@@ -7,17 +7,19 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use ospf_rust_core::solver::SolveReport;
 use ospf_rust_framework_network_scheduling::domain::flow::FlowBalanceSlack;
 use ospf_rust_framework_network_scheduling::domain::resilience::{
-    ConnectivityKind, ConnectivityRequirement, FailureScenario, NetworkResilienceProblem as DomainProblem,
-    NetworkResilienceSolution as DomainSolution,
+    ConnectivityKind, ConnectivityRequirement, FailureScenario,
+    NetworkResilienceProblem as DomainProblem, NetworkResilienceSolution as DomainSolution,
 };
 use ospf_rust_framework_network_scheduling::infrastructure::NetworkCost;
-use ospf_rust_core::solver::SolveReport;
 
-use crate::network_design::{decode_construction, NetworkConstruction, NetworkDesignProblem};
-use crate::network_flow::{decode_network_flow_solution, summarize_domain_report, NetworkFlowNodeQuantity,
-    NetworkFlowQuantity, NetworkFlowSolution};
+use crate::network_design::{NetworkConstruction, NetworkDesignProblem, decode_construction};
+use crate::network_flow::{
+    NetworkFlowNodeQuantity, NetworkFlowQuantity, NetworkFlowSolution,
+    decode_network_flow_solution, summarize_domain_report,
+};
 use crate::quantities::{PhysicalQuantity, QuantityUnit};
 use crate::{BridgeError, ReportSummary, Result};
 
@@ -133,110 +135,209 @@ impl NetworkResilienceProblem {
     /// Map onto the original domain problem; scenario and connectivity references are all checked before modelling.
     pub fn to_domain(&self) -> Result<DomainProblem<f64>> {
         let design = self.design.to_domain()?;
-        let arc_ids = self.design.flow.arcs.iter().map(|arc| arc.id.as_str()).collect::<BTreeSet<_>>();
-        let node_ids = self.design.flow.nodes.iter().map(|node| node.id.as_str()).collect::<BTreeSet<_>>();
-        let commodities = self.design.flow.commodities.iter().map(|c| c.id.as_str()).collect::<BTreeSet<_>>();
+        let arc_ids = self
+            .design
+            .flow
+            .arcs
+            .iter()
+            .map(|arc| arc.id.as_str())
+            .collect::<BTreeSet<_>>();
+        let node_ids = self
+            .design
+            .flow
+            .nodes
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect::<BTreeSet<_>>();
+        let commodities = self
+            .design
+            .flow
+            .commodities
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect::<BTreeSet<_>>();
         let mut scenario_ids = BTreeSet::new();
         let mut scenarios = Vec::with_capacity(self.scenarios.len());
         for scenario in &self.scenarios {
             if scenario.id.trim().is_empty() || scenario.id == "nominal" {
-                return Err(BridgeError::new("InvalidInput", "resilience scenario ID is empty or uses the reserved `nominal`"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "resilience scenario ID is empty or uses the reserved `nominal`",
+                ));
             }
             if !scenario_ids.insert(scenario.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "resilience repeats a scenario ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "resilience repeats a scenario ID",
+                ));
             }
             let mut closed = BTreeSet::new();
             for arc in &scenario.closed_arcs {
                 if !arc_ids.contains(arc.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "resilience scenario closes an unknown arc"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience scenario closes an unknown arc",
+                    ));
                 }
                 if !closed.insert(arc.as_str().into()) {
-                    return Err(BridgeError::new("InvalidInput", "resilience repeats a closed arc"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience repeats a closed arc",
+                    ));
                 }
             }
             let mut failed = BTreeSet::new();
             for node in &scenario.failed_nodes {
                 if !node_ids.contains(node.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "resilience scenario fails an unknown node"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience scenario fails an unknown node",
+                    ));
                 }
                 if !failed.insert(node.as_str().into()) {
-                    return Err(BridgeError::new("InvalidInput", "resilience repeats a failed node"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience repeats a failed node",
+                    ));
                 }
             }
             let mut upper = BTreeMap::new();
             for entry in &scenario.upper_capacities {
                 if !arc_ids.contains(entry.arc.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "resilience capacity override references an unknown arc"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience capacity override references an unknown arc",
+                    ));
                 }
-                if upper.insert(entry.arc.as_str().into(), entry.quantity.quantity()?).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "resilience repeats a capacity override for one arc"));
+                if upper
+                    .insert(entry.arc.as_str().into(), entry.quantity.quantity()?)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience repeats a capacity override for one arc",
+                    ));
                 }
             }
             let mut balances = BTreeMap::new();
             for entry in &scenario.balances {
                 if !commodities.contains(entry.commodity.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "resilience balance override references an unknown commodity"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience balance override references an unknown commodity",
+                    ));
                 }
                 let mut table = HashMap::new();
                 for balance in &entry.balances {
                     if !node_ids.contains(balance.node.as_str()) {
-                        return Err(BridgeError::new("InvalidInput", "resilience balance override references an unknown node"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "resilience balance override references an unknown node",
+                        ));
                     }
-                    if table.insert(balance.node.as_str().into(), balance.quantity.quantity()?).is_some() {
-                        return Err(BridgeError::new("InvalidInput", "resilience repeats a balance override for one node"));
+                    if table
+                        .insert(balance.node.as_str().into(), balance.quantity.quantity()?)
+                        .is_some()
+                    {
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "resilience repeats a balance override for one node",
+                        ));
                     }
                 }
-                if balances.insert(entry.commodity.as_str().into(), table).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "resilience repeats a balance override for one commodity"));
+                if balances
+                    .insert(entry.commodity.as_str().into(), table)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience repeats a balance override for one commodity",
+                    ));
                 }
             }
             let mut slacks = BTreeMap::new();
             for entry in &scenario.slacks {
                 if !commodities.contains(entry.commodity.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "resilience slack override references an unknown commodity"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience slack override references an unknown commodity",
+                    ));
                 }
                 let mut table = HashMap::new();
                 for slack in &entry.slacks {
                     if !node_ids.contains(slack.node.as_str()) {
-                        return Err(BridgeError::new("InvalidInput", "resilience slack override references an unknown node"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "resilience slack override references an unknown node",
+                        ));
                     }
-                    let built = FlowBalanceSlack { spill_limit: slack.spill_limit.quantity()?,
+                    let built = FlowBalanceSlack {
+                        spill_limit: slack.spill_limit.quantity()?,
                         shortage_limit: slack.shortage_limit.quantity()?,
                         spill_cost: NetworkCost::new(slack.spill_cost.quantity()?),
-                        shortage_cost: NetworkCost::new(slack.shortage_cost.quantity()?) };
+                        shortage_cost: NetworkCost::new(slack.shortage_cost.quantity()?),
+                    };
                     if table.insert(slack.node.as_str().into(), built).is_some() {
-                        return Err(BridgeError::new("InvalidInput", "resilience repeats a slack override for one node"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "resilience repeats a slack override for one node",
+                        ));
                     }
                 }
-                if slacks.insert(entry.commodity.as_str().into(), table).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "resilience repeats a slack override for one commodity"));
+                if slacks
+                    .insert(entry.commodity.as_str().into(), table)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience repeats a slack override for one commodity",
+                    ));
                 }
             }
-            scenarios.push(FailureScenario { id: scenario.id.clone(), closed_arcs: closed, failed_nodes: failed,
-                upper_capacities: upper, balances, slacks });
+            scenarios.push(FailureScenario {
+                id: scenario.id.clone(),
+                closed_arcs: closed,
+                failed_nodes: failed,
+                upper_capacities: upper,
+                balances,
+                slacks,
+            });
         }
         let mut connectivity = Vec::with_capacity(self.connectivity.len());
         for requirement in &self.connectivity {
             if requirement.paths == 0 {
-                return Err(BridgeError::new("InvalidInput", "resilience connectivity requires a positive path count"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "resilience connectivity requires a positive path count",
+                ));
             }
             for endpoint in [requirement.source.as_str(), requirement.target.as_str()] {
                 if !node_ids.contains(endpoint) {
-                    return Err(BridgeError::new("InvalidInput", "resilience connectivity references an unknown node"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "resilience connectivity references an unknown node",
+                    ));
                 }
             }
             if requirement.source == requirement.target {
-                return Err(BridgeError::new("InvalidInput", "resilience connectivity source and target must differ"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "resilience connectivity source and target must differ",
+                ));
             }
-            connectivity.push(ConnectivityRequirement { source: requirement.source.as_str().into(),
+            connectivity.push(ConnectivityRequirement {
+                source: requirement.source.as_str().into(),
                 target: requirement.target.as_str().into(),
-                paths: usize::try_from(requirement.paths).map_err(|_| BridgeError::new("InvalidInput", "path count overflow"))?,
+                paths: usize::try_from(requirement.paths)
+                    .map_err(|_| BridgeError::new("InvalidInput", "path count overflow"))?,
                 kind: match requirement.kind {
                     ResilienceDisjointness::EdgeDisjoint => ConnectivityKind::EdgeDisjoint,
                     ResilienceDisjointness::NodeDisjoint => ConnectivityKind::NodeDisjoint,
-                } });
+                },
+            });
         }
-        DomainProblem::new(design, scenarios, connectivity).map_err(|error| BridgeError::new("InvalidInput", &error))
+        DomainProblem::new(design, scenarios, connectivity)
+            .map_err(|error| BridgeError::new("InvalidInput", &error))
     }
 }
 
@@ -312,41 +413,80 @@ pub struct NetworkResilienceReport {
     pub solution: Option<NetworkResilienceSolution>,
 }
 
-fn quantity_of(quantity: &ospf_rust_quantities::quantity::Quantity<f64, ospf_rust_quantities::unit::Unit>)
-    -> Result<NetworkFlowQuantity> {
+fn quantity_of(
+    quantity: &ospf_rust_quantities::quantity::Quantity<f64, ospf_rust_quantities::unit::Unit>,
+) -> Result<NetworkFlowQuantity> {
     if !quantity.value.is_finite() {
-        return Err(BridgeError::new("InvalidReport", "resilience quantity is not finite"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "resilience quantity is not finite",
+        ));
     }
-    Ok(NetworkFlowQuantity { value: quantity.value, unit: quantity.unit.symbol().to_owned() })
+    Ok(NetworkFlowQuantity {
+        value: quantity.value,
+        unit: quantity.unit.symbol().to_owned(),
+    })
 }
 
 /// 把原领域解展开成 DTO。 / Expand the domain solution into DTOs.
-pub fn decode_network_resilience_solution(solution: &DomainSolution<f64>) -> Result<NetworkResilienceSolution> {
+pub fn decode_network_resilience_solution(
+    solution: &DomainSolution<f64>,
+) -> Result<NetworkResilienceSolution> {
     Ok(NetworkResilienceSolution {
         construction: decode_construction(&solution.construction)?,
-        scenarios: solution.scenarios.iter()
-            .map(|(id, flow)| Ok(ResilienceScenarioResult { id: id.clone(),
-                flow: decode_network_flow_solution(flow)? }))
+        scenarios: solution
+            .scenarios
+            .iter()
+            .map(|(id, flow)| {
+                Ok(ResilienceScenarioResult {
+                    id: id.clone(),
+                    flow: decode_network_flow_solution(flow)?,
+                })
+            })
             .collect::<Result<Vec<_>>>()?,
         worst_operating_cost: quantity_of(&solution.worst_operating_cost)?,
         operating_cost_epigraph: quantity_of(&solution.operating_cost_epigraph)?,
         worst_scenario: solution.worst_scenario.clone(),
-        effective_capacities: solution.effective_capacities.iter()
-            .map(|(scenario, capacities)| Ok(ResilienceEffectiveCapacities { scenario: scenario.clone(),
-                capacities: capacities.iter().map(|(arc, quantity)| Ok(FlowRadiusValue { arc: arc.as_str().to_owned(),
-                    value: quantity.value })).collect::<Result<Vec<_>>>()? }))
+        effective_capacities: solution
+            .effective_capacities
+            .iter()
+            .map(|(scenario, capacities)| {
+                Ok(ResilienceEffectiveCapacities {
+                    scenario: scenario.clone(),
+                    capacities: capacities
+                        .iter()
+                        .map(|(arc, quantity)| {
+                            Ok(FlowRadiusValue {
+                                arc: arc.as_str().to_owned(),
+                                value: quantity.value,
+                            })
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                })
+            })
             .collect::<Result<Vec<_>>>()?,
-        connectivity_flows: solution.connectivity_flows.iter()
-            .map(|flows| ResilienceConnectivityFlow { flows: flows.iter()
-                .map(|(arc, value)| FlowRadiusValue { arc: arc.as_str().to_owned(), value: *value }).collect() })
+        connectivity_flows: solution
+            .connectivity_flows
+            .iter()
+            .map(|flows| ResilienceConnectivityFlow {
+                flows: flows
+                    .iter()
+                    .map(|(arc, value)| FlowRadiusValue {
+                        arc: arc.as_str().to_owned(),
+                        value: *value,
+                    })
+                    .collect(),
+            })
             .collect(),
         total_cost: quantity_of(&solution.total_cost)?,
     })
 }
 
 /// 组装并复核报告。 / Assemble and re-check the report.
-pub fn summarize_network_resilience_report(report: &SolveReport<DomainSolution<f64>>,
-    solution: Option<NetworkResilienceSolution>) -> Result<NetworkResilienceReport> {
+pub fn summarize_network_resilience_report(
+    report: &SolveReport<DomainSolution<f64>>,
+    solution: Option<NetworkResilienceSolution>,
+) -> Result<NetworkResilienceReport> {
     let summary = summarize_domain_report(report, solution.is_some())?;
     Ok(NetworkResilienceReport { summary, solution })
 }
@@ -354,33 +494,85 @@ pub fn summarize_network_resilience_report(report: &SolveReport<DomainSolution<f
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NetworkDesignLevel, NetworkDesignService, NetworkFlowArc, NetworkFlowCommodity, NetworkFlowNode,
-        NetworkFlowNodeQuantity};
+    use crate::{
+        NetworkDesignLevel, NetworkDesignService, NetworkFlowArc, NetworkFlowCommodity,
+        NetworkFlowNode, NetworkFlowNodeQuantity,
+    };
 
-    fn kg(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Kilogram } }
-    fn pure(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Dimensionless } }
+    fn kg(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Kilogram,
+        }
+    }
+    fn pure(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Dimensionless,
+        }
+    }
 
     fn problem() -> NetworkResilienceProblem {
         NetworkResilienceProblem {
             design: NetworkDesignProblem {
                 flow: crate::NetworkFlowProblem {
-                    nodes: vec![NetworkFlowNode { id: "a".into() }, NetworkFlowNode { id: "b".into() }],
-                    arcs: vec![NetworkFlowArc { id: "a-b".into(), from: "a".into(), to: "b".into(),
-                        capacity_lower: kg(0.0), capacity_upper: kg(10.0), cost: pure(1.0) }],
-                    commodities: vec![NetworkFlowCommodity { id: "c".into(),
-                        balances: vec![NetworkFlowNodeQuantity { node: "a".into(), quantity: kg(5.0) },
-                            NetworkFlowNodeQuantity { node: "b".into(), quantity: kg(-5.0) }],
-                        unit: None, allowed_arcs: None, costs: Vec::new(), capacity_consumption: Vec::new(), integer_step: None }],
+                    nodes: vec![
+                        NetworkFlowNode { id: "a".into() },
+                        NetworkFlowNode { id: "b".into() },
+                    ],
+                    arcs: vec![NetworkFlowArc {
+                        id: "a-b".into(),
+                        from: "a".into(),
+                        to: "b".into(),
+                        capacity_lower: kg(0.0),
+                        capacity_upper: kg(10.0),
+                        cost: pure(1.0),
+                    }],
+                    commodities: vec![NetworkFlowCommodity {
+                        id: "c".into(),
+                        balances: vec![
+                            NetworkFlowNodeQuantity {
+                                node: "a".into(),
+                                quantity: kg(5.0),
+                            },
+                            NetworkFlowNodeQuantity {
+                                node: "b".into(),
+                                quantity: kg(-5.0),
+                            },
+                        ],
+                        unit: None,
+                        allowed_arcs: None,
+                        costs: Vec::new(),
+                        capacity_consumption: Vec::new(),
+                        integer_step: None,
+                    }],
                 },
-                services: vec![NetworkDesignService { arc: "a-b".into(), required: true, levels: vec![
-                    NetworkDesignLevel { id: "small".into(), capacity: kg(8.0), cost: kg(3.0) }] }],
+                services: vec![NetworkDesignService {
+                    arc: "a-b".into(),
+                    required: true,
+                    levels: vec![NetworkDesignLevel {
+                        id: "small".into(),
+                        capacity: kg(8.0),
+                        cost: kg(3.0),
+                    }],
+                }],
                 facilities: Vec::new(),
                 budget: None,
             },
-            scenarios: vec![ResilienceScenario { id: "arc-down".into(), closed_arcs: vec!["a-b".into()],
-                failed_nodes: Vec::new(), upper_capacities: Vec::new(), balances: Vec::new(), slacks: Vec::new() }],
-            connectivity: vec![ResilienceConnectivity { source: "a".into(), target: "b".into(), paths: 1,
-                kind: ResilienceDisjointness::EdgeDisjoint }],
+            scenarios: vec![ResilienceScenario {
+                id: "arc-down".into(),
+                closed_arcs: vec!["a-b".into()],
+                failed_nodes: Vec::new(),
+                upper_capacities: Vec::new(),
+                balances: Vec::new(),
+                slacks: Vec::new(),
+            }],
+            connectivity: vec![ResilienceConnectivity {
+                source: "a".into(),
+                target: "b".into(),
+                paths: 1,
+                kind: ResilienceDisjointness::EdgeDisjoint,
+            }],
         }
     }
 
@@ -388,25 +580,101 @@ mod tests {
     fn resilience_problems_reject_reserved_ids_bad_references_and_zero_paths() {
         problem().to_domain().unwrap();
         let broken: Vec<(&str, NetworkResilienceProblem)> = vec![
-            ("reserved scenario id", NetworkResilienceProblem { scenarios: vec![ResilienceScenario { id: "nominal".into(),
-                closed_arcs: Vec::new(), failed_nodes: Vec::new(), upper_capacities: Vec::new(), balances: Vec::new(),
-                slacks: Vec::new() }], ..problem() }),
-            ("unknown closed arc", NetworkResilienceProblem { scenarios: vec![ResilienceScenario { id: "x".into(),
-                closed_arcs: vec!["ghost".into()], failed_nodes: Vec::new(), upper_capacities: Vec::new(),
-                balances: Vec::new(), slacks: Vec::new() }], ..problem() }),
-            ("unknown failed node", NetworkResilienceProblem { scenarios: vec![ResilienceScenario { id: "x".into(),
-                closed_arcs: Vec::new(), failed_nodes: vec!["ghost".into()], upper_capacities: Vec::new(),
-                balances: Vec::new(), slacks: Vec::new() }], ..problem() }),
-            ("unknown balance commodity", NetworkResilienceProblem { scenarios: vec![ResilienceScenario { id: "x".into(),
-                closed_arcs: Vec::new(), failed_nodes: Vec::new(), upper_capacities: Vec::new(),
-                balances: vec![ResilienceCommodityBalances { commodity: "ghost".into(), balances: Vec::new() }],
-                slacks: Vec::new() }], ..problem() }),
-            ("zero paths", NetworkResilienceProblem { connectivity: vec![ResilienceConnectivity { source: "a".into(),
-                target: "b".into(), paths: 0, kind: ResilienceDisjointness::NodeDisjoint }], ..problem() }),
-            ("same source and target", NetworkResilienceProblem { connectivity: vec![ResilienceConnectivity {
-                source: "a".into(), target: "a".into(), paths: 1, kind: ResilienceDisjointness::EdgeDisjoint }], ..problem() }),
-            ("unknown connectivity node", NetworkResilienceProblem { connectivity: vec![ResilienceConnectivity {
-                source: "a".into(), target: "ghost".into(), paths: 1, kind: ResilienceDisjointness::EdgeDisjoint }], ..problem() }),
+            (
+                "reserved scenario id",
+                NetworkResilienceProblem {
+                    scenarios: vec![ResilienceScenario {
+                        id: "nominal".into(),
+                        closed_arcs: Vec::new(),
+                        failed_nodes: Vec::new(),
+                        upper_capacities: Vec::new(),
+                        balances: Vec::new(),
+                        slacks: Vec::new(),
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown closed arc",
+                NetworkResilienceProblem {
+                    scenarios: vec![ResilienceScenario {
+                        id: "x".into(),
+                        closed_arcs: vec!["ghost".into()],
+                        failed_nodes: Vec::new(),
+                        upper_capacities: Vec::new(),
+                        balances: Vec::new(),
+                        slacks: Vec::new(),
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown failed node",
+                NetworkResilienceProblem {
+                    scenarios: vec![ResilienceScenario {
+                        id: "x".into(),
+                        closed_arcs: Vec::new(),
+                        failed_nodes: vec!["ghost".into()],
+                        upper_capacities: Vec::new(),
+                        balances: Vec::new(),
+                        slacks: Vec::new(),
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown balance commodity",
+                NetworkResilienceProblem {
+                    scenarios: vec![ResilienceScenario {
+                        id: "x".into(),
+                        closed_arcs: Vec::new(),
+                        failed_nodes: Vec::new(),
+                        upper_capacities: Vec::new(),
+                        balances: vec![ResilienceCommodityBalances {
+                            commodity: "ghost".into(),
+                            balances: Vec::new(),
+                        }],
+                        slacks: Vec::new(),
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "zero paths",
+                NetworkResilienceProblem {
+                    connectivity: vec![ResilienceConnectivity {
+                        source: "a".into(),
+                        target: "b".into(),
+                        paths: 0,
+                        kind: ResilienceDisjointness::NodeDisjoint,
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "same source and target",
+                NetworkResilienceProblem {
+                    connectivity: vec![ResilienceConnectivity {
+                        source: "a".into(),
+                        target: "a".into(),
+                        paths: 1,
+                        kind: ResilienceDisjointness::EdgeDisjoint,
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown connectivity node",
+                NetworkResilienceProblem {
+                    connectivity: vec![ResilienceConnectivity {
+                        source: "a".into(),
+                        target: "ghost".into(),
+                        paths: 1,
+                        kind: ResilienceDisjointness::EdgeDisjoint,
+                    }],
+                    ..problem()
+                },
+            ),
         ];
         for (label, case) in broken {
             assert!(case.to_domain().is_err(), "{label} must be rejected");

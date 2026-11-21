@@ -8,8 +8,8 @@
 //! least one blocking member, and `background_blocking` must really have no constraint member. All of that runs without a
 //! solver, so it can cross the wire.
 
-use ospf_rust_core::analysis::{ConflictExplanation, ConflictMinimality, ConflictValidity};
 use ospf_rust_core::analysis::AnalysisStatus;
+use ospf_rust_core::analysis::{ConflictExplanation, ConflictMinimality, ConflictValidity};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -69,18 +69,31 @@ pub struct ConflictExplanationSummary {
 /// verbatim; it never returns a fake "did not validate" success.
 pub fn verify_conflict_explanation(json: &str) -> Result<ConflictExplanationSummary> {
     if json.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the conflict explanation exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the conflict explanation exceeds 8 MiB",
+        ));
     }
     let explanation: ConflictExplanation = serde_json::from_str(json).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("conflict explanation is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("conflict explanation is not decodable: {error}"),
+        )
     })?;
     explanation.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("conflict explanation failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("conflict explanation failed validation: {error}"),
+        )
     })?;
     // 约束 ID 走领域自己的投影（`constraint_ids()`），不在这里重新筛一遍类型——两套筛选迟早会不一致。
     // Constraint IDs come from the domain's own projection (`constraint_ids()`) instead of being re-filtered here;
     // two filters would drift apart.
-    let constraint_ids = explanation.constraint_ids().into_iter().map(|id| id.0).collect();
+    let constraint_ids = explanation
+        .constraint_ids()
+        .into_iter()
+        .map(|id| id.0)
+        .collect();
     Ok(ConflictExplanationSummary {
         schema_version: explanation.schema_version.clone(),
         status: status_name(explanation.status).to_owned(),
@@ -88,12 +101,17 @@ pub fn verify_conflict_explanation(json: &str) -> Result<ConflictExplanationSumm
         minimality: minimality_name(explanation.minimality).to_owned(),
         member_count: u32::try_from(explanation.members.len()).unwrap_or(u32::MAX),
         constraint_ids,
-        fixed_background_count: u32::try_from(explanation.fixed_background.len()).unwrap_or(u32::MAX),
+        fixed_background_count: u32::try_from(explanation.fixed_background.len())
+            .unwrap_or(u32::MAX),
         verification_count: u32::try_from(explanation.verifications.len()).unwrap_or(u32::MAX),
-        group_summaries: explanation.group_summaries.iter().map(|summary| ConflictGroupEntry {
-            group: summary.group.clone(),
-            count: u32::try_from(summary.count).unwrap_or(u32::MAX),
-        }).collect(),
+        group_summaries: explanation
+            .group_summaries
+            .iter()
+            .map(|summary| ConflictGroupEntry {
+                group: summary.group.clone(),
+                count: u32::try_from(summary.count).unwrap_or(u32::MAX),
+            })
+            .collect(),
         resolve_count: u32::try_from(explanation.resolve_count).unwrap_or(u32::MAX),
         memoized_checks: u32::try_from(explanation.memoized_checks).unwrap_or(u32::MAX),
         extraction_tier: format!("{:?}", explanation.extraction_tier),
@@ -155,7 +173,9 @@ mod tests {
                 schema_version: SCHEMA.to_owned(),
                 target: target.clone(),
                 effective_integer_bound: None,
-                source: DiagnosticSource::ObjectiveTarget { target: target.clone() },
+                source: DiagnosticSource::ObjectiveTarget {
+                    target: target.clone(),
+                },
                 status: AnalysisStatus::Unreachable,
                 solution: None,
                 exact_objective: None,
@@ -169,12 +189,17 @@ mod tests {
             status: AnalysisStatus::Unreachable,
             available_evidence: Vec::new(),
             fixed_background: Vec::new(),
-            members: vec![DiagnosticSource::Constraint { id: StableConstraintId("capacity".to_owned()) }],
+            members: vec![DiagnosticSource::Constraint {
+                id: StableConstraintId("capacity".to_owned()),
+            }],
             target_source: DiagnosticSource::ObjectiveTarget { target },
             validity: ConflictValidity::Verified,
             minimality: ConflictMinimality::Irreducible,
             verifications: Vec::new(),
-            group_summaries: vec![ConflictGroupSummary { group: Some("capacity".to_owned()), count: 1 }],
+            group_summaries: vec![ConflictGroupSummary {
+                group: Some("capacity".to_owned()),
+                count: 1,
+            }],
             resolve_count: 2,
             memoized_checks: 1,
             extraction_tier: ConflictExtractionTier::AssumptionExtraction,
@@ -195,8 +220,13 @@ mod tests {
         assert_eq!(summary.minimality, "irreducible");
         assert_eq!(summary.member_count, 1);
         assert_eq!(summary.constraint_ids, vec!["capacity".to_owned()]);
-        assert_eq!(summary.group_summaries,
-            vec![ConflictGroupEntry { group: Some("capacity".to_owned()), count: 1 }]);
+        assert_eq!(
+            summary.group_summaries,
+            vec![ConflictGroupEntry {
+                group: Some("capacity".to_owned()),
+                count: 1
+            }]
+        );
         assert_eq!(summary.resolve_count, 2);
         assert_eq!(summary.memoized_checks, 1);
         assert_eq!(summary.extraction_tier, "AssumptionExtraction");
@@ -209,7 +239,9 @@ mod tests {
     fn broken_explanations_are_refused_with_the_domain_reason() {
         // 重复成员：同一约束出现两次。 / A duplicate member: the same constraint twice.
         let mut duplicate = explanation();
-        duplicate.members.push(DiagnosticSource::Constraint { id: StableConstraintId("capacity".to_owned()) });
+        duplicate.members.push(DiagnosticSource::Constraint {
+            id: StableConstraintId("capacity".to_owned()),
+        });
         let error = verify_conflict_explanation(&encode(&duplicate)).unwrap_err();
         assert_eq!(error.code, "InvalidInput");
         assert!(error.message.contains("duplicate"), "{}", error.message);
@@ -222,30 +254,56 @@ mod tests {
 
         // 目标本身当成员：拒绝。 / The target used as a member: refused.
         let mut target_member = explanation();
-        target_member.members.push(DiagnosticSource::ObjectiveTarget { target: target() });
+        target_member
+            .members
+            .push(DiagnosticSource::ObjectiveTarget { target: target() });
         let error = verify_conflict_explanation(&encode(&target_member)).unwrap_err();
-        assert!(error.message.contains("original model evidence"), "{}", error.message);
+        assert!(
+            error.message.contains("original model evidence"),
+            "{}",
+            error.message
+        );
 
         // 不可约但没有成员：拒绝。 / Irreducible with no member: refused.
         let mut empty_irreducible = explanation();
         empty_irreducible.members.clear();
         let error = verify_conflict_explanation(&encode(&empty_irreducible)).unwrap_err();
-        assert!(error.message.contains("at least one blocking"), "{}", error.message);
+        assert!(
+            error.message.contains("at least one blocking"),
+            "{}",
+            error.message
+        );
 
         // 不可约但未验证不可达：拒绝。 / Irreducible without a verified unreachable target: refused.
         let mut unverified = explanation();
         unverified.status = AnalysisStatus::Unknown;
         let error = verify_conflict_explanation(&encode(&unverified)).unwrap_err();
-        assert!(error.message.contains("verified unreachable"), "{}", error.message);
+        assert!(
+            error.message.contains("verified unreachable"),
+            "{}",
+            error.message
+        );
 
         // background_blocking 却带着约束成员：拒绝。 / `background_blocking` while carrying a constraint member.
         let mut background = explanation();
         background.background_blocking = true;
         let error = verify_conflict_explanation(&encode(&background)).unwrap_err();
-        assert!(error.message.contains("background blocking"), "{}", error.message);
+        assert!(
+            error.message.contains("background blocking"),
+            "{}",
+            error.message
+        );
 
         // 不是 JSON / 超限：入口拒绝。 / Not JSON / over the limit: refused at the entry.
-        assert_eq!(verify_conflict_explanation("not json").unwrap_err().code, "InvalidInput");
-        assert_eq!(verify_conflict_explanation(&"x".repeat(9 * 1024 * 1024)).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            verify_conflict_explanation("not json").unwrap_err().code,
+            "InvalidInput"
+        );
+        assert_eq!(
+            verify_conflict_explanation(&"x".repeat(9 * 1024 * 1024))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
     }
 }

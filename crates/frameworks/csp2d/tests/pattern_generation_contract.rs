@@ -8,9 +8,7 @@
 //! generation (row filling, kerf pitch, prefix candidates), guillotine tree construction and the three-stage
 //! capability boundary.
 
-use ospf_rust_framework_csp2d::domain::material::{
-    Material2, Product2, material_id2, product_id2,
-};
+use ospf_rust_framework_csp2d::domain::material::{Material2, Product2, material_id2, product_id2};
 use ospf_rust_framework_csp2d::domain::pattern_generation::{
     PatternGenerationRequest2, PatternGenerator2, ShelfPatternGenerator2, shelf_pattern,
 };
@@ -66,8 +64,7 @@ fn negative_kerf_is_rejected() {
 /// 空产品列表被拒绝 / An empty product list is rejected
 #[test]
 fn empty_products_are_rejected() {
-    let request =
-        PatternGenerationRequest2::new(sheet_material(), Vec::new(), meters(0.0));
+    let request = PatternGenerationRequest2::new(sheet_material(), Vec::new(), meters(0.0));
 
     assert!(request.validate().is_err());
 }
@@ -150,8 +147,7 @@ fn shelf_fills_width() {
         sheet_material(),
         vec![(product("a", 2.0, 2.0), 20)],
         meters(0.0),
-    )
-;
+    );
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)
@@ -171,8 +167,7 @@ fn shelf_honours_kerf_pitch() {
         sheet_material(),
         vec![(product("a", 2.0, 2.0), 20)],
         meters(1.0),
-    )
-;
+    );
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)
@@ -246,8 +241,7 @@ fn shelf_respects_remaining_amount() {
         sheet_material(),
         vec![(product("a", 2.0, 2.0), 3)],
         meters(0.0),
-    )
-;
+    );
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)
@@ -260,13 +254,9 @@ fn shelf_respects_remaining_amount() {
 fn shelf_handles_multiple_products() {
     let request = PatternGenerationRequest2::new(
         sheet_material(),
-        vec![
-            (product("a", 2.0, 2.0), 10),
-            (product("b", 5.0, 3.0), 10),
-        ],
+        vec![(product("a", 2.0, 2.0), 10), (product("b", 5.0, 3.0), 10)],
         meters(0.0),
-    )
-;
+    );
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)
@@ -300,8 +290,7 @@ fn shelf_implements_generator_trait() {
         sheet_material(),
         vec![(product("a", 2.0, 2.0), 20)],
         meters(0.0),
-    )
-;
+    );
     let generator = ShelfPatternGenerator2::new();
 
     // trait 方法需要显式标注泛型参数，否则无法从 name() 推断 V/U。
@@ -337,8 +326,7 @@ fn guillotine_two_stage_builds_cut_tree() {
         vec![(product("a", 2.0, 2.0), 20)],
         meters(0.0),
     )
-    .with_process(CuttingProcess2::GuillotineTwoStage)
-;
+    .with_process(CuttingProcess2::GuillotineTwoStage);
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)
@@ -346,9 +334,7 @@ fn guillotine_two_stage_builds_cut_tree() {
 
     assert!(patterns[0].cut_tree.is_some(), "must carry a cut tree");
     assert!(
-        patterns[0]
-            .validate(&meters(0.0))
-            .is_ok(),
+        patterns[0].validate(&meters(0.0)).is_ok(),
         "the tree must validate against the process"
     );
 }
@@ -360,8 +346,7 @@ fn freeform_builds_no_cut_tree() {
         sheet_material(),
         vec![(product("a", 2.0, 2.0), 20)],
         meters(0.0),
-    )
-;
+    );
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)
@@ -382,8 +367,7 @@ fn guillotine_three_stage_builds_tree_within_depth() {
         vec![(product("a", 2.0, 2.0), 20)],
         meters(0.0),
     )
-    .with_process(CuttingProcess2::GuillotineThreeStage)
-;
+    .with_process(CuttingProcess2::GuillotineThreeStage);
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)
@@ -411,8 +395,7 @@ fn multi_row_pattern_builds_valid_two_stage_tree() {
         vec![(product("tiny", 1.0, 1.0), 200)],
         meters(0.0),
     )
-    .with_process(CuttingProcess2::GuillotineTwoStage)
-;
+    .with_process(CuttingProcess2::GuillotineTwoStage);
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)
@@ -433,8 +416,7 @@ fn stage_is_coupled_to_cut_orientation() {
         vec![(product("a", 2.0, 2.0), 20)],
         meters(0.0),
     )
-    .with_process(CuttingProcess2::GuillotineTwoStage)
-;
+    .with_process(CuttingProcess2::GuillotineTwoStage);
 
     let patterns = ShelfPatternGenerator2::new()
         .generate_patterns(&request)

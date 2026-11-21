@@ -54,18 +54,35 @@ pub use data_frame::{
     DataFrame, DataFrame2, DataFrameBuilder, DataFrameRowsBuilder, DataFrameView,
     data_frame_from_rows, data_frame_of,
 };
+pub use data_frame_host::{HostDataFrame, HostDataFrameRuntime};
 
+pub use block_host::{HostBlockArray, HostBlockArrayRuntime};
 pub use block_multi_array::{
     BlockDynMultiArray, BlockMultiArray, BlockMultiArray1, BlockMultiArray2, BlockMultiArray3,
     BlockMultiArray4, BlockMultiArrayBuilder, BlockMultiArrayView, CTBlockMultiArrayBuilder,
 };
 
-pub use fast_sum::{FastCumSum, FastSum, SumError};
+pub use fast_sum::{
+    FastCumSum, FastSum, SumError, pairwise_sum_all, pairwise_sum_axes, pairwise_sum_complex_all,
+    pairwise_sum_complex_axes,
+};
+pub use index_mapping_host::{
+    HostAxisOffset, HostIndexOffset, map_host_axis_offsets, map_host_offset_index,
+    map_host_offset_indices, offset_exact_index,
+};
+pub use index_traversal_host::{
+    HostCartesianProduct, HostCartesianProductState, HostIndexShapeProduct, HostIndexTraversal,
+    advance_host_index, host_index_shape_product, next_host_index,
+};
 pub use list_ext::{List2, List2Ext, List3, List3Ext};
+pub use list_host::{HostListRuntime, chunk_host_list, flatten_host_list, transpose_host_matrix};
 pub use map_ext::{
     MapAllValuesExt, MapMultiArrayExt, MapMultiArrayMutExt, MultiMap2ArrayExt,
     MultiMap2ArrayMutExt, MultiMap3ArrayExt, MultiMap3ArrayMutExt, MultiMap4ArrayExt,
     MultiMap4ArrayMutExt,
+};
+pub use map_host::{
+    HostGroupArrayRuntime, HostMapMatrixRuntime, group_host_to_array, map_host_to_matrix,
 };
 pub use multimap::{MultiMap2, MultiMap3, MultiMap4};
 
@@ -80,12 +97,18 @@ pub mod multi_array;
 pub mod multi_array_view;
 pub mod shape;
 
+pub mod block_host;
 pub mod block_multi_array;
 pub mod data_frame;
+pub mod data_frame_host;
 pub mod einsum;
 pub mod fast_sum;
+pub mod index_mapping_host;
+pub mod index_traversal_host;
 pub mod list_ext;
+pub mod list_host;
 pub mod map_ext;
+pub mod map_host;
 pub mod multimap;
 
 #[cfg(test)]

@@ -41,7 +41,11 @@ mod tests {
     #[test]
     fn test_steradian_is_base_unit_with_unit_scale() {
         // 球面度是立体角的基准单位，比例尺为 1 / Steradian is the base unit of solid angle with scale 1
-        assert_scale_exact(Steradian::SCALE.value(), "1", "球面度比例尺 / steradian scale");
+        assert_scale_exact(
+            Steradian::SCALE.value(),
+            "1",
+            "球面度比例尺 / steradian scale",
+        );
     }
 
     #[test]
@@ -73,7 +77,9 @@ mod tests {
     #[test]
     fn test_solid_angle_units_share_dimension() {
         // 球面度与平方度共享立体角量纲 / Steradian and square degree share the solid angle dimension
-        assert_same_dimension::<Steradian, SquareDegree>("球面度与平方度 / steradian vs square degree");
+        assert_same_dimension::<Steradian, SquareDegree>(
+            "球面度与平方度 / steradian vs square degree",
+        );
         assert_different_dimension::<Steradian, crate::unit::derived::Radian>(
             "立体角与平面角 / solid angle vs plane angle",
         );
@@ -82,6 +88,10 @@ mod tests {
     #[test]
     fn test_solid_angle_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<Steradian>("sr", "steradian", "球面度实例 / steradian instance");
+        assert_instance_symbol_and_name::<Steradian>(
+            "sr",
+            "steradian",
+            "球面度实例 / steradian instance",
+        );
     }
 }

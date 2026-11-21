@@ -22,9 +22,9 @@ use crate::solver::report::{
 use crate::solver::{ConstraintProgrammingSolver, StableConstraintId};
 
 use super::{
-    activation::DiagnosticActivationSet, AnalysisCapability, AnalysisStatus, CapabilityMatrix,
-    ConflictExtractionTier, DiagnosticSource, ObjectiveTarget, TargetFeasibilityAnalyzer,
-    TargetFeasibilityReport,
+    AnalysisCapability, AnalysisStatus, CapabilityMatrix, ConflictExtractionTier, DiagnosticSource,
+    ObjectiveTarget, TargetFeasibilityAnalyzer, TargetFeasibilityReport,
+    activation::DiagnosticActivationSet,
 };
 
 /// Conflict report schema / 冲突报告 schema。
@@ -394,16 +394,16 @@ impl ConflictAnalyzer {
         };
         let (initial, backend_evidence) = target_analyzer
             .analyze_with_capability_and_conflict_and_assumptions(
-            solver,
-            snapshot,
-            target,
-            &options.solve_options,
-            capability,
-            super::target::TargetEvidenceRequest {
-                assumptions: &assumptions,
-                request_conflict: request_backend_conflict,
-            },
-        )?;
+                solver,
+                snapshot,
+                target,
+                &options.solve_options,
+                capability,
+                super::target::TargetEvidenceRequest {
+                    assumptions: &assumptions,
+                    request_conflict: request_backend_conflict,
+                },
+            )?;
         let extraction_tier = actual_extraction_tier(declared_tier, backend_evidence.as_ref());
         if initial.status != AnalysisStatus::Unreachable {
             let members = if initial.status == AnalysisStatus::Reachable {
@@ -445,9 +445,9 @@ impl ConflictAnalyzer {
         )
         .unwrap_or_else(|| {
             evidence
-            .iter()
-            .map(DiagnosticSource::stable_id)
-            .collect::<BTreeSet<_>>()
+                .iter()
+                .map(DiagnosticSource::stable_id)
+                .collect::<BTreeSet<_>>()
         });
         let mut verifications = Vec::new();
         let mut resolve_count = 1usize;
@@ -521,8 +521,7 @@ impl ConflictAnalyzer {
                             }
                         };
                         resolve_count = resolve_count.saturating_add(1);
-                        sat_memo
-                            .insert(candidate.clone(), (report.status, report.message.clone()));
+                        sat_memo.insert(candidate.clone(), (report.status, report.message.clone()));
                         (report.status, report.message.clone())
                     }
                 };
@@ -639,8 +638,7 @@ impl ConflictAnalyzer {
                             &options.solve_options,
                         )?;
                         resolve_count = resolve_count.saturating_add(1);
-                        sat_memo
-                            .insert(candidate.clone(), (report.status, report.message.clone()));
+                        sat_memo.insert(candidate.clone(), (report.status, report.message.clone()));
                         (report.status, report.message.clone())
                     }
                 };
@@ -838,9 +836,8 @@ fn actual_extraction_tier(
     evidence: Option<&InfeasibilityEvidence>,
 ) -> ConflictExtractionTier {
     if declared == ConflictExtractionTier::NativeUnsatCore
-        && evidence.is_some_and(|evidence| {
-            evidence.source == InfeasibilityEvidenceSource::NativeIis
-        })
+        && evidence
+            .is_some_and(|evidence| evidence.source == InfeasibilityEvidenceSource::NativeIis)
     {
         return ConflictExtractionTier::NativeUnsatCore;
     }
@@ -848,9 +845,10 @@ fn actual_extraction_tier(
         && evidence.is_some_and(|evidence| {
             evidence.source == InfeasibilityEvidenceSource::RebuildVerification
                 && evidence.is_authoritative()
-                && evidence.members.iter().any(|member| {
-                    matches!(member, InfeasibilityEvidenceMember::Assumption(_))
-                })
+                && evidence
+                    .members
+                    .iter()
+                    .any(|member| matches!(member, InfeasibilityEvidenceMember::Assumption(_)))
         })
     {
         return ConflictExtractionTier::AssumptionExtraction;
@@ -1157,9 +1155,7 @@ mod tests {
         model
             .register_variable(x.clone(), domain.clone())
             .expect("x");
-        model
-            .register_variable(y.clone(), domain)
-            .expect("y");
+        model.register_variable(y.clone(), domain).expect("y");
         model
             .add_constraint(ConstraintDefinition::new(
                 "all-different",
@@ -1297,10 +1293,7 @@ mod tests {
         }
 
         fn receipt_count(&self) -> usize {
-            self.receipts
-                .lock()
-                .expect("receipt lock")
-                .len()
+            self.receipts.lock().expect("receipt lock").len()
         }
 
         fn receipts_contain(&self, prefix: &str) -> bool {
@@ -1359,10 +1352,12 @@ mod tests {
             assumptions: &[crate::solver::ConstraintProgrammingAssumption],
             options: &ConstraintProgrammingSolveOptions<'_>,
         ) -> Result<crate::solver::SolveReport<i64>> {
-            self.receipts
-                .lock()
-                .expect("receipt lock")
-                .push(assumptions.iter().map(|assumption| assumption.stable_id().0).collect());
+            self.receipts.lock().expect("receipt lock").push(
+                assumptions
+                    .iter()
+                    .map(|assumption| assumption.stable_id().0)
+                    .collect(),
+            );
             <FakeConstraintProgrammingSolver as ConstraintProgrammingSolver>::
                 solve_constraint_programming_with_assumptions_and_conflict(
                     &FakeConstraintProgrammingSolver::new(),
@@ -1560,7 +1555,10 @@ mod tests {
         // 三级路由中当前只有"重复求解回退"可用，报告必须如实说明，而不是让调用方从能力矩阵去猜。
         // Of the three tiers only the repeated-solving fallback is available today; the report must say
         // so rather than leaving callers to infer it from the capability matrix.
-        assert_eq!(report.extraction_tier, ConflictExtractionTier::RepeatedSolving);
+        assert_eq!(
+            report.extraction_tier,
+            ConflictExtractionTier::RepeatedSolving
+        );
         assert!(!report.extraction_tier.is_native());
         assert!(report.extraction_tier.is_available());
         // 该层级必须出现在公共报告中且可序列化名称稳定。
@@ -1574,10 +1572,18 @@ mod tests {
         let solver = NativeConflictTestSolver;
         let target = ObjectiveTarget::at_least("objective", 1.0).expect("target");
         let report = ConflictAnalyzer::new()
-            .analyze(&solver, &snapshot(), &target, &ConflictAnalysisOptions::default())
+            .analyze(
+                &solver,
+                &snapshot(),
+                &target,
+                &ConflictAnalysisOptions::default(),
+            )
             .expect("native conflict report");
 
-        assert_eq!(report.extraction_tier, ConflictExtractionTier::NativeUnsatCore);
+        assert_eq!(
+            report.extraction_tier,
+            ConflictExtractionTier::NativeUnsatCore
+        );
         assert_eq!(report.status, AnalysisStatus::Unreachable);
         assert_eq!(report.minimality, ConflictMinimality::Irreducible);
         assert_eq!(
@@ -1585,9 +1591,10 @@ mod tests {
             BTreeSet::from([StableConstraintId::from("upper")])
         );
         assert!(report.verifications.iter().any(|verification| {
-            verification.source == DiagnosticSource::Constraint {
-                id: StableConstraintId::from("upper"),
-            }
+            verification.source
+                == DiagnosticSource::Constraint {
+                    id: StableConstraintId::from("upper"),
+                }
         }));
         assert!(!format!("{report:?}").contains("cp::row"));
         report.validate().expect("valid native conflict report");
@@ -1600,27 +1607,24 @@ mod tests {
             reliability: ProofReliability::Reliable,
             completeness: ProofCompleteness::Complete,
             constraint_ids: BTreeSet::from(["upper".to_owned()]),
-            members: BTreeSet::from([InfeasibilityEvidenceMember::Constraint(
-                "upper".to_owned(),
-            )]),
+            members: BTreeSet::from([InfeasibilityEvidenceMember::Constraint("upper".to_owned())]),
             minimality: InfeasibilityMinimality::NotChecked,
             computation_time: Duration::ZERO,
             unavailable_reason: None,
         };
         assert_eq!(
-            actual_extraction_tier(
-                ConflictExtractionTier::RepeatedSolving,
-                Some(&evidence)
-            ),
+            actual_extraction_tier(ConflictExtractionTier::RepeatedSolving, Some(&evidence)),
             ConflictExtractionTier::RepeatedSolving
         );
-        assert!(native_conflict_seed(
-            &snapshot(),
-            &DiagnosticActivationSet::from_snapshot(&snapshot()),
-            Some(&evidence),
-            ConflictExtractionTier::RepeatedSolving,
-        )
-        .is_none());
+        assert!(
+            native_conflict_seed(
+                &snapshot(),
+                &DiagnosticActivationSet::from_snapshot(&snapshot()),
+                Some(&evidence),
+                ConflictExtractionTier::RepeatedSolving,
+            )
+            .is_none()
+        );
     }
 
     /// 8.16 性能预算用的多约束模型 / Multi-constraint model for the 8.16 performance budget.
@@ -1655,14 +1659,50 @@ mod tests {
         };
         let variable = |variable: &IntegerVariable| IntegerExpression::variable(variable.clone());
 
-        add("c1", &mut model, variable(&x), IntegerRelation::LessOrEqual, 3);
-        add("c2", &mut model, variable(&y), IntegerRelation::LessOrEqual, 3);
+        add(
+            "c1",
+            &mut model,
+            variable(&x),
+            IntegerRelation::LessOrEqual,
+            3,
+        );
+        add(
+            "c2",
+            &mut model,
+            variable(&y),
+            IntegerRelation::LessOrEqual,
+            3,
+        );
         // 冗余约束：与变量边界重复，收缩时必须逐条复验并全部移除。
         // Redundant constraints duplicate the variable bounds; shrinking must verify and drop each.
-        add("r1", &mut model, variable(&x), IntegerRelation::GreaterOrEqual, 0);
-        add("r2", &mut model, variable(&y), IntegerRelation::GreaterOrEqual, 0);
-        add("r3", &mut model, variable(&x), IntegerRelation::LessOrEqual, 10);
-        add("r4", &mut model, variable(&y), IntegerRelation::LessOrEqual, 10);
+        add(
+            "r1",
+            &mut model,
+            variable(&x),
+            IntegerRelation::GreaterOrEqual,
+            0,
+        );
+        add(
+            "r2",
+            &mut model,
+            variable(&y),
+            IntegerRelation::GreaterOrEqual,
+            0,
+        );
+        add(
+            "r3",
+            &mut model,
+            variable(&x),
+            IntegerRelation::LessOrEqual,
+            10,
+        );
+        add(
+            "r4",
+            &mut model,
+            variable(&y),
+            IntegerRelation::LessOrEqual,
+            10,
+        );
         model.set_objective(IntegerObjective::maximize(
             IntegerExpression::linear(
                 0,
@@ -1791,7 +1831,11 @@ mod tests {
         let unknown = analyzer
             .analyze_cached(&solver, &snapshot, &target, &limited, &mut cache)
             .expect("limited run");
-        assert_eq!(cache.len(), 2, "a limited run must not share the unlimited key");
+        assert_eq!(
+            cache.len(),
+            2,
+            "a limited run must not share the unlimited key"
+        );
         assert_eq!(unknown.status, AnalysisStatus::Unknown);
         assert_ne!(unknown.status, first.status);
     }
@@ -1871,12 +1915,18 @@ mod tests {
             )
             .expect("assumption conflict report");
 
-        assert!(solver.receipt_count() > 0, "assumption solve was never called");
+        assert!(
+            solver.receipt_count() > 0,
+            "assumption solve was never called"
+        );
         assert!(
             solver.receipts_contain("sparse-domain/"),
             "sparse-domain assumption was not forwarded"
         );
-        assert_eq!(report.extraction_tier, ConflictExtractionTier::AssumptionExtraction);
+        assert_eq!(
+            report.extraction_tier,
+            ConflictExtractionTier::AssumptionExtraction
+        );
         assert_eq!(report.status, AnalysisStatus::Unreachable);
         assert_eq!(report.minimality, ConflictMinimality::Irreducible);
         assert_eq!(
@@ -1891,14 +1941,18 @@ mod tests {
             ],
             "deletion shrinking must retain both indispensable constraint and sparse-domain evidence"
         );
-        assert!(report.members.iter().any(|source| matches!(
-            source,
-            DiagnosticSource::SparseDomain { .. }
-        )));
-        assert!(report
-            .members
-            .iter()
-            .all(|source| !source.stable_id().contains("row")));
+        assert!(
+            report
+                .members
+                .iter()
+                .any(|source| matches!(source, DiagnosticSource::SparseDomain { .. }))
+        );
+        assert!(
+            report
+                .members
+                .iter()
+                .all(|source| !source.stable_id().contains("row"))
+        );
         report.validate().expect("valid assumption conflict report");
     }
 

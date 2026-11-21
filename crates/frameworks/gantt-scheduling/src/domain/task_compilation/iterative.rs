@@ -192,10 +192,14 @@ impl IterativeTaskCompilation {
     ) -> GanttResult<Vec<AddedTaskColumn>> {
         // 整批预检，避免后续坏列使前列已注册。 / Validate the whole batch before any earlier column can be registered.
         for (task, executor, cost) in &new_pairs {
-            if *task >= self.n_tasks || *executor >= self.n_executors
+            if *task >= self.n_tasks
+                || *executor >= self.n_executors
                 || (cost.cost_sum.is_none() && !cost.items.is_empty())
                 || cost.cost_sum.is_some_and(|value| !value.is_finite())
-                || cost.items.iter().any(|item| item.cost_quantity.is_some_and(|value| !value.is_finite()))
+                || cost
+                    .items
+                    .iter()
+                    .any(|item| item.cost_quantity.is_some_and(|value| !value.is_finite()))
             {
                 return Err(GanttError::Calculation {
                     message: "任务列索引或成本非法 / invalid task-column indices or costs".into(),

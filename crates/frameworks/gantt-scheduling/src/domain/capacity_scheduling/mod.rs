@@ -13,6 +13,7 @@ use ospf_rust_framework::model::pipeline::Pipeline;
 
 use crate::GanttResult;
 
+pub mod bare_constraints;
 pub mod iterative;
 pub mod model;
 pub mod service;
@@ -22,6 +23,17 @@ pub mod service;
 // ========================================================================
 
 pub use iterative::{IterativeCapacityColumn, IterativeCapacityCompilation};
+
+pub use bare_constraints::RemainingCapacityBackend as CapacityRemainingCapacityBackend;
+pub use bare_constraints::{
+    BareCapacityAssignment, BareCapacityConstraint, BareCapacityDemandSatisfaction,
+    BareCapacityKey, BareCapacityLoad, BareCapacityRecord, BareCapacityTimeWindow,
+    BareCapacityUsageTerm, BareCapacityUsageWeight, BareCapacityVolumeSavings,
+    BareCapacityVolumeTerm, aggregation_remaining_capacity, capacity_constraints,
+    capacity_constraints_compensated, demand_constraints, key_index, matching_key_indices,
+    over_capacity_indices, remaining_capacity, savings_ratio, total_load_for_slot,
+    usage_objective_terms, volume_objective_terms, volume_savings, work_item_keys,
+};
 
 pub use model::{
     ActionAllocation, BasicProductionAction, CapacityColumn, CapacityColumnAggregation,

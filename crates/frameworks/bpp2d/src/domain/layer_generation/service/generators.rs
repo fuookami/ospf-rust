@@ -6,8 +6,7 @@
 
 use ospf_rust_framework_geometry2d::{
     Box2Geometry, Placement2, QuantityPoint2, QuantityVector2, candidate_shapes, count_fitting,
-    origin_box, pitch_of, quantity_is_positive, quantity_less, quantity_zero_of,
-    scaled_quantity,
+    origin_box, pitch_of, quantity_is_positive, quantity_less, quantity_zero_of, scaled_quantity,
 };
 use ospf_rust_quantities::unit::concept::UnitTrait;
 use ospf_rust_quantities::unit::physical_unit::CTUnit;
@@ -18,13 +17,13 @@ use crate::domain::block_loading::service::{
     DepthFirstSearchAlgorithm2D, MultiRowHeuristicAlgorithm2D, SimpleBlockConfig,
 };
 use crate::domain::item::model::{Layer, SheetType};
-use ospf_rust_framework_geometry2d::Sheet2Shape;
 use crate::domain::layer_generation::request::{
     Bpp2dLayerGenerationRequest, Bpp2dLayerGenerationResult, Bpp2dLayerGenerator, max_quantity,
     subtract_quantity,
 };
 use crate::domain::layer_generation::service::block_loading_context::BlockLoadingContext;
 use crate::domain::layer_generation::service::circle_grid_generator::CircleGridGenerator;
+use ospf_rust_framework_geometry2d::Sheet2Shape;
 
 // ============================================================================
 // 共享辅助 / Shared helpers
@@ -137,7 +136,12 @@ where
         };
         let context = BlockLoadingContext::new();
         let space = initial_space_of(&sheet);
-        let blocks = match context.local_blocks(&request.items, &space, &SimpleBlockConfig::default(), request.kerf.as_ref()) {
+        let blocks = match context.local_blocks(
+            &request.items,
+            &space,
+            &SimpleBlockConfig::default(),
+            request.kerf.as_ref(),
+        ) {
             Ok(blocks) => blocks,
             Err(_) => return Vec::new(),
         };
@@ -179,10 +183,11 @@ where
         };
         let context = BlockLoadingContext::new();
         let space = initial_space_of(&sheet);
-        let blocks = match context.global_blocks(&request.items, &space, true, request.kerf.as_ref()) {
-            Ok(blocks) => blocks,
-            Err(_) => return Vec::new(),
-        };
+        let blocks =
+            match context.global_blocks(&request.items, &space, true, request.kerf.as_ref()) {
+                Ok(blocks) => blocks,
+                Err(_) => return Vec::new(),
+            };
         blocks
             .into_iter()
             .map(|block| {
@@ -242,7 +247,12 @@ where
         ) && !multi_row.placements.is_empty()
         {
             results.push(Bpp2dLayerGenerationResult::new(
-                layer_of(request.iteration, "space-split", &sheet, multi_row.placements),
+                layer_of(
+                    request.iteration,
+                    "space-split",
+                    &sheet,
+                    multi_row.placements,
+                ),
                 "space-split-multi-row",
             ));
         }
@@ -274,16 +284,11 @@ where
         let Some(sheet) = request.sheet.clone() else {
             return Vec::new();
         };
-        let shape = Sheet2Shape::new(
-            sheet.width.clone(),
-            sheet.height.clone(),
-        );
-        let Ok(result) = BottomUpLeftJustifiedAlgorithm::new(
-            shape,
-            BlaConfig::default(),
-            request.kerf.clone(),
-        )
-        .invoke(&request.items) else {
+        let shape = Sheet2Shape::new(sheet.width.clone(), sheet.height.clone());
+        let Ok(result) =
+            BottomUpLeftJustifiedAlgorithm::new(shape, BlaConfig::default(), request.kerf.clone())
+                .invoke(&request.items)
+        else {
             return Vec::new();
         };
         if result.placements.is_empty() {
@@ -477,10 +482,13 @@ where
                 for col in 0..cols {
                     let x = scaled_quantity(&shape.bounding_width(), col);
                     base.push(
-                        Placement2::new(shape.clone(), QuantityPoint2 {
-                            x,
-                            y: quantity_zero_of(&sheet.height),
-                        })
+                        Placement2::new(
+                            shape.clone(),
+                            QuantityPoint2 {
+                                x,
+                                y: quantity_zero_of(&sheet.height),
+                            },
+                        )
                         .with_rotated(candidate.rotated)
                         .with_item_id(rectangle.id.as_str()),
                     );
@@ -523,11 +531,8 @@ where
                             .with_item_id_ref(placement.item_id.clone());
                             // 用平移后的包围盒判定是否仍落在板材内。
                             // Check that the shifted bounding box still lies inside the sheet.
-                            let shifted_box = Box2Geometry::new(
-                                shifted.x(),
-                                shifted.y(),
-                                shifted.shape.clone(),
-                            );
+                            let shifted_box =
+                                Box2Geometry::new(shifted.x(), shifted.y(), shifted.shape.clone());
                             if !sheet_box.contains_box(&shifted_box) {
                                 continue;
                             }

@@ -470,10 +470,7 @@ pub type SolveReportJoinHandle<V> = SolveTaskHandle<SolveReport<V>>;
 fn ensure_async_cancellation_handle(
     mut options: AsyncSolveOptions,
 ) -> (AsyncSolveOptions, SolveHandle) {
-    let cancellation_handle = options
-        .cancellation_handle
-        .clone()
-        .unwrap_or_default();
+    let cancellation_handle = options.cancellation_handle.clone().unwrap_or_default();
     options.cancellation_handle = Some(cancellation_handle.clone());
     (options, cancellation_handle)
 }

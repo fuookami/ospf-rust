@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::solver::{SolveReport, TerminationReason, linear_model_fingerprint};
-use ospf_rust_framework::model::{ColumnGenerationBatch, ColumnGenerationScope, VerifiedPricingDuals};
+use ospf_rust_framework::model::{
+    ColumnGenerationBatch, ColumnGenerationScope, VerifiedPricingDuals,
+};
 use ospf_rust_framework::solver::column_generation_solver::{
     ColumnGenerationSolver, FeasibleSolution, LPResult, LinearDualSolution,
 };
@@ -36,8 +38,8 @@ use crate::domain::bunch_compilation::context::IterativeBunchCompilationContext;
 use crate::domain::bunch_compilation::model::{BunchEntry, BunchSolution};
 use crate::domain::bunch_compilation::validation::validate_bunch_incumbent;
 use crate::domain::common::{
-    ConstraintIndexKey, ConstraintIndexMap, ExecutorId, ExecutorIdTrait, GanttDynamicModelLifecycle,
-    GanttModelStateFacade, PricingEvidence,
+    ConstraintIndexKey, ConstraintIndexMap, ExecutorId, ExecutorIdTrait,
+    GanttDynamicModelLifecycle, GanttModelStateFacade, PricingEvidence,
 };
 
 /// 束级列生成策略 / Bunch column generation policy
@@ -216,7 +218,8 @@ where
         &self,
         request: &BunchPricingRequest<I>,
     ) -> GanttResult<ColumnGenerationBatch<BunchEntry<I>>> {
-        self.generate_bunches_with_request(request).map(ColumnGenerationBatch::heuristic)
+        self.generate_bunches_with_request(request)
+            .map(ColumnGenerationBatch::heuristic)
     }
 }
 
@@ -408,7 +411,10 @@ where
     /// 复用同一循环并保留初始正常无 incumbent 终态；最优性最多覆盖当前有限主问题。 / Reuse the same loop while preserving initial normal no-incumbent outcomes; optimality covers at most the current finite master.
     pub fn run_report(&mut self, model: &mut MetaModel<f64>) -> GanttResult<SolveReport<f64>> {
         match self.run(model) {
-            Ok(_) => self.last_milp_report.clone().ok_or_else(|| pricing_error("missing final bunch report")),
+            Ok(_) => self
+                .last_milp_report
+                .clone()
+                .ok_or_else(|| pricing_error("missing final bunch report")),
             Err(error) => match &self.last_milp_report {
                 Some(report) if !report.has_incumbent() => Ok(report.clone()),
                 _ => Err(error),
@@ -435,10 +441,17 @@ where
         self.pricing_certificate = None;
         // 1. 注册 + 添加初始列
         self.context.register(model)?;
-        self.bunch_index_counter = self.bunch_index_counter.max(self.context.next_column_index()?);
-        self.iteration.reset_for_objective(model.objective().category);
+        self.bunch_index_counter = self
+            .bunch_index_counter
+            .max(self.context.next_column_index()?);
+        self.iteration
+            .reset_for_objective(model.objective().category);
         self.best_solution = None;
-        self.best_obj = if model.objective().category.is_minimum() { f64::INFINITY } else { f64::NEG_INFINITY };
+        self.best_obj = if model.objective().category.is_minimum() {
+            f64::INFINITY
+        } else {
+            f64::NEG_INFINITY
+        };
 
         // 2. 求解初始 MILP
         let ip_result = self.solve_milp(model)?;
@@ -449,9 +462,11 @@ where
         self.iteration.record_ip(initial_obj);
         self.iteration.record_incumbent_bound(initial_obj);
 
-        let mut solution = self
-            .context
-            .analyze_solution_with_lifecycle_checked(model, &ip_result.solution, &self.lifecycle)?;
+        let mut solution = self.context.analyze_solution_with_lifecycle_checked(
+            model,
+            &ip_result.solution,
+            &self.lifecycle,
+        )?;
         self.best_solution = Some(solution.clone());
         self.best_obj = initial_obj;
 
@@ -495,7 +510,9 @@ where
             let new_bunches = self.generate_bunches(&executor_ids, model)?;
 
             if !new_bunches.is_empty() {
-                added_in_round = !self.add_columns(self.iteration.iteration, new_bunches, model)?.is_empty();
+                added_in_round = !self
+                    .add_columns(self.iteration.iteration, new_bunches, model)?
+                    .is_empty();
 
                 // 重新求解 RMP
                 if let Some(lp_result) = self.solve_rmp_lp(model)? {
@@ -524,7 +541,9 @@ where
             loop {
                 if self.iteration.iteration >= self.configuration.max_iterations
                     || self.iteration.elapsed() >= self.configuration.time_limit
-                { break; }
+                {
+                    break;
+                }
                 self.shadow_prices = match self.solve_rmp_lp(model)? {
                     Some(lp_result) => {
                         self.executor_slot_shadow_prices =
@@ -542,7 +561,12 @@ where
                     break;
                 }
 
-                if self.add_columns(self.iteration.iteration, local_bunches, model)?.is_empty() { break; }
+                if self
+                    .add_columns(self.iteration.iteration, local_bunches, model)?
+                    .is_empty()
+                {
+                    break;
+                }
                 added_in_round = true;
 
                 // 局部固定
@@ -573,37 +597,62 @@ where
             let mut ip_result = self.solve_milp(model)?;
             {
                 if !self.iteration.record_ip(ip_result.obj) {
-                    let current = model.try_to_linear_triad_model().map_err(|error| pricing_error(&error.to_string()))?;
-                    let retained = previous_report.as_ref().and_then(|report| FeasibleSolution::try_from_report(report).ok())
+                    let current = model
+                        .try_to_linear_triad_model()
+                        .map_err(|error| pricing_error(&error.to_string()))?;
+                    let retained = previous_report
+                        .as_ref()
+                        .and_then(|report| FeasibleSolution::try_from_report(report).ok())
                         .filter(|old| old.solution.len() <= current.num_variables())
                         .and_then(|old| {
                             let mut values = old.solution;
                             values.resize(current.num_variables(), 0.0);
-                            (validate_bunch_incumbent(&current, &values, Some(self.best_obj)).is_ok()
-                                && self.context.analyze_solution_with_lifecycle_checked(model, &values, &self.lifecycle).is_ok())
-                                .then(|| FeasibleSolution::new(self.best_obj, values))
+                            (validate_bunch_incumbent(&current, &values, Some(self.best_obj))
+                                .is_ok()
+                                && self
+                                    .context
+                                    .analyze_solution_with_lifecycle_checked(
+                                        model,
+                                        &values,
+                                        &self.lifecycle,
+                                    )
+                                    .is_ok())
+                            .then(|| FeasibleSolution::new(self.best_obj, values))
                         });
                     if let Some(retained) = retained {
                         // 旧证书只绑定旧模型；重验原始解后重新生成无证明报告。 / Old certificates bind only the old model; rebuild an uncertified report after revalidating the primal.
-                        self.last_milp_report = Some(retained.to_solve_report(self.solver.name()).map_err(|error| pricing_error(&error.to_string()))?);
+                        self.last_milp_report = Some(
+                            retained
+                                .to_solve_report(self.solver.name())
+                                .map_err(|error| pricing_error(&error.to_string()))?,
+                        );
                         ip_result = retained;
                     } else {
                         self.iteration.best_ip_obj = ip_result.obj;
-                        if model.objective().category.is_minimum() { self.iteration.upper_bound = None; }
-                        else { self.iteration.lower_bound = None; }
+                        if model.objective().category.is_minimum() {
+                            self.iteration.upper_bound = None;
+                        } else {
+                            self.iteration.lower_bound = None;
+                        }
                     }
                 }
                 self.after_milp_solve(model, &ip_result.solution);
                 current_ip_solution = ip_result.solution.clone();
                 self.iteration.record_incumbent_bound(ip_result.obj);
-                solution = self.context.analyze_solution_with_lifecycle_checked(model, &current_ip_solution, &self.lifecycle)?;
+                solution = self.context.analyze_solution_with_lifecycle_checked(
+                    model,
+                    &current_ip_solution,
+                    &self.lifecycle,
+                )?;
                 self.best_solution = Some(solution.clone());
                 self.best_obj = ip_result.obj;
                 self.fixed_bunches = self.context.extract_fixed(&current_ip_solution);
                 self.kept_bunches = self.context.extract_kept(&current_ip_solution);
             }
 
-            if !added_in_round { break; }
+            if !added_in_round {
+                break;
+            }
 
             // 刷新 + 步长减半
             self.flush(model)?;
@@ -805,14 +854,18 @@ where
     fn solve_milp(&mut self, model: &mut MetaModel<f64>) -> GanttResult<FeasibleSolution> {
         let report = self.solve_milp_report(model)?;
         self.last_milp_report = Some(report.clone());
-        let solution = FeasibleSolution::try_from_report(&report).map_err(|e| GanttError::Calculation {
-            message: format!("MILP report has no usable incumbent: {:?}", e),
-        })?;
+        let solution =
+            FeasibleSolution::try_from_report(&report).map_err(|e| GanttError::Calculation {
+                message: format!("MILP report has no usable incumbent: {:?}", e),
+            })?;
         Ok(solution)
     }
 
     /// 保留正常无 incumbent 终态；任何 incumbent 必须通过当前模型的生产校验。 / Preserve normal no-incumbent terminal states; every incumbent must pass production validation against the current model.
-    pub fn solve_milp_report(&mut self, model: &mut MetaModel<f64>) -> GanttResult<SolveReport<f64>> {
+    pub fn solve_milp_report(
+        &mut self,
+        model: &mut MetaModel<f64>,
+    ) -> GanttResult<SolveReport<f64>> {
         self.lifecycle.apply_solution_to_model(model);
         let options = FrameworkSolveOptions::new();
         let report = solve_report_with_options_sync(&self.solver, model, options).map_err(|e| {
@@ -820,15 +873,29 @@ where
                 message: format!("MILP solve failed: {:?}", e),
             }
         })?;
-        report.validate().map_err(|error| pricing_error(&error.to_string()))?;
-        if matches!(report.termination_reason, TerminationReason::BackendFailure | TerminationReason::NumericalFailure) {
-            return Err(pricing_error("任务束 MILP 技术失败 / bunch MILP technical failure"));
+        report
+            .validate()
+            .map_err(|error| pricing_error(&error.to_string()))?;
+        if matches!(
+            report.termination_reason,
+            TerminationReason::BackendFailure | TerminationReason::NumericalFailure
+        ) {
+            return Err(pricing_error(
+                "任务束 MILP 技术失败 / bunch MILP technical failure",
+            ));
         }
         if report.has_incumbent() {
-            let solution = FeasibleSolution::try_from_report(&report).map_err(|error| pricing_error(&error.to_string()))?;
-            let current = model.try_to_linear_triad_model().map_err(|error| pricing_error(&error.to_string()))?;
+            let solution = FeasibleSolution::try_from_report(&report)
+                .map_err(|error| pricing_error(&error.to_string()))?;
+            let current = model
+                .try_to_linear_triad_model()
+                .map_err(|error| pricing_error(&error.to_string()))?;
             validate_bunch_incumbent(&current, &solution.solution, Some(solution.obj))?;
-            self.context.analyze_solution_with_lifecycle_checked(model, &solution.solution, &self.lifecycle)?;
+            self.context.analyze_solution_with_lifecycle_checked(
+                model,
+                &solution.solution,
+                &self.lifecycle,
+            )?;
         }
         Ok(report)
     }
@@ -865,17 +932,29 @@ where
             .map_err(|e| GanttError::Calculation {
                 message: format!("LP solve failed: {:?}", e),
             })?;
-        report.validate().map_err(|error| pricing_error(&error.to_string()))?;
-        if matches!(report.termination_reason, TerminationReason::BackendFailure | TerminationReason::NumericalFailure) {
-            return Err(pricing_error("任务束 LP 技术失败 / bunch LP technical failure"));
+        report
+            .validate()
+            .map_err(|error| pricing_error(&error.to_string()))?;
+        if matches!(
+            report.termination_reason,
+            TerminationReason::BackendFailure | TerminationReason::NumericalFailure
+        ) {
+            return Err(pricing_error(
+                "任务束 LP 技术失败 / bunch LP technical failure",
+            ));
         }
         let certificate = if report.is_optimal() {
             let mut evidence = PricingEvidence::new(model, &report)?;
             evidence.context_revision = self.context.pricing_revision();
             Some(evidence)
-        } else { None };
+        } else {
+            None
+        };
         if !report.has_incumbent()
-            || matches!(report.termination_reason, TerminationReason::Cancelled | TerminationReason::Interrupted)
+            || matches!(
+                report.termination_reason,
+                TerminationReason::Cancelled | TerminationReason::Interrupted
+            )
         {
             return Ok(None);
         }
@@ -886,11 +965,19 @@ where
                 }
             })?;
             validate_bunch_incumbent(&triad_model, &feasible.solution, Some(feasible.obj))?;
-            let Some(dual) = report.solution.as_ref().and_then(|solution| solution.dual_solution.clone()) else {
+            let Some(dual) = report
+                .solution
+                .as_ref()
+                .and_then(|solution| solution.dual_solution.clone())
+            else {
                 return Ok(None);
             };
-            if dual.len() != triad_model.num_constraints() || dual.iter().any(|value| !value.is_finite()) {
-                return Err(GanttError::Calculation { message: "LP 对偶维度或数值无效 / invalid LP dual dimension or values".into() });
+            if dual.len() != triad_model.num_constraints()
+                || dual.iter().any(|value| !value.is_finite())
+            {
+                return Err(GanttError::Calculation {
+                    message: "LP 对偶维度或数值无效 / invalid LP dual dimension or values".into(),
+                });
             }
             LPResult::new(feasible, LinearDualSolution::new(dual, Vec::new()))
                 .with_report(report.clone())
@@ -920,10 +1007,14 @@ where
         self.clear_pricing_bound();
         self.pricing_certificate = None;
         // 候选携带业务 ID；模型索引由当前 context 的完整历史分配。 / Candidates carry business IDs; model indices are allocated from the context's complete history.
-        let offset = self.bunch_index_counter.max(self.context.next_column_index()?);
-        offset.checked_add(new_bunches.len()).ok_or_else(|| GanttError::Calculation {
-            message: "任务束索引耗尽 / bunch index exhausted".into(),
-        })?;
+        let offset = self
+            .bunch_index_counter
+            .max(self.context.next_column_index()?);
+        offset
+            .checked_add(new_bunches.len())
+            .ok_or_else(|| GanttError::Calculation {
+                message: "任务束索引耗尽 / bunch index exhausted".into(),
+            })?;
         let mut updated_bunches = Vec::with_capacity(new_bunches.len());
         for (position, mut bunch) in new_bunches.into_iter().enumerate() {
             bunch.index = offset + position;
@@ -933,7 +1024,11 @@ where
         let added = self
             .context
             .add_columns(iteration, updated_bunches, model)?;
-        self.bunch_index_counter = added.iter().copied().max().map_or(offset, |index| index + 1);
+        self.bunch_index_counter = added
+            .iter()
+            .copied()
+            .max()
+            .map_or(offset, |index| index + 1);
         self.refresh_branch_groups();
         Ok(added)
     }
@@ -1100,9 +1195,15 @@ where
     ) -> GanttResult<Vec<BunchEntry<C::ExecutorId>>> {
         self.clear_pricing_bound();
         if executor_ids.iter().collect::<HashSet<_>>().len()
-            != executor_ids.iter().map(ToString::to_string).collect::<HashSet<_>>().len()
+            != executor_ids
+                .iter()
+                .map(ToString::to_string)
+                .collect::<HashSet<_>>()
+                .len()
         {
-            return Err(pricing_error("不同执行器的显示身份冲突 / distinct executors have colliding display identities"));
+            return Err(pricing_error(
+                "不同执行器的显示身份冲突 / distinct executors have colliding display identities",
+            ));
         }
         let kept_groups: HashSet<_> = self
             .kept_bunches
@@ -1111,7 +1212,12 @@ where
             .map(|bunch| BranchGroup::from(&bunch))
             .collect();
         let certificate = self.pricing_certificate.as_ref();
-        let mut current = model.try_to_linear_triad_model().map_err(|error| GanttError::Calculation { message: error.to_string() })?;
+        let mut current =
+            model
+                .try_to_linear_triad_model()
+                .map_err(|error| GanttError::Calculation {
+                    message: error.to_string(),
+                })?;
         current.linear_relax();
         let mut shadow_prices = self.shadow_prices.clone();
         let mut slot_prices = self.executor_slot_shadow_prices.clone();
@@ -1120,73 +1226,149 @@ where
         if let Some(certificate) = certificate {
             certificate.validate_for(model)?;
             if certificate.context_revision != self.context.pricing_revision() {
-                return Err(pricing_error("束注册状态已改变 / bunch registration state changed"));
+                return Err(pricing_error(
+                    "束注册状态已改变 / bunch registration state changed",
+                ));
             }
             row_duals = certificate.row_duals.clone();
-            let names: HashMap<_, _> = model.constraints().iter().enumerate().map(|(index, row)| (row.name.clone(), index)).collect();
-            let normalized = LinearDualSolution::new(model.constraints().iter().map(|row| row_duals.get(&row.name).copied()
-                .ok_or_else(|| pricing_error("原模型行对偶缺失 / missing original-model row dual")))
-                .collect::<GanttResult<Vec<_>>>()?, Vec::new());
+            let names: HashMap<_, _> = model
+                .constraints()
+                .iter()
+                .enumerate()
+                .map(|(index, row)| (row.name.clone(), index))
+                .collect();
+            let normalized = LinearDualSolution::new(
+                model
+                    .constraints()
+                    .iter()
+                    .map(|row| {
+                        row_duals.get(&row.name).copied().ok_or_else(|| {
+                            pricing_error("原模型行对偶缺失 / missing original-model row dual")
+                        })
+                    })
+                    .collect::<GanttResult<Vec<_>>>()?,
+                Vec::new(),
+            );
             let index_map = self.context.build_constraint_index_map(&names);
-            shadow_prices = self.context.extract_shadow_price_with_index_map(&normalized, &index_map, &names);
+            shadow_prices =
+                self.context
+                    .extract_shadow_price_with_index_map(&normalized, &index_map, &names);
             for task in 0..self.context.task_count_for_shadow_price() {
-                if let Some(price) = index_map.dual_value(&ConstraintIndexKey::task_compilation(task), &normalized.constraints) {
+                if let Some(price) = index_map.dual_value(
+                    &ConstraintIndexKey::task_compilation(task),
+                    &normalized.constraints,
+                ) {
                     shadow_prices.insert(task, price);
                 }
             }
-            mapping_complete = (0..self.context.task_count_for_shadow_price()).all(|task| shadow_prices.contains_key(&task));
-            slot_prices = self.context.extract_executor_slot_shadow_prices(&normalized, &index_map);
+            mapping_complete = (0..self.context.task_count_for_shadow_price())
+                .all(|task| shadow_prices.contains_key(&task));
+            slot_prices = self
+                .context
+                .extract_executor_slot_shadow_prices(&normalized, &index_map);
         }
-        if shadow_prices.values().chain(slot_prices.values()).any(|price| !price.is_finite()) {
-            return Err(pricing_error("束定价价格非有限 / non-finite bunch-pricing price"));
+        if shadow_prices
+            .values()
+            .chain(slot_prices.values())
+            .any(|price| !price.is_finite())
+        {
+            return Err(pricing_error(
+                "束定价价格非有限 / non-finite bunch-pricing price",
+            ));
         }
         let declared_domain = self.context.pricing_domain();
         let full_domain = declared_domain.as_ref().is_some_and(|domain| {
-            domain.iter().map(|(executor, _)| executor).collect::<HashSet<_>>() == executor_ids.iter().collect()
-                && domain.iter().all(|(executor, slot)| slot.is_none_or(|slot| slot_prices.contains_key(&(executor.clone(), slot))))
+            domain
+                .iter()
+                .map(|(executor, _)| executor)
+                .collect::<HashSet<_>>()
+                == executor_ids.iter().collect()
+                && domain.iter().all(|(executor, slot)| {
+                    slot.is_none_or(|slot| slot_prices.contains_key(&(executor.clone(), slot)))
+                })
         });
-        let fingerprint = linear_model_fingerprint(&current).map_err(|error| GanttError::Calculation { message: error.to_string() })?;
-        let mut branch: Vec<_> = self.branch_groups.fixed_groups().iter().map(|group| format!("fixed:{group:?}")).collect();
+        let fingerprint =
+            linear_model_fingerprint(&current).map_err(|error| GanttError::Calculation {
+                message: error.to_string(),
+            })?;
+        let mut branch: Vec<_> = self
+            .branch_groups
+            .fixed_groups()
+            .iter()
+            .map(|group| format!("fixed:{group:?}"))
+            .collect();
         branch.extend(kept_groups.iter().map(|group| format!("kept:{group:?}")));
-        branch.extend(self.hidden_executors.iter().map(|id| format!("hidden:{id}")));
+        branch.extend(
+            self.hidden_executors
+                .iter()
+                .map(|id| format!("hidden:{id}")),
+        );
         branch.sort();
         let scope = ColumnGenerationScope {
-            request: format!("bunch-pricing-{}", NEXT_PRICING_REQUEST.fetch_add(1, Ordering::Relaxed)),
+            request: format!(
+                "bunch-pricing-{}",
+                NEXT_PRICING_REQUEST.fetch_add(1, Ordering::Relaxed)
+            ),
             groups: executor_ids.iter().map(ToString::to_string).collect(),
             model: format!("{}:{fingerprint:?}", model.model_identity()),
             dual: format!("{}:{}", model.model_identity(), self.pricing_revision),
             branch: format!("root:{branch:?}"),
-            global: certificate.is_some_and(|certificate| certificate.context_revision.is_some()) && mapping_complete && full_domain
-                && executor_ids == self.executor_ids && self.hidden_executors.is_empty()
-                && self.branch_groups.fixed_groups().is_empty() && kept_groups.is_empty(),
+            global: certificate.is_some_and(|certificate| certificate.context_revision.is_some())
+                && mapping_complete
+                && full_domain
+                && executor_ids == self.executor_ids
+                && self.hidden_executors.is_empty()
+                && self.branch_groups.fixed_groups().is_empty()
+                && kept_groups.is_empty(),
             executor_slots: if let Some(domain) = &declared_domain {
-                domain.iter().filter_map(|(executor, slot)| slot.filter(|_| executor_ids.contains(executor))
-                    .map(|slot| format!("{executor}:{slot}"))).collect()
+                domain
+                    .iter()
+                    .filter_map(|(executor, slot)| {
+                        slot.filter(|_| executor_ids.contains(executor))
+                            .map(|slot| format!("{executor}:{slot}"))
+                    })
+                    .collect()
             } else {
-                slot_prices.keys().filter(|(id, _)| executor_ids.contains(id))
-                    .map(|(id, slot)| format!("{id}:{slot}")).collect()
+                slot_prices
+                    .keys()
+                    .filter(|(id, _)| executor_ids.contains(id))
+                    .map(|(id, slot)| format!("{id}:{slot}"))
+                    .collect()
             },
         };
         let batch = self.policy.generate_bunch_batch(&BunchPricingRequest {
-                scope: scope.clone(),
-                iteration: self.iteration.iteration,
-                executor_ids: executor_ids.to_vec(),
-                shadow_prices,
-                executor_slot_shadow_prices: slot_prices,
-                row_duals,
-                verified_duals: certificate.map(|evidence| evidence.certificate.clone()),
-                fixed_groups: self.branch_groups.fixed_groups().clone(),
-                kept_groups,
-                hidden_executors: self.hidden_executors.clone(),
-                min_column_amount_per_executor: self.configuration.min_column_amount_per_executor,
-            })?;
-        validate_pricing_batch(&batch, &scope, self.context.task_count_for_shadow_price(), declared_domain.as_ref())?;
-        self.last_pricing_complete = certificate.is_some() && batch.certifies_no_improving_columns(&scope);
-        if let Some(bound) = certificate.filter(|_| self.last_pricing_complete)
-            .map(|certificate| certificate.lower_bound(model)).transpose()?.flatten()
+            scope: scope.clone(),
+            iteration: self.iteration.iteration,
+            executor_ids: executor_ids.to_vec(),
+            shadow_prices,
+            executor_slot_shadow_prices: slot_prices,
+            row_duals,
+            verified_duals: certificate.map(|evidence| evidence.certificate.clone()),
+            fixed_groups: self.branch_groups.fixed_groups().clone(),
+            kept_groups,
+            hidden_executors: self.hidden_executors.clone(),
+            min_column_amount_per_executor: self.configuration.min_column_amount_per_executor,
+        })?;
+        validate_pricing_batch(
+            &batch,
+            &scope,
+            self.context.task_count_for_shadow_price(),
+            declared_domain.as_ref(),
+        )?;
+        self.last_pricing_complete =
+            certificate.is_some() && batch.certifies_no_improving_columns(&scope);
+        if let Some(bound) = certificate
+            .filter(|_| self.last_pricing_complete)
+            .map(|certificate| certificate.lower_bound(model))
+            .transpose()?
+            .flatten()
         {
             self.last_certified_bound = Some(bound);
-            self.iteration.lower_bound = Some(self.iteration.lower_bound.map_or(bound, |old| old.max(bound)));
+            self.iteration.lower_bound = Some(
+                self.iteration
+                    .lower_bound
+                    .map_or(bound, |old| old.max(bound)),
+            );
             self.iteration.best_dual_obj = self.iteration.lower_bound;
         }
         Ok(batch.columns)
@@ -1214,7 +1396,9 @@ static NEXT_PRICING_REQUEST: AtomicU64 = AtomicU64::new(1);
 mod pricing_tests;
 
 fn pricing_error(message: &str) -> GanttError {
-    GanttError::Calculation { message: message.into() }
+    GanttError::Calculation {
+        message: message.into(),
+    }
 }
 
 fn validate_pricing_batch<I: ExecutorIdTrait>(
@@ -1224,26 +1408,48 @@ fn validate_pricing_batch<I: ExecutorIdTrait>(
     domain: Option<&HashSet<(I, Option<usize>)>>,
 ) -> GanttResult<()> {
     if batch.scope.as_ref().is_some_and(|actual| actual != scope) {
-        return Err(pricing_error("束批次作用域不匹配 / bunch-batch scope mismatch"));
+        return Err(pricing_error(
+            "束批次作用域不匹配 / bunch-batch scope mismatch",
+        ));
     }
     for bunch in &batch.columns {
-        if !bunch.cost.is_finite() || bunch.task_indices.iter().any(|task| *task >= tasks)
+        if !bunch.cost.is_finite()
+            || bunch.task_indices.iter().any(|task| *task >= tasks)
             || !scope.groups.contains(&bunch.executor_id.to_string())
-            || domain.is_some_and(|domain| !domain.contains(&(bunch.executor_id.clone(), bunch.slot_index)))
-            || bunch.slot_index.is_some_and(|slot| !scope.executor_slots.contains(&format!("{}:{slot}", bunch.executor_id)))
+            || domain.is_some_and(|domain| {
+                !domain.contains(&(bunch.executor_id.clone(), bunch.slot_index))
+            })
+            || bunch.slot_index.is_some_and(|slot| {
+                !scope
+                    .executor_slots
+                    .contains(&format!("{}:{slot}", bunch.executor_id))
+            })
         {
-            return Err(pricing_error("束候选超出定价域或成本非法 / bunch candidate exceeds pricing domain or has invalid cost"));
+            return Err(pricing_error(
+                "束候选超出定价域或成本非法 / bunch candidate exceeds pricing domain or has invalid cost",
+            ));
         }
     }
     let mut requests = HashSet::new();
     for child in &batch.children {
-        let child_scope = child.scope.as_ref().ok_or_else(|| pricing_error("束子批次缺少作用域 / bunch child-batch lacks scope"))?;
+        let child_scope = child
+            .scope
+            .as_ref()
+            .ok_or_else(|| pricing_error("束子批次缺少作用域 / bunch child-batch lacks scope"))?;
         if !requests.insert(&child_scope.request)
-            || !(child_scope.request == scope.request || child_scope.request.starts_with(&format!("{}:", scope.request)))
-            || child_scope.model != scope.model || child_scope.dual != scope.dual || child_scope.branch != scope.branch
-            || !child_scope.groups.is_subset(&scope.groups) || !child_scope.executor_slots.is_subset(&scope.executor_slots)
+            || !(child_scope.request == scope.request
+                || child_scope
+                    .request
+                    .starts_with(&format!("{}:", scope.request)))
+            || child_scope.model != scope.model
+            || child_scope.dual != scope.dual
+            || child_scope.branch != scope.branch
+            || !child_scope.groups.is_subset(&scope.groups)
+            || !child_scope.executor_slots.is_subset(&scope.executor_slots)
         {
-            return Err(pricing_error("束子批次作用域不匹配 / bunch child-batch scope mismatch"));
+            return Err(pricing_error(
+                "束子批次作用域不匹配 / bunch child-batch scope mismatch",
+            ));
         }
         validate_pricing_batch(child, child_scope, tasks, domain)?;
     }
@@ -1869,10 +2075,9 @@ mod tests {
                 MetaModel::<f64>::new("test_lifecycle_left_node")
             })
             .expect("left branch node should solve");
-        let right = algorithm
-            .solve_branch_node_with_fresh_model(&right_node, || {
-                MetaModel::<f64>::new("test_lifecycle_right_node")
-            });
+        let right = algorithm.solve_branch_node_with_fresh_model(&right_node, || {
+            MetaModel::<f64>::new("test_lifecycle_right_node")
+        });
 
         assert!(!left.is_infeasible());
         assert!(right.is_err());

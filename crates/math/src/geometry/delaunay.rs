@@ -27,12 +27,12 @@
 //! println!("Generated {} triangles", triangles.triangles().len());
 //! ```
 
-use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
-use crate::algebra::Epsilon;
 use super::edge::{Edge, Edge2};
 use super::point::Point2;
 use super::triangle::Triangle2;
+use crate::algebra::Epsilon;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 // ============================================================================
 // Delaunay 三角剖分结果
@@ -54,23 +54,45 @@ pub struct DelaunayTriangulation {
 
 impl DelaunayTriangulation {
     fn new(triangles: Vec<Triangle2>, points: Vec<Point2>) -> Self {
-        Self { triangles, points, point_indices: OnceLock::new() }
+        Self {
+            triangles,
+            points,
+            point_indices: OnceLock::new(),
+        }
     }
 
     fn point_indices(&self) -> &[[usize; 3]] {
         self.point_indices.get_or_init(|| {
-            if self.triangles.is_empty() { return Vec::new(); }
+            if self.triangles.is_empty() {
+                return Vec::new();
+            }
             let points = &self.points;
-            let mut by_x = (0..points.len()).filter(|&index| points[index].x().is_finite()).collect::<Vec<_>>();
+            let mut by_x = (0..points.len())
+                .filter(|&index| points[index].x().is_finite())
+                .collect::<Vec<_>>();
             by_x.sort_by(|&lhs, &rhs| points[lhs].x().total_cmp(&points[rhs].x()));
             let epsilon = <f64 as Epsilon>::epsilon();
-            self.triangles.iter().map(|triangle| triangle.vertices().map(|vertex| {
-                if !vertex.x().is_finite() || !vertex.y().is_finite() { return 0; }
-                // 用原减法谓词界定范围，避免容差边界加减的额外舍入。 / Bound candidates with the original subtraction predicate, avoiding extra rounding at tolerance boundaries.
-                let start = by_x.partition_point(|&index| points[index].x() - vertex.x() <= -epsilon);
-                let end = by_x.partition_point(|&index| points[index].x() - vertex.x() < epsilon);
-                by_x[start..end].iter().copied().filter(|&index| points[index].approx_eq(vertex)).max().unwrap_or(0)
-            })).collect()
+            self.triangles
+                .iter()
+                .map(|triangle| {
+                    triangle.vertices().map(|vertex| {
+                        if !vertex.x().is_finite() || !vertex.y().is_finite() {
+                            return 0;
+                        }
+                        // 用原减法谓词界定范围，避免容差边界加减的额外舍入。 / Bound candidates with the original subtraction predicate, avoiding extra rounding at tolerance boundaries.
+                        let start = by_x
+                            .partition_point(|&index| points[index].x() - vertex.x() <= -epsilon);
+                        let end =
+                            by_x.partition_point(|&index| points[index].x() - vertex.x() < epsilon);
+                        by_x[start..end]
+                            .iter()
+                            .copied()
+                            .filter(|&index| points[index].approx_eq(vertex))
+                            .max()
+                            .unwrap_or(0)
+                    })
+                })
+                .collect()
         })
     }
 
@@ -94,7 +116,9 @@ impl DelaunayTriangulation {
 
         for (triangle, indices) in self.triangles.iter().zip(self.point_indices()) {
             for (edge, (i1, i2)) in triangle.edges().into_iter().zip([
-                (indices[0], indices[1]), (indices[1], indices[2]), (indices[2], indices[0]),
+                (indices[0], indices[1]),
+                (indices[1], indices[2]),
+                (indices[2], indices[0]),
             ]) {
                 let (p1, p2) = edge.into_points();
                 let key = if i1 < i2 { (i1, i2) } else { (i2, i1) };
@@ -111,8 +135,11 @@ impl DelaunayTriangulation {
 
 impl std::fmt::Debug for DelaunayTriangulation {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("DelaunayTriangulation")
-            .field("triangles", &self.triangles).field("points", &self.points).finish()
+        formatter
+            .debug_struct("DelaunayTriangulation")
+            .field("triangles", &self.triangles)
+            .field("points", &self.points)
+            .finish()
     }
 }
 

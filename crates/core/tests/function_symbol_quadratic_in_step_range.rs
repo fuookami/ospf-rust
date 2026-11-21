@@ -110,10 +110,12 @@ fn quadratic_in_step_range_registers_four_helpers_and_nine_rows() {
 #[test]
 fn quadratic_in_step_range_rejects_invalid_bounds_and_big_m() {
     let input = Quadratic::new(vec![QuadraticMonomial::new_linear(1.0, 0)], 0.0);
-    assert!(std::panic::catch_unwind(|| {
-        QuadraticInStepRangeFunction::new(23, "invalid_bounds", input.clone(), 4.0, 0.0);
-    })
-    .is_err());
+    assert!(
+        std::panic::catch_unwind(|| {
+            QuadraticInStepRangeFunction::new(23, "invalid_bounds", input.clone(), 4.0, 0.0);
+        })
+        .is_err()
+    );
 
     let function =
         QuadraticInStepRangeFunction::with_big_m(24, "invalid_big_m", input, 0.0, 4.0, 0.0);

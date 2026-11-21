@@ -31,9 +31,9 @@
 //! a non-empty dual solution.**
 
 use ospf_rust_core::solver::report::{
-    require_optimal_lp_certificate, ProblemStatus, ProofCompleteness, ProofKind, ProofReliability,
-    ProofStatus, SolveDiagnostics, SolveFingerprints, SolveProof, SolveReport, SolveSolution,
-    SolveStatistics, SolveTrace, SolutionPresence, SolverProvenance, TerminationReason,
+    ProblemStatus, ProofCompleteness, ProofKind, ProofReliability, ProofStatus, SolutionPresence,
+    SolveDiagnostics, SolveFingerprints, SolveProof, SolveReport, SolveSolution, SolveStatistics,
+    SolveTrace, SolverProvenance, TerminationReason, require_optimal_lp_certificate,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -195,8 +195,12 @@ fn solution_of(dual: Option<Vec<f64>>) -> SolveSolution<f64> {
 
 /// 造一份报告。 / Build one report.
 fn report_of(spec: &ProofSpec) -> Result<SolveReport<f64>> {
-    let invalid = |what: &str| BridgeError::new("InvalidInput",
-        format!("proof probe failed validation: unknown {what}"));
+    let invalid = |what: &str| {
+        BridgeError::new(
+            "InvalidInput",
+            format!("proof probe failed validation: unknown {what}"),
+        )
+    };
     let proof = SolveProof {
         kind: match spec.kind.as_deref() {
             None => ProofKind::Optimality,
@@ -238,7 +242,11 @@ fn report_of(spec: &ProofSpec) -> Result<SolveReport<f64>> {
             None => SolutionPresence::Optimal,
             Some(name) => presence_named(name).ok_or_else(|| invalid("solution presence"))?,
         },
-        solution: if has_solution { Some(solution_of(dual)) } else { None },
+        solution: if has_solution {
+            Some(solution_of(dual))
+        } else {
+            None
+        },
         proof: Some(proof),
         statistics: SolveStatistics::default(),
         diagnostics: SolveDiagnostics::default(),
@@ -258,22 +266,28 @@ pub fn verify_proof_probe(request: &ProofProbeRequest) -> Result<ProofProbeRepor
     let gate = require_optimal_lp_certificate(&report);
     Ok(ProofProbeReport {
         report_valid: validation.is_ok(),
-        report_error: validation.err().map(|error| error.to_string()).unwrap_or_default(),
+        report_error: validation
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
         gate_ok: gate.is_ok(),
-        gate_error: gate.err().map(|error| error.to_string()).unwrap_or_default(),
-        a_fresh_proof_is_verified_exact_and_complete:
-            findings.a_fresh_proof_is_verified_exact_and_complete,
+        gate_error: gate
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
+        a_fresh_proof_is_verified_exact_and_complete: findings
+            .a_fresh_proof_is_verified_exact_and_complete,
         a_verified_proof_must_be_complete: findings.a_verified_proof_must_be_complete,
         a_verified_proof_must_be_reliable: findings.a_verified_proof_must_be_reliable,
-        a_verified_proof_needs_a_completed_termination:
-            findings.a_verified_proof_needs_a_completed_termination,
+        a_verified_proof_needs_a_completed_termination: findings
+            .a_verified_proof_needs_a_completed_termination,
         a_none_status_proof_is_refused: findings.a_none_status_proof_is_refused,
-        an_optimal_presence_needs_a_verified_optimality_proof:
-            findings.an_optimal_presence_needs_a_verified_optimality_proof,
-        an_infeasibility_proof_needs_an_infeasible_status:
-            findings.an_infeasibility_proof_needs_an_infeasible_status,
-        the_exact_pricing_gate_needs_a_non_empty_dual:
-            findings.the_exact_pricing_gate_needs_a_non_empty_dual,
+        an_optimal_presence_needs_a_verified_optimality_proof: findings
+            .an_optimal_presence_needs_a_verified_optimality_proof,
+        an_infeasibility_proof_needs_an_infeasible_status: findings
+            .an_infeasibility_proof_needs_an_infeasible_status,
+        the_exact_pricing_gate_needs_a_non_empty_dual: findings
+            .the_exact_pricing_gate_needs_a_non_empty_dual,
     })
 }
 
@@ -294,21 +308,41 @@ struct Findings {
 
 /// 一份全默认的请求。 / A fully defaulted request.
 fn plain() -> ProofSpec {
-    ProofSpec { kind: None, status: None, reliability: None, completeness: None, problem: None,
-        presence: None, termination: None, has_solution: None, dual: None }
+    ProofSpec {
+        kind: None,
+        status: None,
+        reliability: None,
+        completeness: None,
+        problem: None,
+        presence: None,
+        termination: None,
+        has_solution: None,
+        dual: None,
+    }
 }
 
 /// 按覆盖项造一份请求。 / Build a request from overrides.
-fn spec_with(kind: Option<&str>, status: Option<&str>, reliability: Option<&str>,
-    completeness: Option<&str>, problem: Option<&str>, presence: Option<&str>,
-    termination: Option<&str>, has_solution: Option<bool>, dual: Option<&str>) -> ProofSpec
-{
+fn spec_with(
+    kind: Option<&str>,
+    status: Option<&str>,
+    reliability: Option<&str>,
+    completeness: Option<&str>,
+    problem: Option<&str>,
+    presence: Option<&str>,
+    termination: Option<&str>,
+    has_solution: Option<bool>,
+    dual: Option<&str>,
+) -> ProofSpec {
     ProofSpec {
-        kind: kind.map(str::to_owned), status: status.map(str::to_owned),
+        kind: kind.map(str::to_owned),
+        status: status.map(str::to_owned),
         reliability: reliability.map(str::to_owned),
-        completeness: completeness.map(str::to_owned), problem: problem.map(str::to_owned),
-        presence: presence.map(str::to_owned), termination: termination.map(str::to_owned),
-        has_solution, dual: dual.map(str::to_owned),
+        completeness: completeness.map(str::to_owned),
+        problem: problem.map(str::to_owned),
+        presence: presence.map(str::to_owned),
+        termination: termination.map(str::to_owned),
+        has_solution,
+        dual: dual.map(str::to_owned),
     }
 }
 
@@ -317,9 +351,7 @@ fn spec_with(kind: Option<&str>, status: Option<&str>, reliability: Option<&str>
 fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         // 报告合法性与闸门放行的便捷判定。 / Convenience checks for validation and the gate.
-        let valid = |spec: ProofSpec| {
-            report_of(&spec).expect("report builds").validate().is_ok()
-        };
+        let valid = |spec: ProofSpec| report_of(&spec).expect("report builds").validate().is_ok();
         let gate = |spec: ProofSpec| {
             let report = report_of(&spec).expect("report builds");
             require_optimal_lp_certificate(&report).is_ok()
@@ -342,10 +374,28 @@ fn canonical_findings() -> &'static Findings {
         // 2) 已核验的证明必须完整。 / A verified proof must be complete.
         let a_verified_proof_must_be_complete = {
             valid(plain())
-                && !valid(spec_with(None, None, None, Some("Partial"), None, None, None, None,
-                    None))
-                && !valid(spec_with(None, None, None, Some("Unavailable"), None, None, None,
-                    None, None))
+                && !valid(spec_with(
+                    None,
+                    None,
+                    None,
+                    Some("Partial"),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ))
+                && !valid(spec_with(
+                    None,
+                    None,
+                    None,
+                    Some("Unavailable"),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ))
         };
         // 3) 已核验的证明必须可靠。 / A verified proof must be reliable.
         let a_verified_proof_must_be_reliable = {
@@ -368,8 +418,17 @@ fn canonical_findings() -> &'static Findings {
         };
         // 5) None 状态的证明被拒。 / A proof whose status is None is refused.
         let a_none_status_proof_is_refused = {
-            !valid(spec_with(None, Some("None"), None, None, None, Some("Incumbent"), None, None,
-                None))
+            !valid(spec_with(
+                None,
+                Some("None"),
+                None,
+                None,
+                None,
+                Some("Incumbent"),
+                None,
+                None,
+                None,
+            ))
         };
         // 6) Optimal 的 incumbent 需要已核验的最优性证明。 / An optimal incumbent needs a verified proof.
         let an_optimal_presence_needs_a_verified_optimality_proof = {
@@ -395,12 +454,33 @@ fn canonical_findings() -> &'static Findings {
         // 8) 精确定价闸门要一个非空对偶解。 / The gate needs a non-empty dual.
         let the_exact_pricing_gate_needs_a_non_empty_dual = {
             // 缺对偶被拒。 / A missing dual is refused.
-            let missing = report_of(&spec_with(None, None, None, None, None, None, None, None,
-                Some("none"))).expect("report builds");
+            let missing = report_of(&spec_with(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("none"),
+            ))
+            .expect("report builds");
             // 空对偶也被拒。 / An empty dual is refused too.
-            let empty = report_of(&spec_with(None, None, None, None, None, None, None, None,
-                Some("empty"))).expect("report builds");
-            missing.validate().is_ok() && empty.validate().is_ok()
+            let empty = report_of(&spec_with(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("empty"),
+            ))
+            .expect("report builds");
+            missing.validate().is_ok()
+                && empty.validate().is_ok()
                 && require_optimal_lp_certificate(&missing).is_err()
                 && require_optimal_lp_certificate(&empty).is_err()
                 && gate(plain())
@@ -443,92 +523,354 @@ mod tests {
 
     #[test]
     fn an_incomplete_or_unreliable_verified_proof_is_refused() {
-        let partial = ask(spec_with(None, None, None, Some("Partial"), None, None, None, None,
-            None));
+        let partial = ask(spec_with(
+            None,
+            None,
+            None,
+            Some("Partial"),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ));
         assert!(!partial.report_valid);
-        assert!(partial.report_error.contains("complete"), "{}", partial.report_error);
-        let heuristic = ask(spec_with(None, None, Some("Heuristic"), None, None, None, None,
-            None, None));
+        assert!(
+            partial.report_error.contains("complete"),
+            "{}",
+            partial.report_error
+        );
+        let heuristic = ask(spec_with(
+            None,
+            None,
+            Some("Heuristic"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ));
         assert!(!heuristic.report_valid);
         // `Reliable` 可以。 / Reliable is accepted.
-        assert!(ask(spec_with(None, None, Some("Reliable"), None, None, None, None, None, None))
-            .report_valid);
+        assert!(
+            ask(spec_with(
+                None,
+                None,
+                Some("Reliable"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ))
+            .report_valid
+        );
     }
 
     #[test]
     fn a_verified_proof_needs_a_completed_termination() {
-        let limited = ask(spec_with(None, None, None, None, None, None, Some("TimeLimit"), None,
-            None));
+        let limited = ask(spec_with(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("TimeLimit"),
+            None,
+            None,
+        ));
         assert!(!limited.report_valid);
         // `Claimed` 不受收尾原因约束。 / A claimed proof is not bound by it.
-        assert!(ask(spec_with(None, Some("Claimed"), None, None, None, Some("Incumbent"),
-            Some("TimeLimit"), None, None)).report_valid);
+        assert!(
+            ask(spec_with(
+                None,
+                Some("Claimed"),
+                None,
+                None,
+                None,
+                Some("Incumbent"),
+                Some("TimeLimit"),
+                None,
+                None
+            ))
+            .report_valid
+        );
     }
 
     #[test]
     fn a_none_status_proof_is_refused() {
-        let none = ask(spec_with(None, Some("None"), None, None, None, Some("Incumbent"), None,
-            None, None));
+        let none = ask(spec_with(
+            None,
+            Some("None"),
+            None,
+            None,
+            None,
+            Some("Incumbent"),
+            None,
+            None,
+            None,
+        ));
         assert!(!none.report_valid);
-        assert!(none.report_error.contains("Claimed or Verified"), "{}", none.report_error);
+        assert!(
+            none.report_error.contains("Claimed or Verified"),
+            "{}",
+            none.report_error
+        );
     }
 
     #[test]
     fn an_optimal_presence_needs_a_verified_optimality_proof() {
-        assert!(!ask(spec_with(None, Some("Claimed"), None, None, None, None, None, None, None))
-            .report_valid);
-        assert!(!ask(spec_with(Some("Infeasibility"), None, None, None, None, None, None, None,
-            None)).report_valid);
-        assert!(!ask(spec_with(None, None, None, None, None, None, None, Some(false), None))
-            .report_valid);
+        assert!(
+            !ask(spec_with(
+                None,
+                Some("Claimed"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ))
+            .report_valid
+        );
+        assert!(
+            !ask(spec_with(
+                Some("Infeasibility"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ))
+            .report_valid
+        );
+        assert!(
+            !ask(spec_with(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(false),
+                None
+            ))
+            .report_valid
+        );
     }
 
     #[test]
     fn an_infeasibility_proof_needs_an_infeasible_status() {
-        assert!(!ask(spec_with(Some("Infeasibility"), None, None, None, None, None, None, None,
-            None)).report_valid);
-        let honest = ask(spec_with(Some("Infeasibility"), None, None, None, Some("Infeasible"),
-            Some("None"), None, Some(false), None));
+        assert!(
+            !ask(spec_with(
+                Some("Infeasibility"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ))
+            .report_valid
+        );
+        let honest = ask(spec_with(
+            Some("Infeasibility"),
+            None,
+            None,
+            None,
+            Some("Infeasible"),
+            Some("None"),
+            None,
+            Some(false),
+            None,
+        ));
         assert!(honest.report_valid, "{}", honest.report_error);
         // 不可行的报告不能带 incumbent。 / An infeasible report may not carry an incumbent.
-        assert!(!ask(spec_with(Some("Infeasibility"), None, None, None, Some("Infeasible"),
-            Some("None"), None, Some(true), None)).report_valid);
+        assert!(
+            !ask(spec_with(
+                Some("Infeasibility"),
+                None,
+                None,
+                None,
+                Some("Infeasible"),
+                Some("None"),
+                None,
+                Some(true),
+                None
+            ))
+            .report_valid
+        );
     }
 
     #[test]
     fn the_gate_needs_a_non_empty_dual() {
-        let missing = ask(spec_with(None, None, None, None, None, None, None, None,
-            Some("none")));
+        let missing = ask(spec_with(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("none"),
+        ));
         assert!(missing.report_valid);
         assert!(!missing.gate_ok);
-        assert!(missing.gate_error.contains("dual"), "{}", missing.gate_error);
-        let empty = ask(spec_with(None, None, None, None, None, None, None, None,
-            Some("empty")));
+        assert!(
+            missing.gate_error.contains("dual"),
+            "{}",
+            missing.gate_error
+        );
+        let empty = ask(spec_with(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("empty"),
+        ));
         assert!(empty.report_valid);
         assert!(!empty.gate_ok);
-        assert!(empty.gate_error.contains("empty dual"), "{}", empty.gate_error);
+        assert!(
+            empty.gate_error.contains("empty dual"),
+            "{}",
+            empty.gate_error
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        let bad = |spec: ProofSpec| verify_proof_probe(&ProofProbeRequest { report: spec })
-            .unwrap_err().message;
-        assert!(bad(spec_with(Some("Nearly"), None, None, None, None, None, None, None, None))
-            .contains("unknown proof kind"));
-        assert!(bad(spec_with(None, Some("Nearly"), None, None, None, None, None, None, None))
-            .contains("unknown proof status"));
-        assert!(bad(spec_with(None, None, None, None, Some("Nearly"), None, None, None, None))
-            .contains("unknown problem status"));
-        assert!(bad(spec_with(None, None, None, None, None, Some("Nearly"), None, None, None))
-            .contains("unknown solution presence"));
-        assert!(bad(spec_with(None, None, None, None, None, None, Some("Nearly"), None, None))
-            .contains("unknown termination"));
-        assert!(bad(spec_with(None, None, Some("Nearly"), None, None, None, None, None, None))
-            .contains("unknown reliability"));
-        assert!(bad(spec_with(None, None, None, Some("Nearly"), None, None, None, None, None))
-            .contains("unknown completeness"));
-        assert!(bad(spec_with(None, None, None, None, None, None, None, None, Some("two")))
-            .contains("unknown dual shape"));
+        let bad = |spec: ProofSpec| {
+            verify_proof_probe(&ProofProbeRequest { report: spec })
+                .unwrap_err()
+                .message
+        };
+        assert!(
+            bad(spec_with(
+                Some("Nearly"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ))
+            .contains("unknown proof kind")
+        );
+        assert!(
+            bad(spec_with(
+                None,
+                Some("Nearly"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ))
+            .contains("unknown proof status")
+        );
+        assert!(
+            bad(spec_with(
+                None,
+                None,
+                None,
+                None,
+                Some("Nearly"),
+                None,
+                None,
+                None,
+                None
+            ))
+            .contains("unknown problem status")
+        );
+        assert!(
+            bad(spec_with(
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("Nearly"),
+                None,
+                None,
+                None
+            ))
+            .contains("unknown solution presence")
+        );
+        assert!(
+            bad(spec_with(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("Nearly"),
+                None,
+                None
+            ))
+            .contains("unknown termination")
+        );
+        assert!(
+            bad(spec_with(
+                None,
+                None,
+                Some("Nearly"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ))
+            .contains("unknown reliability")
+        );
+        assert!(
+            bad(spec_with(
+                None,
+                None,
+                None,
+                Some("Nearly"),
+                None,
+                None,
+                None,
+                None,
+                None
+            ))
+            .contains("unknown completeness")
+        );
+        assert!(
+            bad(spec_with(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("two")
+            ))
+            .contains("unknown dual shape")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -538,7 +880,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"reportValid\""), "{json}");
         assert!(json.contains("\"gateOk\""), "{json}");
-        assert!(json.contains("\"theExactPricingGateNeedsANonEmptyDual\""), "{json}");
+        assert!(
+            json.contains("\"theExactPricingGateNeedsANonEmptyDual\""),
+            "{json}"
+        );
         assert!(!json.contains("report_valid"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

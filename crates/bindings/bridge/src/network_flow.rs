@@ -9,13 +9,15 @@ use ts_rs::TS;
 use ospf_rust_framework_network_scheduling::domain::flow::{
     CommodityId, FlowArc, FlowCommodity, FlowNode, FlowProblem, FlowSolution,
 };
-use ospf_rust_framework_network_scheduling::infrastructure::{CapacityBounds, NetworkArcId, NetworkCost, NetworkNodeId};
+use ospf_rust_framework_network_scheduling::infrastructure::{
+    CapacityBounds, NetworkArcId, NetworkCost, NetworkNodeId,
+};
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::Unit;
 
 use crate::quantities::{PhysicalQuantity, QuantityUnit};
-use ospf_rust_core::solver::report::{ProofKind, ProofStatus};
 use ospf_rust_core::solver::SolveReport;
+use ospf_rust_core::solver::report::{ProofKind, ProofStatus};
 
 use crate::{BridgeError, ReportSummary, Result};
 
@@ -111,53 +113,99 @@ impl NetworkFlowProblem {
     /// reaches the domain.
     pub fn to_domain(&self) -> Result<FlowProblem<f64>> {
         if self.arcs.is_empty() {
-            return Err(BridgeError::new("InvalidInput", "network flow requires at least one arc to derive its unit"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "network flow requires at least one arc to derive its unit",
+            ));
         }
         let mut node_ids: HashSet<&str> = HashSet::new();
         for node in &self.nodes {
             if node.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "network flow node ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network flow node ID must not be empty",
+                ));
             }
             if !node_ids.insert(node.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "network flow repeats a node ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network flow repeats a node ID",
+                ));
             }
         }
         let mut arc_ids: HashSet<&str> = HashSet::new();
         let mut arcs = Vec::with_capacity(self.arcs.len());
         for arc in &self.arcs {
             if arc.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "network flow arc ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network flow arc ID must not be empty",
+                ));
             }
             if !arc_ids.insert(arc.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "network flow repeats an arc ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network flow repeats an arc ID",
+                ));
             }
             for endpoint in [arc.from.as_str(), arc.to.as_str()] {
                 if !node_ids.contains(endpoint) {
-                    return Err(BridgeError::new("InvalidInput", "network flow arc references an unknown node"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network flow arc references an unknown node",
+                    ));
                 }
             }
-            let capacity = CapacityBounds::try_new(arc.capacity_lower.quantity()?, arc.capacity_upper.quantity()?)
-                .map_err(|error| BridgeError::new("InvalidInput", &error))?;
-            arcs.push(FlowArc::new(arc.id.as_str(), arc.from.as_str(), arc.to.as_str(), capacity,
-                NetworkCost::new(arc.cost.quantity()?)));
+            let capacity = CapacityBounds::try_new(
+                arc.capacity_lower.quantity()?,
+                arc.capacity_upper.quantity()?,
+            )
+            .map_err(|error| BridgeError::new("InvalidInput", &error))?;
+            arcs.push(FlowArc::new(
+                arc.id.as_str(),
+                arc.from.as_str(),
+                arc.to.as_str(),
+                capacity,
+                NetworkCost::new(arc.cost.quantity()?),
+            ));
         }
-        let nodes = self.nodes.iter().map(|node| FlowNode::new(node.id.as_str())).collect::<Vec<_>>();
+        let nodes = self
+            .nodes
+            .iter()
+            .map(|node| FlowNode::new(node.id.as_str()))
+            .collect::<Vec<_>>();
         let mut commodity_ids = HashSet::new();
         let mut commodities = Vec::with_capacity(self.commodities.len());
         for commodity in &self.commodities {
             if commodity.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "network flow commodity ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network flow commodity ID must not be empty",
+                ));
             }
             if !commodity_ids.insert(commodity.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "network flow repeats a commodity ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "network flow repeats a commodity ID",
+                ));
             }
             let mut built = FlowCommodity::<f64>::new(commodity.id.as_str());
             for balance in &commodity.balances {
                 if !node_ids.contains(balance.node.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "network flow balance references an unknown node"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network flow balance references an unknown node",
+                    ));
                 }
-                if built.balances.insert(balance.node.as_str().into(), balance.quantity.quantity()?).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "network flow repeats a balance for one node"));
+                if built
+                    .balances
+                    .insert(balance.node.as_str().into(), balance.quantity.quantity()?)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network flow repeats a balance for one node",
+                    ));
                 }
             }
             if let Some(unit) = commodity.unit {
@@ -167,28 +215,57 @@ impl NetworkFlowProblem {
                 let mut set = HashSet::with_capacity(allowed.len());
                 for arc in allowed {
                     if !arc_ids.contains(arc.as_str()) {
-                        return Err(BridgeError::new("InvalidInput", "network flow allowed arc is unknown"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "network flow allowed arc is unknown",
+                        ));
                     }
                     if !set.insert(arc.as_str().to_owned()) {
-                        return Err(BridgeError::new("InvalidInput", "network flow repeats an allowed arc"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "network flow repeats an allowed arc",
+                        ));
                     }
                 }
                 built.allowed_arcs = Some(set.into_iter().map(|arc| arc.as_str().into()).collect());
             }
             for entry in &commodity.costs {
                 if !arc_ids.contains(entry.arc.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "network flow tariff references an unknown arc"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network flow tariff references an unknown arc",
+                    ));
                 }
-                if built.costs.insert(entry.arc.as_str().into(), NetworkCost::new(entry.quantity.quantity()?)).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "network flow repeats a tariff for one arc"));
+                if built
+                    .costs
+                    .insert(
+                        entry.arc.as_str().into(),
+                        NetworkCost::new(entry.quantity.quantity()?),
+                    )
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network flow repeats a tariff for one arc",
+                    ));
                 }
             }
             for entry in &commodity.capacity_consumption {
                 if !arc_ids.contains(entry.arc.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "network flow capacity consumption references an unknown arc"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network flow capacity consumption references an unknown arc",
+                    ));
                 }
-                if built.capacity_consumption.insert(entry.arc.as_str().into(), entry.quantity.quantity()?).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "network flow repeats capacity consumption for one arc"));
+                if built
+                    .capacity_consumption
+                    .insert(entry.arc.as_str().into(), entry.quantity.quantity()?)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "network flow repeats capacity consumption for one arc",
+                    ));
                 }
             }
             if let Some(step) = &commodity.integer_step {
@@ -196,7 +273,8 @@ impl NetworkFlowProblem {
             }
             commodities.push(built);
         }
-        FlowProblem::new(nodes, arcs, commodities).map_err(|error| BridgeError::new("InvalidInput", &error))
+        FlowProblem::new(nodes, arcs, commodities)
+            .map_err(|error| BridgeError::new("InvalidInput", &error))
     }
 }
 
@@ -234,7 +312,7 @@ pub struct NetworkFlowNamedQuantity {
     pub quantity: NetworkFlowQuantity,
 }
 
-/// 原领域解；费用分项与弃供/缺货都保留，不合并成一个总费用。 
+/// 原领域解；费用分项与弃供/缺货都保留，不合并成一个总费用。
 /// The original domain solution; cost components, spills and shortages are all preserved rather than collapsed into a
 /// single total.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -278,42 +356,75 @@ pub struct NetworkFlowReport {
 ///
 /// 任何值类型都适用：`SolveSolution<V>` 的浮点目标快照本身就是 `Option<f64>`。
 /// This works for any value type because `SolveSolution<V>` keeps the float objective snapshot as `Option<f64>`.
-pub fn summarize_domain_report<V>(report: &SolveReport<V>, has_solution: bool) -> Result<ReportSummary> {
-    report.validate().map_err(|error| BridgeError::new("InvalidReport", &error))?;
+pub fn summarize_domain_report<V>(
+    report: &SolveReport<V>,
+    has_solution: bool,
+) -> Result<ReportSummary> {
+    report
+        .validate()
+        .map_err(|error| BridgeError::new("InvalidReport", &error))?;
     let has_optimality_proof = report.proof.as_ref().is_some_and(|proof| {
         matches!(proof.kind, ProofKind::Optimality) && matches!(proof.status, ProofStatus::Verified)
     });
     // 有最优性证明却没有解，是关于报告本身的假声明。
     // A verified optimality proof with no solution is a false claim about the report itself.
     if has_optimality_proof && !has_solution {
-        return Err(BridgeError::new("InvalidReport", "domain report claims optimality without a solution"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "domain report claims optimality without a solution",
+        ));
     }
     Ok(ReportSummary {
-        problem_status: serde_json::to_value(report.problem_status).map_err(|error| BridgeError::new("CodecFailure", error))?
-            .as_str().unwrap_or_default().to_owned(),
-        termination_reason: serde_json::to_value(report.termination_reason).map_err(|error| BridgeError::new("CodecFailure", error))?
-            .as_str().unwrap_or_default().to_owned(),
-        objective_value: report.solution.as_ref().and_then(|solution| solution.objective_value),
+        problem_status: serde_json::to_value(report.problem_status)
+            .map_err(|error| BridgeError::new("CodecFailure", error))?
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        termination_reason: serde_json::to_value(report.termination_reason)
+            .map_err(|error| BridgeError::new("CodecFailure", error))?
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        objective_value: report
+            .solution
+            .as_ref()
+            .and_then(|solution| solution.objective_value),
         values: Vec::new(),
         has_optimality_proof,
         relative_gap: report.statistics.relative_gap,
         absolute_gap: report.statistics.absolute_gap,
-        nodes: report.statistics.nodes.and_then(|nodes| u64::try_from(nodes).ok()),
-        solve_time_ms: report.statistics.solve_time.as_millis().min(u128::from(u64::MAX)) as u64,
+        nodes: report
+            .statistics
+            .nodes
+            .and_then(|nodes| u64::try_from(nodes).ok()),
+        solve_time_ms: report
+            .statistics
+            .solve_time
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64,
     })
 }
 
 /// 组装网络流报告。 / Assemble a network-flow report.
-pub fn summarize_flow_report(report: &SolveReport<FlowSolution<f64>>, solution: Option<NetworkFlowSolution>) -> Result<NetworkFlowReport> {
+pub fn summarize_flow_report(
+    report: &SolveReport<FlowSolution<f64>>,
+    solution: Option<NetworkFlowSolution>,
+) -> Result<NetworkFlowReport> {
     let summary = summarize_domain_report(report, solution.is_some())?;
     Ok(NetworkFlowReport { summary, solution })
 }
 
 fn quantity_of(quantity: &Quantity<f64, Unit>) -> Result<NetworkFlowQuantity> {
     if !quantity.value.is_finite() {
-        return Err(BridgeError::new("InvalidReport", "network flow quantity is not finite"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "network flow quantity is not finite",
+        ));
     }
-    Ok(NetworkFlowQuantity { value: quantity.value, unit: quantity.unit.symbol().to_owned() })
+    Ok(NetworkFlowQuantity {
+        value: quantity.value,
+        unit: quantity.unit.symbol().to_owned(),
+    })
 }
 
 /// 把原领域解展开成 DTO，保持按商品/弧排序的确定性顺序。
@@ -322,20 +433,42 @@ pub fn decode_network_flow_solution(solution: &FlowSolution<f64>) -> Result<Netw
     // 流量、弃供与缺货都以 `(商品, 弧/节点)` 为键；三元结构统一用 `arc` 位承载那个身份。
     // Flows, spills and shortages are all keyed by `(commodity, arc-or-node)`; the triple carries that identity in its
     // `arc` slot.
-    let flatten = |entries: &BTreeMap<(CommodityId, NetworkNodeId), Quantity<f64, Unit>>| entries.iter()
-        .map(|((commodity, node), quantity)| Ok(NetworkFlowArcFlow { commodity: commodity.as_str().to_owned(),
-            arc: node.as_str().to_owned(), quantity: quantity_of(quantity)? }))
-        .collect::<Result<Vec<_>>>();
-    let flows = solution.flows.iter()
-        .map(|((commodity, arc), quantity)| Ok(NetworkFlowArcFlow { commodity: commodity.as_str().to_owned(),
-            arc: arc.as_str().to_owned(), quantity: quantity_of(quantity)? }))
+    let flatten = |entries: &BTreeMap<(CommodityId, NetworkNodeId), Quantity<f64, Unit>>| {
+        entries
+            .iter()
+            .map(|((commodity, node), quantity)| {
+                Ok(NetworkFlowArcFlow {
+                    commodity: commodity.as_str().to_owned(),
+                    arc: node.as_str().to_owned(),
+                    quantity: quantity_of(quantity)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()
+    };
+    let flows = solution
+        .flows
+        .iter()
+        .map(|((commodity, arc), quantity)| {
+            Ok(NetworkFlowArcFlow {
+                commodity: commodity.as_str().to_owned(),
+                arc: arc.as_str().to_owned(),
+                quantity: quantity_of(quantity)?,
+            })
+        })
         .collect::<Result<Vec<_>>>()?;
     Ok(NetworkFlowSolution {
         flows,
         spills: flatten(&solution.spills)?,
         shortages: flatten(&solution.shortages)?,
-        resources: solution.resources.iter()
-            .map(|(name, quantity)| Ok(NetworkFlowNamedQuantity { name: name.clone(), quantity: quantity_of(quantity)? }))
+        resources: solution
+            .resources
+            .iter()
+            .map(|(name, quantity)| {
+                Ok(NetworkFlowNamedQuantity {
+                    name: name.clone(),
+                    quantity: quantity_of(quantity)?,
+                })
+            })
             .collect::<Result<Vec<_>>>()?,
         operating_cost: quantity_of(&solution.operating_cost)?,
         spill_cost: quantity_of(&solution.spill_cost)?,
@@ -348,17 +481,45 @@ pub fn decode_network_flow_solution(solution: &FlowSolution<f64>) -> Result<Netw
 mod tests {
     use super::*;
 
-    fn mass(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Kilogram } }
+    fn mass(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Kilogram,
+        }
+    }
 
     fn problem() -> NetworkFlowProblem {
         NetworkFlowProblem {
-            nodes: vec![NetworkFlowNode { id: "a".into() }, NetworkFlowNode { id: "b".into() }],
-            arcs: vec![NetworkFlowArc { id: "a-b".into(), from: "a".into(), to: "b".into(),
-                capacity_lower: mass(0.0), capacity_upper: mass(10.0), cost: mass(1.0) }],
-            commodities: vec![NetworkFlowCommodity { id: "c".into(),
-                balances: vec![NetworkFlowNodeQuantity { node: "a".into(), quantity: mass(5.0) },
-                    NetworkFlowNodeQuantity { node: "b".into(), quantity: mass(-5.0) }],
-                unit: None, allowed_arcs: None, costs: Vec::new(), capacity_consumption: Vec::new(), integer_step: None }],
+            nodes: vec![
+                NetworkFlowNode { id: "a".into() },
+                NetworkFlowNode { id: "b".into() },
+            ],
+            arcs: vec![NetworkFlowArc {
+                id: "a-b".into(),
+                from: "a".into(),
+                to: "b".into(),
+                capacity_lower: mass(0.0),
+                capacity_upper: mass(10.0),
+                cost: mass(1.0),
+            }],
+            commodities: vec![NetworkFlowCommodity {
+                id: "c".into(),
+                balances: vec![
+                    NetworkFlowNodeQuantity {
+                        node: "a".into(),
+                        quantity: mass(5.0),
+                    },
+                    NetworkFlowNodeQuantity {
+                        node: "b".into(),
+                        quantity: mass(-5.0),
+                    },
+                ],
+                unit: None,
+                allowed_arcs: None,
+                costs: Vec::new(),
+                capacity_consumption: Vec::new(),
+                integer_step: None,
+            }],
         }
     }
 
@@ -369,18 +530,100 @@ mod tests {
         // 每个坏引用都必须在这里被拒绝，而不是交给下游产生含糊错误。
         // Every bad reference must be rejected here instead of surfacing as an opaque downstream error.
         let broken: Vec<(&str, NetworkFlowProblem)> = vec![
-            ("empty node ID", NetworkFlowProblem { nodes: vec![NetworkFlowNode { id: String::new() }, NetworkFlowNode { id: "b".into() }], ..problem() }),
-            ("unknown arc node", NetworkFlowProblem { nodes: vec![NetworkFlowNode { id: "a".into() }], ..problem() }),
-            ("no arcs", NetworkFlowProblem { arcs: Vec::new(), ..problem() }),
-            ("unknown arc endpoint", NetworkFlowProblem { arcs: vec![NetworkFlowArc { to: "ghost".into(), ..problem().arcs[0].clone() }], ..problem() }),
-            ("unknown balance node", NetworkFlowProblem { commodities: vec![NetworkFlowCommodity {
-                balances: vec![NetworkFlowNodeQuantity { node: "ghost".into(), quantity: mass(1.0) }], ..problem().commodities[0].clone() }], ..problem() }),
-            ("unknown allowed arc", NetworkFlowProblem { commodities: vec![NetworkFlowCommodity {
-                allowed_arcs: Some(vec!["ghost".into()]), ..problem().commodities[0].clone() }], ..problem() }),
-            ("unknown tariff arc", NetworkFlowProblem { commodities: vec![NetworkFlowCommodity {
-                costs: vec![NetworkFlowArcQuantity { arc: "ghost".into(), quantity: mass(1.0) }], ..problem().commodities[0].clone() }], ..problem() }),
-            ("lower above upper", NetworkFlowProblem { arcs: vec![NetworkFlowArc { capacity_lower: mass(5.0), capacity_upper: mass(1.0), ..problem().arcs[0].clone() }], ..problem() }),
-            ("non-finite cost", NetworkFlowProblem { arcs: vec![NetworkFlowArc { cost: PhysicalQuantity { value: f64::NAN, unit: QuantityUnit::Kilogram }, ..problem().arcs[0].clone() }], ..problem() }),
+            (
+                "empty node ID",
+                NetworkFlowProblem {
+                    nodes: vec![
+                        NetworkFlowNode { id: String::new() },
+                        NetworkFlowNode { id: "b".into() },
+                    ],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown arc node",
+                NetworkFlowProblem {
+                    nodes: vec![NetworkFlowNode { id: "a".into() }],
+                    ..problem()
+                },
+            ),
+            (
+                "no arcs",
+                NetworkFlowProblem {
+                    arcs: Vec::new(),
+                    ..problem()
+                },
+            ),
+            (
+                "unknown arc endpoint",
+                NetworkFlowProblem {
+                    arcs: vec![NetworkFlowArc {
+                        to: "ghost".into(),
+                        ..problem().arcs[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown balance node",
+                NetworkFlowProblem {
+                    commodities: vec![NetworkFlowCommodity {
+                        balances: vec![NetworkFlowNodeQuantity {
+                            node: "ghost".into(),
+                            quantity: mass(1.0),
+                        }],
+                        ..problem().commodities[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown allowed arc",
+                NetworkFlowProblem {
+                    commodities: vec![NetworkFlowCommodity {
+                        allowed_arcs: Some(vec!["ghost".into()]),
+                        ..problem().commodities[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown tariff arc",
+                NetworkFlowProblem {
+                    commodities: vec![NetworkFlowCommodity {
+                        costs: vec![NetworkFlowArcQuantity {
+                            arc: "ghost".into(),
+                            quantity: mass(1.0),
+                        }],
+                        ..problem().commodities[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "lower above upper",
+                NetworkFlowProblem {
+                    arcs: vec![NetworkFlowArc {
+                        capacity_lower: mass(5.0),
+                        capacity_upper: mass(1.0),
+                        ..problem().arcs[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "non-finite cost",
+                NetworkFlowProblem {
+                    arcs: vec![NetworkFlowArc {
+                        cost: PhysicalQuantity {
+                            value: f64::NAN,
+                            unit: QuantityUnit::Kilogram,
+                        },
+                        ..problem().arcs[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
         ];
         for (label, case) in broken {
             assert!(case.to_domain().is_err(), "{label} must be rejected");
@@ -390,7 +633,9 @@ mod tests {
         repeated.nodes.push(NetworkFlowNode { id: "a".into() });
         assert!(repeated.to_domain().is_err());
         let mut repeated_commodity = problem();
-        repeated_commodity.commodities.push(problem().commodities[0].clone());
+        repeated_commodity
+            .commodities
+            .push(problem().commodities[0].clone());
         assert!(repeated_commodity.to_domain().is_err());
     }
 }

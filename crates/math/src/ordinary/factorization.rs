@@ -4,6 +4,8 @@
 //! Provides integer factorization functionality.
 
 use super::prime::get_primes;
+use num_bigint::BigUint;
+use num_traits::{One, Zero};
 use std::vec::Vec;
 
 /// 对整数进行因式分解
@@ -166,6 +168,58 @@ pub fn factorize_u64(num: u64) -> Vec<(u64, u64)> {
 
     if n > 1 {
         factors.push((n, 1));
+    }
+
+    factors
+}
+
+/// 对任意精度非负整数进行因式分解
+/// Factorize an arbitrary-precision nonnegative integer
+///
+/// 返回按素因子升序排列的素因子及指数。对 0 和 1 返回空列表，与原 Python
+/// 正整数分解入口的业务语义一致。
+/// Returns prime factors in ascending order with their exponents. Zero and one
+/// produce an empty list, matching the existing Python factorization contract.
+///
+/// # 示例 / Example
+///
+/// ```text
+/// BigUint(2^64 * 3^33 * 5^11)
+/// -> [(2, 64), (3, 33), (5, 11)]
+/// ```
+pub fn factorize_biguint(num: &BigUint) -> Vec<(BigUint, usize)> {
+    if num <= &BigUint::one() {
+        return Vec::new();
+    }
+
+    let mut remaining = num.clone();
+    let two = BigUint::from(2_u8);
+    let mut factors = Vec::new();
+
+    let mut exponent = 0;
+    while (&remaining % &two).is_zero() {
+        exponent += 1;
+        remaining /= &two;
+    }
+    if exponent > 0 {
+        factors.push((two.clone(), exponent));
+    }
+
+    let mut divisor = BigUint::from(3_u8);
+    while &divisor * &divisor <= remaining {
+        let mut exponent = 0;
+        while (&remaining % &divisor).is_zero() {
+            exponent += 1;
+            remaining /= &divisor;
+        }
+        if exponent > 0 {
+            factors.push((divisor.clone(), exponent));
+        }
+        divisor += &two;
+    }
+
+    if remaining > BigUint::one() {
+        factors.push((remaining, 1));
     }
 
     factors
@@ -339,6 +393,34 @@ mod tests {
         assert!(factorize_u64(1).is_empty());
         assert_eq!(factorize_u64(12), vec![(2, 2), (3, 1)]);
         assert_eq!(factorize_u64(100), vec![(2, 2), (5, 2)]);
+    }
+
+    #[test]
+    fn test_factorize_biguint_preserves_arbitrary_precision() {
+        assert!(factorize_biguint(&BigUint::from(0_u8)).is_empty());
+        assert!(factorize_biguint(&BigUint::from(1_u8)).is_empty());
+        assert_eq!(
+            factorize_biguint(&BigUint::from(12_u8)),
+            vec![(BigUint::from(2_u8), 2), (BigUint::from(3_u8), 1)]
+        );
+
+        let power_of_two = BigUint::one() << 4096_usize;
+        assert_eq!(
+            factorize_biguint(&power_of_two),
+            vec![(BigUint::from(2_u8), 4096)]
+        );
+
+        let mixed = (BigUint::one() << 64_usize)
+            * BigUint::from(3_u8).pow(33)
+            * BigUint::from(5_u8).pow(11);
+        assert_eq!(
+            factorize_biguint(&mixed),
+            vec![
+                (BigUint::from(2_u8), 64),
+                (BigUint::from(3_u8), 33),
+                (BigUint::from(5_u8), 11)
+            ]
+        );
     }
 
     #[test]

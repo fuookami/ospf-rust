@@ -1,4 +1,3 @@
-use std::sync::{Arc, Mutex};
 use ospf_rust_core::error::{CoreError, ModelError, VariableError};
 use ospf_rust_core::model::{
     ConstraintRelation, LinearInequality, MetaModel, ModelBuildingStage,
@@ -16,6 +15,7 @@ use ospf_rust_core::symbol::function::{
 };
 use ospf_rust_core::token::{MutableTokenList, Token, TokenList, VecTokenList};
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableRange};
+use std::sync::{Arc, Mutex};
 
 fn token(id: usize, name: &str, solver_index: usize) -> Token<f64> {
     Token::from_generic(
@@ -71,9 +71,7 @@ fn snapshot_symbols(model: &MetaModel<f64>) -> Vec<(u64, String, Vec<u64>)> {
 
 type ConstraintSnapshot = (String, ConstraintRelation, f64, f64, Vec<(usize, f64)>);
 
-fn snapshot_constraints(
-    model: &MetaModel<f64>,
-) -> Vec<ConstraintSnapshot> {
+fn snapshot_constraints(model: &MetaModel<f64>) -> Vec<ConstraintSnapshot> {
     model
         .constraints()
         .iter()
@@ -138,9 +136,10 @@ fn token_batch_add_is_atomic_for_id_name_and_solver_index_conflicts() {
     );
 
     let duplicate_name = token(41_003, "existing_token", 8);
-    assert!(list
-        .try_add_tokens(vec![token(41_004, "second_new", 8), duplicate_name])
-        .is_err());
+    assert!(
+        list.try_add_tokens(vec![token(41_004, "second_new", 8), duplicate_name])
+            .is_err()
+    );
     assert_eq!(
         list.tokens()
             .iter()
@@ -150,9 +149,10 @@ fn token_batch_add_is_atomic_for_id_name_and_solver_index_conflicts() {
     );
 
     let duplicate_solver_index = token(41_005, "occupied_index", 7);
-    assert!(list
-        .try_add_tokens(vec![token(41_006, "third_new", 8), duplicate_solver_index])
-        .is_err());
+    assert!(
+        list.try_add_tokens(vec![token(41_006, "third_new", 8), duplicate_solver_index])
+            .is_err()
+    );
     assert_eq!(
         list.tokens()
             .iter()
@@ -289,9 +289,11 @@ fn mechanism_build_register_symbols_callback_failure_preserves_source_model() {
     ));
 
     let statuses = statuses.lock().unwrap();
-    assert!(statuses
-        .iter()
-        .any(|(stage, ready, _)| { *stage == ModelBuildingStage::RegisterSymbols && *ready == 0 }));
+    assert!(
+        statuses.iter().any(|(stage, ready, _)| {
+            *stage == ModelBuildingStage::RegisterSymbols && *ready == 0
+        })
+    );
     assert!(statuses.iter().any(|(stage, ready, total)| {
         *stage == ModelBuildingStage::RegisterSymbols && *ready == 1 && *total == 2
     }));
@@ -473,26 +475,29 @@ fn if_in_range_validates_closed_endpoints_relations_and_order() {
         side_bounds.clone(),
     )
     .unwrap();
-    assert!(IfInRangeFunction::try_new(
-        non_closed,
-        range_condition(-1.0, 5.0, side_bounds.clone()),
-    )
-    .is_err());
+    assert!(
+        IfInRangeFunction::try_new(non_closed, range_condition(-1.0, 5.0, side_bounds.clone()),)
+            .is_err()
+    );
 
-    assert!(IfInRangeFunction::try_new(
-        range_condition(1.0, -5.0, side_bounds.clone()),
-        range_condition(-1.0, 2.0, side_bounds.clone()),
-    )
-    .is_err());
+    assert!(
+        IfInRangeFunction::try_new(
+            range_condition(1.0, -5.0, side_bounds.clone()),
+            range_condition(-1.0, 2.0, side_bounds.clone()),
+        )
+        .is_err()
+    );
 
-    assert!(ConditionalIfFunction::new(
-        Linear::constant(0.0),
-        ConditionRelation::GreaterEqual,
-        0.1,
-        ConditionBounds {
-            lower: 2.0,
-            upper: 1.0,
-        },
-    )
-    .is_err());
+    assert!(
+        ConditionalIfFunction::new(
+            Linear::constant(0.0),
+            ConditionRelation::GreaterEqual,
+            0.1,
+            ConditionBounds {
+                lower: 2.0,
+                upper: 1.0,
+            },
+        )
+        .is_err()
+    );
 }

@@ -4,8 +4,8 @@
 //! Their common structure is "one iteration = one position update driven by population dynamics": each supplies only a
 //! concrete [`SolutionUpdate`].
 
-use crate::heuristic::composition::population::position_update;
 use crate::heuristic::composition::PopulationSolver;
+use crate::heuristic::composition::population::position_update;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::model::HeuristicValue;
 use crate::heuristic::operator::stopping::StoppingCriterion;
@@ -13,8 +13,8 @@ use crate::heuristic::operator::update::{
     ArithmeticOptimizationUpdate, BatAlgorithmUpdate, CuckooSearchUpdate, EnergyValleyUpdate,
     FireflyUpdate, GerminalCenterUpdate, GrasshopperUpdate, GravitationalSearchUpdate,
     GreyWolfUpdate, HarmonySearchUpdate, HarrisHawkUpdate, MothFlameUpdate, MultiVerseUpdate,
-    SalpSwarmUpdate, SeagullUpdate, SineCosineUpdate, TeachingLearningUpdate,
-    WarStrategyUpdate, WaterCycleUpdate, WhaleOptimizationUpdate,
+    SalpSwarmUpdate, SeagullUpdate, SineCosineUpdate, TeachingLearningUpdate, WarStrategyUpdate,
+    WaterCycleUpdate, WhaleOptimizationUpdate,
 };
 
 /// 灰狼优化 / Grey wolf optimizer

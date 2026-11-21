@@ -5,12 +5,12 @@
 
 use std::f64::consts::PI;
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::evolution::{LinearSource, ParameterSource};
 use crate::heuristic::operator::unit;
+use ospf_rust_core::model::callback::Solution;
 
 use super::{
     ParameterSlot, SolutionUpdate, clamp_at, origin_of, read_values, width_of, write_values,
@@ -83,11 +83,7 @@ where
                     let (lower, upper) = model.bounds_at(dimension);
                     let width = width_of(lower, upper);
                     let origin = origin_of(lower);
-                    rain.push(clamp_at(
-                        model,
-                        dimension,
-                        origin + unit(entropy) * width,
-                    ));
+                    rain.push(clamp_at(model, dimension, origin + unit(entropy) * width));
                 }
                 children.push(write_values(model, rain));
                 continue;
@@ -203,8 +199,8 @@ mod tests {
     use crate::heuristic::iteration::Iteration;
     use crate::heuristic::operator::evolution::ConstantSource;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::{SeagullUpdate, WaterCycleUpdate};
 
     fn setup() -> (

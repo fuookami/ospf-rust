@@ -382,9 +382,18 @@ pub fn lower_constraint_programming_for_solve(
         if coefficient == 0.0 {
             continue;
         }
-        let coefficient = i128::from(exact_f64_integer(coefficient, "objective.coefficient")?).abs();
-        let lower = i128::from(exact_f64_integer(lowering.model.lb[index], "objective.lower")?).abs();
-        let upper = i128::from(exact_f64_integer(lowering.model.ub[index], "objective.upper")?).abs();
+        let coefficient =
+            i128::from(exact_f64_integer(coefficient, "objective.coefficient")?).abs();
+        let lower = i128::from(exact_f64_integer(
+            lowering.model.lb[index],
+            "objective.lower",
+        )?)
+        .abs();
+        let upper = i128::from(exact_f64_integer(
+            lowering.model.ub[index],
+            "objective.upper",
+        )?)
+        .abs();
         magnitude += coefficient * lower.max(upper);
         if magnitude > MAX_EXACT_F64_INTEGER {
             return Err(MipLoweringError::Numeric {
@@ -400,25 +409,33 @@ pub fn lower_constraint_programming_for_solve(
     let variables = lowering.model.num_variables().saturating_add(1);
     if variables > options.max_variables {
         return Err(MipLoweringError::BudgetExceeded {
-            resource: "variables".to_owned(), limit: options.max_variables, actual: variables,
+            resource: "variables".to_owned(),
+            limit: options.max_variables,
+            actual: variables,
         });
     }
     let auxiliaries = lowering.statistics.auxiliary_variables.saturating_add(1);
     if auxiliaries > options.max_auxiliary_variables {
         return Err(MipLoweringError::BudgetExceeded {
-            resource: "auxiliary_variables".to_owned(), limit: options.max_auxiliary_variables, actual: auxiliaries,
+            resource: "auxiliary_variables".to_owned(),
+            limit: options.max_auxiliary_variables,
+            actual: auxiliaries,
         });
     }
 
     let mut sequence = 0usize;
     let stable_id = loop {
         let id = StableVariableId(format!("__ospf_cp_aux__objective_constant__{sequence}"));
-        if !lowering.source_variables.contains_key(&id) && !lowering.auxiliary_variables.contains_key(&id) {
+        if !lowering.source_variables.contains_key(&id)
+            && !lowering.auxiliary_variables.contains_key(&id)
+        {
             break id;
         }
-        sequence = sequence.checked_add(1).ok_or_else(|| MipLoweringError::Invalid {
-            message: "cannot allocate an objective-constant auxiliary ID".to_owned(),
-        })?;
+        sequence = sequence
+            .checked_add(1)
+            .ok_or_else(|| MipLoweringError::Invalid {
+                message: "cannot allocate an objective-constant auxiliary ID".to_owned(),
+            })?;
     };
     let index = lowering.model.num_variables();
     let variable = VariableItem::<Integer>::with_range(
@@ -426,12 +443,20 @@ pub fn lower_constraint_programming_for_solve(
         &format!("cp::aux::{stable_id}"),
         VariableRange::bounded(1.0, 1.0),
     );
-    lowering.model.basic.add_variable(Token::from_generic(variable, index));
+    lowering
+        .model
+        .basic
+        .add_variable(Token::from_generic(variable, index));
     lowering.model.c.push(constant as f64);
-    lowering.auxiliary_variables.insert(stable_id.clone(), index);
-    lowering.variable_origins.push(MipVariableOrigin::Auxiliary {
-        stable_id, reason: "objective constant".to_owned(),
-    });
+    lowering
+        .auxiliary_variables
+        .insert(stable_id.clone(), index);
+    lowering
+        .variable_origins
+        .push(MipVariableOrigin::Auxiliary {
+            stable_id,
+            reason: "objective constant".to_owned(),
+        });
     lowering.statistics.auxiliary_variables = auxiliaries;
     lowering.objective_constant = 0;
     Ok(lowering)
@@ -2907,7 +2932,11 @@ mod tests {
         ) -> crate::error::Result<SolveReport<f64>> {
             crate::solver::solver::emit_progress_start(options.progress_reporter, self.name())?;
             let report = self.solve_linear_report(model)?;
-            crate::solver::solver::emit_progress_terminal(options.progress_reporter, self.name(), &report)?;
+            crate::solver::solver::emit_progress_terminal(
+                options.progress_reporter,
+                self.name(),
+                &report,
+            )?;
             Ok(report)
         }
     }
@@ -3878,18 +3907,38 @@ mod tests {
         let ordinary = lower_constraint_programming(&snapshot).expect("ordinary lowering");
         assert_eq!(ordinary.objective_constant, -7);
         assert_eq!(ordinary.model.c[0], 1.0);
-        assert!(ordinary.model.c.iter().skip(1).all(|coefficient| *coefficient == 0.0));
+        assert!(
+            ordinary
+                .model
+                .c
+                .iter()
+                .skip(1)
+                .all(|coefficient| *coefficient == 0.0)
+        );
 
-        let lowered = lower_constraint_programming_for_solve(&snapshot, MipLoweringOptions::default())
-            .expect("execution lowering");
+        let lowered =
+            lower_constraint_programming_for_solve(&snapshot, MipLoweringOptions::default())
+                .expect("execution lowering");
         let index = lowered.model.num_variables() - 1;
         assert_eq!(lowered.objective_constant, 0);
         assert_eq!(lowered.model.c[index], -7.0);
-        assert_eq!((lowered.model.lb[index], lowered.model.ub[index]), (1.0, 1.0));
-        assert_eq!(lowered.statistics.auxiliary_variables, ordinary.statistics.auxiliary_variables + 1);
+        assert_eq!(
+            (lowered.model.lb[index], lowered.model.ub[index]),
+            (1.0, 1.0)
+        );
+        assert_eq!(
+            lowered.statistics.auxiliary_variables,
+            ordinary.statistics.auxiliary_variables + 1
+        );
         let values = find_feasible_vector(&lowered.model).expect("feasible vector");
-        assert_eq!(lowered.objective_value(&snapshot, &values).unwrap(), Some(-6));
-        assert_eq!(linear_objective_value(&lowered.model, &values).unwrap(), -6.0);
+        assert_eq!(
+            lowered.objective_value(&snapshot, &values).unwrap(),
+            Some(-6)
+        );
+        assert_eq!(
+            linear_objective_value(&lowered.model, &values).unwrap(),
+            -6.0
+        );
     }
 
     #[test]
@@ -3900,53 +3949,98 @@ mod tests {
         let auxiliaries = ordinary.statistics.auxiliary_variables;
         let mut options = MipLoweringOptions::default();
         options.max_variables = variables;
-        assert!(matches!(lower_constraint_programming_for_solve(&snapshot, options),
+        assert!(
+            matches!(lower_constraint_programming_for_solve(&snapshot, options),
             Err(MipLoweringError::BudgetExceeded { resource, limit, actual })
-                if resource == "variables" && limit == variables && actual == variables + 1));
+                if resource == "variables" && limit == variables && actual == variables + 1)
+        );
         options.max_variables = variables + 1;
         options.max_auxiliary_variables = auxiliaries;
-        assert!(matches!(lower_constraint_programming_for_solve(&snapshot, options),
+        assert!(
+            matches!(lower_constraint_programming_for_solve(&snapshot, options),
             Err(MipLoweringError::BudgetExceeded { resource, limit, actual })
-                if resource == "auxiliary_variables" && limit == auxiliaries && actual == auxiliaries + 1));
+                if resource == "auxiliary_variables" && limit == auxiliaries && actual == auxiliaries + 1)
+        );
 
         let inexact = objective_snapshot(ObjectiveCategory::Minimum, 9_007_199_254_740_992, None);
         assert!(lower_constraint_programming(&inexact).is_ok());
-        assert!(matches!(lower_constraint_programming_for_solve(&inexact, MipLoweringOptions::default()),
+        assert!(
+            matches!(lower_constraint_programming_for_solve(&inexact, MipLoweringOptions::default()),
             Err(MipLoweringError::Numeric { field, value })
-                if field == "objective.absoluteTermBounds" && value == "9007199254740993"));
+                if field == "objective.absoluteTermBounds" && value == "9007199254740993")
+        );
         let solver = MipBackedConstraintProgrammingSolver::new(NeverCalledLinearSolver);
         assert!(!solver.analyze_support(&inexact).integer_objective);
-        assert!(matches!(solver.solve_constraint_programming(&inexact, &ConstraintProgrammingSolveOptions::new()),
-            Err(CoreError::Solver(SolverError::NumericalError(_)))));
+        assert!(matches!(
+            solver
+                .solve_constraint_programming(&inexact, &ConstraintProgrammingSolveOptions::new()),
+            Err(CoreError::Solver(SolverError::NumericalError(_)))
+        ));
 
         let mut model = ConstraintProgrammingModel::new("zero-constant-inexact-objective");
         let one = IntegerDomain::range(1, 1).unwrap();
         let x = variable(&mut model, "x", one.clone());
         let y = variable(&mut model, "y", one);
-        model.set_objective(IntegerObjective::maximize(IntegerExpression::linear(0, [
-            IntegerTerm { variable: x, coefficient: 9_007_199_254_740_992 },
-            IntegerTerm { variable: y, coefficient: 1 },
-        ]).unwrap()));
+        model.set_objective(IntegerObjective::maximize(
+            IntegerExpression::linear(
+                0,
+                [
+                    IntegerTerm {
+                        variable: x,
+                        coefficient: 9_007_199_254_740_992,
+                    },
+                    IntegerTerm {
+                        variable: y,
+                        coefficient: 1,
+                    },
+                ],
+            )
+            .unwrap(),
+        ));
         let inexact = model.freeze().unwrap();
         assert!(lower_constraint_programming(&inexact).is_ok());
-        assert!(matches!(lower_constraint_programming_for_solve(&inexact, MipLoweringOptions::default()),
+        assert!(
+            matches!(lower_constraint_programming_for_solve(&inexact, MipLoweringOptions::default()),
             Err(MipLoweringError::Numeric { field, value })
-                if field == "objective.absoluteTermBounds" && value == "9007199254740993"));
+                if field == "objective.absoluteTermBounds" && value == "9007199254740993")
+        );
         assert!(!solver.analyze_support(&inexact).integer_objective);
-        assert!(matches!(solver.solve_constraint_programming(&inexact, &ConstraintProgrammingSolveOptions::new()),
-            Err(CoreError::Solver(SolverError::NumericalError(_)))));
+        assert!(matches!(
+            solver
+                .solve_constraint_programming(&inexact, &ConstraintProgrammingSolveOptions::new()),
+            Err(CoreError::Solver(SolverError::NumericalError(_)))
+        ));
     }
 
     #[test]
     fn solve_lowering_avoids_source_auxiliary_id_collisions() {
         let mut model = ConstraintProgrammingModel::new("constant-id-collision");
-        let x = variable(&mut model, "__ospf_cp_aux__objective_constant__0", IntegerDomain::boolean());
-        model.set_objective(IntegerObjective::minimize(IntegerExpression::linear(3, [IntegerTerm {
-            variable: x, coefficient: 1,
-        }]).unwrap()));
+        let x = variable(
+            &mut model,
+            "__ospf_cp_aux__objective_constant__0",
+            IntegerDomain::boolean(),
+        );
+        model.set_objective(IntegerObjective::minimize(
+            IntegerExpression::linear(
+                3,
+                [IntegerTerm {
+                    variable: x,
+                    coefficient: 1,
+                }],
+            )
+            .unwrap(),
+        ));
         let snapshot = model.freeze().unwrap();
-        let lowered = lower_constraint_programming_for_solve(&snapshot, MipLoweringOptions::default()).unwrap();
-        assert!(lowered.auxiliary_variables.contains_key(&StableVariableId::from("__ospf_cp_aux__objective_constant__1")));
+        let lowered =
+            lower_constraint_programming_for_solve(&snapshot, MipLoweringOptions::default())
+                .unwrap();
+        assert!(
+            lowered
+                .auxiliary_variables
+                .contains_key(&StableVariableId::from(
+                    "__ospf_cp_aux__objective_constant__1"
+                ))
+        );
     }
 
     #[test]
@@ -4137,7 +4231,9 @@ mod tests {
     fn mip_backed_progress_reports_the_source_objective_with_its_constant() {
         let snapshot = objective_snapshot(ObjectiveCategory::Minimum, 7, Some(1));
         let solver = MipBackedConstraintProgrammingSolver::new(ContractLinearSolver {
-            objective_delta: 0.0, best_bound: Some(7.5), typed_best_bound: Some(7.5),
+            objective_delta: 0.0,
+            best_bound: Some(7.5),
+            typed_best_bound: Some(7.5),
         });
         let snapshots = Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured = Arc::clone(&snapshots);
@@ -4145,12 +4241,19 @@ mod tests {
             captured.lock().unwrap().push(progress.clone());
             Ok(())
         });
-        let options = ConstraintProgrammingSolveOptions::builder().progress_reporter(Some(&reporter)).finish();
-        let report = solver.solve_constraint_programming(&snapshot, &options).expect("solve");
+        let options = ConstraintProgrammingSolveOptions::builder()
+            .progress_reporter(Some(&reporter))
+            .finish();
+        let report = solver
+            .solve_constraint_programming(&snapshot, &options)
+            .expect("solve");
         assert_eq!(report.solution.unwrap().objective, Some(8));
         assert_eq!(report.statistics.relative_gap, Some(0.0625));
         let snapshots = snapshots.lock().unwrap();
-        let terminal = snapshots.iter().find(|snapshot| snapshot.terminal).expect("terminal progress");
+        let terminal = snapshots
+            .iter()
+            .find(|snapshot| snapshot.terminal)
+            .expect("terminal progress");
         assert_eq!(terminal.objective_value, Some(8.0));
         assert_eq!(terminal.best_bound, Some(7.5));
     }

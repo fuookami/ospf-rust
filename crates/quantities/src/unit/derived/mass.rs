@@ -126,9 +126,20 @@ mod tests {
         // SI 质量单位到千克的换算系数 / Conversion factors of SI mass units to kilogram
         assert_factor_exact::<Kilogram, Kilogram>("1", "千克到千克 / kilogram to kilogram");
         assert_factor_exact::<Gram, Kilogram>("0.001", "克到千克 / gram to kilogram");
-        assert_factor_relative::<Hectogram, Kilogram>("0.1", FUZZ, "百克到千克 / hectogram to kilogram");
-        assert_factor_exact::<Milligram, Kilogram>("0.000001", "毫克到千克 / milligram to kilogram");
-        assert_factor_relative::<Microgram, Kilogram>("1e-9", FUZZ, "微克到千克 / microgram to kilogram");
+        assert_factor_relative::<Hectogram, Kilogram>(
+            "0.1",
+            FUZZ,
+            "百克到千克 / hectogram to kilogram",
+        );
+        assert_factor_exact::<Milligram, Kilogram>(
+            "0.000001",
+            "毫克到千克 / milligram to kilogram",
+        );
+        assert_factor_relative::<Microgram, Kilogram>(
+            "1e-9",
+            FUZZ,
+            "微克到千克 / microgram to kilogram",
+        );
         assert_factor_exact::<Tonne, Kilogram>("1000", "吨到千克 / tonne to kilogram");
     }
 
@@ -185,14 +196,46 @@ mod tests {
     #[test]
     fn test_imperial_mass_conversion_to_kilogram() {
         // 英制质量单位到千克的换算系数 / Conversion factors of imperial mass units to kilogram
-        assert_factor_relative::<Pound, Kilogram>("0.45359237", FUZZ, "磅到千克 / pound to kilogram");
-        assert_factor_relative::<Gran, Kilogram>("0.00006479891", FUZZ, "格令到千克 / grain to kilogram");
-        assert_factor_relative::<LongTon, Kilogram>("1016.0469088", FUZZ, "英吨到千克 / long ton to kilogram");
-        assert_factor_relative::<ShortTon, Kilogram>("907.18474", FUZZ, "美吨到千克 / short ton to kilogram");
-        assert_factor_relative::<Stone, Kilogram>("6.35029318", FUZZ, "英石到千克 / stone to kilogram");
-        assert_factor_relative::<Ounce, Kilogram>("0.028349523125", FUZZ, "盎司到千克 / ounce to kilogram");
-        assert_factor_relative::<TroyOunce, Kilogram>("0.0311034768", FUZZ, "金衡盎司到千克 / troy ounce to kilogram");
-        assert_factor_relative::<Dram, Kilogram>("0.0017718451953125", FUZZ, "打兰到千克 / dram to kilogram");
+        assert_factor_relative::<Pound, Kilogram>(
+            "0.45359237",
+            FUZZ,
+            "磅到千克 / pound to kilogram",
+        );
+        assert_factor_relative::<Gran, Kilogram>(
+            "0.00006479891",
+            FUZZ,
+            "格令到千克 / grain to kilogram",
+        );
+        assert_factor_relative::<LongTon, Kilogram>(
+            "1016.0469088",
+            FUZZ,
+            "英吨到千克 / long ton to kilogram",
+        );
+        assert_factor_relative::<ShortTon, Kilogram>(
+            "907.18474",
+            FUZZ,
+            "美吨到千克 / short ton to kilogram",
+        );
+        assert_factor_relative::<Stone, Kilogram>(
+            "6.35029318",
+            FUZZ,
+            "英石到千克 / stone to kilogram",
+        );
+        assert_factor_relative::<Ounce, Kilogram>(
+            "0.028349523125",
+            FUZZ,
+            "盎司到千克 / ounce to kilogram",
+        );
+        assert_factor_relative::<TroyOunce, Kilogram>(
+            "0.0311034768",
+            FUZZ,
+            "金衡盎司到千克 / troy ounce to kilogram",
+        );
+        assert_factor_relative::<Dram, Kilogram>(
+            "0.0017718451953125",
+            FUZZ,
+            "打兰到千克 / dram to kilogram",
+        );
     }
 
     #[test]
@@ -204,7 +247,11 @@ mod tests {
         assert_factor_relative::<ShortTon, Pound>("2000", FUZZ, "美吨到磅 / short ton to pound");
         assert_factor_relative::<Pound, Gran>("7000", FUZZ, "磅到格令 / pound to grain");
         assert_factor_relative::<Ounce, Dram>("16", FUZZ, "盎司到打兰 / ounce to dram");
-        assert_factor_relative::<TroyOunce, Gran>("480", FUZZ, "金衡盎司到格令 / troy ounce to grain");
+        assert_factor_relative::<TroyOunce, Gran>(
+            "480",
+            FUZZ,
+            "金衡盎司到格令 / troy ounce to grain",
+        );
     }
 
     #[test]
@@ -219,8 +266,12 @@ mod tests {
         // 所有质量单位共享质量量纲 / All mass units share the mass dimension
         assert_same_dimension::<Kilogram, Pound>("千克与磅 / kilogram vs pound");
         assert_same_dimension::<Kilogram, Tonne>("千克与吨 / kilogram vs tonne");
-        assert_different_dimension::<Kilogram, crate::unit::derived::Meter>("千克与米 / kilogram vs meter");
-        assert_different_dimension::<Kilogram, crate::unit::derived::Second>("千克与秒 / kilogram vs second");
+        assert_different_dimension::<Kilogram, crate::unit::derived::Meter>(
+            "千克与米 / kilogram vs meter",
+        );
+        assert_different_dimension::<Kilogram, crate::unit::derived::Second>(
+            "千克与秒 / kilogram vs second",
+        );
     }
 
     #[test]

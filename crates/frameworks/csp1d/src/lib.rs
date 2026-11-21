@@ -21,14 +21,68 @@ pub use domain::error::{
     Csp1dTypeError as Csp1dDomainTypeError,
 };
 
+pub use application::bare_enrichment::{
+    BareCsp1dEnrichmentSnapshot, BareCsp1dSolutionEnrichmentState,
+};
 pub use application::bare_generation::{
-    BareCuttingPlan, BareCuttingPlanGenerator, BareCuttingPlanStrategy, BareGenerationConstraints,
-    BareGenerationProduct, BareProductConstraint, fill_costars,
+    BareCuttingPlan, BareCuttingPlanCollection, BareCuttingPlanGenerator, BareCuttingPlanStrategy,
+    BareGenerationConstraints, BareGenerationKnifePruning, BareGenerationLengthPruning,
+    BareGenerationProduct, BareProductConstraint, compatible_costar_plan_indices, fill_costars,
+};
+pub use application::bare_generation_cache::{
+    BareConcurrentGenerationMaterialSliceTemplateCache, BareGenerationCanonicalTemplateEntry,
+    BareGenerationContribution, BareGenerationMaterialSliceTemplateCache,
+    BareGenerationMaterialSliceTemplateEntry, BareGenerationMaterialWidthIndexCache,
+    BareGenerationMaterialWidthRangeKey, BareGenerationQuantityCache,
+    BareGenerationSliceTemplateCache, BareGenerationTemplate, BareGenerationTemplateReuse,
+    BareGenerationWidthEntry, BareGenerationWidthIndex,
+};
+pub use application::bare_milp::{
+    Csp1dBareMilpOutput, Csp1dMilpExecutionError, Csp1dMilpPublication,
+    Csp1dMilpPublicationRuntime, csp1d_milp_publication, csp1d_milp_solve_options,
+    solve_bare_csp1d_milp,
+};
+pub use application::bare_milp_callback::{
+    Csp1dMilpCallbackRuntime, solve_csp1d_milp_with_callback,
+};
+pub use application::bare_optimization::{
+    CompensatedFloatSum, Csp1dLengthConstraintPolicy, Csp1dLengthObjectivePolicy,
+    Csp1dRenderMetrics, Csp1dRenderProduct, Csp1dWasteAggregationPolicy, Csp1dWasteEvaluation,
+    Csp1dWasteMetrics, Csp1dWasteObjectivePolicy, Csp1dYieldConstraintPolicy, Csp1dYieldMetrics,
+    Csp1dYieldObjectivePolicy, compensated_float_sum, costar_effective_width,
+    costar_width_is_positive, csp1d_render_total_cuts, first_shadow_price,
+    incompatible_costar_indices, incompatible_costar_pairs, nonnegative_or_zero,
+    stable_shadow_prices, utilization_ratio_from_lengths,
+};
+pub use application::bare_parallelism::{
+    BareGenerationParallelism, BareGenerationParallelismConfig,
+};
+pub use application::bare_produce::{
+    BareCsp1dBatchMinimizationPolicy, BareCsp1dDemandConstraintPolicy,
+    BareCsp1dMachineConstraintPolicy, BareCsp1dMaterialConstraintPolicy,
+    BareCsp1dModelContextShadowPrices, BareCsp1dProduceAggregationMetrics,
+    BareCsp1dProduceContextState, BareCsp1dProduceRecord, ProduceAggregationHost,
+    ProduceValidityHost, aggregate_production_records, next_production_quantity_with_host,
+    produce_is_valid_with_host, produce_values_are_valid_with, production_product_count_with_host,
+    production_total_length_with, production_total_quantity_with_host,
 };
 pub use application::bare_recovery::{
     BareCsp1dRecoveredAssignment, BareCsp1dRecoveredSolution, BareCsp1dRecoveryError,
     recover_bare_cutting_solution,
 };
+pub use application::bare_render::{
+    BareRenderCuttingPlan, BareRenderCuttingPlanMap, BareRenderMaterial, BareRenderMaterialMap,
+    BareRenderPlanProduct, BareRenderPlanProductMap, BareRenderProduct, BareRenderProductMap,
+    bare_render_label, bare_render_label_position, map_bare_render_cutting_plan,
+    map_bare_render_material, map_bare_render_product,
+};
+pub use application::bare_schedule::{BareCsp1dScheduleBatch, schedule_bare_csp1d_batches};
+pub use application::bare_shadow_price::{BareCsp1dShadowPrice, BareCsp1dShadowPriceLifecycle};
+pub use application::bare_top_k::{
+    BareCsp1dTopKError, BareCsp1dTopKPlan, python_top_k_count, rank_csp1d_cutting_plans,
+    select_csp1d_top_k_plans,
+};
+pub use application::column_object_lifecycle::{Csp1dColumnObjectHost, Csp1dColumnObjectLifecycle};
 pub use application::lifecycle::{
     Csp1dColumnGenerationLifecycle, Csp1dColumnLifecycleRecord, Csp1dMilpCompatibilityStatus,
     Csp1dMilpConstraintSpec, Csp1dMilpModelState, Csp1dMilpVariableSpec,
@@ -52,6 +106,7 @@ pub use application::service::{
     Csp1dWarmStartAdapter, Csp1dWarmStartAdapterInput, Csp1dWarmStartAdapterResult,
     Csp1dWarmStartPlanPoolAdapter, Csp1dWarmStartStatus,
 };
+pub use application::top_k_object::{Csp1dTopKObjectHost, select_csp1d_top_k_objects};
 pub use domain::cutting_plan_generation::{
     CostarFiller, Csp1dCandidateFilter, Csp1dCanonicalKeyOverride, Csp1dDominanceAcceptOverride,
     Csp1dInitialCuttingPlanGenerator, Csp1dIsImprovingJudge, Csp1dPricingBenefitModifier,
@@ -71,14 +126,19 @@ pub use domain::length_assignment::{
     LengthDerivation, LengthSlackAggregation, OverLengthRecord,
 };
 pub use domain::material::{
-    Costar, Csp1dQuantity, Csp1dShadowPriceKey, CuttingPlan, CuttingPlanDemandContribution,
-    CuttingPlanProduction, CuttingPlanSlice, DefaultQuantityArithmetic, DemandMode, Machine,
-    MachineBatchShadowPriceKey, MachineCapacityShadowPriceKey, Material,
-    MaterialUsageShadowPriceKey, Product, ProductDemand, ProductDemandShadowPriceKey,
-    ProductLegacyInput, Production, QuantityArithmetic, QuantityRange, RollCountUnit,
-    ShadowPriceMap, SheetCountUnit, WidthRange, YieldOverProductionBoundShadowPriceKey,
-    convert_solver_value, from_f64, roll_count_unit, shadow_price_key_from_string,
+    BareCsp1dDomainPolicy, BareDomainValueConversion, BareQuantityArithmeticError,
+    BareQuantityArithmeticOperation, Costar, Csp1dQuantity, Csp1dShadowPriceKey, CuttingPlan,
+    CuttingPlanDemandContribution, CuttingPlanProduction, CuttingPlanSlice,
+    DefaultQuantityArithmetic, DemandMode, Machine, MachineBatchShadowPriceKey,
+    MachineCapacityShadowPriceKey, Material, MaterialUsageShadowPriceKey, Product, ProductDemand,
+    ProductDemandShadowPriceKey, ProductLegacyInput, Production, QuantityArithmetic, QuantityRange,
+    RollCountUnit, ShadowPriceMap, SheetCountUnit, WidthRange,
+    YieldOverProductionBoundShadowPriceKey, apply_bare_quantity_arithmetic, convert_solver_value,
+    cutting_plan_demand_add, cutting_plan_demand_has_contributions, from_f64,
+    material_name_position, material_order_by_width, material_registry_is_empty,
+    material_width_position, roll_count_unit, shadow_price_key_from_string,
     shadow_price_key_to_string, shadow_price_unit_symbol, sheet_count_unit, to_f64,
+    total_product_demand,
 };
 pub use domain::produce::{
     ContributionKey, Csp1dCGPipeline, Csp1dDefaultShadowPriceMap, Csp1dDomainCalculationContext,
@@ -120,6 +180,10 @@ pub enum Csp1dError {
     /// 无效输入 / Invalid input
     #[error("invalid input: {message}")]
     InvalidInput { message: String },
+
+    /// 任意精度整数无法转换为浮点长度因子 / Arbitrary-precision integer cannot become a floating length factor
+    #[error("integer cannot be converted to float: {message}")]
+    IntegerFloatOverflow { message: String },
 
     /// 不支持的操作 / Unsupported operation
     #[error("unsupported operation: {message}")]

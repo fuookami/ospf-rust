@@ -53,6 +53,14 @@ pub enum GanttError {
     /// 计算错误 / Calculation error
     #[error("calculation error: {message}")]
     Calculation { message: String },
+
+    /// 引用的业务对象不存在 / Referenced business object does not exist
+    #[error("not found: {message}")]
+    NotFound { message: String },
+
+    /// 调用方取消了当前操作 / The caller cancelled the current operation
+    #[error("operation cancelled")]
+    Cancelled,
 }
 
 /// 甘特排程结果类型 / Gantt scheduling result type

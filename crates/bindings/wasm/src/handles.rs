@@ -1,18 +1,24 @@
 //! 保留原生 token 与符号身份的模型句柄 / Model handles preserving native token and symbol identities.
 
+use crate::linear::{IndexedVariable, Linear, Scope};
+use crate::quadratic::Quadratic;
+use crate::{bridge_error, error};
+use ospf_rust_bridge::BridgeError;
+use ospf_rust_core::model::flatten::{LinearMonomial, QuadraticMonomial};
+use ospf_rust_core::symbol::{
+    IntermediateSymbol, LinearExpressionSymbol as RustSymbol, LinearIntermediateSymbol,
+    QuadraticExpressionSymbol as RustQuadraticSymbol, QuadraticIntermediateSymbol,
+};
+use ospf_rust_core::token::Token as RustToken;
+use ospf_rust_core::variable::{VariableId, VariableType};
+use ospf_rust_math::symbol::{
+    DynSymbol, OwnedSymbol, Quadratic as MathQuadratic, QuadraticMonomial as MathQuadraticMonomial,
+    Symbol,
+};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
-use ospf_rust_math::symbol::{DynSymbol, OwnedSymbol, Quadratic as MathQuadratic, QuadraticMonomial as MathQuadraticMonomial, Symbol};
-use ospf_rust_core::model::flatten::{LinearMonomial, QuadraticMonomial};
-use ospf_rust_core::symbol::{IntermediateSymbol, LinearExpressionSymbol as RustSymbol, LinearIntermediateSymbol, QuadraticExpressionSymbol as RustQuadraticSymbol, QuadraticIntermediateSymbol};
-use ospf_rust_core::token::Token as RustToken;
-use ospf_rust_core::variable::{VariableId, VariableType};
-use ospf_rust_bridge::BridgeError;
-use crate::linear::{IndexedVariable, Linear, Scope};
-use crate::quadratic::Quadratic;
-use crate::{bridge_error, error};
 
 /// 真实 Rust token 的稳定身份句柄，不是重新构造的变量副本。
 /// Stable identity handle to a real Rust token, not a reconstructed variable copy.
@@ -24,15 +30,23 @@ pub struct Token {
 
 impl Token {
     pub(crate) fn new(scope: Rc<Scope>, index: usize) -> Result<Self, JsValue> {
-        let id = scope.model()?.tokens().get(index).map(RustToken::id)
+        let id = scope
+            .model()?
+            .tokens()
+            .get(index)
+            .map(RustToken::id)
             .ok_or_else(|| error("token index out of bounds"))?;
         Ok(Self { scope, id })
     }
 
     fn read<T>(&self, read: impl FnOnce(&RustToken<f64>) -> T) -> Result<T, JsValue> {
         let source = self.scope.model()?;
-        let token = source.find_token(self.id)
-            .ok_or_else(|| bridge_error(BridgeError::new("InvalidReference", "token is no longer registered")))?;
+        let token = source.find_token(self.id).ok_or_else(|| {
+            bridge_error(BridgeError::new(
+                "InvalidReference",
+                "token is no longer registered",
+            ))
+        })?;
         Ok(read(token))
     }
 }
@@ -41,7 +55,9 @@ impl Token {
 impl Token {
     /// 精确身份，JS 中为 bigint；不跨模型或进程复用。
     /// Exact identity exposed as bigint in JS; not reusable across models or processes.
-    pub fn id(&self) -> Result<u64, JsValue> { self.read(|token| token.id().unique_id()) }
+    pub fn id(&self) -> Result<u64, JsValue> {
+        self.read(|token| token.id().unique_id())
+    }
 
     /// 当前求解器顺序索引 / Current solver-order index.
     #[wasm_bindgen(js_name = solverIndex)]
@@ -50,7 +66,9 @@ impl Token {
     }
 
     /// 变量名称 / Variable name.
-    pub fn name(&self) -> Result<String, JsValue> { self.read(|token| token.name().into()) }
+    pub fn name(&self) -> Result<String, JsValue> {
+        self.read(|token| token.name().into())
+    }
 
     /// 当前桥接支持的变量类型 / Variable kind supported by this bridge.
     pub fn kind(&self) -> Result<String, JsValue> {
@@ -64,15 +82,21 @@ impl Token {
 
     /// 有限下界；None 表示无界 / Finite lower bound; None means unbounded.
     #[wasm_bindgen(js_name = lowerBound)]
-    pub fn lower_bound(&self) -> Result<Option<f64>, JsValue> { self.read(|token| token.range().lower_bound) }
+    pub fn lower_bound(&self) -> Result<Option<f64>, JsValue> {
+        self.read(|token| token.range().lower_bound)
+    }
 
     /// 有限上界；None 表示无界 / Finite upper bound; None means unbounded.
     #[wasm_bindgen(js_name = upperBound)]
-    pub fn upper_bound(&self) -> Result<Option<f64>, JsValue> { self.read(|token| token.range().upper_bound) }
+    pub fn upper_bound(&self) -> Result<Option<f64>, JsValue> {
+        self.read(|token| token.range().upper_bound)
+    }
 
     /// 最近显式绑定的赋值，不是可行性或求解证明。
     /// Most recently bound explicit assignment, not a feasibility or solve certificate.
-    pub fn result(&self) -> Result<Option<f64>, JsValue> { self.read(RustToken::get_result) }
+    pub fn result(&self) -> Result<Option<f64>, JsValue> {
+        self.read(RustToken::get_result)
+    }
 
     /// 以该 token 构造单位系数表达式 / Construct a unit-coefficient expression from this token.
     #[wasm_bindgen(js_name = toLinear)]
@@ -91,8 +115,17 @@ pub struct LinearExpressionSymbol {
 
 impl LinearExpressionSymbol {
     fn check(&self) -> Result<(), JsValue> {
-        if !self.scope.model()?.symbols().iter().any(|symbol| symbol.id().id == self.value.id().id) {
-            return Err(bridge_error(BridgeError::new("InvalidReference", "symbol is no longer registered")));
+        if !self
+            .scope
+            .model()?
+            .symbols()
+            .iter()
+            .any(|symbol| symbol.id().id == self.value.id().id)
+        {
+            return Err(bridge_error(BridgeError::new(
+                "InvalidReference",
+                "symbol is no longer registered",
+            )));
         }
         Ok(())
     }
@@ -101,16 +134,25 @@ impl LinearExpressionSymbol {
 #[wasm_bindgen]
 impl LinearExpressionSymbol {
     /// 模型内精确符号身份 / Exact symbol identity within its model.
-    pub fn id(&self) -> Result<u64, JsValue> { self.check()?; Ok(self.value.id().id) }
+    pub fn id(&self) -> Result<u64, JsValue> {
+        self.check()?;
+        Ok(self.value.id().id)
+    }
 
     /// 注册名称 / Registered name.
-    pub fn name(&self) -> Result<String, JsValue> { self.check()?; Ok(self.value.name().into()) }
+    pub fn name(&self) -> Result<String, JsValue> {
+        self.check()?;
+        Ok(self.value.name().into())
+    }
 
     /// 直接依赖的符号 ID 副本 / Copy of directly depended-on symbol IDs.
     #[wasm_bindgen(js_name = dependencyIds)]
     pub fn dependency_ids(&self) -> Result<Vec<u64>, JsValue> {
         self.check()?;
-        Ok(self.scope.model()?.symbol_dependency_ids(self.value.id().id))
+        Ok(self
+            .scope
+            .model()?
+            .symbol_dependency_ids(self.value.id().id))
     }
 
     /// 经 Rust 符号特化接口平展，并保留此符号为后续注册的直接依赖。
@@ -119,9 +161,22 @@ impl LinearExpressionSymbol {
     pub fn to_linear(&self) -> Result<Linear, JsValue> {
         self.check()?;
         let polynomial = self.value.to_linear_polynomial();
-        let indices: Vec<_> = polynomial.monomials().iter().map(|term| u32::try_from(term.var_index()).map_err(error)).collect::<Result<_, _>>()?;
-        let coefficients: Vec<_> = polynomial.monomials().iter().map(|term| *term.coefficient()).collect();
-        let mut expression = Linear::new(self.scope.clone(), &indices, &coefficients, *polynomial.constant_term())?;
+        let indices: Vec<_> = polynomial
+            .monomials()
+            .iter()
+            .map(|term| u32::try_from(term.var_index()).map_err(error))
+            .collect::<Result<_, _>>()?;
+        let coefficients: Vec<_> = polynomial
+            .monomials()
+            .iter()
+            .map(|term| *term.coefficient())
+            .collect();
+        let mut expression = Linear::new(
+            self.scope.clone(),
+            &indices,
+            &coefficients,
+            *polynomial.constant_term(),
+        )?;
         expression.dependencies.insert(self.value.id().id);
         Ok(expression)
     }
@@ -130,12 +185,19 @@ impl LinearExpressionSymbol {
     /// Evaluate in complete variable order using Rust symbol prepare semantics.
     pub fn evaluate(&self, values: &[f64]) -> Result<f64, JsValue> {
         self.check()?;
-        if values.len() != self.scope.variables.get() || values.iter().any(|value| !value.is_finite()) {
+        if values.len() != self.scope.variables.get()
+            || values.iter().any(|value| !value.is_finite())
+        {
             return Err(error("invalid symbol evaluation shape or values"));
         }
         let values: HashMap<_, _> = values.iter().copied().enumerate().collect();
-        let value = self.value.prepare(&values).ok_or_else(|| error("symbol evaluation is incomplete"))?;
-        if !value.is_finite() { return Err(error("symbol evaluation overflow")); }
+        let value = self
+            .value
+            .prepare(&values)
+            .ok_or_else(|| error("symbol evaluation is incomplete"))?;
+        if !value.is_finite() {
+            return Err(error("symbol evaluation overflow"));
+        }
         Ok(value)
     }
 
@@ -146,18 +208,37 @@ impl LinearExpressionSymbol {
         self.check()?;
         let source = self.scope.model()?;
         let value = self.value.evaluate_from_tokens(source.as_basic(), false);
-        if value.is_some_and(|value| !value.is_finite()) { return Err(error("symbol evaluation overflow")); }
+        if value.is_some_and(|value| !value.is_finite()) {
+            return Err(error("symbol evaluation overflow"));
+        }
         Ok(value)
     }
 }
 
-pub(crate) fn register_symbol(scope: Rc<Scope>, name: &str, expression: &Linear) -> Result<LinearExpressionSymbol, JsValue> {
+pub(crate) fn register_symbol(
+    scope: Rc<Scope>,
+    name: &str,
+    expression: &Linear,
+) -> Result<LinearExpressionSymbol, JsValue> {
     expression.check_scope(&scope)?;
-    if name.trim().is_empty() { return Err(error("symbol name is blank")); }
+    if name.trim().is_empty() {
+        return Err(error("symbol name is blank"));
+    }
     let id = scope.next_symbol.get();
-    let next = id.checked_add(1).ok_or_else(|| error("symbol identity exhausted"))?;
-    let monomials = expression.terms().map(|(index, coefficient)| LinearMonomial::new(coefficient, index)).collect();
-    let value = Arc::new(RustSymbol::new_with_dependencies(id, name, monomials, expression.constant()?, expression.dependencies.iter().copied().collect()));
+    let next = id
+        .checked_add(1)
+        .ok_or_else(|| error("symbol identity exhausted"))?;
+    let monomials = expression
+        .terms()
+        .map(|(index, coefficient)| LinearMonomial::new(coefficient, index))
+        .collect();
+    let value = Arc::new(RustSymbol::new_with_dependencies(
+        id,
+        name,
+        monomials,
+        expression.constant()?,
+        expression.dependencies.iter().copied().collect(),
+    ));
     commit_symbol(&scope, name, value.clone(), next)?;
     Ok(LinearExpressionSymbol { scope, value })
 }
@@ -172,8 +253,17 @@ pub struct QuadraticExpressionSymbol {
 
 impl QuadraticExpressionSymbol {
     fn check(&self) -> Result<(), JsValue> {
-        if !self.scope.model()?.symbols().iter().any(|symbol| symbol.id().id == self.value.id().id) {
-            return Err(bridge_error(BridgeError::new("InvalidReference", "symbol is no longer registered")));
+        if !self
+            .scope
+            .model()?
+            .symbols()
+            .iter()
+            .any(|symbol| symbol.id().id == self.value.id().id)
+        {
+            return Err(bridge_error(BridgeError::new(
+                "InvalidReference",
+                "symbol is no longer registered",
+            )));
         }
         Ok(())
     }
@@ -182,16 +272,25 @@ impl QuadraticExpressionSymbol {
 #[wasm_bindgen]
 impl QuadraticExpressionSymbol {
     /// 模型内精确符号身份 / Exact symbol identity within its model.
-    pub fn id(&self) -> Result<u64, JsValue> { self.check()?; Ok(self.value.id().id) }
+    pub fn id(&self) -> Result<u64, JsValue> {
+        self.check()?;
+        Ok(self.value.id().id)
+    }
 
     /// 注册名称 / Registered name.
-    pub fn name(&self) -> Result<String, JsValue> { self.check()?; Ok(self.value.name().into()) }
+    pub fn name(&self) -> Result<String, JsValue> {
+        self.check()?;
+        Ok(self.value.name().into())
+    }
 
     /// 直接依赖的符号 ID 副本 / Copy of directly depended-on symbol IDs.
     #[wasm_bindgen(js_name = dependencyIds)]
     pub fn dependency_ids(&self) -> Result<Vec<u64>, JsValue> {
         self.check()?;
-        Ok(self.scope.model()?.symbol_dependency_ids(self.value.id().id))
+        Ok(self
+            .scope
+            .model()?
+            .symbol_dependency_ids(self.value.id().id))
     }
 
     /// 平展为二次表达式并保留当前符号为直接依赖。
@@ -200,11 +299,18 @@ impl QuadraticExpressionSymbol {
     pub fn to_quadratic(&self) -> Result<Quadratic, JsValue> {
         self.check()?;
         let polynomial = self.value.to_quadratic_polynomial();
-        let monomials = polynomial.monomials().iter().map(|term| MathQuadraticMonomial::new(
-            *term.coefficient(),
-            OwnedSymbol::new(IndexedVariable(term.var_index1())),
-            term.var_index2().map(|index| OwnedSymbol::new(IndexedVariable(index))),
-        )).collect();
+        let monomials = polynomial
+            .monomials()
+            .iter()
+            .map(|term| {
+                MathQuadraticMonomial::new(
+                    *term.coefficient(),
+                    OwnedSymbol::new(IndexedVariable(term.var_index1())),
+                    term.var_index2()
+                        .map(|index| OwnedSymbol::new(IndexedVariable(index))),
+                )
+            })
+            .collect();
         Quadratic::checked(
             self.scope.clone(),
             MathQuadratic::new(monomials, *polynomial.constant()),
@@ -215,12 +321,19 @@ impl QuadraticExpressionSymbol {
     /// 用完整变量顺序求值 / Evaluate using the complete variable order.
     pub fn evaluate(&self, values: &[f64]) -> Result<f64, JsValue> {
         self.check()?;
-        if values.len() != self.scope.variables.get() || values.iter().any(|value| !value.is_finite()) {
+        if values.len() != self.scope.variables.get()
+            || values.iter().any(|value| !value.is_finite())
+        {
             return Err(error("invalid symbol evaluation shape or values"));
         }
         let values: HashMap<_, _> = values.iter().copied().enumerate().collect();
-        let value = self.value.prepare(&values).ok_or_else(|| error("symbol evaluation is incomplete"))?;
-        if !value.is_finite() { return Err(error("symbol evaluation overflow")); }
+        let value = self
+            .value
+            .prepare(&values)
+            .ok_or_else(|| error("symbol evaluation is incomplete"))?;
+        if !value.is_finite() {
+            return Err(error("symbol evaluation overflow"));
+        }
         Ok(value)
     }
 
@@ -231,32 +344,69 @@ impl QuadraticExpressionSymbol {
         self.check()?;
         let source = self.scope.model()?;
         let value = self.value.evaluate_from_tokens(source.as_basic(), false);
-        if value.is_some_and(|value| !value.is_finite()) { return Err(error("symbol evaluation overflow")); }
+        if value.is_some_and(|value| !value.is_finite()) {
+            return Err(error("symbol evaluation overflow"));
+        }
         Ok(value)
     }
 }
 
-pub(crate) fn register_quadratic_symbol(scope: Rc<Scope>, name: &str, expression: &Quadratic) -> Result<QuadraticExpressionSymbol, JsValue> {
+pub(crate) fn register_quadratic_symbol(
+    scope: Rc<Scope>,
+    name: &str,
+    expression: &Quadratic,
+) -> Result<QuadraticExpressionSymbol, JsValue> {
     expression.check_model(&scope)?;
-    if name.trim().is_empty() { return Err(error("symbol name is blank")); }
+    if name.trim().is_empty() {
+        return Err(error("symbol name is blank"));
+    }
     let id = scope.next_symbol.get();
-    let next = id.checked_add(1).ok_or_else(|| error("symbol identity exhausted"))?;
-    let monomials = expression.value.monomials.iter().map(|term| match &term.symbol2 {
-        Some(second) => QuadraticMonomial::new_quadratic(term.coefficient, term.symbol1.dyn_id().parent_id, second.dyn_id().parent_id),
-        None => QuadraticMonomial::new_linear(term.coefficient, term.symbol1.dyn_id().parent_id),
-    }).collect();
+    let next = id
+        .checked_add(1)
+        .ok_or_else(|| error("symbol identity exhausted"))?;
+    let monomials = expression
+        .value
+        .monomials
+        .iter()
+        .map(|term| match &term.symbol2 {
+            Some(second) => QuadraticMonomial::new_quadratic(
+                term.coefficient,
+                term.symbol1.dyn_id().parent_id,
+                second.dyn_id().parent_id,
+            ),
+            None => {
+                QuadraticMonomial::new_linear(term.coefficient, term.symbol1.dyn_id().parent_id)
+            }
+        })
+        .collect();
     let value = Arc::new(RustQuadraticSymbol::new_with_dependencies(
-        id, name, monomials, expression.constant()?, expression.dependencies.iter().copied().collect(),
+        id,
+        name,
+        monomials,
+        expression.constant()?,
+        expression.dependencies.iter().copied().collect(),
     ));
     commit_symbol(&scope, name, value.clone(), next)?;
     Ok(QuadraticExpressionSymbol { scope, value })
 }
 
-fn commit_symbol(scope: &Rc<Scope>, name: &str, registered: Arc<dyn IntermediateSymbol<f64>>, next: u64) -> Result<(), JsValue> {
+fn commit_symbol(
+    scope: &Rc<Scope>,
+    name: &str,
+    registered: Arc<dyn IntermediateSymbol<f64>>,
+    next: u64,
+) -> Result<(), JsValue> {
     {
         let mut source = scope.model_mut()?;
-        if source.symbols().iter().any(|symbol| symbol.id().name == name) {
-            return Err(bridge_error(BridgeError::new("DuplicateName", "symbol name is already registered")));
+        if source
+            .symbols()
+            .iter()
+            .any(|symbol| symbol.id().name == name)
+        {
+            return Err(bridge_error(BridgeError::new(
+                "DuplicateName",
+                "symbol name is already registered",
+            )));
         }
         source.transaction(|source| {
             source.add_symbols([registered]).map_err(error)?;
@@ -277,7 +427,9 @@ mod tests {
     #[wasm_bindgen_test]
     fn tokens_and_registered_symbols_retain_native_identity() {
         let mut model = MetaModel::new("handles").unwrap();
-        model.add_variable("x", "continuous", Some(0.0), Some(10.0)).unwrap();
+        model
+            .add_variable("x", "continuous", Some(0.0), Some(10.0))
+            .unwrap();
         let token = model.token(0).unwrap();
         let id = token.id().unwrap();
         let x = token.to_linear().unwrap();
@@ -287,8 +439,13 @@ mod tests {
         assert_eq!(symbol.evaluate(&[4.0]).unwrap(), 11.0);
         assert_eq!(symbol.evaluate_solution().unwrap(), None);
         let reference = symbol.to_linear().unwrap();
-        let derived = model.add_linear_symbol("derived", &reference.mul(2.0).unwrap()).unwrap();
-        assert_eq!(derived.dependency_ids().unwrap(), vec![symbol.id().unwrap()]);
+        let derived = model
+            .add_linear_symbol("derived", &reference.mul(2.0).unwrap())
+            .unwrap();
+        assert_eq!(
+            derived.dependency_ids().unwrap(),
+            vec![symbol.id().unwrap()]
+        );
         assert_eq!(model.scope.model().unwrap().symbols().len(), 2);
         model.set_solution(&[4.0]).unwrap();
         assert_eq!(token.result().unwrap(), Some(4.0));
@@ -304,7 +461,9 @@ mod tests {
         model.add_inequality(&inequality, "capacity").unwrap();
         assert_eq!(symbol.evaluate_solution().unwrap(), None);
         assert_eq!(token.id().unwrap(), id);
-        model.add_variable("y", "binary", Some(0.0), Some(1.0)).unwrap();
+        model
+            .add_variable("y", "binary", Some(0.0), Some(1.0))
+            .unwrap();
         assert_eq!(token.id().unwrap(), id);
         assert_eq!(model.token(0).unwrap().id().unwrap(), id);
         assert_eq!(token.kind().unwrap(), "continuous");
@@ -330,10 +489,21 @@ mod tests {
         let x = model.linear_expression(&[0], &[1.0], 0.0).unwrap();
         let linear = model.linear_expression(&[0, 1], &[2.0, 1.0], 1.0).unwrap();
         let linear_symbol = model.add_linear_symbol("linear", &linear).unwrap();
-        let expression = linear_symbol.to_linear().unwrap().product(&x).unwrap().offset(3.0).unwrap();
-        let symbol = model.add_quadratic_symbol("quadratic", &expression).unwrap();
+        let expression = linear_symbol
+            .to_linear()
+            .unwrap()
+            .product(&x)
+            .unwrap()
+            .offset(3.0)
+            .unwrap();
+        let symbol = model
+            .add_quadratic_symbol("quadratic", &expression)
+            .unwrap();
         assert_eq!(symbol.name().unwrap(), "quadratic");
-        assert_eq!(symbol.dependency_ids().unwrap(), vec![linear_symbol.id().unwrap()]);
+        assert_eq!(
+            symbol.dependency_ids().unwrap(),
+            vec![linear_symbol.id().unwrap()]
+        );
         assert_eq!(symbol.evaluate(&[2.0, 3.0]).unwrap(), 19.0);
         assert_eq!(symbol.evaluate_solution().unwrap(), None);
         let reference = symbol.to_quadratic().unwrap();
@@ -342,8 +512,13 @@ mod tests {
         assert_eq!(reference.row_indices().unwrap(), vec![0, 0]);
         assert_eq!(reference.column_indices().unwrap(), vec![0, 1]);
         assert_eq!(reference.quadratic_coefficients().unwrap(), vec![2.0, 1.0]);
-        let derived = model.add_quadratic_symbol("derived", &reference.mul(2.0).unwrap()).unwrap();
-        assert_eq!(derived.dependency_ids().unwrap(), vec![symbol.id().unwrap()]);
+        let derived = model
+            .add_quadratic_symbol("derived", &reference.mul(2.0).unwrap())
+            .unwrap();
+        assert_eq!(
+            derived.dependency_ids().unwrap(),
+            vec![symbol.id().unwrap()]
+        );
         model.set_solution(&[2.0, 3.0]).unwrap();
         assert_eq!(symbol.evaluate_solution().unwrap(), Some(19.0));
         assert_eq!(derived.evaluate_solution().unwrap(), Some(38.0));
@@ -357,7 +532,9 @@ mod tests {
         assert!(symbol.evaluate(&[f64::MAX, f64::MAX]).is_err());
         let mut other = MetaModel::new("other-quadratic").unwrap();
         assert!(other.add_quadratic_symbol("foreign", &reference).is_err());
-        model.add_variable("later", "continuous", None, None).unwrap();
+        model
+            .add_variable("later", "continuous", None, None)
+            .unwrap();
         assert_eq!(symbol.evaluate_solution().unwrap(), None);
         assert!(symbol.evaluate(&[2.0, 3.0]).is_err());
         model.set_solution(&[2.0, 3.0, 0.0]).unwrap();

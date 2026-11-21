@@ -29,7 +29,7 @@
 use std::path::{Path, PathBuf};
 
 use ospf_rust_core::model::intermediate::lp_export::{
-    dump_batch, dump_lp_batch, dump_opm_batch, DumpOptions, LPExportableModel, ModelFileFormat,
+    DumpOptions, LPExportableModel, ModelFileFormat, dump_batch, dump_lp_batch, dump_opm_batch,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -100,8 +100,10 @@ struct ProbeModel {
 
 impl LPExportableModel for ProbeModel {
     fn to_lp_string_with_options(&self, options: &DumpOptions) -> String {
-        format!("lp {} bounds={} force={}", self.label, options.include_bounds,
-            options.force_bounds)
+        format!(
+            "lp {} bounds={} force={}",
+            self.label, options.include_bounds, options.force_bounds
+        )
     }
 
     fn to_opm_string(&self) -> String {
@@ -116,27 +118,44 @@ static PROBE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 /// 临时根目录（每次调用都唯一）。 / A temporary root directory, unique per call.
 fn probe_root(tag: &str) -> PathBuf {
     let serial = PROBE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("ospf-dump-probe-{}-{serial}-{tag}", std::process::id()))
+    std::env::temp_dir().join(format!(
+        "ospf-dump-probe-{}-{serial}-{tag}",
+        std::process::id()
+    ))
 }
 
 /// 清空并重建目录。 / Reset a directory.
 fn reset(root: &Path) -> Result<()> {
     let _ = std::fs::remove_dir_all(root);
-    std::fs::create_dir_all(root).map_err(|error| BridgeError::new("InvalidInput",
-        &format!("dump probe cannot create a temporary directory: {error}")))
+    std::fs::create_dir_all(root).map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("dump probe cannot create a temporary directory: {error}"),
+        )
+    })
 }
 
 /// 读回一个目录里的文件。 / Read back the files of a directory.
 fn read_down(root: &Path) -> Vec<DumpFileRow> {
-    let mut names = std::fs::read_dir(root).map(|entries| entries
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .collect::<Vec<_>>()).unwrap_or_default();
+    let mut names = std::fs::read_dir(root)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     names.sort();
-    names.into_iter().filter_map(|path| {
-        let content = std::fs::read_to_string(&path).ok()?;
-        Some(DumpFileRow { name: path.file_name()?.to_string_lossy().into_owned(),
-            bytes: content.len() as u64, content })
-    }).collect()
+    names
+        .into_iter()
+        .filter_map(|path| {
+            let content = std::fs::read_to_string(&path).ok()?;
+            Some(DumpFileRow {
+                name: path.file_name()?.to_string_lossy().into_owned(),
+                bytes: content.len() as u64,
+                content,
+            })
+        })
+        .collect()
 }
 
 /// 格式名转枚举。 / Turn a format name into the enum.
@@ -144,8 +163,12 @@ fn format_of(name: &str) -> Result<ModelFileFormat> {
     Ok(match name {
         "LP" => ModelFileFormat::Lp,
         "OPM" => ModelFileFormat::Opm,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "dump batch failed validation: unknown format `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("dump batch failed validation: unknown format `{other}`"),
+            ));
+        }
     })
 }
 
@@ -153,21 +176,26 @@ fn format_of(name: &str) -> Result<ModelFileFormat> {
 pub fn verify_dump_batch(request: &DumpBatchRequest) -> Result<DumpBatchReport> {
     let count = usize::try_from(request.count.unwrap_or(3)).unwrap_or(3);
     if !(1..=8).contains(&count) {
-        return Err(BridgeError::new("InvalidInput",
-            "dump batch failed validation: count must be between 1 and 8"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "dump batch failed validation: count must be between 1 and 8",
+        ));
     }
     let format = format_of(request.format.as_deref().unwrap_or("LP"))?;
     let options = DumpOptions::default()
         .with_concurrent(request.concurrent)
         .with_bounds(request.include_bounds.unwrap_or(true));
-    let models = (0..count).map(|label| ProbeModel { label }).collect::<Vec<_>>();
+    let models = (0..count)
+        .map(|label| ProbeModel { label })
+        .collect::<Vec<_>>();
     let root = probe_root("run");
     reset(&root)?;
-    let paths = (0..count).map(|index| root.join(format!("entry-{index}.out")))
+    let paths = (0..count)
+        .map(|index| root.join(format!("entry-{index}.out")))
         .collect::<Vec<_>>();
     let mut jobs = models.iter().zip(paths.iter()).collect::<Vec<_>>();
     if request.fail_second && jobs.len() > 1 {
-        // 第二条指向不存在的子目录：写入必然失败。 
+        // 第二条指向不存在的子目录：写入必然失败。
         // The second entry targets a missing subdirectory so the write must fail.
         let missing = root.join("missing").join("entry-1.out");
         jobs[1].1 = Box::leak(Box::new(missing));
@@ -180,14 +208,19 @@ pub fn verify_dump_batch(request: &DumpBatchRequest) -> Result<DumpBatchReport> 
     let leftovers = files.iter().map(|row| row.name.clone()).collect::<Vec<_>>();
     let _ = std::fs::remove_dir_all(&root);
     let findings = canonical_findings();
-    Ok(DumpBatchReport { files, failed, error, leftovers,
+    Ok(DumpBatchReport {
+        files,
+        failed,
+        error,
+        leftovers,
         concurrent_matches_serial: findings.concurrent_matches_serial,
         a_single_entry_is_always_serial: findings.a_single_entry_is_always_serial,
         opm_ignores_the_dump_options: findings.opm_ignores_the_dump_options,
         errors_carry_the_path: findings.errors_carry_the_path,
         a_failure_leaves_earlier_files_behind: findings.a_failure_leaves_earlier_files_behind,
         concurrent_errors_propagate: findings.concurrent_errors_propagate,
-        the_format_ignores_the_extension: findings.the_format_ignores_the_extension })
+        the_format_ignores_the_extension: findings.the_format_ignores_the_extension,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -207,7 +240,7 @@ fn canonical_findings() -> Findings {
     let models = (0..3).map(|label| ProbeModel { label }).collect::<Vec<_>>();
     let narrowed = DumpOptions::default().with_bounds(false);
     let wide = DumpOptions::default();
-    // 1) 串行与并发写出逐字节相同的文件。 
+    // 1) 串行与并发写出逐字节相同的文件。
     // 1) Serial and concurrent runs write byte-identical files.
     let concurrent_matches_serial = {
         let serial_root = probe_root("serial");
@@ -217,16 +250,18 @@ fn canonical_findings() -> Findings {
             if std::fs::create_dir_all(root).is_err() {
                 return (false, Vec::new());
             }
-            let jobs = models.iter().zip((0..models.len())
-                .map(|index| root.join(format!("entry-{index}.out")))).collect::<Vec<_>>();
+            let jobs = models
+                .iter()
+                .zip((0..models.len()).map(|index| root.join(format!("entry-{index}.out"))))
+                .collect::<Vec<_>>();
             let outcome = dump_lp_batch(jobs, options);
             let rows = read_down(root);
             let _ = std::fs::remove_dir_all(root);
             (outcome.is_ok(), rows)
         };
         let (serial_ok, serial) = run(&serial_root, &wide);
-        let (concurrent_ok, concurrent) = run(&concurrent_root,
-            &wide.clone().with_concurrent(true));
+        let (concurrent_ok, concurrent) =
+            run(&concurrent_root, &wide.clone().with_concurrent(true));
         serial_ok && concurrent_ok && serial.len() == 3 && serial == concurrent
     };
     // 2) 单条目即使标并发也成功（走串行分支）。 / A single entry succeeds even when marked concurrent.
@@ -234,25 +269,30 @@ fn canonical_findings() -> Findings {
         let root = probe_root("single");
         let _ = std::fs::remove_dir_all(&root);
         let mut outcome = std::fs::create_dir_all(&root).is_ok();
-        outcome &= dump_lp_batch(std::iter::once((&models[0], root.join("only.out"))),
-            &wide.clone().with_concurrent(true)).is_ok();
+        outcome &= dump_lp_batch(
+            std::iter::once((&models[0], root.join("only.out"))),
+            &wide.clone().with_concurrent(true),
+        )
+        .is_ok();
         let rows = read_down(&root);
         let _ = std::fs::remove_dir_all(&root);
         outcome && rows.len() == 1 && rows[0].content == "lp 0 bounds=true force=true"
     };
-    // 3) `OPM` 忽略转储选项：改 `includeBounds` 改 LP 内容、不改 OPM 内容。 
+    // 3) `OPM` 忽略转储选项：改 `includeBounds` 改 LP 内容、不改 OPM 内容。
     // 3) `OPM` ignores the dump options: changing `includeBounds` changes LP content only.
     let opm_ignores_the_dump_options = {
         let dump_one = |format: ModelFileFormat, options: &DumpOptions| -> Option<String> {
             let root = probe_root("opm");
             let _ = std::fs::remove_dir_all(&root);
-            if std::fs::create_dir_all(&root).is_err() { return None; }
+            if std::fs::create_dir_all(&root).is_err() {
+                return None;
+            }
             let path = root.join("one.out");
             let outcome = match format {
-                ModelFileFormat::Lp => dump_lp_batch(std::iter::once((&models[1], &path)),
-                    options),
-                ModelFileFormat::Opm => dump_opm_batch(std::iter::once((&models[1], &path)),
-                    options),
+                ModelFileFormat::Lp => dump_lp_batch(std::iter::once((&models[1], &path)), options),
+                ModelFileFormat::Opm => {
+                    dump_opm_batch(std::iter::once((&models[1], &path)), options)
+                }
             };
             let content = std::fs::read_to_string(&path).ok();
             let _ = std::fs::remove_dir_all(&root);
@@ -264,7 +304,8 @@ fn canonical_findings() -> Findings {
         let opm_narrow = dump_one(ModelFileFormat::Opm, &narrowed);
         lp_wide.as_deref() == Some("lp 1 bounds=true force=true")
             && lp_narrow.as_deref() == Some("lp 1 bounds=false force=true")
-            && opm_wide.as_deref() == Some("opm 1") && opm_wide == opm_narrow
+            && opm_wide.as_deref() == Some("opm 1")
+            && opm_wide == opm_narrow
     };
     // 4) 失败消息带路径。 / A failure message carries the path.
     let errors_carry_the_path = {
@@ -273,7 +314,10 @@ fn canonical_findings() -> Findings {
         let missing = root.join("missing").join("entry.out");
         let _ = std::fs::create_dir_all(&root);
         let outcome = dump_lp_batch(std::iter::once((&models[0], &missing)), &wide);
-        let message = outcome.err().map(|failure| failure.to_string()).unwrap_or_default();
+        let message = outcome
+            .err()
+            .map(|failure| failure.to_string())
+            .unwrap_or_default();
         let _ = std::fs::remove_dir_all(&root);
         message.contains("failed to dump") && message.contains("entry.out")
     };
@@ -296,12 +340,14 @@ fn canonical_findings() -> Findings {
         let first = root.join("first.out");
         let missing = root.join("missing").join("second.out");
         let _ = std::fs::create_dir_all(&root);
-        let outcome = dump_lp_batch([(&models[0], first), (&models[1], missing)],
-            &wide.clone().with_concurrent(true));
+        let outcome = dump_lp_batch(
+            [(&models[0], first), (&models[1], missing)],
+            &wide.clone().with_concurrent(true),
+        );
         let _ = std::fs::remove_dir_all(&root);
         outcome.is_err()
     };
-    // 7) 格式与后缀无关：`Lp` 写进 `.opm` 照样是 LP 内容。 
+    // 7) 格式与后缀无关：`Lp` 写进 `.opm` 照样是 LP 内容。
     // 7) The format ignores the extension: `Lp` content in an `.opm` file.
     let the_format_ignores_the_extension = {
         let root = probe_root("extension");
@@ -313,10 +359,15 @@ fn canonical_findings() -> Findings {
         let _ = std::fs::remove_dir_all(&root);
         outcome && content.as_deref() == Some("lp 0 bounds=true force=true")
     };
-    Findings { concurrent_matches_serial, a_single_entry_is_always_serial,
-        opm_ignores_the_dump_options, errors_carry_the_path,
-        a_failure_leaves_earlier_files_behind, concurrent_errors_propagate,
-        the_format_ignores_the_extension }
+    Findings {
+        concurrent_matches_serial,
+        a_single_entry_is_always_serial,
+        opm_ignores_the_dump_options,
+        errors_carry_the_path,
+        a_failure_leaves_earlier_files_behind,
+        concurrent_errors_propagate,
+        the_format_ignores_the_extension,
+    }
 }
 
 #[cfg(test)]
@@ -324,8 +375,13 @@ mod tests {
     use super::*;
 
     fn request() -> DumpBatchRequest {
-        DumpBatchRequest { format: Some("LP".to_owned()), count: Some(3), concurrent: false,
-            include_bounds: None, fail_second: false }
+        DumpBatchRequest {
+            format: Some("LP".to_owned()),
+            count: Some(3),
+            concurrent: false,
+            include_bounds: None,
+            fail_second: false,
+        }
     }
 
     #[test]
@@ -349,29 +405,45 @@ mod tests {
     #[test]
     fn concurrent_writes_the_same_bytes() {
         let serial = verify_dump_batch(&request()).unwrap();
-        let concurrent = verify_dump_batch(&DumpBatchRequest { concurrent: true,
-            ..request() }).unwrap();
+        let concurrent = verify_dump_batch(&DumpBatchRequest {
+            concurrent: true,
+            ..request()
+        })
+        .unwrap();
         assert!(!concurrent.failed);
         assert_eq!(serial.files, concurrent.files);
     }
 
     #[test]
     fn the_bound_option_reaches_lp_but_not_opm() {
-        let lp = verify_dump_batch(&DumpBatchRequest { include_bounds: Some(false),
-            ..request() }).unwrap();
+        let lp = verify_dump_batch(&DumpBatchRequest {
+            include_bounds: Some(false),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(lp.files[0].content, "lp 0 bounds=false force=true");
-        let opm = verify_dump_batch(&DumpBatchRequest { include_bounds: Some(false),
-            format: Some("OPM".to_owned()), ..request() }).unwrap();
+        let opm = verify_dump_batch(&DumpBatchRequest {
+            include_bounds: Some(false),
+            format: Some("OPM".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(opm.files[0].content, "opm 0");
         let opm_default = verify_dump_batch(&DumpBatchRequest {
-            format: Some("OPM".to_owned()), ..request() }).unwrap();
+            format: Some("OPM".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(opm.files, opm_default.files);
     }
 
     #[test]
     fn a_failure_keeps_the_earlier_files() {
-        let report = verify_dump_batch(&DumpBatchRequest { fail_second: true,
-            ..request() }).unwrap();
+        let report = verify_dump_batch(&DumpBatchRequest {
+            fail_second: true,
+            ..request()
+        })
+        .unwrap();
         assert!(report.failed);
         let message = report.error.as_deref().unwrap_or_default();
         assert!(message.contains("failed to dump"), "{message}");
@@ -379,15 +451,23 @@ mod tests {
         assert_eq!(report.leftovers, vec!["entry-0.out".to_owned()]);
         assert_eq!(report.files[0].content, "lp 0 bounds=true force=true");
         // 并发下也失败。 / It also fails under concurrency.
-        let concurrent = verify_dump_batch(&DumpBatchRequest { fail_second: true,
-            concurrent: true, ..request() }).unwrap();
+        let concurrent = verify_dump_batch(&DumpBatchRequest {
+            fail_second: true,
+            concurrent: true,
+            ..request()
+        })
+        .unwrap();
         assert!(concurrent.failed);
     }
 
     #[test]
     fn a_single_entry_works_even_when_marked_concurrent() {
-        let report = verify_dump_batch(&DumpBatchRequest { count: Some(1), concurrent: true,
-            ..request() }).unwrap();
+        let report = verify_dump_batch(&DumpBatchRequest {
+            count: Some(1),
+            concurrent: true,
+            ..request()
+        })
+        .unwrap();
         assert!(!report.failed);
         assert_eq!(report.files.len(), 1);
     }
@@ -395,11 +475,25 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         for count in [0, 9] {
-            assert!(verify_dump_batch(&DumpBatchRequest { count: Some(count), ..request() })
-                .unwrap_err().message.contains("between 1 and 8"));
+            assert!(
+                verify_dump_batch(&DumpBatchRequest {
+                    count: Some(count),
+                    ..request()
+                })
+                .unwrap_err()
+                .message
+                .contains("between 1 and 8")
+            );
         }
-        assert!(verify_dump_batch(&DumpBatchRequest { format: Some("MPS".to_owned()),
-            ..request() }).unwrap_err().message.contains("unknown format"));
+        assert!(
+            verify_dump_batch(&DumpBatchRequest {
+                format: Some("MPS".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown format")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -414,5 +508,4 @@ mod tests {
         copy["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_str::<DumpBatchReport>(&copy.to_string()).is_err());
     }
-
 }

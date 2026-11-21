@@ -14,11 +14,11 @@ pub mod trajectory;
 pub use config::SearchConfig;
 pub use memetic::{MemeticConfig, MemeticSolver, memetic};
 pub use multi_objective::{nsga2, nsga2_minimization, nsga3, nsga3_minimization};
-pub use q_learning::q_learning;
 pub use population::{
     IslandConfig, IslandSolver, ParticleSwarmSolver, PopulationConfig, PopulationSolver,
     SwarmConfig, genetic, island, particle_swarm, population, position_update,
 };
+pub use q_learning::q_learning;
 pub use trajectory::{
     TrajectorySolver, hill_climbing, neighborhood_search, random_walk, simulated_annealing,
 };

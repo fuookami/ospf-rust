@@ -1,9 +1,9 @@
 //! 空变异算子 / No-op mutation
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel};
+use ospf_rust_core::model::callback::Solution;
 
 use super::Mutation;
 
@@ -43,8 +43,8 @@ mod tests {
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{model_with_bounds, solution};
     use super::super::Mutation;
+    use super::super::test_support::{model_with_bounds, solution};
     use super::NoMutation;
 
     #[test]

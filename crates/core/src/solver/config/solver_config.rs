@@ -284,7 +284,10 @@ mod tests {
             .with_interruptible_gap(0.05)
             .with_improve_threshold(1e-6);
 
-        assert_eq!(config.no_improvement_time_limit, Some(Duration::from_secs(11)));
+        assert_eq!(
+            config.no_improvement_time_limit,
+            Some(Duration::from_secs(11))
+        );
         assert_eq!(config.interruptible_time, Some(Duration::from_secs(60)));
         assert_eq!(config.interruptible_gap, Some(0.05));
         assert_eq!(config.improve_threshold, Some(1e-6));

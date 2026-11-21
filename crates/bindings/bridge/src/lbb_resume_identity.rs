@@ -50,9 +50,13 @@ pub struct FingerprintInput {
 }
 
 /// 指纹 schema 版本默认值。 / The default fingerprint schema version.
-fn default_schema() -> String { "1.0".to_owned() }
+fn default_schema() -> String {
+    "1.0".to_owned()
+}
 /// 摘要算法默认值。 / The default digest algorithm.
-fn default_algorithm() -> String { "sha256".to_owned() }
+fn default_algorithm() -> String {
+    "sha256".to_owned()
+}
 
 /// solver provenance。 / Solver provenance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -151,7 +155,9 @@ pub struct LbbResumeIdentityReport {
 
 /// 用领域自己的 `validate()` 预检一份恢复身份。非法输入是**错误**，原因原样带出。
 /// Preflight a resume identity through the domain's own `validate()`. An illegal input is an **error** carrying the reason.
-pub fn verify_lbb_resume_identity(request: &LbbResumeIdentityRequest) -> Result<LbbResumeIdentityReport> {
+pub fn verify_lbb_resume_identity(
+    request: &LbbResumeIdentityRequest,
+) -> Result<LbbResumeIdentityReport> {
     let identity = LogicBasedBendersResumeIdentity {
         run_id: request.run_id.clone(),
         source_attempt_id: request.source_attempt_id.clone(),
@@ -166,7 +172,11 @@ pub fn verify_lbb_resume_identity(request: &LbbResumeIdentityRequest) -> Result<
             plugin_version: request.provenance.plugin_version.clone(),
             ..SolverProvenance::default()
         },
-        cancellation_chain: request.cancellation_chain.iter().map(cancellation).collect(),
+        cancellation_chain: request
+            .cancellation_chain
+            .iter()
+            .map(cancellation)
+            .collect(),
         cp_snapshot_fingerprint: fingerprint(&request.cp_snapshot),
         master_fingerprint: fingerprint(&request.master),
         subproblem_factory_fingerprint: fingerprint(&request.subproblem_factory),
@@ -174,10 +184,16 @@ pub fn verify_lbb_resume_identity(request: &LbbResumeIdentityRequest) -> Result<
     // 领域入口：六组规则一次跑完，错误信息各自点名是哪一项。
     // The domain entry runs all six rule groups at once, and each message names which item failed.
     identity.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("resume identity failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("resume identity failed validation: {error}"),
+        )
     })?;
     let canonical_json = serde_json::to_string(request).map_err(|error| {
-        BridgeError::new("CodecFailure", &format!("resume identity could not be encoded: {error}"))
+        BridgeError::new(
+            "CodecFailure",
+            &format!("resume identity could not be encoded: {error}"),
+        )
     })?;
     Ok(LbbResumeIdentityReport {
         run_id: identity.run_id,
@@ -185,8 +201,11 @@ pub fn verify_lbb_resume_identity(request: &LbbResumeIdentityRequest) -> Result<
         source_parent_attempt_id: identity.source_parent_attempt_id,
         fingerprint_count: 6,
         cancellation_count: u32::try_from(identity.cancellation_chain.len()).unwrap_or(u32::MAX),
-        cancellation_origins: identity.cancellation_chain.iter()
-            .map(|record| record.origin.to_wire_code().to_owned()).collect(),
+        cancellation_origins: identity
+            .cancellation_chain
+            .iter()
+            .map(|record| record.origin.to_wire_code().to_owned())
+            .collect(),
         provenance_solver_id: identity.provenance.solver_id,
         provenance_backend_name: identity.provenance.backend_name,
         has_backend_version: identity.provenance.backend_version.is_some(),
@@ -221,7 +240,9 @@ mod tests {
     /// A fully legal resume identity (the hand-written values are the **subject under test**).
     fn identity() -> LbbResumeIdentityRequest {
         let print = |value: &str| FingerprintInput {
-            schema_version: default_schema(), algorithm: default_algorithm(), value: value.to_owned(),
+            schema_version: default_schema(),
+            algorithm: default_algorithm(),
+            value: value.to_owned(),
         };
         LbbResumeIdentityRequest {
             run_id: "run-1".to_owned(),
@@ -234,8 +255,10 @@ mod tests {
             master: print("master-a"),
             subproblem_factory: print("factory-a"),
             provenance: ProvenanceInput {
-                solver_id: "scip".to_owned(), backend_name: "scip".to_owned(),
-                backend_version: Some("8.0".to_owned()), plugin_version: None,
+                solver_id: "scip".to_owned(),
+                backend_name: "scip".to_owned(),
+                backend_version: Some("8.0".to_owned()),
+                plugin_version: None,
             },
             cancellation_chain: Vec::new(),
         }
@@ -245,10 +268,22 @@ mod tests {
     fn legal_identity_is_accepted_and_echoed() {
         let mut request = identity();
         request.cancellation_chain = vec![
-            CancellationInput { origin: "user".to_owned(), requested_at_epoch_ms: 1, reason: Some("stop".into()) },
-            CancellationInput { origin: "remoteStop".to_owned(), requested_at_epoch_ms: 2, reason: None },
+            CancellationInput {
+                origin: "user".to_owned(),
+                requested_at_epoch_ms: 1,
+                reason: Some("stop".into()),
+            },
+            CancellationInput {
+                origin: "remoteStop".to_owned(),
+                requested_at_epoch_ms: 2,
+                reason: None,
+            },
             // 词表之外的私有取值：必须**原样保留**。 / A private value outside the vocabulary: **preserved verbatim**.
-            CancellationInput { origin: "tenantShutdown".to_owned(), requested_at_epoch_ms: 3, reason: None },
+            CancellationInput {
+                origin: "tenantShutdown".to_owned(),
+                requested_at_epoch_ms: 3,
+                reason: None,
+            },
         ];
         let report = verify_lbb_resume_identity(&request).unwrap();
         assert_eq!(report.run_id, "run-1");
@@ -258,7 +293,10 @@ mod tests {
         // 取消链只回显、不校验（实测 `validate()` 不碰它）。
         // The chain is echoed, not validated (measured: `validate()` never touches it).
         assert_eq!(report.cancellation_count, 3);
-        assert_eq!(report.cancellation_origins, vec!["user", "remoteStop", "tenantShutdown"]);
+        assert_eq!(
+            report.cancellation_origins,
+            vec!["user", "remoteStop", "tenantShutdown"]
+        );
         assert_eq!(report.provenance_solver_id, "scip");
         assert!(report.has_backend_version);
         assert!(!report.has_plugin_version);
@@ -266,41 +304,75 @@ mod tests {
         // 规范文本再提交：逐字一致。 / Re-submitting the canonical text: byte-identical.
         let again: LbbResumeIdentityRequest = serde_json::from_str(&report.canonical_json).unwrap();
         assert_eq!(again, request);
-        assert_eq!(verify_lbb_resume_identity(&again).unwrap().canonical_json, report.canonical_json);
+        assert_eq!(
+            verify_lbb_resume_identity(&again).unwrap().canonical_json,
+            report.canonical_json
+        );
     }
 
     #[test]
     fn every_identity_rule_names_itself() {
         // 运行 / 源 attempt 空白。 / Blank run and source attempt IDs.
         for (mutate, expected) in [
-            (Box::new(|value: &mut LbbResumeIdentityRequest| value.run_id = "  ".to_owned())
-                as Box<dyn Fn(&mut LbbResumeIdentityRequest)>, "run and source attempt identities cannot be blank"),
-            (Box::new(|value: &mut LbbResumeIdentityRequest| value.source_attempt_id = String::new()), "run and source attempt identities cannot be blank"),
+            (
+                Box::new(|value: &mut LbbResumeIdentityRequest| value.run_id = "  ".to_owned())
+                    as Box<dyn Fn(&mut LbbResumeIdentityRequest)>,
+                "run and source attempt identities cannot be blank",
+            ),
+            (
+                Box::new(|value: &mut LbbResumeIdentityRequest| {
+                    value.source_attempt_id = String::new()
+                }),
+                "run and source attempt identities cannot be blank",
+            ),
             // 父 attempt 等于源 attempt。 / The parent attempt equal to the source attempt.
-            (Box::new(|value: &mut LbbResumeIdentityRequest| value.source_parent_attempt_id = Some("attempt-1".to_owned())),
-                "source parent cannot equal the source attempt"),
+            (
+                Box::new(|value: &mut LbbResumeIdentityRequest| {
+                    value.source_parent_attempt_id = Some("attempt-1".to_owned())
+                }),
+                "source parent cannot equal the source attempt",
+            ),
             // 父 attempt 空白。 / A blank parent attempt.
-            (Box::new(|value: &mut LbbResumeIdentityRequest| value.source_parent_attempt_id = Some(" ".to_owned())),
-                "source parent cannot be blank"),
+            (
+                Box::new(|value: &mut LbbResumeIdentityRequest| {
+                    value.source_parent_attempt_id = Some(" ".to_owned())
+                }),
+                "source parent cannot be blank",
+            ),
             // provenance 空白。 / Blank provenance identity.
-            (Box::new(|value: &mut LbbResumeIdentityRequest| value.provenance.solver_id = String::new()),
-                "provenance identity cannot be blank"),
-            (Box::new(|value: &mut LbbResumeIdentityRequest| value.provenance.backend_name = "  ".to_owned()),
-                "provenance identity cannot be blank"),
+            (
+                Box::new(|value: &mut LbbResumeIdentityRequest| {
+                    value.provenance.solver_id = String::new()
+                }),
+                "provenance identity cannot be blank",
+            ),
+            (
+                Box::new(|value: &mut LbbResumeIdentityRequest| {
+                    value.provenance.backend_name = "  ".to_owned()
+                }),
+                "provenance identity cannot be blank",
+            ),
         ] {
             let mut request = identity();
             mutate(&mut request);
             let error = verify_lbb_resume_identity(&request).unwrap_err();
             assert_eq!(error.code, "InvalidInput");
-            assert!(error.message.contains("resume identity failed validation"), "{}", error.message);
+            assert!(
+                error.message.contains("resume identity failed validation"),
+                "{}",
+                error.message
+            );
             assert!(error.message.contains(expected), "{}", error.message);
         }
 
         // 六个指纹各自点名：任意一段空白都拒绝，且错误里带出是哪一个指纹。
         // The six fingerprints each name themselves: any blank part is refused and the message names which one.
         let cases = [
-            ("model", "resume model"), ("configuration", "resume configuration"), ("solver", "resume solver"),
-            ("cpSnapshot", "resume CP snapshot"), ("master", "resume master"),
+            ("model", "resume model"),
+            ("configuration", "resume configuration"),
+            ("solver", "resume solver"),
+            ("cpSnapshot", "resume CP snapshot"),
+            ("master", "resume master"),
             ("subproblemFactory", "resume subproblem factory"),
         ];
         for (field, expected) in cases {
@@ -320,8 +392,16 @@ mod tests {
                     _ => target.value = "  ".to_owned(),
                 }
                 let error = verify_lbb_resume_identity(&request).unwrap_err();
-                assert!(error.message.contains(expected), "{field}/{part}: {}", error.message);
-                assert!(error.message.contains("cannot contain blank fields"), "{field}/{part}: {}", error.message);
+                assert!(
+                    error.message.contains(expected),
+                    "{field}/{part}: {}",
+                    error.message
+                );
+                assert!(
+                    error.message.contains("cannot contain blank fields"),
+                    "{field}/{part}: {}",
+                    error.message
+                );
             }
         }
     }

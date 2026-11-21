@@ -1,14 +1,14 @@
 //! 嵌入式与独立应用共用的事务注册入口。 / Shared transactional registration for embedded and standalone applications.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use ospf_rust_quantities::unit::UnitConversionValue;
-use ospf_rust_core::model::MetaModel;
-use ospf_rust_core::solver::value::SolveValue;
-use crate::domain::task::SchedulingSolverValueAdapter;
-use crate::GanttResult;
 use super::aggregation::{ActivitySchedulingAggregation, lifecycle};
 use super::compilation::ActivityPreparation;
 use super::model::{ActivityCostPolicy, ActivitySchedulingProblem};
+use crate::GanttResult;
+use crate::domain::task::SchedulingSolverValueAdapter;
+use ospf_rust_core::model::MetaModel;
+use ospf_rust_core::solver::value::SolveValue;
+use ospf_rust_quantities::unit::UnitConversionValue;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_ACTIVITY_CONTEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -22,7 +22,12 @@ pub struct ActivitySchedulingConfiguration {
 }
 
 impl Default for ActivitySchedulingConfiguration {
-    fn default() -> Self { Self { namespace: "activity".into(), minimize_cost: true } }
+    fn default() -> Self {
+        Self {
+            namespace: "activity".into(),
+            minimize_cost: true,
+        }
+    }
 }
 
 /// 单模型活动排程 context，注册失败可重试，成功后禁止再次注册。
@@ -44,21 +49,40 @@ impl<V: SolveValue + UnitConversionValue> ActivitySchedulingContext<V> {
         additional_cost: Option<&dyn ActivityCostPolicy<V>>,
         configuration: ActivitySchedulingConfiguration,
     ) -> GanttResult<Self> {
-        if configuration.namespace.is_empty() || !configuration.namespace.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        if configuration.namespace.is_empty()
+            || !configuration
+                .namespace
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             || !configuration.namespace.as_bytes()[0].is_ascii_alphabetic()
-        { return Err(lifecycle("activity namespace must start with an ASCII letter and contain only letters, digits and underscores")); }
+        {
+            return Err(lifecycle(
+                "activity namespace must start with an ASCII letter and contain only letters, digits and underscores",
+            ));
+        }
         let prepared = ActivityPreparation::new(problem, adapter, additional_cost)?;
-        let owner = NEXT_ACTIVITY_CONTEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
+        let owner = NEXT_ACTIVITY_CONTEXT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                value.checked_add(1)
+            })
             .map_err(|_| lifecycle("activity context identity exhausted"))?;
-        Ok(Self { aggregation: ActivitySchedulingAggregation::new(prepared),
-            namespace: format!("{}_{}", configuration.namespace, owner), minimize_cost: configuration.minimize_cost, owner })
+        Ok(Self {
+            aggregation: ActivitySchedulingAggregation::new(prepared),
+            namespace: format!("{}_{}", configuration.namespace, owner),
+            minimize_cost: configuration.minimize_cost,
+            owner,
+        })
     }
 
     /// 当前不可变聚合与受管变量。 / Current immutable aggregation and managed variables.
-    pub fn aggregation(&self) -> &ActivitySchedulingAggregation<V> { &self.aggregation }
+    pub fn aggregation(&self) -> &ActivitySchedulingAggregation<V> {
+        &self.aggregation
+    }
 
     /// 本 context 的唯一归属身份，不等同于任意模型证书。 / Unique context identity, not a model certificate.
-    pub fn context_identity(&self) -> u64 { self.owner }
+    pub fn context_identity(&self) -> u64 {
+        self.owner
+    }
 
     /// 模型与 context 暂存态一起提交，保留所有外部目标。
     /// Commit model and staged context together while retaining all external objectives.
@@ -74,7 +98,9 @@ impl<V: SolveValue + UnitConversionValue> ActivitySchedulingContext<V> {
     where
         F: FnOnce(&mut MetaModel<f64>, &ActivitySchedulingAggregation<V>) -> GanttResult<()>,
     {
-        if self.aggregation.is_registered() { return Err(lifecycle("activity context is already registered")); }
+        if self.aggregation.is_registered() {
+            return Err(lifecycle("activity context is already registered"));
+        }
         let mut staged = self.aggregation.clone();
         model.transaction(|model| {
             staged.register(model, &self.namespace, self.minimize_cost)?;

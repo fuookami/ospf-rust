@@ -69,8 +69,14 @@ mod tests {
     fn test_time_unit_internal_ratios() {
         // 时间单位之间的比例关系 / Ratios between time units
         assert_factor_exact::<Second, Millisecond>("1000", "秒到毫秒 / second to millisecond");
-        assert_factor_exact::<Millisecond, Microsecond>("1000", "毫秒到微秒 / millisecond to microsecond");
-        assert_factor_exact::<Microsecond, Nanosecond>("1000", "微秒到纳秒 / microsecond to nanosecond");
+        assert_factor_exact::<Millisecond, Microsecond>(
+            "1000",
+            "毫秒到微秒 / millisecond to microsecond",
+        );
+        assert_factor_exact::<Microsecond, Nanosecond>(
+            "1000",
+            "微秒到纳秒 / microsecond to nanosecond",
+        );
         assert_factor_exact::<Minute, Second>("60", "分到秒 / minute to second");
         assert_factor_exact::<Hour, Minute>("60", "时到分 / hour to minute");
         assert_factor_exact::<Day, Hour>("24", "天到时 / day to hour");
@@ -103,14 +109,22 @@ mod tests {
     fn test_time_units_share_time_dimension() {
         // 所有时间单位共享时间量纲 / All time units share the time dimension
         assert_same_dimension::<Second, Year>("秒与年 / second vs year");
-        assert_different_dimension::<Second, crate::unit::derived::Meter>("秒与米 / second vs meter");
-        assert_different_dimension::<Second, crate::unit::derived::Kilogram>("秒与千克 / second vs kilogram");
+        assert_different_dimension::<Second, crate::unit::derived::Meter>(
+            "秒与米 / second vs meter",
+        );
+        assert_different_dimension::<Second, crate::unit::derived::Kilogram>(
+            "秒与千克 / second vs kilogram",
+        );
     }
 
     #[test]
     fn test_time_unit_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
         assert_instance_symbol_and_name::<Hour>("h", "hour", "时实例 / hour instance");
-        assert_instance_symbol_and_name::<Millisecond>("ms", "millisecond", "毫秒实例 / millisecond instance");
+        assert_instance_symbol_and_name::<Millisecond>(
+            "ms",
+            "millisecond",
+            "毫秒实例 / millisecond instance",
+        );
     }
 }

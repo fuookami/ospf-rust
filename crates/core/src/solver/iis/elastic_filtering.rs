@@ -5,9 +5,7 @@ use super::deletion_filtering::{
     ActiveSources, compute_iis_deletion_with_active, is_active_model_feasible_with_tolerance,
     is_basic_model_feasible_with_tolerance, solve_linear_model,
 };
-use super::{
-    ConstraintSource, IISAnalysis, IISConfig, LinearIISModel, LinearTriadModelIISSource,
-};
+use super::{ConstraintSource, IISAnalysis, IISConfig, LinearIISModel, LinearTriadModelIISSource};
 use crate::error::Result;
 use crate::model::ObjectiveCategory;
 use crate::model::intermediate::{BasicLinearTriadModel, LinearTriadModel, SparseVector};

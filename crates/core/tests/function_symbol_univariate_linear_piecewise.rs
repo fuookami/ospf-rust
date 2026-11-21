@@ -53,18 +53,26 @@ fn univariate_piecewise_registers_adjacent_selector_and_graph_rows() {
         .mechanism_constraints(&symbol_to_index)
         .expect("ulp graph rows should be constructible");
     assert_eq!(constraints.len(), 7);
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "ulp_rows_ulp_selector_sum"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "ulp_rows_ulp_adjacent_1"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "ulp_rows_ulp_x_relation"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "ulp_rows_ulp_y_relation"));
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "ulp_rows_ulp_selector_sum")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "ulp_rows_ulp_adjacent_1")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "ulp_rows_ulp_x_relation")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "ulp_rows_ulp_y_relation")
+    );
 }
 
 #[test]

@@ -4,12 +4,12 @@ use std::sync::{Arc, Mutex};
 
 use ospf_rust_core::intermediate::{BasicLinearTriadModel, LinearTriadModel, SparseVector};
 use ospf_rust_core::model::ObjectiveCategory;
+use ospf_rust_core::token::Token;
+use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
 use ospf_rust_core_plugin_gurobi::GurobiSolver;
 use ospf_rust_core_plugin_gurobi::{
     GurobiConfig, GurobiNumericDiagnosticsCallback, GurobiNumericProfile,
 };
-use ospf_rust_core::token::Token;
-use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
 
 fn build_model(name: &str, objective: f64, coefficient: f64, rhs: f64) -> LinearTriadModel {
     let mut basic = BasicLinearTriadModel::new(name);

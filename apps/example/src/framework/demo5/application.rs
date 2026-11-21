@@ -22,9 +22,8 @@ const INLINE_SOLOMON: &str = "C101\nVEHICLE\nNUMBER CAPACITY\n2 2\nCUSTOMER\nCUS
 /// 运行 demo5 / Run demo5.
 #[cfg(feature = "demo5-scip-bp")]
 pub fn run() -> Result<(), Box<dyn Error>> {
-    let config =
-        ospf_rust_core_plugin_scip::SCIPConfig::recommended_lp_subproblem_defaults()
-            .with_output(false);
+    let config = ospf_rust_core_plugin_scip::SCIPConfig::recommended_lp_subproblem_defaults()
+        .with_output(false);
     run_with_solver(
         ospf_rust_core_plugin_scip::SCIPSolver::with_config(config),
         demo5_input(),
@@ -136,9 +135,9 @@ mod tests {
     use crate::framework::demo5::infrastructure::{
         all100_instance, first25_instance, native_solver_available, proof100_instance,
     };
-    use ospf_rust_core_plugin_gurobi::GurobiSolver;
-    use ospf_rust_core_plugin_gurobi::GurobiConfig;
     use ospf_rust_core::solver::{ProblemStatus, SolveReport, SolverStatus, TerminationReason};
+    use ospf_rust_core_plugin_gurobi::GurobiConfig;
+    use ospf_rust_core_plugin_gurobi::GurobiSolver;
     use std::time::Duration;
 
     #[test]

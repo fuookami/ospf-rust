@@ -18,6 +18,7 @@ This directory contains task-compilation model components, context wrappers, and
 - `constraint_programming.rs`: production CP assignment/NoOverlap model component.
 - `iterative.rs`: iterative compilation state.
 - `model.rs`: compilation, task time, makespan, switch, and solution models.
+- `objective.rs`: shared task objective names and host-protocol validation.
 - `service/limits.rs`: constraint and objective pipelines.
 - `service/mod.rs`: service re-exports and analyzers.
 
@@ -32,6 +33,7 @@ This directory contains task-compilation model components, context wrappers, and
 - `TaskSolution`
 - `TaskSolutionSummary`
 - `TaskTimeInfo`
+- `TaskCompilationObjective`, `TaskObjectiveValidationRuntime`, `validate_task_objective`
 - `SolutionAnalyzer`
 - `IterativeTaskCompilation`
 - `IterativeTaskCompilationContext`
@@ -59,6 +61,8 @@ This directory contains task-compilation model components, context wrappers, and
 ## Extension Points
 
 Add task-compilation behavior through compilation contexts, iterative compilation state, solution analyzers, and limit pipelines for assignment, conflict, time, cost, makespan, or switch behavior. Keep task vocabulary in `task` and bunch-level columns in `bunch_compilation`.
+
+`TaskCompilationObjective` owns the names `rank` and `makespan_cost` used by task compilation and finite task models. `from_name` selects an objective by exact Rust string; `validate_task_objective` supplies the same names to a host runtime for membership and error handling, preserving host-defined comparison and formatting protocols before other model inputs are converted.
 
 The CP component is a separate model-component boundary: `from_compilation` converts task and
 executor identities plus explicit `i64` durations into an immutable core snapshot containing

@@ -40,7 +40,11 @@ mod tests {
         assert_symbol_and_name::<Kilohertz>("kHz", "kilohertz", "千赫兹 / kilohertz");
         assert_symbol_and_name::<Megahertz>("MHz", "megahertz", "兆赫兹 / megahertz");
         assert_symbol_and_name::<Gigahertz>("GHz", "gigahertz", "吉赫兹 / gigahertz");
-        assert_symbol_and_name::<CyclePerHour>("cph", "cycle per hour", "每小时周期数 / cycle per hour");
+        assert_symbol_and_name::<CyclePerHour>(
+            "cph",
+            "cycle per hour",
+            "每小时周期数 / cycle per hour",
+        );
     }
 
     #[test]
@@ -60,8 +64,14 @@ mod tests {
     #[test]
     fn test_frequency_prefix_series() {
         // 频率单位按 1000 递进 / Frequency units advance by 1000
-        assert_factor_exact::<Megahertz, Kilohertz>("1000", "兆赫兹到千赫兹 / megahertz to kilohertz");
-        assert_factor_exact::<Gigahertz, Megahertz>("1000", "吉赫兹到兆赫兹 / gigahertz to megahertz");
+        assert_factor_exact::<Megahertz, Kilohertz>(
+            "1000",
+            "兆赫兹到千赫兹 / megahertz to kilohertz",
+        );
+        assert_factor_exact::<Gigahertz, Megahertz>(
+            "1000",
+            "吉赫兹到兆赫兹 / gigahertz to megahertz",
+        );
     }
 
     #[test]
@@ -78,27 +88,41 @@ mod tests {
     fn test_frequency_is_reciprocal_time() {
         // 频率量纲为 T^-1，与时间互为倒数 / Frequency dimension is T^-1, the reciprocal of time
         assert_dimension_symbol::<Hertz>("T^-1", "赫兹量纲 / hertz dimension");
-        assert_different_dimension::<Hertz, crate::unit::derived::Second>("赫兹与秒 / hertz vs second");
+        assert_different_dimension::<Hertz, crate::unit::derived::Second>(
+            "赫兹与秒 / hertz vs second",
+        );
     }
 
     #[test]
     fn test_frequency_units_share_dimension() {
         // 所有频率单位共享频率量纲 / All frequency units share the frequency dimension
         assert_same_dimension::<Hertz, Gigahertz>("赫兹与吉赫兹 / hertz vs gigahertz");
-        assert_same_dimension::<Hertz, CyclePerHour>("赫兹与每小时周期数 / hertz vs cycle per hour");
+        assert_same_dimension::<Hertz, CyclePerHour>(
+            "赫兹与每小时周期数 / hertz vs cycle per hour",
+        );
     }
 
     #[test]
     fn test_frequency_scale_matches_reciprocal_second() {
         // 千赫兹与千分之一秒的倒数比例尺一致 / Kilohertz matches the reciprocal of a millisecond
         use crate::unit::{CTUnitReciprocal, Millisecond};
-        assert_scale_equals::<Kilohertz, CTUnitReciprocal<Millisecond>>("千赫兹与毫秒倒数 / kilohertz vs millisecond reciprocal");
+        assert_scale_equals::<Kilohertz, CTUnitReciprocal<Millisecond>>(
+            "千赫兹与毫秒倒数 / kilohertz vs millisecond reciprocal",
+        );
     }
 
     #[test]
     fn test_frequency_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<Megahertz>("MHz", "megahertz", "兆赫兹实例 / megahertz instance");
-        assert_instance_symbol_and_name::<Gigahertz>("GHz", "gigahertz", "吉赫兹实例 / gigahertz instance");
+        assert_instance_symbol_and_name::<Megahertz>(
+            "MHz",
+            "megahertz",
+            "兆赫兹实例 / megahertz instance",
+        );
+        assert_instance_symbol_and_name::<Gigahertz>(
+            "GHz",
+            "gigahertz",
+            "吉赫兹实例 / gigahertz instance",
+        );
     }
 }

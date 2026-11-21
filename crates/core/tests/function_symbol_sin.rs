@@ -1,5 +1,5 @@
-use ospf_rust_core::symbol::function::SinFunction;
 use ospf_rust_core::symbol::FunctionSymbol;
+use ospf_rust_core::symbol::function::SinFunction;
 
 fn assert_function_symbol<T: FunctionSymbol<f64>>() {}
 

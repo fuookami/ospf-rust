@@ -14,8 +14,10 @@
 //! stable identities, and the report's `validate` / `reachable` / `is_proven`. Re-implementing the ceil/floor and range
 //! rules in TypeScript is the easiest thing to get wrong, which is exactly why this layer crosses the wire.
 
-use ospf_rust_core::analysis::target::{exact_integer_bound, target_constraint_id, TargetFeasibilityReport};
 use ospf_rust_core::analysis::ObjectiveTarget;
+use ospf_rust_core::analysis::target::{
+    TargetFeasibilityReport, exact_integer_bound, target_constraint_id,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -144,24 +146,49 @@ pub fn verify_target(spec: &TargetSpec, report_json: Option<&str>) -> Result<Tar
     // All six constructors go through the domain: they validate the identity and finiteness on construction, so the
     // bridge does not re-implement those two rules.
     let target = match spec {
-        TargetSpec::Absolute { objective_id, relation, value } => match relation.as_str() {
+        TargetSpec::Absolute {
+            objective_id,
+            relation,
+            value,
+        } => match relation.as_str() {
             "atLeast" => ObjectiveTarget::at_least(objective_id.as_str(), *value),
             "atMost" => ObjectiveTarget::at_most(objective_id.as_str(), *value),
             other => return Err(unsupported_relation(other)),
         },
-        TargetSpec::Relative { objective_id, relation, baseline, fraction } => match relation.as_str() {
-            "atLeast" => ObjectiveTarget::at_least_relative(objective_id.as_str(), *baseline, *fraction),
-            "atMost" => ObjectiveTarget::at_most_relative(objective_id.as_str(), *baseline, *fraction),
+        TargetSpec::Relative {
+            objective_id,
+            relation,
+            baseline,
+            fraction,
+        } => match relation.as_str() {
+            "atLeast" => {
+                ObjectiveTarget::at_least_relative(objective_id.as_str(), *baseline, *fraction)
+            }
+            "atMost" => {
+                ObjectiveTarget::at_most_relative(objective_id.as_str(), *baseline, *fraction)
+            }
             other => return Err(unsupported_relation(other)),
         },
-        TargetSpec::BusinessUnit { objective_id, relation, baseline, delta } => match relation.as_str() {
-            "atLeast" => ObjectiveTarget::at_least_business_unit(objective_id.as_str(), *baseline, *delta),
-            "atMost" => ObjectiveTarget::at_most_business_unit(objective_id.as_str(), *baseline, *delta),
+        TargetSpec::BusinessUnit {
+            objective_id,
+            relation,
+            baseline,
+            delta,
+        } => match relation.as_str() {
+            "atLeast" => {
+                ObjectiveTarget::at_least_business_unit(objective_id.as_str(), *baseline, *delta)
+            }
+            "atMost" => {
+                ObjectiveTarget::at_most_business_unit(objective_id.as_str(), *baseline, *delta)
+            }
             other => return Err(unsupported_relation(other)),
         },
     }
     .map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("objective target failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("objective target failed validation: {error}"),
+        )
     })?;
     let echo = TargetEcho {
         objective_id: target.objective_id().as_str().to_owned(),
@@ -174,35 +201,62 @@ pub fn verify_target(spec: &TargetSpec, report_json: Option<&str>) -> Result<Tar
         // error.
         exact_integer_bound: exact_integer_bound(&target),
     };
-    let report = report_json.map(|json| verify_report(json, &target, &echo)).transpose()?;
-    Ok(TargetVerification { target: echo, report })
+    let report = report_json
+        .map(|json| verify_report(json, &target, &echo))
+        .transpose()?;
+    Ok(TargetVerification {
+        target: echo,
+        report,
+    })
 }
 
 /// 关系名非法。 / An unsupported relation name.
 fn unsupported_relation(relation: &str) -> BridgeError {
-    BridgeError::new("InvalidInput", &format!(
-        "objective target failed validation: unsupported relation `{relation}` (expected `atLeast` or `atMost`)"))
+    BridgeError::new(
+        "InvalidInput",
+        &format!(
+            "objective target failed validation: unsupported relation `{relation}` (expected `atLeast` or `atMost`)"
+        ),
+    )
 }
 
 /// 校验并投影一份可行性报告。 / Verify and project one feasibility report.
-fn verify_report(json: &str, target: &ObjectiveTarget, echo: &TargetEcho) -> Result<TargetReportSummary> {
+fn verify_report(
+    json: &str,
+    target: &ObjectiveTarget,
+    echo: &TargetEcho,
+) -> Result<TargetReportSummary> {
     if json.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "the target report exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the target report exceeds 8 MiB",
+        ));
     }
     let report: TargetFeasibilityReport = serde_json::from_str(json).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("target report is not decodable: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("target report is not decodable: {error}"),
+        )
     })?;
     report.validate().map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("target report failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("target report failed validation: {error}"),
+        )
     })?;
     // 领域校验已经保证 `source` 等于由 `target` 推出的来源；这里再显式核对一次"报告里的 target 与请求的 target 一致"，
     // 因为请求只给了 `objective_id`/`relation`/`value`，报告可能来自另一个 target。
     // Domain validation already guarantees the source matches the report's own target; this explicitly checks that the
     // report's target agrees with the *requested* one, since the request only carried id/relation/value.
     if report.target.stable_id() != target.stable_id() {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "target report describes `{}` but the request asked for `{}`",
-            report.target.stable_id(), target.stable_id())));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "target report describes `{}` but the request asked for `{}`",
+                report.target.stable_id(),
+                target.stable_id()
+            ),
+        ));
     }
     Ok(TargetReportSummary {
         schema_version: report.schema_version.clone(),
@@ -238,19 +292,22 @@ fn proof_status_name(status: ospf_rust_core::solver::report::ProofStatus) -> Str
         ProofStatus::None => "none",
         ProofStatus::Claimed => "claimed",
         ProofStatus::Verified => "verified",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ospf_rust_core::analysis::{
-        AnalysisStatus, DiagnosticSource, TargetFeasibilityReport,
-    };
+    use ospf_rust_core::analysis::{AnalysisStatus, DiagnosticSource, TargetFeasibilityReport};
     use ospf_rust_core::solver::report::ProofStatus;
 
     fn absolute(relation: &str, value: f64) -> TargetSpec {
-        TargetSpec::Absolute { objective_id: "objective".to_owned(), relation: relation.to_owned(), value }
+        TargetSpec::Absolute {
+            objective_id: "objective".to_owned(),
+            relation: relation.to_owned(),
+            value,
+        }
     }
 
     fn report_for(target: &ObjectiveTarget, status: AnalysisStatus) -> TargetFeasibilityReport {
@@ -258,7 +315,9 @@ mod tests {
             schema_version: "1.0".to_owned(),
             target: target.clone(),
             effective_integer_bound: exact_integer_bound(target),
-            source: DiagnosticSource::ObjectiveTarget { target: target.clone() },
+            source: DiagnosticSource::ObjectiveTarget {
+                target: target.clone(),
+            },
             status,
             solution: None,
             exact_objective: None,
@@ -280,7 +339,12 @@ mod tests {
         assert_eq!(verification.target.exact_integer_bound, Some(5));
         assert_eq!(verification.target.relation, "AtLeast");
         assert_eq!(verification.target.objective_id, "objective");
-        assert!(verification.target.constraint_id.contains(&verification.target.stable_id));
+        assert!(
+            verification
+                .target
+                .constraint_id
+                .contains(&verification.target.stable_id)
+        );
 
         let verification = verify_target(&absolute("atMost", 4.8), None).unwrap();
         assert_eq!(verification.target.exact_integer_bound, Some(4));
@@ -288,10 +352,20 @@ mod tests {
 
         // 负值同理：`-4.2` 上取整得 `-4`，`-4.8` 下取整得 `-5`。
         // The same holds for negatives: -4.2 ceils to -4 and -4.8 floors to -5.
-        assert_eq!(verify_target(&absolute("atLeast", -4.2), None).unwrap()
-            .target.exact_integer_bound, Some(-4));
-        assert_eq!(verify_target(&absolute("atMost", -4.8), None).unwrap()
-            .target.exact_integer_bound, Some(-5));
+        assert_eq!(
+            verify_target(&absolute("atLeast", -4.2), None)
+                .unwrap()
+                .target
+                .exact_integer_bound,
+            Some(-4)
+        );
+        assert_eq!(
+            verify_target(&absolute("atMost", -4.8), None)
+                .unwrap()
+                .target
+                .exact_integer_bound,
+            Some(-5)
+        );
 
         // 超出 i64 范围：返回 `None` 而不是错误。 / Beyond the i64 range: `None` rather than an error.
         let verification = verify_target(&absolute("atLeast", 1e30), None).unwrap();
@@ -302,8 +376,11 @@ mod tests {
     #[test]
     fn relative_and_business_unit_modes_fold_into_an_absolute_value() {
         let relative = TargetSpec::Relative {
-            objective_id: "objective".to_owned(), relation: "atLeast".to_owned(),
-            baseline: 100.0, fraction: 0.05 };
+            objective_id: "objective".to_owned(),
+            relation: "atLeast".to_owned(),
+            baseline: 100.0,
+            fraction: 0.05,
+        };
         let verification = verify_target(&relative, None).unwrap();
         assert_eq!(verification.target.value, 105.0);
         assert_eq!(verification.target.exact_integer_bound, Some(105));
@@ -311,13 +388,19 @@ mod tests {
         // 负比例同样成立（"改善 10%" 对最小化目标意味着更大的空间，这里只验证算术）。
         // A negative fraction works too (only the arithmetic is verified here).
         let relative = TargetSpec::Relative {
-            objective_id: "objective".to_owned(), relation: "atMost".to_owned(),
-            baseline: 100.0, fraction: -0.1 };
+            objective_id: "objective".to_owned(),
+            relation: "atMost".to_owned(),
+            baseline: 100.0,
+            fraction: -0.1,
+        };
         assert_eq!(verify_target(&relative, None).unwrap().target.value, 90.0);
 
         let business = TargetSpec::BusinessUnit {
-            objective_id: "objective".to_owned(), relation: "atLeast".to_owned(),
-            baseline: 100.0, delta: 5.0 };
+            objective_id: "objective".to_owned(),
+            relation: "atLeast".to_owned(),
+            baseline: 100.0,
+            delta: 5.0,
+        };
         let verification = verify_target(&business, None).unwrap();
         assert_eq!(verification.target.value, 105.0);
         assert_eq!(verification.target.exact_integer_bound, Some(105));
@@ -331,7 +414,8 @@ mod tests {
         let error = verify_target(&absolute("atLeast", 5.0), Some(&json)).unwrap_err();
         assert!(error.message.contains("witness"), "{}", error.message);
 
-        let json = serde_json::to_string(&report_for(&target, AnalysisStatus::Unreachable)).unwrap();
+        let json =
+            serde_json::to_string(&report_for(&target, AnalysisStatus::Unreachable)).unwrap();
         let verification = verify_target(&absolute("atLeast", 5.0), Some(&json)).unwrap();
         let summary = verification.report.expect("report summary");
         assert_eq!(summary.status, "unreachable");
@@ -344,45 +428,84 @@ mod tests {
 
         // 报告描述的目标与请求不符：拒绝并点名两边。 / A report describing a different target: refused, naming both.
         let error = verify_target(&absolute("atLeast", 7.0), Some(&json)).unwrap_err();
-        assert!(error.message.contains("but the request asked for"), "{}", error.message);
+        assert!(
+            error.message.contains("but the request asked for"),
+            "{}",
+            error.message
+        );
 
         // 未知状态的 `reachable` 是三值里的 `None`。 / For an unknown status `reachable` is the ternary `None`.
         let mut unknown = report_for(&target, AnalysisStatus::Unknown);
         unknown.effective_integer_bound = None;
         let json = serde_json::to_string(&unknown).unwrap();
-        assert_eq!(verify_target(&absolute("atLeast", 5.0), Some(&json)).unwrap()
-            .report.expect("report").reachable, None);
+        assert_eq!(
+            verify_target(&absolute("atLeast", 5.0), Some(&json))
+                .unwrap()
+                .report
+                .expect("report")
+                .reachable,
+            None
+        );
     }
 
     #[test]
     fn illegal_specs_are_refused_with_the_domain_reason() {
         // 空白目标身份：领域拒绝。 / A blank objective identity: refused by the domain.
         let blank = TargetSpec::Absolute {
-            objective_id: "   ".to_owned(), relation: "atLeast".to_owned(), value: 1.0 };
+            objective_id: "   ".to_owned(),
+            relation: "atLeast".to_owned(),
+            value: 1.0,
+        };
         let error = verify_target(&blank, None).unwrap_err();
         assert_eq!(error.code, "InvalidInput");
-        assert!(error.message.contains("must not be blank"), "{}", error.message);
+        assert!(
+            error.message.contains("must not be blank"),
+            "{}",
+            error.message
+        );
 
         // 未知方向：桥接拒绝并列出合法值。 / An unknown relation: refused by the bridge, listing the legal values.
         let error = verify_target(&absolute("greater", 1.0), None).unwrap_err();
-        assert!(error.message.contains("unsupported relation"), "{}", error.message);
+        assert!(
+            error.message.contains("unsupported relation"),
+            "{}",
+            error.message
+        );
 
         // 报告 schema 空白 / 非 JSON。 / A blank report schema and non-JSON.
         let target = ObjectiveTarget::at_least("objective", 5.0).unwrap();
         let mut blank = report_for(&target, AnalysisStatus::Unreachable);
         blank.schema_version = "  ".to_owned();
-        let error = verify_target(&absolute("atLeast", 5.0),
-            Some(&serde_json::to_string(&blank).unwrap())).unwrap_err();
-        assert!(error.message.contains("failed validation"), "{}", error.message);
-        assert_eq!(verify_target(&absolute("atLeast", 5.0), Some("not json")).unwrap_err().code,
-            "InvalidInput");
+        let error = verify_target(
+            &absolute("atLeast", 5.0),
+            Some(&serde_json::to_string(&blank).unwrap()),
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("failed validation"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            verify_target(&absolute("atLeast", 5.0), Some("not json"))
+                .unwrap_err()
+                .code,
+            "InvalidInput"
+        );
 
         // `effective_integer_bound` 不是由 target 精确推出的值：领域拒绝。
         // An `effective_integer_bound` that is not the exact bound implied by the target: refused by the domain.
         let mut drifted = report_for(&target, AnalysisStatus::Unreachable);
         drifted.effective_integer_bound = Some(99);
-        let error = verify_target(&absolute("atLeast", 5.0),
-            Some(&serde_json::to_string(&drifted).unwrap())).unwrap_err();
-        assert!(error.message.contains("exact target bound"), "{}", error.message);
+        let error = verify_target(
+            &absolute("atLeast", 5.0),
+            Some(&serde_json::to_string(&drifted).unwrap()),
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("exact target bound"),
+            "{}",
+            error.message
+        );
     }
 }

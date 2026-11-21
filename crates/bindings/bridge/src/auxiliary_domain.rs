@@ -119,46 +119,87 @@ const MAX_AUXILIARIES: usize = 64;
 fn binding(spec: &AuxiliarySpec) -> Result<MasterVariableBinding> {
     let id = StableVariableId(spec.id.clone());
     match spec.kind.as_deref().unwrap_or("binary") {
-        "binary" => Ok(MasterVariableBinding { id, domain: MasterVariableDomain::Binary }),
+        "binary" => Ok(MasterVariableBinding {
+            id,
+            domain: MasterVariableDomain::Binary,
+        }),
         "integer" => {
-            let lower = spec.lower.ok_or_else(|| BridgeError::new("InvalidInput",
-                "auxiliary domain failed validation: an integer domain needs a lower bound"))?;
-            let upper = spec.upper.ok_or_else(|| BridgeError::new("InvalidInput",
-                "auxiliary domain failed validation: an integer domain needs an upper bound"))?;
-            Ok(MasterVariableBinding { id, domain: MasterVariableDomain::Integer { lower, upper } })
+            let lower = spec.lower.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "auxiliary domain failed validation: an integer domain needs a lower bound",
+                )
+            })?;
+            let upper = spec.upper.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "auxiliary domain failed validation: an integer domain needs an upper bound",
+                )
+            })?;
+            Ok(MasterVariableBinding {
+                id,
+                domain: MasterVariableDomain::Integer { lower, upper },
+            })
         }
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "auxiliary domain failed validation: unknown domain `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("auxiliary domain failed validation: unknown domain `{other}`"),
+        )),
     }
 }
 
 /// 造一个只带这些辅助声明的 cut。 / Build a cut carrying only these declarations.
 fn cut_with(bindings: Vec<MasterVariableBinding>) -> MasterCut {
-    let mut cut = MasterCut::new("aux-probe", vec![(StableVariableId("x".to_owned()), 1.0)],
-        CutSense::LessOrEqual, 1.0, MasterCutValidity::Global, MasterCutProofStatus::None, None,
-        "probe", "probe");
+    let mut cut = MasterCut::new(
+        "aux-probe",
+        vec![(StableVariableId("x".to_owned()), 1.0)],
+        CutSense::LessOrEqual,
+        1.0,
+        MasterCutValidity::Global,
+        MasterCutProofStatus::None,
+        None,
+        "probe",
+        "probe",
+    );
     cut.auxiliary_variables = bindings;
     cut
 }
 
 /// 走一遍辅助域校验。非法输入是**错误**。 / Walk the auxiliary-domain check.
-pub fn verify_auxiliary_domain(request: &AuxiliaryDomainRequest)
-    -> Result<AuxiliaryDomainReport>
-{
+pub fn verify_auxiliary_domain(request: &AuxiliaryDomainRequest) -> Result<AuxiliaryDomainReport> {
     if request.auxiliaries.len() > MAX_AUXILIARIES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "auxiliary domain failed validation: at most {MAX_AUXILIARIES} declarations are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "auxiliary domain failed validation: at most {MAX_AUXILIARIES} declarations are accepted"
+            ),
+        ));
     }
-    let bindings = request.auxiliaries.iter().map(binding).collect::<Result<Vec<_>>>()?;
-    let outcomes: Vec<AuxiliaryOutcome> = request.auxiliaries.iter().zip(bindings.iter())
+    let bindings = request
+        .auxiliaries
+        .iter()
+        .map(binding)
+        .collect::<Result<Vec<_>>>()?;
+    let outcomes: Vec<AuxiliaryOutcome> = request
+        .auxiliaries
+        .iter()
+        .zip(bindings.iter())
         .map(|(spec, declaration)| {
             let outcome = cut_with(vec![declaration.clone()]).normalize();
             match outcome {
-                Ok(_) => AuxiliaryOutcome { id: spec.id.clone(), accepted: true, error: None },
-                Err(failure) => AuxiliaryOutcome { id: spec.id.clone(), accepted: false,
-                    error: Some(failure.to_string()) },
+                Ok(_) => AuxiliaryOutcome {
+                    id: spec.id.clone(),
+                    accepted: true,
+                    error: None,
+                },
+                Err(failure) => AuxiliaryOutcome {
+                    id: spec.id.clone(),
+                    accepted: false,
+                    error: Some(failure.to_string()),
+                },
             }
-        }).collect();
+        })
+        .collect();
     let (combined_accepted, combined_error) = if request.together {
         match cut_with(bindings.clone()).normalize() {
             Ok(_) => (Some(true), None),
@@ -170,20 +211,31 @@ pub fn verify_auxiliary_domain(request: &AuxiliaryDomainRequest)
     let normalized = cut_with(bindings);
     let kept = normalized.normalize();
     let (kept_ids, kept_count) = match &kept {
-        Ok(value) => (value.auxiliary_variables.iter()
-            .map(|declaration| declaration.id.0.clone()).collect::<Vec<_>>(),
-            value.auxiliary_variables.len() as u64),
+        Ok(value) => (
+            value
+                .auxiliary_variables
+                .iter()
+                .map(|declaration| declaration.id.0.clone())
+                .collect::<Vec<_>>(),
+            value.auxiliary_variables.len() as u64,
+        ),
         Err(_) => (Vec::new(), 0),
     };
     let findings = canonical_findings();
-    Ok(AuxiliaryDomainReport { outcomes, combined_accepted, combined_error, kept_count, kept_ids,
+    Ok(AuxiliaryDomainReport {
+        outcomes,
+        combined_accepted,
+        combined_error,
+        kept_count,
+        kept_ids,
         two_to_the_53_passes: findings.two_to_the_53_passes,
         beyond_the_exact_range_is_refused: findings.beyond_the_exact_range_is_refused,
         inverted_bounds_are_refused: findings.inverted_bounds_are_refused,
         binary_is_unchecked: findings.binary_is_unchecked,
         blank_ids_are_refused: findings.blank_ids_are_refused,
         duplicate_ids_are_refused: findings.duplicate_ids_are_refused,
-        normalize_keeps_the_declarations: findings.normalize_keeps_the_declarations })
+        normalize_keeps_the_declarations: findings.normalize_keeps_the_declarations,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -202,33 +254,46 @@ const EXACT_LIMIT: i64 = 1_i64 << 53;
 
 /// 造一条整数声明。 / Build one integer declaration.
 fn integer(id: &str, lower: i64, upper: i64) -> MasterVariableBinding {
-    MasterVariableBinding { id: StableVariableId(id.to_owned()),
-        domain: MasterVariableDomain::Integer { lower, upper } }
+    MasterVariableBinding {
+        id: StableVariableId(id.to_owned()),
+        domain: MasterVariableDomain::Integer { lower, upper },
+    }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
-    // 1) 恰好 `2^53` 放行，`2^53 + 1` 被拒；负侧对称。 
+    // 1) 恰好 `2^53` 放行，`2^53 + 1` 被拒；负侧对称。
     // 1) Exactly `2^53` passes, `2^53 + 1` is refused; the negative side is symmetric.
-    let two_to_the_53_passes = cut_with(vec![integer("a", 0, EXACT_LIMIT)]).normalize().is_ok()
-        && cut_with(vec![integer("a", -EXACT_LIMIT, 0)]).normalize().is_ok();
-    let beyond_the_exact_range_is_refused =
-        cut_with(vec![integer("a", 0, EXACT_LIMIT + 1)]).normalize().is_err()
-            && cut_with(vec![integer("a", -EXACT_LIMIT - 1, 0)]).normalize().is_err();
+    let two_to_the_53_passes = cut_with(vec![integer("a", 0, EXACT_LIMIT)])
+        .normalize()
+        .is_ok()
+        && cut_with(vec![integer("a", -EXACT_LIMIT, 0)])
+            .normalize()
+            .is_ok();
+    let beyond_the_exact_range_is_refused = cut_with(vec![integer("a", 0, EXACT_LIMIT + 1)])
+        .normalize()
+        .is_err()
+        && cut_with(vec![integer("a", -EXACT_LIMIT - 1, 0)])
+            .normalize()
+            .is_err();
     // 2) 界颠倒被拒。 / Inverted bounds are refused.
     let inverted_bounds_are_refused = cut_with(vec![integer("a", 5, 1)]).normalize().is_err()
         && cut_with(vec![integer("a", 1, 1)]).normalize().is_ok();
     // 3) `Binary` 域不参与这两项校验。 / The `Binary` domain takes neither check.
     let binary_is_unchecked = {
-        let binary = MasterVariableBinding { id: StableVariableId("b".to_owned()),
-            domain: MasterVariableDomain::Binary };
+        let binary = MasterVariableBinding {
+            id: StableVariableId("b".to_owned()),
+            domain: MasterVariableDomain::Binary,
+        };
         cut_with(vec![binary]).normalize().is_ok()
     };
     // 4) 空白 ID 被拒。 / A blank ID is refused.
     let blank_ids_are_refused = {
-        let blank = MasterVariableBinding { id: StableVariableId("   ".to_owned()),
-            domain: MasterVariableDomain::Binary };
+        let blank = MasterVariableBinding {
+            id: StableVariableId("   ".to_owned()),
+            domain: MasterVariableDomain::Binary,
+        };
         match cut_with(vec![blank]).normalize() {
             Err(failure) => failure.to_string().contains("ID must not be empty"),
             Ok(_) => false,
@@ -236,27 +301,39 @@ fn canonical_findings() -> Findings {
     };
     // 5) 重复 ID 是另一条报错。 / A duplicate ID raises a different error.
     let duplicate_ids_are_refused = {
-        let binary = |id: &str| MasterVariableBinding { id: StableVariableId(id.to_owned()),
-            domain: MasterVariableDomain::Binary };
+        let binary = |id: &str| MasterVariableBinding {
+            id: StableVariableId(id.to_owned()),
+            domain: MasterVariableDomain::Binary,
+        };
         match cut_with(vec![binary("dup"), binary("dup")]).normalize() {
             Err(failure) => failure.to_string().contains("duplicate auxiliary variable"),
             Ok(_) => false,
         }
     };
-    // 6) `normalize()` 原样保留：条数、顺序、域都不变。 
+    // 6) `normalize()` 原样保留：条数、顺序、域都不变。
     // 6) `normalize()` keeps them verbatim: count, order and domains unchanged.
     let normalize_keeps_the_declarations = {
-        let declarations = vec![integer("z", 0, 3),
-            MasterVariableBinding { id: StableVariableId("y".to_owned()),
-                domain: MasterVariableDomain::Binary }];
+        let declarations = vec![
+            integer("z", 0, 3),
+            MasterVariableBinding {
+                id: StableVariableId("y".to_owned()),
+                domain: MasterVariableDomain::Binary,
+            },
+        ];
         match cut_with(declarations.clone()).normalize() {
             Ok(value) => value.auxiliary_variables == declarations,
             Err(_) => false,
         }
     };
-    Findings { two_to_the_53_passes, beyond_the_exact_range_is_refused,
-        inverted_bounds_are_refused, binary_is_unchecked, blank_ids_are_refused,
-        duplicate_ids_are_refused, normalize_keeps_the_declarations }
+    Findings {
+        two_to_the_53_passes,
+        beyond_the_exact_range_is_refused,
+        inverted_bounds_are_refused,
+        binary_is_unchecked,
+        blank_ids_are_refused,
+        duplicate_ids_are_refused,
+        normalize_keeps_the_declarations,
+    }
 }
 
 #[cfg(test)]
@@ -264,12 +341,23 @@ mod tests {
     use super::*;
 
     fn request() -> AuxiliaryDomainRequest {
-        AuxiliaryDomainRequest { auxiliaries: vec![
-            AuxiliarySpec { id: "ok".to_owned(), kind: Some("integer".to_owned()),
-                lower: Some(0), upper: Some(3) },
-            AuxiliarySpec { id: "bin".to_owned(), kind: Some("binary".to_owned()), lower: None,
-                upper: None },
-        ], together: false }
+        AuxiliaryDomainRequest {
+            auxiliaries: vec![
+                AuxiliarySpec {
+                    id: "ok".to_owned(),
+                    kind: Some("integer".to_owned()),
+                    lower: Some(0),
+                    upper: Some(3),
+                },
+                AuxiliarySpec {
+                    id: "bin".to_owned(),
+                    kind: Some("binary".to_owned()),
+                    lower: None,
+                    upper: None,
+                },
+            ],
+            together: false,
+        }
     }
 
     #[test]
@@ -291,25 +379,48 @@ mod tests {
     #[test]
     fn the_exact_range_ceiling_is_two_to_the_53() {
         // 恰好 2^53 放行。 / Exactly 2^53 passes.
-        let at_limit = AuxiliaryDomainRequest { auxiliaries: vec![AuxiliarySpec {
-            id: "a".to_owned(), kind: Some("integer".to_owned()), lower: Some(0),
-            upper: Some(EXACT_LIMIT) }], together: false };
+        let at_limit = AuxiliaryDomainRequest {
+            auxiliaries: vec![AuxiliarySpec {
+                id: "a".to_owned(),
+                kind: Some("integer".to_owned()),
+                lower: Some(0),
+                upper: Some(EXACT_LIMIT),
+            }],
+            together: false,
+        };
         assert!(verify_auxiliary_domain(&at_limit).unwrap().outcomes[0].accepted);
         // 2^53 + 1 被拒。 / 2^53 + 1 is refused.
-        let beyond = AuxiliaryDomainRequest { auxiliaries: vec![AuxiliarySpec {
-            id: "a".to_owned(), kind: Some("integer".to_owned()), lower: Some(0),
-            upper: Some(EXACT_LIMIT + 1) }], together: false };
+        let beyond = AuxiliaryDomainRequest {
+            auxiliaries: vec![AuxiliarySpec {
+                id: "a".to_owned(),
+                kind: Some("integer".to_owned()),
+                lower: Some(0),
+                upper: Some(EXACT_LIMIT + 1),
+            }],
+            together: false,
+        };
         let report = verify_auxiliary_domain(&beyond).unwrap();
         assert!(!report.outcomes[0].accepted);
-        assert!(report.outcomes[0].error.as_deref().unwrap_or_default()
-            .contains("exceeds the exact f64 integer range"));
+        assert!(
+            report.outcomes[0]
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("exceeds the exact f64 integer range")
+        );
     }
 
     #[test]
     fn inverted_bounds_are_refused_with_both_values() {
-        let document = AuxiliaryDomainRequest { auxiliaries: vec![AuxiliarySpec {
-            id: "a".to_owned(), kind: Some("integer".to_owned()), lower: Some(5),
-            upper: Some(1) }], together: false };
+        let document = AuxiliaryDomainRequest {
+            auxiliaries: vec![AuxiliarySpec {
+                id: "a".to_owned(),
+                kind: Some("integer".to_owned()),
+                lower: Some(5),
+                upper: Some(1),
+            }],
+            together: false,
+        };
         let report = verify_auxiliary_domain(&document).unwrap();
         assert!(!report.outcomes[0].accepted);
         let message = report.outcomes[0].error.as_deref().unwrap_or_default();
@@ -318,43 +429,103 @@ mod tests {
 
     #[test]
     fn a_blank_id_and_a_duplicate_id_fail_differently() {
-        let blank = AuxiliaryDomainRequest { auxiliaries: vec![AuxiliarySpec {
-            id: "  ".to_owned(), kind: Some("binary".to_owned()), lower: None, upper: None }],
-            together: false };
+        let blank = AuxiliaryDomainRequest {
+            auxiliaries: vec![AuxiliarySpec {
+                id: "  ".to_owned(),
+                kind: Some("binary".to_owned()),
+                lower: None,
+                upper: None,
+            }],
+            together: false,
+        };
         let report = verify_auxiliary_domain(&blank).unwrap();
-        assert!(report.outcomes[0].error.as_deref().unwrap_or_default()
-            .contains("ID must not be empty"));
+        assert!(
+            report.outcomes[0]
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("ID must not be empty")
+        );
         // 重复 ID 只有"放在一起"才出现。 / A duplicate ID only shows up when they share a cut.
-        let duplicated = AuxiliaryDomainRequest { auxiliaries: vec![
-            AuxiliarySpec { id: "dup".to_owned(), kind: Some("binary".to_owned()),
-                lower: None, upper: None },
-            AuxiliarySpec { id: "dup".to_owned(), kind: Some("binary".to_owned()),
-                lower: None, upper: None }], together: true };
+        let duplicated = AuxiliaryDomainRequest {
+            auxiliaries: vec![
+                AuxiliarySpec {
+                    id: "dup".to_owned(),
+                    kind: Some("binary".to_owned()),
+                    lower: None,
+                    upper: None,
+                },
+                AuxiliarySpec {
+                    id: "dup".to_owned(),
+                    kind: Some("binary".to_owned()),
+                    lower: None,
+                    upper: None,
+                },
+            ],
+            together: true,
+        };
         let report = verify_auxiliary_domain(&duplicated).unwrap();
         // 逐条都过（各自只有一条）。 / Each passes alone (one declaration each).
         assert!(report.outcomes.iter().all(|outcome| outcome.accepted));
         assert_eq!(report.combined_accepted, Some(false));
-        assert!(report.combined_error.as_deref().unwrap_or_default()
-            .contains("duplicate auxiliary variable"));
+        assert!(
+            report
+                .combined_error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("duplicate auxiliary variable")
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        let reversed = AuxiliaryDomainRequest { auxiliaries: vec![AuxiliarySpec {
-            id: "a".to_owned(), kind: Some("integer".to_owned()), lower: Some(1),
-            upper: None }], together: false };
-        assert!(verify_auxiliary_domain(&reversed).unwrap_err().message
-            .contains("needs an upper bound"));
-        let unknown = AuxiliaryDomainRequest { auxiliaries: vec![AuxiliarySpec {
-            id: "a".to_owned(), kind: Some("real".to_owned()), lower: None, upper: None }],
-            together: false };
-        assert!(verify_auxiliary_domain(&unknown).unwrap_err().message
-            .contains("unknown domain"));
-        let too_many = AuxiliaryDomainRequest { auxiliaries: (0..65).map(|index| AuxiliarySpec {
-            id: format!("a{index}"), kind: Some("binary".to_owned()), lower: None, upper: None })
-            .collect(), together: false };
-        assert!(verify_auxiliary_domain(&too_many).unwrap_err().message
-            .contains("at most 64 declarations"));
+        let reversed = AuxiliaryDomainRequest {
+            auxiliaries: vec![AuxiliarySpec {
+                id: "a".to_owned(),
+                kind: Some("integer".to_owned()),
+                lower: Some(1),
+                upper: None,
+            }],
+            together: false,
+        };
+        assert!(
+            verify_auxiliary_domain(&reversed)
+                .unwrap_err()
+                .message
+                .contains("needs an upper bound")
+        );
+        let unknown = AuxiliaryDomainRequest {
+            auxiliaries: vec![AuxiliarySpec {
+                id: "a".to_owned(),
+                kind: Some("real".to_owned()),
+                lower: None,
+                upper: None,
+            }],
+            together: false,
+        };
+        assert!(
+            verify_auxiliary_domain(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown domain")
+        );
+        let too_many = AuxiliaryDomainRequest {
+            auxiliaries: (0..65)
+                .map(|index| AuxiliarySpec {
+                    id: format!("a{index}"),
+                    kind: Some("binary".to_owned()),
+                    lower: None,
+                    upper: None,
+                })
+                .collect(),
+            together: false,
+        };
+        assert!(
+            verify_auxiliary_domain(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 64 declarations")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

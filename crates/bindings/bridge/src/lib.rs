@@ -1,400 +1,829 @@
 //! 跨语言桥接协议与模型校验 / Language bridge protocol and model validation.
 
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use ospf_rust_core::model::{ConstraintRelation, MetaModel, ObjectiveCategory};
 use ospf_rust_core::model::intermediate::LinearTriadModel;
+use ospf_rust_core::model::{ConstraintRelation, MetaModel, ObjectiveCategory};
 use ospf_rust_core::solver::linear_model_fingerprint;
-use ospf_rust_core::variable::{BinaryVariableItem, ContinuousVariableItem, IntegerVariableItem, VariableRange};
+use ospf_rust_core::variable::{
+    BinaryVariableItem, ContinuousVariableItem, IntegerVariableItem, VariableRange,
+};
 use ospf_rust_framework::solver::remote::{
     SerializedConstraintSign, SerializedLinearModel, SerializedObjectiveCategory,
     SerializedVariable, SerializedVariableType, serialize_linear_model,
 };
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-mod quadratic;
-mod cp;
+mod acceptance_probe;
+mod acceptance_recovery_probe;
+mod activation_set_probe;
+mod activity_bands;
+mod activity_report_check;
+mod analysis_conflict;
+mod analysis_correction;
+mod analysis_criticality;
+mod analysis_effectiveness;
+mod analysis_fixed_integer;
+mod analysis_funnel;
+mod analysis_group_aggregate;
+mod analysis_multi_target;
+mod analysis_options;
+mod analysis_perturbation;
 mod analysis_pipeline;
-mod cp_analysis;
-mod cp_options;
-mod combinatorial;
-mod fixed_recourse;
-mod column_generation;
-mod quantities;
+mod analysis_report;
+mod analysis_target;
+mod archive_probe;
+mod assignment_composition;
+mod assignment_eval_probe;
+mod assumption_binding;
+mod auxiliary_domain;
+mod backend_features;
+mod band_probe;
+mod benders_cut_report;
+mod benders_metrics;
+mod big_m_policy;
+mod binding_assignment;
+mod blocking_set_probe;
+mod boolean_dsl_fold;
+mod boolean_scope;
+mod boundary_probe;
+mod bounded_no_good_family;
 mod bpp1d;
 mod bpp2d;
 mod bpp2d_execution;
 mod bpp2d_packing;
 mod bpp3d;
-mod source_model;
-mod linear_report;
-mod pricing;
-mod sweep;
-mod network_flow;
-mod network_generalized_flow;
-mod network_design;
-mod network_structure;
-mod network_allocation;
-mod network_resilience;
-mod network_vrp;
-mod quadratic_orchestration;
+mod bpp_loading;
+mod cache_key_address;
+mod cache_key_identity;
+mod candidate_shortlist;
+mod canonical_monomial;
+mod capability_matrix_probe;
 mod column_certificate;
-mod remote_codec;
-mod analysis_conflict;
-mod analysis_funnel;
-mod analysis_effectiveness;
-mod analysis_report;
-mod analysis_correction;
-mod analysis_fixed_integer;
-mod analysis_perturbation;
-mod analysis_target;
-mod analysis_multi_target;
-mod analysis_criticality;
+mod column_generation;
+mod combinatorial;
+mod combine_status;
+mod conditional_semantics;
+mod constraint_canon_probe;
+mod constraint_priority_probe;
+mod constraint_ranking_probe;
+mod container_surface_probe;
+mod correction_probe;
+mod cp;
+mod cp_analysis;
+mod cp_checkpoint;
+mod cp_model_build_probe;
+mod cp_options;
+mod cp_support_merge;
+mod critical_assembly;
+mod critical_report_probe;
+mod cut_validity;
+mod deferred_materialize;
+mod diagnostics_probe;
+mod dispersion_probe;
+mod diversity_probe;
+mod domain_probe;
+mod dominance_probe;
+mod dump_batch_dispatch;
+mod dump_options;
+mod dynamic_lifecycle;
+mod effectiveness_aggregate;
+mod effectiveness_probe;
+mod effectiveness_ranking_probe;
+mod elastic_model;
+mod encoding_label;
+mod evidence_predicates;
+mod evidence_probe;
+mod evidence_remap_probe;
+mod expression_bounds_probe;
+mod expression_key_encoding;
+mod field_resolution_states;
+mod fingerprint_probe;
+mod fixed_recourse;
+mod flatten_cache;
+mod flatten_identity;
+mod function_usage;
+mod funnel_probe;
+mod funnel_ranking_probe;
+mod gap_probe;
+mod group_summary_probe;
+mod heartbeat_response;
+mod heuristic_schedule;
+mod hyper_heuristic_checkpoint;
 mod hyper_heuristic_config;
 mod hyper_heuristic_reward;
-mod hyper_heuristic_checkpoint;
-mod linear_mapping;
-mod lbb_resume_identity;
-mod cp_checkpoint;
-mod benders_metrics;
-mod benders_cut_report;
-mod symbol_condition;
-mod symbol_linearization;
-mod symbol_core_relations;
-mod heuristic_schedule;
-mod q_table;
-mod master_cut_encoding;
-mod analysis_group_aggregate;
-mod predicate_field_resolution;
-mod predicate_field_filter_extract;
-mod model_configuration;
-mod cache_key_identity;
-mod cache_key_address;
-mod flatten_cache;
-mod update_assignment;
-mod boolean_scope;
-mod unsupported_predicate;
-mod repository_calls;
-mod function_usage;
-mod input_domain;
-mod native_write_record;
-mod elastic_model;
-mod combine_status;
-mod number_text;
-mod big_m_policy;
-mod conditional_semantics;
-mod search_budget;
-mod predicate_schema;
-mod sort_by;
-mod variable_kind_domain;
-mod critical_assembly;
-mod flatten_identity;
-mod master_cut;
-mod boolean_dsl_fold;
-mod field_resolution_states;
-mod scalar_function_vocabulary;
-mod polynomial_lift;
-mod bounded_no_good_family;
-mod effectiveness_aggregate;
-mod assumption_binding;
-mod tier_classification;
-mod polarity_encoding;
-mod quadratic_monomial;
-mod deferred_materialize;
-mod backend_features;
-mod canonical_monomial;
-mod expression_key_encoding;
-mod encoding_label;
-mod activity_bands;
-mod evidence_predicates;
-mod activity_report_check;
-mod auxiliary_domain;
-mod binding_assignment;
-mod source_identity;
-mod cut_validity;
-mod assignment_composition;
-mod dump_options;
-mod native_write_scope;
-mod writer_registry;
-mod candidate_shortlist;
-mod lazy_flatten_init;
-mod dump_batch_dispatch;
-mod quadratic_elastic;
-mod lbb_stable_value;
-mod master_assignment_extract;
-mod sparse_triad_probe;
-mod sparse_matrix_rows;
-mod polynomial_probe;
-mod model_view_probe;
-mod analysis_options;
-mod capability_matrix_probe;
-mod cp_support_merge;
-mod subproblem_result_probe;
-mod no_good_oracle_probe;
-mod cp_model_build_probe;
-mod snapshot_gate_probe;
-mod constraint_canon_probe;
-mod assignment_eval_probe;
-mod expression_bounds_probe;
-mod domain_probe;
-mod identity_wrap_probe;
-mod container_surface_probe;
-mod activation_set_probe;
-mod tier_selection_probe;
-mod evidence_remap_probe;
-mod dominance_probe;
-mod dispersion_probe;
-mod reference_points_probe;
-mod pareto_archive_probe;
-mod constraint_ranking_probe;
-mod constraint_priority_probe;
-mod population_config_probe;
-mod boundary_probe;
-mod acceptance_probe;
-mod ranking_probe;
-mod topology_probe;
-mod migration_probe;
-mod archive_probe;
-mod piecewise_probe;
-mod diversity_probe;
-mod solution_status_probe;
-mod funnel_probe;
-mod effectiveness_probe;
-mod critical_report_probe;
-mod group_summary_probe;
-mod band_probe;
-mod evidence_probe;
-mod proof_probe;
-mod gap_probe;
-mod diagnostics_probe;
-mod fingerprint_probe;
-mod blocking_set_probe;
-mod correction_probe;
-mod sensitivity_probe;
-mod funnel_ranking_probe;
-mod effectiveness_ranking_probe;
-mod persistence_sort_probe;
-mod persistence_schema_probe;
-mod predicate_scope_probe;
-mod native_terminal_proof_probe;
-mod native_lowering_probe;
-mod solve_value_probe;
-mod selection_policy_probe;
-mod non_stationary_probe;
-mod training_split_probe;
-mod acceptance_recovery_probe;
 mod hypervolume_probe;
-mod operator_capability_probe;
-mod schedule_log_probe;
+mod identity_wrap_probe;
 mod indexed_registration;
-mod heartbeat_response;
-mod dynamic_lifecycle;
-mod logic_based_benders;
-mod relational_query;
+mod input_domain;
+mod lazy_flatten_init;
+mod lbb_resume_identity;
+mod lbb_stable_value;
 mod linear_benders;
-mod predicate_filters;
+mod linear_mapping;
+mod linear_report;
+mod logic_based_benders;
+mod master_assignment_extract;
+mod master_cut;
+mod master_cut_encoding;
+mod migration_probe;
+mod model_configuration;
+mod model_view_probe;
+mod native_lowering_probe;
+mod native_terminal_proof_probe;
+mod native_write_record;
+mod native_write_scope;
+mod network_allocation;
+mod network_design;
+mod network_flow;
+mod network_generalized_flow;
+mod network_resilience;
+mod network_structure;
+mod network_vrp;
+mod no_good_oracle_probe;
+mod non_stationary_probe;
+mod number_text;
+mod operator_capability_probe;
+mod pareto_archive_probe;
 mod persistence_edit;
-mod repository_query;
+mod persistence_schema_probe;
+mod persistence_sort_probe;
+mod piecewise_probe;
 mod pipeline_plan;
-mod bpp_loading;
+mod polarity_encoding;
+mod polynomial_lift;
+mod polynomial_probe;
+mod population_config_probe;
+mod predicate_field_filter_extract;
+mod predicate_field_resolution;
+mod predicate_filters;
+mod predicate_schema;
+mod predicate_scope_probe;
+mod pricing;
+mod proof_probe;
+mod q_table;
+mod quadratic;
+mod quadratic_elastic;
+mod quadratic_monomial;
+mod quadratic_orchestration;
+mod quantities;
+mod ranking_probe;
+mod reference_points_probe;
+mod relational_query;
+mod remote_codec;
+mod repository_calls;
+mod repository_query;
+mod scalar_function_vocabulary;
+mod schedule_log_probe;
+mod search_budget;
+mod selection_policy_probe;
+mod sensitivity_probe;
+mod snapshot_gate_probe;
+mod solution_status_probe;
+mod solve_value_probe;
+mod sort_by;
+mod source_identity;
+mod source_model;
+mod sparse_matrix_rows;
+mod sparse_triad_probe;
+mod subproblem_result_probe;
+mod sweep;
+mod symbol_condition;
+mod symbol_core_relations;
+mod symbol_linearization;
+mod tier_classification;
+mod tier_selection_probe;
+mod topology_probe;
+mod training_split_probe;
+mod unsupported_predicate;
+mod update_assignment;
+mod variable_kind_domain;
+mod writer_registry;
 pub use bpp_loading::*;
 mod csp1d;
-mod csp1d_report;
-mod csp1d_production_report;
 mod csp1d_execution;
+mod csp1d_production_report;
+mod csp1d_report;
 mod csp2d;
 mod csp2d_execution;
 mod geometry2d;
-pub use geometry2d::*;
-pub use quantities::{PhysicalQuantity, QuantityUnit};
 pub use bpp1d::*;
 pub use bpp2d::*;
 pub use bpp2d_execution::*;
 pub use bpp2d_packing::*;
+pub use geometry2d::*;
+pub use quantities::{PhysicalQuantity, QuantityUnit};
 mod gantt_activity;
-pub use gantt_activity::*;
+pub use acceptance_probe::{AcceptanceReport, AcceptanceRequest, verify_acceptance};
+pub use acceptance_recovery_probe::{
+    AcceptanceDefinitionSpec, AcceptanceLoadRow, AcceptanceOverrideSpec, AcceptanceRecoveryReport,
+    AcceptanceRecoveryRequest, verify_acceptance_recovery,
+};
+pub use activation_set_probe::{
+    ActivationOpSpec, ActivationRecordView, ActivationSetReport, ActivationSetRequest,
+    ActivationSourceSpec, ActivationVariableSpec, verify_activation_set,
+};
+pub use activity_bands::{
+    ActivityBandReport, ActivityBandRequest, ActivityBandRow, verify_activity_bands,
+};
+pub use activity_report_check::{
+    ActivityReportRequest, ActivityReportVerdict, BoundRecordSpec, ConstraintRecordSpec,
+    GroupSummarySpec, StatusCountSpec, verify_activity_report,
+};
+pub use analysis_conflict::{
+    ConflictExplanationSummary, ConflictGroupEntry, verify_conflict_explanation,
+};
+pub use analysis_correction::{
+    RelaxationCostInput, RelaxationMember, RelaxationPlan, RelaxationPolicyInput, RelaxationReport,
+    RelaxationRequest, generate_relaxation_recommendations,
+};
+pub use analysis_criticality::{
+    CriticalityObservationInput, CriticalityObservationRow, CriticalityProfileReport,
+    CriticalityRequest, verify_criticality_profile,
+};
+pub use analysis_effectiveness::{
+    EffectivenessReport, EffectivenessRow, verify_effectiveness_ranking,
+};
+pub use analysis_fixed_integer::{
+    FixedIntegerConfigInput, FixedIntegerLpReport, FixedIntegerSensitivityRow,
+    verify_fixed_integer_lp,
+};
+pub use analysis_funnel::{CandidateFunnelReport, ShortlistEntry, verify_candidate_funnel};
+pub use analysis_group_aggregate::{
+    AnalysisGroupAggregateReport, AnalysisGroupAggregateRequest, AnalysisGroupRow,
+    aggregate_analysis_groups,
+};
+pub use analysis_multi_target::{
+    BottleneckKindRow, MultiTargetReportSummary, MultiTargetResultRow, verify_multi_target_report,
+};
+pub use analysis_options::{
+    AnalysisOptionsReport, AnalysisOptionsRequest, verify_analysis_options,
+};
+pub use analysis_perturbation::{
+    AdaptivePerturbationEcho, AdaptivePerturbationInput, PerturbationObservationRow,
+    PerturbationPolicyRequest, PerturbationReportSummary, PerturbationVerification,
+    verify_perturbation_policy,
+};
+pub use analysis_pipeline::{
+    AnalysisCandidate, AnalysisCandidateFunnel, AnalysisCandidateTier, AnalysisFunnelOptions,
+    LinearIisAlgorithm, LinearIisOptions, LinearIisReport, LinearSolutionPoolOptions,
+    LinearSolutionPoolReport, build_analysis_candidate_funnel, compute_linear_iis,
+};
+pub use analysis_report::{
+    CriticalAnalysisReport, CriticalBaseline, CriticalStagePresence, verify_critical_analysis,
+};
+pub use analysis_target::{
+    TargetEcho, TargetReportSummary, TargetSpec, TargetVerification, verify_target,
+};
+pub use archive_probe::{
+    ArchiveProbeReport, ArchiveProbeRequest, ArchiveStepRow, verify_archive_probe,
+};
+pub use assignment_composition::{
+    AssignLiteral, AssignOutcome, AssignStep, AssignmentCompositionReport,
+    AssignmentCompositionRequest, PathOutcome, verify_assignment_composition,
+};
+pub use assignment_eval_probe::{
+    AssignmentEvalReport, AssignmentEvalRequest, AssignmentValueSpec, IntervalValueView,
+    verify_assignment_evaluation,
+};
+pub use assumption_binding::{
+    AssumptionBindingReport, AssumptionBindingRequest, AssumptionMappingSpec, AssumptionRow,
+    AssumptionRow2, AssumptionSpec, verify_assumption_binding,
+};
+pub use auxiliary_domain::{
+    AuxiliaryDomainReport, AuxiliaryDomainRequest, AuxiliaryOutcome, AuxiliarySpec,
+    verify_auxiliary_domain,
+};
+pub use backend_features::{
+    BackendFeaturesReport, BackendFeaturesRequest, CompileTimeSnapshot, verify_backend_features,
+};
+pub use band_probe::{
+    BandProbeReport, BandProbeRequest, BandProbeRow, BandProbeSpec, verify_band_probe,
+};
+pub use benders_cut_report::{
+    BendersCutReport, BendersCutRequest, BendersCutRow, verify_benders_cuts,
+};
+pub use benders_metrics::{
+    BendersMetricsReport, BendersMetricsRequest, BendersSnapshotInput, BendersSnapshotRow,
+    verify_benders_metrics,
+};
+pub use big_m_policy::{
+    BigMIndicatorRow, BigMPolicyReport, BigMPolicyRequest, BigMPolynomialSpec, BigMProbeRow,
+    verify_big_m_policy,
+};
+pub use binding_assignment::{
+    BindingAssignmentReport, BindingAssignmentRequest, BindingLiteral, verify_binding_assignment,
+};
+pub use blocking_set_probe::{
+    BlockingSetReport, BlockingSetRequest, VerificationSpec, verify_blocking_set,
+};
+pub use boolean_dsl_fold::{BooleanFoldReport, BooleanFoldRequest, verify_boolean_fold};
+pub use boolean_scope::{
+    BooleanScopeReport, BooleanScopeRequest, ScopeStep, ScopeStepRow, ScopeValue,
+    verify_boolean_scope,
+};
+pub use boundary_probe::{BoundaryReport, BoundaryRequest, verify_boundary};
+pub use bounded_no_good_family::{
+    BoundedNoGoodReport, BoundedNoGoodRequest, BoundedNoGoodRow, BoundedNoGoodValue,
+    BoundedNoGoodVariableSpec, VerifiedConflictRow, verify_bounded_no_good,
+};
 pub use bpp3d::*;
+pub use cache_key_address::{
+    CacheKeyAddressReport, CacheKeyAddressRequest, EqualValueGroup, verify_cache_key_address,
+};
+pub use cache_key_identity::{
+    CacheKeyIdentityReport, CacheKeyIdentityRequest, CacheOperationRow, CacheOperationSpec,
+    RangeKeySpec, ValueKeySpec, verify_cache_key_identity,
+};
+pub use candidate_shortlist::{
+    CandidateEntrySpec, ShortlistReport, ShortlistRequest, verify_candidate_shortlist,
+};
+pub use canonical_monomial::{
+    CanonicalMonomialReport, CanonicalMonomialRequest, PowerEntry, PowerRow,
+    verify_canonical_monomial,
+};
+pub use capability_matrix_probe::{
+    CapabilityMatrixReport, CapabilityMatrixRequest, CapabilityRow, verify_capability_matrix,
+};
+pub use column_certificate::{
+    LinearColumnBatch, LinearColumnCertificate, LinearColumnCompletion, LinearColumnScope,
+    verify_column_batch,
+};
+pub use column_generation::{
+    ColumnGenerationBlock, ColumnGenerationOptions, ColumnGenerationReport, ColumnGenerationStop,
+    ColumnGenerationSummary, decode_column_generation_report, encode_column_generation_result,
+};
+pub use combinatorial::{
+    NativeBackend, ParallelCombinatorialMode, ParallelLinearOptions, SerialFallbackPolicy,
+    SerialLinearOptions, decode_combinatorial_report,
+};
+pub use combine_status::{
+    CombineCell, CombineStatusReport, CombineStatusRequest, verify_combine_status,
+};
+pub use conditional_semantics::{
+    AliasRow, BoundsProbeRow, ClassificationRow, ConditionBoundsSpec, ConditionPolynomialSpec,
+    ConditionalSemanticsReport, ConditionalSemanticsRequest, EntryShapeRow, RelationSemanticsRow,
+    verify_conditional_semantics,
+};
+pub use constraint_canon_probe::{
+    ConstraintCanonReport, ConstraintCanonRequest, ConstraintCanonView, ConstraintShapeSpec,
+    verify_constraint_canonicalization,
+};
+pub use constraint_priority_probe::{
+    PriorityReport, PriorityRequest, PriorityView, verify_constraint_priority,
+};
+pub use constraint_ranking_probe::{
+    ConstraintRankingReport, ConstraintRankingRequest, RankingAssessmentSpec, RankingEntryView,
+    verify_constraint_ranking,
+};
+pub use container_surface_probe::{
+    ContainerProbeReport, ContainerProbeRequest, ContainerTermSpec, ContainerView,
+    verify_container_surface,
+};
+pub use correction_probe::{
+    CorrectionCandidateSpec, CorrectionMemberRow, CorrectionProbeReport, CorrectionProbeRequest,
+    verify_correction_probe,
+};
+pub use cp::{
+    ActivityOptions, ActivityStatus, ConstraintOptions, decode_cp_report, decode_cp_snapshot,
+    encode_cp_snapshot,
+};
+pub use cp_analysis::{MipLoweringAnalysis, analyze_cp_mip_lowering};
+pub use cp_checkpoint::{CpCheckpointReport, CpCheckpointRequest, verify_cp_checkpoint};
+pub use cp_model_build_probe::{
+    CpConstraintSpec, CpGroupSpec, CpModelBuildReport, CpModelBuildRequest, CpVariableSpec,
+    verify_cp_model_build,
+};
+pub use cp_options::{ConstraintProgrammingOptions, IntegerSolutionHint};
+pub use cp_support_merge::{
+    CpConstraintLevelSpec, CpFeatureRow, CpSupportMergeReport, CpSupportMergeRequest,
+    verify_cp_support_merge,
+};
+pub use critical_assembly::{
+    AssemblyCase, AssemblyRow, CriticalAssemblyReport, CriticalAssemblyRequest,
+    verify_critical_assembly,
+};
+pub use critical_report_probe::{
+    CriticalReportRequest, CriticalReportVerdict, verify_critical_report,
+};
 pub use csp1d::*;
-pub use csp1d_report::*;
-pub use csp1d_production_report::*;
 pub use csp1d_execution::*;
+pub use csp1d_production_report::*;
+pub use csp1d_report::*;
 pub use csp2d::*;
 pub use csp2d_execution::*;
-pub use column_generation::{ColumnGenerationBlock, ColumnGenerationOptions, ColumnGenerationReport, ColumnGenerationStop, ColumnGenerationSummary, decode_column_generation_report, encode_column_generation_result};
-pub use cp::{ActivityOptions, ActivityStatus, ConstraintOptions, decode_cp_report, decode_cp_snapshot, encode_cp_snapshot};
+pub use cut_validity::{
+    CutValidityOutcome, CutValidityReport, CutValidityRequest, CutValiditySpec, verify_cut_validity,
+};
+pub use deferred_materialize::{
+    MaterializeReport, MaterializeRequest, StructureSpec, StructureTrace, verify_materialize,
+};
+pub use diagnostics_probe::{
+    DiagnosticsProbeReport, DiagnosticsProbeRequest, EvaluationSpec, MessageSpec,
+    verify_diagnostics_probe,
+};
+pub use dispersion_probe::{
+    CrowdingPointView, DispersionFrontView, DispersionReport, DispersionRequest, verify_dispersion,
+};
+pub use diversity_probe::{DiversityReport, DiversityRequest, verify_diversity};
+pub use domain_probe::{
+    DomainProbeReport, DomainProbeRequest, DomainProbeSpec, DomainView, verify_domain_surface,
+};
+pub use dominance_probe::{
+    DominancePairSpec, DominancePairView, DominanceReport, DominanceRequest, verify_dominance,
+};
+pub use dump_batch_dispatch::{DumpBatchReport, DumpBatchRequest, DumpFileRow, verify_dump_batch};
+pub use dump_options::{
+    DumpOptionsReport, DumpOptionsReportDefaults, DumpOptionsSpec, FixedVariableSpec,
+    verify_dump_options,
+};
+pub use dynamic_lifecycle::{
+    LinearColumnOperation, LinearColumnOperationKind, LinearColumnState, LinearColumnStateEntry,
+    LinearLifecycleReport, LinearLifecycleRequest, apply_lifecycle, column_range_override,
+};
+pub use effectiveness_aggregate::{
+    AggregateRow, EffectivenessAggregateReport, EffectivenessAggregateRequest, FunnelCandidateSpec,
+    ObservationSpec, PerturbationSpec, verify_effectiveness_aggregate,
+};
+pub use effectiveness_probe::{
+    EffectivenessProbeReport, EffectivenessProbeRequest, EffectivenessProbeRow,
+    EffectivenessProbeSpec, verify_effectiveness_probe,
+};
+pub use effectiveness_ranking_probe::{
+    EffectivenessEntryRow, EffectivenessEntrySpec, EffectivenessRankingReport,
+    EffectivenessRankingRequest, verify_effectiveness_ranking_probe,
+};
+pub use elastic_model::{
+    ElasticModelReport, ElasticModelRequest, KindPair, ModelRowSpec, ModelVariableSpec, SlackRow,
+    TransformRow, verify_elastic_model,
+};
+pub use encoding_label::{
+    EncodingAssignmentRow, EncodingLabelReport, EncodingLabelRequest, EncodingTerm,
+    verify_encoding_label,
+};
+pub use evidence_predicates::{
+    EvidenceReport, EvidenceRow, EvidenceSpec, EvidenceSpecRequest, verify_evidence_predicates,
+};
+pub use evidence_probe::{
+    EvidenceProbeReport, EvidenceProbeRequest, InfeasibilityEvidenceSpec, verify_evidence_probe,
+};
+pub use evidence_remap_probe::{
+    EvidenceMemberSpec, EvidenceRemapReport, EvidenceRemapRequest, EvidenceSourceSpec,
+    EvidenceSourceVariableSpec, EvidenceSourceView, verify_evidence_remap,
+};
+pub use expression_bounds_probe::{
+    ExpressionBoundsReport, ExpressionBoundsRequest, ExpressionDomainSpec, ExpressionTermSpec,
+    ExpressionTermView, verify_expression_bounds,
+};
+pub use expression_key_encoding::{
+    ExpressionKeyReport, ExpressionKeyRequest, KeyTerm, verify_expression_key,
+};
+pub use field_resolution_states::{
+    FieldResolutionReport, FieldResolutionRequest, verify_field_resolution,
+};
+pub use fingerprint_probe::{
+    AuditFingerprintSpec, FingerprintProbeReport, FingerprintProbeRequest, verify_fingerprint_probe,
+};
+pub use fixed_recourse::{
+    FixedRecourseOptions, FixedRecourseReport, FixedRecourseStage, FixedRecourseStop,
+    FixedRecourseSummary, StagedVariable, decode_fixed_recourse_report,
+    encode_fixed_recourse_result, encode_fixed_recourse_snapshot_result,
+};
+pub use flatten_cache::{
+    FlattenCacheOperation, FlattenCacheReport, FlattenCacheRequest, FlattenCacheRow,
+    FlattenSymbolSpec, verify_flatten_cache,
+};
+pub use flatten_identity::{
+    FlattenIdentityReport, FlattenIdentityRequest, verify_flatten_identity,
+};
+pub use function_usage::{
+    FunctionUsageReport, FunctionUsageRequest, UsageFlags, UsageRow, verify_function_usage,
+};
+pub use funnel_probe::{FunnelProbeSpec, FunnelReport, FunnelRequest, FunnelRow, verify_funnel};
+pub use funnel_ranking_probe::{
+    FunnelCandidateRow, FunnelProbeReport, FunnelProbeRequest, FunnelSortCandidateSpec,
+    verify_funnel_probe,
+};
+pub use gantt_activity::*;
+pub use gap_probe::{GapProbeReport, GapProbeRequest, SnapshotSpec, verify_gap_probe};
+pub use group_summary_probe::{
+    GroupActivitySpec, GroupEffectivenessSpec, GroupSummaryReport, GroupSummaryRequest,
+    GroupSummaryRow, verify_group_summary,
+};
+pub use heartbeat_response::{
+    HeartBeatRequest, HeartBeatSnapshot, ResponseEnvelope, observe_heartbeat,
+};
+pub use heuristic_schedule::{
+    HeuristicScheduleReport, HeuristicScheduleRequest, HeuristicScheduleSample,
+    sample_heuristic_schedule,
+};
+pub use hyper_heuristic_checkpoint::{CheckpointReport, CheckpointRequest, verify_checkpoint};
+pub use hyper_heuristic_config::{
+    AlgorithmRow, BudgetRow, ExecutionRow, HyperHeuristicConfigReport, HyperHeuristicConfigRequest,
+    LearningRow, MemoryRow, PersistenceRow, verify_hyper_heuristic_config,
+};
+pub use hyper_heuristic_reward::{
+    ExtremeValueInput, HypervolumeConfigInput, HypervolumeRow, RewardPolicyReport,
+    RewardPolicyRequest, TimeNormalizedInput, verify_reward_policy,
+};
+pub use hypervolume_probe::{
+    HypervolumeMeasureRow, HypervolumeMeasurementSpec, HypervolumeProbeReport,
+    HypervolumeProbeRequest, verify_hypervolume_probe,
+};
+pub use identity_wrap_probe::{
+    FingerprintSpec, IdentityWrapReport, IdentityWrapRequest, IdentityWrapView,
+    verify_identity_wrapping,
+};
+pub use indexed_registration::{
+    IndexedKey, IndexedKeyIndex, IndexedRegistrationMode, IndexedRegistrationReport,
+    IndexedRegistrationRequest, IndexedVariableKind, register_indexed_keys,
+};
+pub use input_domain::{
+    DomainPairRow, DomainPairSpec, DomainRow, DomainSpec, FingerprintRow, FloatSpec,
+    InputDomainReport, InputDomainRequest, verify_input_domain,
+};
+pub use lazy_flatten_init::{LazyInitReport, LazyInitRequest, verify_lazy_flatten_init};
+pub use lbb_resume_identity::{
+    CancellationInput, FingerprintInput, LbbResumeIdentityReport, LbbResumeIdentityRequest,
+    ProvenanceInput, verify_lbb_resume_identity,
+};
+pub use lbb_stable_value::{
+    StableValueEntry, StableValueReport, StableValueRequest, verify_stable_value,
+};
+pub use linear_benders::{
+    BendersCutCoefficient, BendersCutSense, BendersCutSpec, BendersMasterReport,
+    BendersQuadraticCutSpec, BendersQuadraticTerm, BendersSubOutcome, BendersSubReport,
+    solve_benders_master, solve_benders_quadratic_master, solve_benders_sub, to_linear_cuts,
+    to_quadratic_cuts,
+};
+pub use linear_mapping::{LinearMappingReport, LinearMappingRequest, verify_linear_mapping};
+pub use logic_based_benders::{
+    CpAssumptionSpec, LogicBasedBendersAssumptionBinding, LogicBasedBendersPlanReport,
+    LogicBasedBendersPlanRequest, LogicBasedBendersReport, LogicBasedBendersRequest,
+    MasterAssignmentValue, MasterCutCoefficient, MasterCutScope, MasterCutSense, MasterCutSpec,
+    MasterVariableDomain, MasterVariableSpec, apply_iteration_budget, assumption_bindings,
+    extract_master_assignment, plan_logic_based_benders, solve_logic_based_benders,
+    validate_logic_based_benders,
+};
+pub use master_assignment_extract::{
+    MasterAssignedValue, MasterAssignedVariableSpec, MasterAssignmentReport,
+    MasterAssignmentRequest, verify_master_assignment,
+};
+pub use master_cut::{
+    MasterCutReport, MasterCutRequest, MasterCutTerm, MasterCutTermRow, verify_master_cut,
+};
+pub use master_cut_encoding::{
+    MasterAssignmentEntry, MasterCutEncodingReport, MasterCutEncodingRequest, MasterNoGoodRowSpec,
+    verify_master_cut_encoding,
+};
+pub use migration_probe::{MigrationReport, MigrationRequest, verify_migration};
+pub use model_configuration::{
+    BuildingStatusRow, BuildingStatusSpec, ModelConfigurationDefaults, ModelConfigurationReport,
+    ModelConfigurationRequest, verify_model_configuration,
+};
+pub use model_view_probe::{ModelViewReport, ModelViewRequest, verify_model_views};
+pub use native_lowering_probe::{
+    NativeLoweringProbeReport, NativeLoweringProbeRequest, NativeOutcomeSpec,
+    verify_native_lowering_probe,
+};
+pub use native_terminal_proof_probe::{
+    NativeTerminalProofReport, NativeTerminalProofRequest, verify_native_terminal_proof_probe,
+};
+pub use native_write_record::{
+    BindingRow, BindingSpec, FingerprintCase, NativeWriteReport, NativeWriteRequest, ProofPair,
+    ProofRow, WriteFingerprintRow, verify_native_write_record,
+};
+pub use native_write_scope::{
+    NativeStructureSpec, NativeWriteScopeReport, NativeWriteScopeRequest, OutcomePredicates,
+    OutcomeSpec, WriteRecordSpec, verify_native_write_scope,
+};
+pub use network_allocation::{
+    AllocationFlowQuantity, AllocationHubSpec, AllocationLocationSpec, AllocationNamedQuantity,
+    AllocationOptionsSpec, AllocationProblem, AllocationQuotaSpec, AllocationReport,
+    AllocationRequestSpec, AllocationServiceSpec, AllocationShipment, AllocationSolution,
+    decode_allocation_solution, summarize_allocation_report,
+};
+pub use network_design::{
+    NetworkConstruction, NetworkDesignFacility, NetworkDesignLevel, NetworkDesignProblem,
+    NetworkDesignReport, NetworkDesignService, NetworkDesignSolution, NetworkServiceLevel,
+    decode_network_design_solution, summarize_network_design_report,
+};
+pub use network_flow::{
+    NetworkFlowArc, NetworkFlowArcFlow, NetworkFlowArcQuantity, NetworkFlowCommodity,
+    NetworkFlowNamedQuantity, NetworkFlowNode, NetworkFlowNodeQuantity, NetworkFlowProblem,
+    NetworkFlowQuantity, NetworkFlowReport, NetworkFlowSolution, decode_network_flow_solution,
+    summarize_flow_report,
+};
+pub use network_generalized_flow::{
+    GeneralizedFlowArc, GeneralizedFlowArcResult, GeneralizedFlowNode, GeneralizedFlowNodeResult,
+    GeneralizedFlowProblem, GeneralizedFlowReport, GeneralizedFlowSolution,
+    decode_generalized_flow_solution, summarize_generalized_flow_report,
+};
+pub use network_resilience::{
+    FlowRadiusValue, NetworkResilienceProblem, NetworkResilienceReport, NetworkResilienceSolution,
+    ResilienceArcQuantity, ResilienceCommodityBalances, ResilienceCommoditySlacks,
+    ResilienceConnectivity, ResilienceConnectivityFlow, ResilienceDisjointness,
+    ResilienceEffectiveCapacities, ResilienceNodeSlack, ResilienceScenario,
+    ResilienceScenarioResult, decode_network_resilience_solution,
+    summarize_network_resilience_report,
+};
+pub use network_structure::{
+    NetworkParentArc, NetworkPartitionOwner, NetworkStructurePartition, NetworkStructureProblem,
+    NetworkStructureQuota, NetworkStructureReport, NetworkStructureSolution,
+    decode_network_structure_solution, summarize_network_structure_report,
+};
+pub use network_vrp::{
+    VrpArcSpec, VrpAxis, VrpCustomerSpec, VrpDepotSpec, VrpNodeSpec, VrpProblem, VrpReport,
+    VrpRoute, VrpSearchOptions, VrpSolution, VrpStop, VrpTimeWindow, VrpTolerancesSpec,
+    VrpUnitsSpec, VrpVehicleTypeSpec, decode_vrp_solution, summarize_vrp_report,
+};
+pub use no_good_oracle_probe::{
+    NoGoodOracleReport, NoGoodOracleRequest, OracleAssignmentEntry, OracleBindingLiteral,
+    OracleCutView, verify_no_good_oracle,
+};
+pub use non_stationary_probe::{
+    NonStationaryObservationSpec, NonStationaryProbeReport, NonStationaryProbeRequest,
+    NonStationarySelectSpec, verify_non_stationary_probe,
+};
+pub use number_text::{
+    NumberTextReport, NumberTextRequest, NumberTextRow, TextFloatSpec, verify_number_text,
+};
+pub use operator_capability_probe::{
+    OperatorCapabilityReport, OperatorCapabilityRequest, OperatorRegistrationRow,
+    OperatorRegistrationSpec, verify_operator_capability,
+};
+pub use pareto_archive_probe::{ArchiveReport, ArchiveRequest, verify_pareto_archive};
+pub use persistence_edit::{
+    AssignmentEntry, AssignmentKind, AssignmentReport, AssignmentSpec, AssignmentValue,
+    NullsSupportLevel, SortItemVerdict, SortPlanReport, SortPlanSpec, validate_assignments,
+    validate_sort_plan,
+};
+pub use persistence_schema_probe::{
+    PersistenceFieldSpec, PersistenceSchemaReport, PersistenceSchemaRequest, SchemaQueryRow,
+    verify_persistence_schema_probe,
+};
+pub use persistence_sort_probe::{
+    PersistenceSortItemSpec, PersistenceSortProbeReport, PersistenceSortProbeRequest,
+    PersistenceSortRow, verify_persistence_sort_probe,
+};
+pub use piecewise_probe::{
+    PiecewisePointSpec, PiecewiseReport, PiecewiseRequest, verify_piecewise,
+};
+pub use pipeline_plan::{
+    PipelineGroupConflict, PipelineGroupSpec, PipelinePlanReport, PipelineStepSpec,
+    PipelineStepVerdict, plan_pipeline_registration,
+};
+pub use polarity_encoding::{
+    BinaryVariableSpec, FamilyRowForms, IntegerVariableSpec, PolarityReport, PolarityRequest,
+    RowClosedForm, SparseTerm, verify_polarity_encoding,
+};
+pub use polynomial_lift::{
+    LinearTermSpec, PolynomialLiftReport, PolynomialLiftRequest, PowerSpec, verify_polynomial_lift,
+};
+pub use polynomial_probe::{
+    LinearTermRow, PolynomialProbeReport, PolynomialProbeRequest, PolynomialTermSpec,
+    verify_polynomial_probe,
+};
+pub use population_config_probe::{
+    PopulationConfigReport, PopulationConfigRequest, verify_population_config,
+};
+pub use predicate_field_filter_extract::{
+    EqFilterRow, EqOrInRow, FieldFilterRow, FilterConditionSpec, FilterValueSpec,
+    PredicateFieldFilterReport, PredicateFieldFilterRequest, verify_predicate_field_filters,
+};
+pub use predicate_field_resolution::{
+    PredicateFieldMapping, PredicateFieldProbeReport, PredicateFieldResolutionReport,
+    PredicateFieldResolutionRequest, verify_predicate_field_resolution,
+};
+pub use predicate_filters::{
+    FieldFilterEntry, FieldFilterReport, FieldFilterSpec, extract_field_filters,
+};
+pub use predicate_schema::{
+    PredicateSchemaReport, PredicateSchemaRequest, ResolveRow, SameFieldRow, SchemaFieldSpec,
+    verify_predicate_schema,
+};
+pub use predicate_scope_probe::{
+    PredicateScopeReport, PredicateScopeRequest, PredicateScopeSpec, verify_predicate_scope_probe,
+};
 pub use pricing::{CertifiedPricingDual, LinearPricingDuals, verify_pricing_duals};
-pub use sweep::{LinearSweepCase, LinearSweepCaseResult, LinearSweepReport};
-pub use pipeline_plan::{PipelineGroupConflict, PipelineGroupSpec, PipelinePlanReport, PipelineStepSpec, PipelineStepVerdict, plan_pipeline_registration};
+pub use proof_probe::{ProofProbeReport, ProofProbeRequest, ProofSpec, verify_proof_probe};
+pub use q_table::{
+    QSelectionOutcome, QSelector, QTableReport, QTableRequest, QTransition, QTransitionOutcome,
+    verify_q_table,
+};
+pub use quadratic::{
+    compile_quadratic, decode_quadratic_model, encode_quadratic_model, quadratic_objective_matrix,
+};
+pub use quadratic_elastic::{
+    QuadraticElasticReport, QuadraticElasticRequest, verify_quadratic_elastic,
+};
+pub use quadratic_monomial::{MonomialReport, MonomialSpec, verify_quadratic_monomial};
+pub use quadratic_orchestration::{
+    CoreQuadraticBackend, QuadraticOrchestration, QuadraticOrchestrationOptions,
+    QuadraticOrchestrationReport, core_backend, decode_quadratic_orchestration_report,
+    encode_quadratic_orchestration_report, quadratic_identity, solve_quadratic_orchestration,
+};
+pub use ranking_probe::{RankingItemRow, RankingProbeReport, RankingProbeRequest, verify_ranking};
+pub use reference_points_probe::{
+    ReferencePairSpec, ReferencePairView, ReferencePointsReport, ReferencePointsRequest,
+    verify_reference_points,
+};
+pub use relational_query::{
+    QueryColumn, QueryComparison, QueryFilter, QueryJoinCardinality, QueryJoinSpec, QueryJoinType,
+    QueryNullsOrder, QueryOrderSpec, QueryPageSpec, QueryPlanLimits, QueryPlanReport,
+    QueryPlanViolation, QueryScalar, QuerySortDirection, QuerySourceSpec, QueryTrivalent,
+    RelationalQueryPlanSpec, validate_query_plan,
+};
+pub use remote_codec::{
+    RemoteArtifactKind, RemoteArtifactReport, RemoteArtifactRequest, RemoteCheckpointIdentity,
+    RemoteCodecOperation, RemoteFingerprintSpec, RemoteResumeExpectation, decode_remote_artifact,
+};
+pub use repository_calls::{
+    RepositoryCallReport, RepositoryCallRequest, RepositoryCallRow, verify_repository_calls,
+};
 pub use repository_query::{RepositoryQuerySpec, build_repository_query, effective_paging};
-pub use persistence_edit::{AssignmentEntry, AssignmentKind, AssignmentReport, AssignmentSpec, AssignmentValue, NullsSupportLevel, SortItemVerdict, SortPlanReport, SortPlanSpec, validate_assignments, validate_sort_plan};
-pub use predicate_filters::{FieldFilterEntry, FieldFilterReport, FieldFilterSpec, extract_field_filters};
-pub use benders_cut_report::{verify_benders_cuts, BendersCutReport, BendersCutRequest, BendersCutRow};
-pub use benders_metrics::{verify_benders_metrics, BendersMetricsReport, BendersMetricsRequest, BendersSnapshotInput, BendersSnapshotRow};
-pub use schedule_log_probe::{verify_schedule_log, ScheduleEventSpec, ScheduleLogReport, ScheduleLogRequest, ScheduleLogRow, ScheduleLogSpec};
-pub use operator_capability_probe::{verify_operator_capability, OperatorCapabilityReport, OperatorCapabilityRequest, OperatorRegistrationRow, OperatorRegistrationSpec};
-pub use hypervolume_probe::{verify_hypervolume_probe, HypervolumeMeasurementSpec, HypervolumeProbeReport, HypervolumeProbeRequest, HypervolumeMeasureRow};
-pub use acceptance_recovery_probe::{verify_acceptance_recovery, AcceptanceDefinitionSpec, AcceptanceLoadRow, AcceptanceOverrideSpec, AcceptanceRecoveryReport, AcceptanceRecoveryRequest};
-pub use training_split_probe::{verify_training_split_probe, TrainingCaseSpec, TrainingParameterSpec, TrainingSplitProbeReport, TrainingSplitProbeRequest};
-pub use non_stationary_probe::{verify_non_stationary_probe, NonStationaryObservationSpec, NonStationaryProbeReport, NonStationaryProbeRequest, NonStationarySelectSpec};
-pub use selection_policy_probe::{verify_selection_probe, SelectionObservationSpec, SelectionProbeReport, SelectionProbeRequest, SelectionStepSpec};
-pub use solve_value_probe::{verify_solve_value_probe, SolveValueProbeReport, SolveValueProbeRequest};
-pub use native_lowering_probe::{verify_native_lowering_probe, NativeLoweringProbeReport, NativeLoweringProbeRequest, NativeOutcomeSpec};
-pub use native_terminal_proof_probe::{verify_native_terminal_proof_probe, NativeTerminalProofReport, NativeTerminalProofRequest};
-pub use predicate_scope_probe::{verify_predicate_scope_probe, PredicateScopeReport, PredicateScopeRequest, PredicateScopeSpec};
-pub use persistence_schema_probe::{verify_persistence_schema_probe, PersistenceSchemaReport, PersistenceSchemaRequest, PersistenceFieldSpec, SchemaQueryRow};
-pub use persistence_sort_probe::{verify_persistence_sort_probe, PersistenceSortItemSpec, PersistenceSortProbeReport, PersistenceSortProbeRequest, PersistenceSortRow};
-pub use effectiveness_ranking_probe::{verify_effectiveness_ranking_probe, EffectivenessEntryRow, EffectivenessEntrySpec, EffectivenessRankingReport, EffectivenessRankingRequest};
-pub use funnel_ranking_probe::{verify_funnel_probe, FunnelCandidateRow, FunnelSortCandidateSpec, FunnelProbeReport, FunnelProbeRequest};
-pub use sensitivity_probe::{verify_sensitivity_probe, LocalSensitivitySpec, SensitivityProbeReport, SensitivityProbeRequest};
-pub use correction_probe::{verify_correction_probe, CorrectionCandidateSpec, CorrectionMemberRow, CorrectionProbeReport, CorrectionProbeRequest};
-pub use blocking_set_probe::{verify_blocking_set, BlockingSetReport, BlockingSetRequest, VerificationSpec};
-pub use fingerprint_probe::{verify_fingerprint_probe, AuditFingerprintSpec, FingerprintProbeReport, FingerprintProbeRequest};
-pub use diagnostics_probe::{verify_diagnostics_probe, DiagnosticsProbeReport, DiagnosticsProbeRequest, EvaluationSpec, MessageSpec};
-pub use gap_probe::{verify_gap_probe, GapProbeReport, GapProbeRequest, SnapshotSpec};
-pub use proof_probe::{verify_proof_probe, ProofProbeReport, ProofProbeRequest, ProofSpec};
-pub use evidence_probe::{verify_evidence_probe, EvidenceProbeReport, EvidenceProbeRequest, InfeasibilityEvidenceSpec};
-pub use band_probe::{verify_band_probe, BandProbeReport, BandProbeRequest, BandProbeRow, BandProbeSpec};
-pub use group_summary_probe::{verify_group_summary, GroupActivitySpec, GroupEffectivenessSpec, GroupSummaryReport, GroupSummaryRequest, GroupSummaryRow};
-pub use critical_report_probe::{verify_critical_report, CriticalReportRequest, CriticalReportVerdict};
-pub use effectiveness_probe::{verify_effectiveness_probe, EffectivenessProbeReport, EffectivenessProbeRequest, EffectivenessProbeRow, EffectivenessProbeSpec};
-pub use funnel_probe::{verify_funnel, FunnelProbeSpec, FunnelReport, FunnelRequest, FunnelRow};
-pub use solution_status_probe::{verify_solution_status, SolutionStatusReport, SolutionStatusRequest};
-pub use diversity_probe::{verify_diversity, DiversityReport, DiversityRequest};
-pub use piecewise_probe::{verify_piecewise, PiecewisePointSpec, PiecewiseReport, PiecewiseRequest};
-pub use archive_probe::{verify_archive_probe, ArchiveProbeReport, ArchiveProbeRequest, ArchiveStepRow};
-pub use migration_probe::{verify_migration, MigrationReport, MigrationRequest};
-pub use topology_probe::{verify_topology, TopologyReport, TopologyRequest};
-pub use ranking_probe::{verify_ranking, RankingItemRow, RankingProbeReport, RankingProbeRequest};
-pub use acceptance_probe::{verify_acceptance, AcceptanceReport, AcceptanceRequest};
-pub use boundary_probe::{verify_boundary, BoundaryReport, BoundaryRequest};
-pub use population_config_probe::{verify_population_config, PopulationConfigReport, PopulationConfigRequest};
-pub use constraint_priority_probe::{verify_constraint_priority, PriorityReport, PriorityRequest, PriorityView};
-pub use constraint_ranking_probe::{verify_constraint_ranking, ConstraintRankingReport, ConstraintRankingRequest, RankingAssessmentSpec, RankingEntryView};
-pub use pareto_archive_probe::{verify_pareto_archive, ArchiveReport, ArchiveRequest};
-pub use reference_points_probe::{verify_reference_points, ReferencePairSpec, ReferencePairView, ReferencePointsReport, ReferencePointsRequest};
-pub use dispersion_probe::{verify_dispersion, CrowdingPointView, DispersionFrontView, DispersionReport, DispersionRequest};
-pub use dominance_probe::{verify_dominance, DominancePairSpec, DominancePairView, DominanceReport, DominanceRequest};
-pub use evidence_remap_probe::{verify_evidence_remap, EvidenceMemberSpec, EvidenceRemapReport, EvidenceRemapRequest, EvidenceSourceSpec, EvidenceSourceVariableSpec, EvidenceSourceView};
-pub use tier_selection_probe::{verify_tier_selection, TierOverrideSpec, TierSelectionReport, TierSelectionRequest};
-pub use activation_set_probe::{verify_activation_set, ActivationOpSpec, ActivationRecordView, ActivationSetReport, ActivationSetRequest, ActivationSourceSpec, ActivationVariableSpec};
-pub use container_surface_probe::{verify_container_surface, ContainerProbeReport, ContainerProbeRequest, ContainerTermSpec, ContainerView};
-pub use identity_wrap_probe::{verify_identity_wrapping, FingerprintSpec, IdentityWrapReport, IdentityWrapRequest, IdentityWrapView};
-pub use domain_probe::{verify_domain_surface, DomainProbeReport, DomainProbeRequest, DomainProbeSpec, DomainView};
-pub use expression_bounds_probe::{verify_expression_bounds, ExpressionBoundsReport, ExpressionBoundsRequest, ExpressionDomainSpec, ExpressionTermSpec, ExpressionTermView};
-pub use assignment_eval_probe::{verify_assignment_evaluation, AssignmentEvalReport, AssignmentEvalRequest, AssignmentValueSpec, IntervalValueView};
-pub use constraint_canon_probe::{verify_constraint_canonicalization, ConstraintCanonReport, ConstraintCanonView, ConstraintCanonRequest, ConstraintShapeSpec};
-pub use snapshot_gate_probe::{verify_snapshot_gates, SnapshotGateReport, SnapshotGateRequest, SnapshotValueSpec};
-pub use cp_model_build_probe::{verify_cp_model_build, CpConstraintSpec, CpGroupSpec, CpModelBuildReport, CpModelBuildRequest, CpVariableSpec};
-pub use no_good_oracle_probe::{verify_no_good_oracle, NoGoodOracleReport, NoGoodOracleRequest, OracleAssignmentEntry, OracleBindingLiteral, OracleCutView};
-pub use subproblem_result_probe::{verify_subproblem_result, SubproblemResultReport, SubproblemResultRequest, SubproblemValueSpec};
-pub use cp_support_merge::{verify_cp_support_merge, CpConstraintLevelSpec, CpFeatureRow, CpSupportMergeReport, CpSupportMergeRequest};
-pub use capability_matrix_probe::{verify_capability_matrix, CapabilityMatrixReport, CapabilityMatrixRequest, CapabilityRow};
-pub use analysis_options::{verify_analysis_options, AnalysisOptionsReport, AnalysisOptionsRequest};
-pub use model_view_probe::{verify_model_views, ModelViewReport, ModelViewRequest};
-pub use polynomial_probe::{verify_polynomial_probe, LinearTermRow, PolynomialTermSpec, PolynomialProbeReport, PolynomialProbeRequest};
-pub use sparse_matrix_rows::{verify_matrix_rows, MatrixEntrySpec, MatrixRowSpec, MatrixRowsReport, MatrixRowsRequest};
-pub use sparse_triad_probe::{verify_sparse_triad, SparseBoundsRow, SparseBoundsSpec, SparseEntrySpec, SparseTriadReport, SparseTriadRequest};
-pub use master_assignment_extract::{verify_master_assignment, MasterAssignedValue, MasterAssignmentReport, MasterAssignmentRequest, MasterAssignedVariableSpec};
-pub use lbb_stable_value::{verify_stable_value, StableValueEntry, StableValueReport, StableValueRequest};
-pub use quadratic_elastic::{verify_quadratic_elastic, QuadraticElasticReport, QuadraticElasticRequest};
-pub use dump_batch_dispatch::{verify_dump_batch, DumpBatchReport, DumpBatchRequest, DumpFileRow};
-pub use lazy_flatten_init::{verify_lazy_flatten_init, LazyInitReport, LazyInitRequest};
-pub use candidate_shortlist::{verify_candidate_shortlist, CandidateEntrySpec, ShortlistReport, ShortlistRequest};
-pub use writer_registry::{verify_writer_registry, DestinationRow, WriterRegistryReport, WriterRegistryRequest, WriterSpec};
-pub use native_write_scope::{verify_native_write_scope, NativeWriteScopeReport, NativeWriteScopeRequest, OutcomePredicates, OutcomeSpec, NativeStructureSpec, WriteRecordSpec};
-pub use dump_options::{verify_dump_options, DumpOptionsReport, DumpOptionsReportDefaults, DumpOptionsSpec, FixedVariableSpec};
-pub use assignment_composition::{verify_assignment_composition, AssignLiteral, AssignOutcome, AssignStep, AssignmentCompositionReport, AssignmentCompositionRequest, PathOutcome};
-pub use cut_validity::{verify_cut_validity, CutValidityOutcome, CutValidityReport, CutValidityRequest, CutValiditySpec};
-pub use source_identity::{verify_source_identity, SourceIdentity, SourceIdentityReport, SourceIdentityRequest, SourceSpec};
-pub use binding_assignment::{verify_binding_assignment, BindingAssignmentReport, BindingAssignmentRequest, BindingLiteral};
-pub use auxiliary_domain::{verify_auxiliary_domain, AuxiliaryDomainReport, AuxiliaryDomainRequest, AuxiliaryOutcome, AuxiliarySpec};
-pub use activity_report_check::{verify_activity_report, ActivityReportRequest, ActivityReportVerdict, BoundRecordSpec, ConstraintRecordSpec, GroupSummarySpec, StatusCountSpec};
-pub use evidence_predicates::{verify_evidence_predicates, EvidenceReport, EvidenceRow, EvidenceSpec, EvidenceSpecRequest};
-pub use activity_bands::{verify_activity_bands, ActivityBandReport, ActivityBandRequest, ActivityBandRow};
-pub use encoding_label::{verify_encoding_label, EncodingAssignmentRow, EncodingLabelReport, EncodingLabelRequest, EncodingTerm};
-pub use expression_key_encoding::{verify_expression_key, ExpressionKeyReport, ExpressionKeyRequest, KeyTerm};
-pub use canonical_monomial::{verify_canonical_monomial, CanonicalMonomialReport, CanonicalMonomialRequest, PowerRow, PowerEntry};
-pub use backend_features::{verify_backend_features, BackendFeaturesReport, BackendFeaturesRequest, CompileTimeSnapshot};
-pub use deferred_materialize::{verify_materialize, MaterializeReport, MaterializeRequest, StructureSpec, StructureTrace};
-pub use quadratic_monomial::{verify_quadratic_monomial, MonomialReport, MonomialSpec};
-pub use polarity_encoding::{verify_polarity_encoding, PolarityReport, PolarityRequest, BinaryVariableSpec, IntegerVariableSpec, SparseTerm, RowClosedForm, FamilyRowForms};
-pub use tier_classification::{verify_tier_classification, TierClassificationReport, TierClassificationRequest, CandidateSpec, TierRow};
-pub use assumption_binding::{verify_assumption_binding, AssumptionBindingReport, AssumptionBindingRequest, AssumptionRow, AssumptionRow2, AssumptionSpec, AssumptionMappingSpec};
-pub use effectiveness_aggregate::{verify_effectiveness_aggregate, EffectivenessAggregateReport, EffectivenessAggregateRequest, AggregateRow, ObservationSpec, PerturbationSpec, FunnelCandidateSpec};
-pub use bounded_no_good_family::{verify_bounded_no_good, BoundedNoGoodReport, BoundedNoGoodRequest, BoundedNoGoodRow, BoundedNoGoodVariableSpec, BoundedNoGoodValue, VerifiedConflictRow};
-pub use polynomial_lift::{verify_polynomial_lift, PolynomialLiftReport, PolynomialLiftRequest, LinearTermSpec, PowerSpec};
-pub use scalar_function_vocabulary::{verify_scalar_functions, ScalarFunctionReport, ScalarFunctionRequest, ScalarFunctionRow};
-pub use field_resolution_states::{verify_field_resolution, FieldResolutionReport, FieldResolutionRequest};
-pub use boolean_dsl_fold::{verify_boolean_fold, BooleanFoldReport, BooleanFoldRequest};
-pub use master_cut::{verify_master_cut, MasterCutReport, MasterCutRequest, MasterCutTerm, MasterCutTermRow};
-pub use flatten_identity::{verify_flatten_identity, FlattenIdentityReport, FlattenIdentityRequest};
-pub use critical_assembly::{verify_critical_assembly, AssemblyCase, AssemblyRow, CriticalAssemblyReport, CriticalAssemblyRequest};
-pub use variable_kind_domain::{verify_variable_kind_domain, VariableKindDomainReport, VariableKindDomainRequest, VariableKindRow};
-pub use sort_by::{verify_sort_by, SortByReport, SortByRequest, SortItemSpec, SortedItemRow, SupportRow};
-pub use predicate_schema::{verify_predicate_schema, PredicateSchemaReport, PredicateSchemaRequest, ResolveRow, SameFieldRow, SchemaFieldSpec};
-pub use search_budget::{verify_search_budget, RandomVerdict, SearchBudgetReport, SearchBudgetRequest, SliceVerdict};
-pub use conditional_semantics::{verify_conditional_semantics, AliasRow, BoundsProbeRow, ClassificationRow, ConditionalSemanticsReport, ConditionalSemanticsRequest, ConditionBoundsSpec, ConditionPolynomialSpec, EntryShapeRow, RelationSemanticsRow};
-pub use big_m_policy::{verify_big_m_policy, BigMIndicatorRow, BigMPolicyReport, BigMPolicyRequest, BigMPolynomialSpec, BigMProbeRow};
-pub use number_text::{verify_number_text, NumberTextReport, NumberTextRequest, NumberTextRow, TextFloatSpec};
-pub use combine_status::{verify_combine_status, CombineCell, CombineStatusReport, CombineStatusRequest};
-pub use elastic_model::{verify_elastic_model, ElasticModelReport, ElasticModelRequest, KindPair, ModelRowSpec, ModelVariableSpec, SlackRow, TransformRow};
-pub use native_write_record::{verify_native_write_record, BindingRow, BindingSpec, FingerprintCase, NativeWriteReport, NativeWriteRequest, ProofPair, ProofRow, WriteFingerprintRow};
-pub use input_domain::{verify_input_domain, DomainPairRow, DomainPairSpec, DomainRow, DomainSpec, FingerprintRow, FloatSpec, InputDomainReport, InputDomainRequest};
-pub use function_usage::{verify_function_usage, FunctionUsageReport, FunctionUsageRequest, UsageFlags, UsageRow};
-pub use repository_calls::{verify_repository_calls, RepositoryCallReport, RepositoryCallRequest, RepositoryCallRow};
-pub use unsupported_predicate::{verify_unsupported_predicate, AnnotationSpec, PolicyAlias, PolicyRow, UnsupportedPredicateReport, UnsupportedPredicateRequest};
-pub use boolean_scope::{verify_boolean_scope, BooleanScopeReport, BooleanScopeRequest, ScopeStep, ScopeStepRow, ScopeValue};
-pub use update_assignment::{verify_update_assignments, AssignmentExpressionSpec, AssignmentGroup, AssignmentRow, UpdateAssignmentReport, UpdateAssignmentRequest, UpdateAssignmentSpec, UpdateAssignmentValue};
-pub use flatten_cache::{verify_flatten_cache, FlattenCacheOperation, FlattenCacheReport, FlattenCacheRequest, FlattenCacheRow, FlattenSymbolSpec};
-pub use cache_key_address::{verify_cache_key_address, CacheKeyAddressReport, CacheKeyAddressRequest, EqualValueGroup};
-pub use cache_key_identity::{verify_cache_key_identity, CacheKeyIdentityReport, CacheKeyIdentityRequest, CacheOperationRow, CacheOperationSpec, RangeKeySpec, ValueKeySpec};
-pub use model_configuration::{verify_model_configuration, BuildingStatusRow, BuildingStatusSpec, ModelConfigurationDefaults, ModelConfigurationReport, ModelConfigurationRequest};
-pub use predicate_field_filter_extract::{verify_predicate_field_filters, EqFilterRow, EqOrInRow, FieldFilterRow, FilterConditionSpec, FilterValueSpec, PredicateFieldFilterReport, PredicateFieldFilterRequest};
-pub use predicate_field_resolution::{verify_predicate_field_resolution, PredicateFieldMapping, PredicateFieldProbeReport, PredicateFieldResolutionReport, PredicateFieldResolutionRequest};
-pub use analysis_group_aggregate::{aggregate_analysis_groups, AnalysisGroupAggregateReport, AnalysisGroupAggregateRequest, AnalysisGroupRow};
-pub use master_cut_encoding::{verify_master_cut_encoding, MasterAssignmentEntry, MasterCutEncodingReport, MasterCutEncodingRequest, MasterNoGoodRowSpec};
-pub use q_table::{verify_q_table, QSelectionOutcome, QSelector, QTableReport, QTableRequest, QTransition, QTransitionOutcome};
-pub use heuristic_schedule::{sample_heuristic_schedule, HeuristicScheduleReport, HeuristicScheduleRequest, HeuristicScheduleSample};
-pub use symbol_core_relations::{verify_symbol_core_relations, SymbolCoreRelation, SymbolCoreRelationsRequest, SymbolCoreRelationsReport, SymbolImplyRow, SymbolInequalityRow, SymbolInValuesTable};
-pub use symbol_linearization::{verify_symbol_linearization, SymbolBinaryzationRow, SymbolLinearizationReport, SymbolLinearizationRequest};
-pub use symbol_condition::{verify_symbol_condition, SymbolConditionBounds, SymbolConditionReport, SymbolConditionRequest, SymbolConditionSample};
-pub use cp_checkpoint::{verify_cp_checkpoint, CpCheckpointReport, CpCheckpointRequest};
-pub use lbb_resume_identity::{verify_lbb_resume_identity, CancellationInput, FingerprintInput, LbbResumeIdentityReport, LbbResumeIdentityRequest, ProvenanceInput};
-pub use linear_mapping::{verify_linear_mapping, LinearMappingReport, LinearMappingRequest};
-pub use hyper_heuristic_checkpoint::{verify_checkpoint, CheckpointReport, CheckpointRequest};
-pub use hyper_heuristic_reward::{verify_reward_policy, ExtremeValueInput, HypervolumeConfigInput, HypervolumeRow, RewardPolicyReport, RewardPolicyRequest, TimeNormalizedInput};
-pub use hyper_heuristic_config::{AlgorithmRow, BudgetRow, ExecutionRow, HyperHeuristicConfigReport, HyperHeuristicConfigRequest, LearningRow, MemoryRow, PersistenceRow, verify_hyper_heuristic_config};
-pub use analysis_criticality::{CriticalityObservationInput, CriticalityObservationRow, CriticalityProfileReport, CriticalityRequest, verify_criticality_profile};
-pub use analysis_multi_target::{BottleneckKindRow, MultiTargetReportSummary, MultiTargetResultRow, verify_multi_target_report};
-pub use analysis_target::{TargetEcho, TargetReportSummary, TargetSpec, TargetVerification, verify_target};
-pub use analysis_perturbation::{AdaptivePerturbationEcho, AdaptivePerturbationInput, PerturbationObservationRow, PerturbationPolicyRequest, PerturbationReportSummary, PerturbationVerification, verify_perturbation_policy};
-pub use analysis_fixed_integer::{FixedIntegerConfigInput, FixedIntegerLpReport, FixedIntegerSensitivityRow, verify_fixed_integer_lp};
-pub use analysis_correction::{RelaxationCostInput, RelaxationPolicyInput, RelaxationRequest, RelaxationMember, RelaxationPlan, RelaxationReport, generate_relaxation_recommendations};
-pub use analysis_report::{CriticalAnalysisReport, CriticalBaseline, CriticalStagePresence, verify_critical_analysis};
-pub use analysis_effectiveness::{EffectivenessReport, EffectivenessRow, verify_effectiveness_ranking};
-pub use analysis_funnel::{CandidateFunnelReport, ShortlistEntry, verify_candidate_funnel};
-pub use analysis_conflict::{ConflictExplanationSummary, ConflictGroupEntry, verify_conflict_explanation};
-pub use remote_codec::{RemoteArtifactKind, RemoteArtifactReport, RemoteArtifactRequest, RemoteCheckpointIdentity, RemoteCodecOperation, RemoteFingerprintSpec, RemoteResumeExpectation, decode_remote_artifact};
-pub use linear_benders::{BendersCutCoefficient, BendersCutSense, BendersCutSpec, BendersMasterReport, BendersQuadraticCutSpec, BendersQuadraticTerm, BendersSubOutcome, BendersSubReport, solve_benders_master, solve_benders_quadratic_master, solve_benders_sub, to_linear_cuts, to_quadratic_cuts};
-pub use relational_query::{QueryColumn, QueryComparison, QueryFilter, QueryJoinCardinality, QueryJoinSpec, QueryJoinType, QueryNullsOrder, QueryOrderSpec, QueryPageSpec, QueryPlanLimits, QueryPlanReport, QueryPlanViolation, QueryScalar, QuerySortDirection, QuerySourceSpec, QueryTrivalent, RelationalQueryPlanSpec, validate_query_plan};
-pub use logic_based_benders::{CpAssumptionSpec, LogicBasedBendersAssumptionBinding, LogicBasedBendersPlanReport, LogicBasedBendersPlanRequest, LogicBasedBendersReport, LogicBasedBendersRequest, MasterAssignmentValue, MasterCutCoefficient, MasterCutScope, MasterCutSense, MasterCutSpec, MasterVariableDomain, MasterVariableSpec, assumption_bindings, extract_master_assignment, plan_logic_based_benders, solve_logic_based_benders, validate_logic_based_benders, apply_iteration_budget};
-pub use dynamic_lifecycle::{LinearColumnOperation, LinearColumnOperationKind, LinearColumnState, LinearColumnStateEntry, LinearLifecycleReport, LinearLifecycleRequest, apply_lifecycle, column_range_override};
-pub use heartbeat_response::{HeartBeatRequest, HeartBeatSnapshot, ResponseEnvelope, observe_heartbeat};
-pub use indexed_registration::{IndexedKey, IndexedKeyIndex, IndexedRegistrationMode, IndexedRegistrationReport, IndexedRegistrationRequest, IndexedVariableKind, register_indexed_keys};
-pub use column_certificate::{LinearColumnBatch, LinearColumnCertificate, LinearColumnCompletion, LinearColumnScope, verify_column_batch};
-pub use quadratic_orchestration::{QuadraticOrchestration, QuadraticOrchestrationOptions, QuadraticOrchestrationReport, CoreQuadraticBackend, core_backend, decode_quadratic_orchestration_report, encode_quadratic_orchestration_report, quadratic_identity, solve_quadratic_orchestration};
-pub use network_vrp::{VrpArcSpec, VrpAxis, VrpCustomerSpec, VrpDepotSpec, VrpNodeSpec, VrpProblem, VrpReport, VrpRoute, VrpSearchOptions, VrpSolution, VrpStop, VrpTimeWindow, VrpTolerancesSpec, VrpUnitsSpec, VrpVehicleTypeSpec, decode_vrp_solution, summarize_vrp_report};
-pub use network_resilience::{FlowRadiusValue, NetworkResilienceProblem, NetworkResilienceReport, NetworkResilienceSolution, ResilienceArcQuantity, ResilienceCommodityBalances, ResilienceCommoditySlacks, ResilienceConnectivity, ResilienceConnectivityFlow, ResilienceDisjointness, ResilienceEffectiveCapacities, ResilienceNodeSlack, ResilienceScenario, ResilienceScenarioResult, decode_network_resilience_solution, summarize_network_resilience_report};
-pub use network_allocation::{AllocationFlowQuantity, AllocationHubSpec, AllocationLocationSpec, AllocationNamedQuantity, AllocationOptionsSpec, AllocationProblem, AllocationQuotaSpec, AllocationReport, AllocationRequestSpec, AllocationServiceSpec, AllocationShipment, AllocationSolution, decode_allocation_solution, summarize_allocation_report};
-pub use network_structure::{NetworkParentArc, NetworkPartitionOwner, NetworkStructurePartition, NetworkStructureProblem, NetworkStructureQuota, NetworkStructureReport, NetworkStructureSolution, decode_network_structure_solution, summarize_network_structure_report};
-pub use network_design::{NetworkConstruction, NetworkDesignFacility, NetworkDesignLevel, NetworkDesignProblem, NetworkDesignReport, NetworkDesignService, NetworkDesignSolution, NetworkServiceLevel, decode_network_design_solution, summarize_network_design_report};
-pub use network_generalized_flow::{GeneralizedFlowArc, GeneralizedFlowArcResult, GeneralizedFlowNode, GeneralizedFlowNodeResult, GeneralizedFlowProblem, GeneralizedFlowReport, GeneralizedFlowSolution, decode_generalized_flow_solution, summarize_generalized_flow_report};
-pub use network_flow::{NetworkFlowArc, NetworkFlowArcFlow, NetworkFlowArcQuantity, NetworkFlowCommodity, NetworkFlowNamedQuantity, NetworkFlowNode, NetworkFlowNodeQuantity, NetworkFlowProblem, NetworkFlowQuantity, NetworkFlowReport, NetworkFlowSolution, decode_network_flow_solution, summarize_flow_report};
-pub use analysis_pipeline::{AnalysisCandidate, AnalysisCandidateFunnel, AnalysisCandidateTier, AnalysisFunnelOptions, LinearIisAlgorithm, LinearIisOptions, LinearIisReport, LinearSolutionPoolOptions, LinearSolutionPoolReport, build_analysis_candidate_funnel, compute_linear_iis};
-pub use cp_analysis::{MipLoweringAnalysis, analyze_cp_mip_lowering};
-pub use cp_options::{ConstraintProgrammingOptions, IntegerSolutionHint};
-pub use combinatorial::{NativeBackend, ParallelCombinatorialMode, ParallelLinearOptions, SerialFallbackPolicy, SerialLinearOptions, decode_combinatorial_report};
-pub use fixed_recourse::{FixedRecourseOptions, FixedRecourseReport, FixedRecourseStage, FixedRecourseStop, FixedRecourseSummary, StagedVariable, decode_fixed_recourse_report, encode_fixed_recourse_result, encode_fixed_recourse_snapshot_result};
-pub use quadratic::{compile_quadratic, decode_quadratic_model, encode_quadratic_model, quadratic_objective_matrix};
+pub use scalar_function_vocabulary::{
+    ScalarFunctionReport, ScalarFunctionRequest, ScalarFunctionRow, verify_scalar_functions,
+};
+pub use schedule_log_probe::{
+    ScheduleEventSpec, ScheduleLogReport, ScheduleLogRequest, ScheduleLogRow, ScheduleLogSpec,
+    verify_schedule_log,
+};
+pub use search_budget::{
+    RandomVerdict, SearchBudgetReport, SearchBudgetRequest, SliceVerdict, verify_search_budget,
+};
+pub use selection_policy_probe::{
+    SelectionObservationSpec, SelectionProbeReport, SelectionProbeRequest, SelectionStepSpec,
+    verify_selection_probe,
+};
+pub use sensitivity_probe::{
+    LocalSensitivitySpec, SensitivityProbeReport, SensitivityProbeRequest, verify_sensitivity_probe,
+};
+pub use snapshot_gate_probe::{
+    SnapshotGateReport, SnapshotGateRequest, SnapshotValueSpec, verify_snapshot_gates,
+};
+pub use solution_status_probe::{
+    SolutionStatusReport, SolutionStatusRequest, verify_solution_status,
+};
+pub use solve_value_probe::{
+    SolveValueProbeReport, SolveValueProbeRequest, verify_solve_value_probe,
+};
+pub use sort_by::{
+    SortByReport, SortByRequest, SortItemSpec, SortedItemRow, SupportRow, verify_sort_by,
+};
+pub use source_identity::{
+    SourceIdentity, SourceIdentityReport, SourceIdentityRequest, SourceSpec, verify_source_identity,
+};
+pub use sparse_matrix_rows::{
+    MatrixEntrySpec, MatrixRowSpec, MatrixRowsReport, MatrixRowsRequest, verify_matrix_rows,
+};
+pub use sparse_triad_probe::{
+    SparseBoundsRow, SparseBoundsSpec, SparseEntrySpec, SparseTriadReport, SparseTriadRequest,
+    verify_sparse_triad,
+};
+pub use subproblem_result_probe::{
+    SubproblemResultReport, SubproblemResultRequest, SubproblemValueSpec, verify_subproblem_result,
+};
+pub use sweep::{LinearSweepCase, LinearSweepCaseResult, LinearSweepReport};
+pub use symbol_condition::{
+    SymbolConditionBounds, SymbolConditionReport, SymbolConditionRequest, SymbolConditionSample,
+    verify_symbol_condition,
+};
+pub use symbol_core_relations::{
+    SymbolCoreRelation, SymbolCoreRelationsReport, SymbolCoreRelationsRequest, SymbolImplyRow,
+    SymbolInValuesTable, SymbolInequalityRow, verify_symbol_core_relations,
+};
+pub use symbol_linearization::{
+    SymbolBinaryzationRow, SymbolLinearizationReport, SymbolLinearizationRequest,
+    verify_symbol_linearization,
+};
+pub use tier_classification::{
+    CandidateSpec, TierClassificationReport, TierClassificationRequest, TierRow,
+    verify_tier_classification,
+};
+pub use tier_selection_probe::{
+    TierOverrideSpec, TierSelectionReport, TierSelectionRequest, verify_tier_selection,
+};
+pub use topology_probe::{TopologyReport, TopologyRequest, verify_topology};
+pub use training_split_probe::{
+    TrainingCaseSpec, TrainingParameterSpec, TrainingSplitProbeReport, TrainingSplitProbeRequest,
+    verify_training_split_probe,
+};
+pub use unsupported_predicate::{
+    AnnotationSpec, PolicyAlias, PolicyRow, UnsupportedPredicateReport,
+    UnsupportedPredicateRequest, verify_unsupported_predicate,
+};
+pub use update_assignment::{
+    AssignmentExpressionSpec, AssignmentGroup, AssignmentRow, UpdateAssignmentReport,
+    UpdateAssignmentRequest, UpdateAssignmentSpec, UpdateAssignmentValue,
+    verify_update_assignments,
+};
+pub use variable_kind_domain::{
+    VariableKindDomainReport, VariableKindDomainRequest, VariableKindRow,
+    verify_variable_kind_domain,
+};
+pub use writer_registry::{
+    DestinationRow, WriterRegistryReport, WriterRegistryRequest, WriterSpec, verify_writer_registry,
+};
 
 /// 桥接主版本 / Bridge protocol major version.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -412,7 +841,10 @@ pub struct BridgeError {
 impl BridgeError {
     /// 创建边界错误 / Create a boundary error.
     pub fn new(code: &str, message: impl ToString) -> Self {
-        Self { code: code.into(), message: message.to_string() }
+        Self {
+            code: code.into(),
+            message: message.to_string(),
+        }
     }
 }
 
@@ -2136,15 +2568,30 @@ impl SolverTuningOptions {
     /// 复验取值范围；不接受零线程或空对象。 / Revalidate the value ranges; zero threads or an empty object are rejected.
     pub fn validate(&self) -> Result<()> {
         if self.threads.is_none() && self.seed.is_none() && self.mip_gap.is_none() {
-            return Err(BridgeError::new("InvalidInput", "solver tuning requires threads, seed or mipGap"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "solver tuning requires threads, seed or mipGap",
+            ));
         }
-        if self.mip_gap.is_some_and(|gap| !gap.is_finite() || gap < 0.0 || gap >= 1.0) {
-            return Err(BridgeError::new("InvalidInput", "solver tuning mipGap must be finite and within 0.0..1.0"));
+        if self
+            .mip_gap
+            .is_some_and(|gap| !gap.is_finite() || gap < 0.0 || gap >= 1.0)
+        {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "solver tuning mipGap must be finite and within 0.0..1.0",
+            ));
         }
         // SCIP 的 `lp/threads` 上限为 64，超出会以 ParameterWrongVal 失败；共享边界必须取下界最紧的那个。
         // SCIP caps `lp/threads` at 64 and fails with ParameterWrongVal beyond it, so the shared bound is the tightest one.
-        if self.threads.is_some_and(|threads| threads == 0 || threads > 64) {
-            return Err(BridgeError::new("InvalidInput", "solver tuning threads must be within 1..=64"));
+        if self
+            .threads
+            .is_some_and(|threads| threads == 0 || threads > 64)
+        {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "solver tuning threads must be within 1..=64",
+            ));
         }
         Ok(())
     }
@@ -2235,20 +2682,42 @@ pub struct ReportSummary {
 
 /// 通过 Rust 校验并读取报告 / Validate and read a report through Rust.
 pub fn summarize_report(json: &str) -> Result<ReportSummary> {
-    let report: ospf_rust_core::solver::SolveReport<f64, u64> = serde_json::from_str(json).map_err(invalid)?;
-    if report.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported report schema")); }
+    let report: ospf_rust_core::solver::SolveReport<f64, u64> =
+        serde_json::from_str(json).map_err(invalid)?;
+    if report.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported report schema",
+        ));
+    }
     report.validate().map_err(invalid)?;
     // 证明只在 kind=Optimality 且 status=Verified 时算数；其余一律视为没有证明。
     // A proof only counts when kind is Optimality and status is Verified; anything else is no proof.
     let has_optimality_proof = report.proof.as_ref().is_some_and(|proof| {
-        matches!(proof.kind, ospf_rust_core::solver::report::ProofKind::Optimality)
-            && matches!(proof.status, ospf_rust_core::solver::report::ProofStatus::Verified)
+        matches!(
+            proof.kind,
+            ospf_rust_core::solver::report::ProofKind::Optimality
+        ) && matches!(
+            proof.status,
+            ospf_rust_core::solver::report::ProofStatus::Verified
+        )
     });
     let statistics = &report.statistics;
     Ok(ReportSummary {
-        problem_status: serde_json::to_value(report.problem_status).map_err(invalid)?.as_str().unwrap_or_default().into(),
-        termination_reason: serde_json::to_value(report.termination_reason).map_err(invalid)?.as_str().unwrap_or_default().into(),
-        objective_value: report.solution.as_ref().and_then(|s| s.objective_value.or(s.objective)),
+        problem_status: serde_json::to_value(report.problem_status)
+            .map_err(invalid)?
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+        termination_reason: serde_json::to_value(report.termination_reason)
+            .map_err(invalid)?
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+        objective_value: report
+            .solution
+            .as_ref()
+            .and_then(|s| s.objective_value.or(s.objective)),
         values: report.solution.map(|s| s.values).unwrap_or_default(),
         has_optimality_proof,
         relative_gap: statistics.relative_gap,
@@ -2268,8 +2737,11 @@ pub fn linear_variable_range(
     lower_bound: f64,
     upper_bound: f64,
 ) -> Result<VariableRange<f64>> {
-    if lower_bound.is_nan() || upper_bound.is_nan() || lower_bound > upper_bound
-        || lower_bound == f64::INFINITY || upper_bound == f64::NEG_INFINITY
+    if lower_bound.is_nan()
+        || upper_bound.is_nan()
+        || lower_bound > upper_bound
+        || lower_bound == f64::INFINITY
+        || upper_bound == f64::NEG_INFINITY
     {
         return Err(invalid("invalid variable bounds"));
     }
@@ -2279,17 +2751,23 @@ pub fn linear_variable_range(
         SerializedVariableType::Continuous => Ok(VariableRange::new(lower, upper)),
         SerializedVariableType::Binary => {
             if !matches!(lower, Some(0.0 | 1.0)) || !matches!(upper, Some(0.0 | 1.0)) {
-                return Err(invalid("binary bounds must be 0 or 1, including fixed binary variables"));
+                return Err(invalid(
+                    "binary bounds must be 0 or 1, including fixed binary variables",
+                ));
             }
             Ok(VariableRange::new(lower, upper))
         }
         SerializedVariableType::Integer => {
             let exact = |value: Option<f64>| -> Result<Option<f64>> {
-                value.map(|value| {
-                    if value.fract() != 0.0 || value.abs() > 9_007_199_254_740_991.0 {
-                        Err(invalid("integer bounds exceed the exact f64 bridge range"))
-                    } else { Ok(value) }
-                }).transpose()
+                value
+                    .map(|value| {
+                        if value.fract() != 0.0 || value.abs() > 9_007_199_254_740_991.0 {
+                            Err(invalid("integer bounds exceed the exact f64 bridge range"))
+                        } else {
+                            Ok(value)
+                        }
+                    })
+                    .transpose()
             };
             Ok(VariableRange::new(exact(lower)?, exact(upper)?))
         }
@@ -2299,16 +2777,32 @@ pub fn linear_variable_range(
 
 /// 校验并注册桥接支持的变量，保留模型中的 Rust 变量身份。
 /// Validate and register a bridge-supported variable, preserving its Rust identity in the model.
-pub fn register_linear_variable(model: &mut MetaModel<f64>, variable: &SerializedVariable) -> Result<usize> {
+pub fn register_linear_variable(
+    model: &mut MetaModel<f64>,
+    variable: &SerializedVariable,
+) -> Result<usize> {
     let index = model.tokens().len();
     if variable.index != index || variable.name.trim().is_empty() {
         return Err(invalid("invalid variable index or name"));
     }
-    let range = linear_variable_range(variable.variable_type, variable.lower_bound, variable.upper_bound)?;
+    let range = linear_variable_range(
+        variable.variable_type,
+        variable.lower_bound,
+        variable.upper_bound,
+    )?;
     match variable.variable_type {
-        SerializedVariableType::Continuous => model.add_variable(ContinuousVariableItem::auto_with_range(&variable.name, range)).map_err(invalid),
-        SerializedVariableType::Binary => model.add_variable(BinaryVariableItem::auto_with_range(&variable.name, range)).map_err(invalid),
-        SerializedVariableType::Integer => model.add_variable(IntegerVariableItem::auto_with_range(&variable.name, range)).map_err(invalid),
+        SerializedVariableType::Continuous => model
+            .add_variable(ContinuousVariableItem::auto_with_range(
+                &variable.name,
+                range,
+            ))
+            .map_err(invalid),
+        SerializedVariableType::Binary => model
+            .add_variable(BinaryVariableItem::auto_with_range(&variable.name, range))
+            .map_err(invalid),
+        SerializedVariableType::Integer => model
+            .add_variable(IntegerVariableItem::auto_with_range(&variable.name, range))
+            .map_err(invalid),
         _ => Err(BridgeError::new("Unsupported", "unsupported variable type")),
     }
 }
@@ -2316,7 +2810,9 @@ pub fn register_linear_variable(model: &mut MetaModel<f64>, variable: &Serialize
 /// 将现有远程模型还原为 MetaModel，不接受静默类型降级。
 /// Rebuild the existing remote model as a MetaModel without silent type degradation.
 pub fn compile_linear(input: &SerializedLinearModel) -> Result<LinearTriadModel> {
-    compile_linear_meta(input)?.try_into_linear_triad_model().map_err(invalid)
+    compile_linear_meta(input)?
+        .try_into_linear_triad_model()
+        .map_err(invalid)
 }
 
 /// 复用同一校验与注册路径还原完整线性 MetaModel / Rebuild a full linear MetaModel through the same validation and registration path.
@@ -2326,18 +2822,25 @@ pub fn compile_linear_meta(input: &SerializedLinearModel) -> Result<MetaModel<f6
         return Err(invalid("expected a named schema 1.0 model"));
     }
     let mut model = MetaModel::<f64>::new(&input.name);
-    for variable in &input.variables { register_linear_variable(&mut model, variable)?; }
+    for variable in &input.variables {
+        register_linear_variable(&mut model, variable)?;
+    }
     let count = input.variables.len();
     let mut objective = vec![0.0; count];
     if input.objective.constant != 0.0 {
-        return Err(BridgeError::new("Unsupported", "nonzero objective constants are not yet supported"));
+        return Err(BridgeError::new(
+            "Unsupported",
+            "nonzero objective constants are not yet supported",
+        ));
     }
     for cell in &input.objective.cells {
         if cell.col_index >= count || !cell.coefficient.is_finite() {
             return Err(invalid("invalid objective cell"));
         }
         objective[cell.col_index] += cell.coefficient;
-        if !objective[cell.col_index].is_finite() { return Err(invalid("objective coefficient overflow")); }
+        if !objective[cell.col_index].is_finite() {
+            return Err(invalid("objective coefficient overflow"));
+        }
     }
     let category = match input.objective.category {
         SerializedObjectiveCategory::Minimize => ObjectiveCategory::Minimum,
@@ -2346,14 +2849,18 @@ pub fn compile_linear_meta(input: &SerializedLinearModel) -> Result<MetaModel<f6
     };
     model.set_linear_objective(objective, category);
     for (row, constraint) in input.constraints.iter().enumerate() {
-        if !constraint.rhs.is_finite() { return Err(invalid("non-finite constraint RHS")); }
+        if !constraint.rhs.is_finite() {
+            return Err(invalid("non-finite constraint RHS"));
+        }
         let mut terms = vec![0.0; count];
         for cell in &constraint.cells {
             if cell.row_index != row || cell.col_index >= count || !cell.coefficient.is_finite() {
                 return Err(invalid("invalid constraint cell"));
             }
             terms[cell.col_index] += cell.coefficient;
-            if !terms[cell.col_index].is_finite() { return Err(invalid("constraint coefficient overflow")); }
+            if !terms[cell.col_index].is_finite() {
+                return Err(invalid("constraint coefficient overflow"));
+            }
         }
         let relation = match constraint.sign {
             SerializedConstraintSign::LessEqual => ConstraintRelation::LessEqual,
@@ -2361,8 +2868,14 @@ pub fn compile_linear_meta(input: &SerializedLinearModel) -> Result<MetaModel<f6
             SerializedConstraintSign::Equal => ConstraintRelation::Equal,
             _ => return Err(invalid("unknown constraint sign")),
         };
-        let terms: Vec<_> = terms.into_iter().enumerate().filter(|(_, v)| *v != 0.0).collect();
-        model.add_linear_constraint(&terms, relation, constraint.rhs, &constraint.name).map_err(invalid)?;
+        let terms: Vec<_> = terms
+            .into_iter()
+            .enumerate()
+            .filter(|(_, v)| *v != 0.0)
+            .collect();
+        model
+            .add_linear_constraint(&terms, relation, constraint.rhs, &constraint.name)
+            .map_err(invalid)?;
     }
     Ok(model)
 }
@@ -2374,19 +2887,36 @@ pub fn compile_linear_meta(input: &SerializedLinearModel) -> Result<MetaModel<f6
 pub fn encode_model(model: &LinearTriadModel) -> Result<ModelArtifact> {
     let fingerprint = linear_model_fingerprint(model).map_err(invalid)?.value;
     let serialized = serialize_linear_model(model);
-    let decoded = compile_linear(&serialized).map_err(|err| BridgeError::new("Unsupported", format!("linear model cannot be preserved by this codec: {err}")))?;
-    if linear_model_fingerprint(&decoded).map_err(invalid)?.value != fingerprint || model.basic.var_types != decoded.basic.var_types {
-        return Err(BridgeError::new("Unsupported", "linear model contains information not preserved by this codec"));
+    let decoded = compile_linear(&serialized).map_err(|err| {
+        BridgeError::new(
+            "Unsupported",
+            format!("linear model cannot be preserved by this codec: {err}"),
+        )
+    })?;
+    if linear_model_fingerprint(&decoded).map_err(invalid)?.value != fingerprint
+        || model.basic.var_types != decoded.basic.var_types
+    {
+        return Err(BridgeError::new(
+            "Unsupported",
+            "linear model contains information not preserved by this codec",
+        ));
     }
-    Ok(ModelArtifact { model_json: serde_json::to_string(&serialized).map_err(invalid)?, fingerprint })
+    Ok(ModelArtifact {
+        model_json: serde_json::to_string(&serialized).map_err(invalid)?,
+        fingerprint,
+    })
 }
 
 /// 校验协议、载荷和模型指纹 / Validate protocol, payload, and model fingerprint.
 pub fn decode_model(artifact: &ModelArtifact) -> Result<LinearTriadModel> {
-    let input: SerializedLinearModel = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
+    let input: SerializedLinearModel =
+        serde_json::from_str(&artifact.model_json).map_err(invalid)?;
     let model = compile_linear(&input)?;
     if linear_model_fingerprint(&model).map_err(invalid)?.value != artifact.fingerprint {
-        return Err(BridgeError::new("FingerprintMismatch", "model fingerprint mismatch"));
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "model fingerprint mismatch",
+        ));
     }
     Ok(model)
 }
@@ -2394,80 +2924,1019 @@ pub fn decode_model(artifact: &ModelArtifact) -> Result<LinearTriadModel> {
 /// 无损导出实际子模型，保留松弛类型及元数据，不改写源报告身份。
 /// Losslessly export an actual child model, retaining relaxed types and metadata without rewriting source-report identity.
 pub fn encode_compiled_model(model: &LinearTriadModel) -> Result<ModelArtifact> {
-    let compiled = ospf_rust_framework::solver::remote::encode_compiled_linear_model(model).map_err(invalid)?;
+    let compiled = ospf_rust_framework::solver::remote::encode_compiled_linear_model(model)
+        .map_err(invalid)?;
     let model_json = serde_json::to_string(&compiled).map_err(invalid)?;
-    if model_json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "compiled model transport exceeds 8 MiB")); }
-    Ok(ModelArtifact { model_json, fingerprint: compiled.content_fingerprint.value })
+    if model_json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "compiled model transport exceeds 8 MiB",
+        ));
+    }
+    Ok(ModelArtifact {
+        model_json,
+        fingerprint: compiled.content_fingerprint.value,
+    })
 }
 
 /// 显式已编译模型门禁；传输摘要覆盖原 codec 指纹以外的 solver 类型。
 /// Explicit compiled-model gate; the transport digest covers solver types beyond the original core fingerprint.
 pub fn decode_compiled_model(artifact: &ModelArtifact) -> Result<LinearTriadModel> {
-    if artifact.model_json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "compiled model transport exceeds 8 MiB")); }
-    let compiled: ospf_rust_framework::solver::remote::CompiledLinearModelArtifact = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
-    if compiled.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported compiled model transport schema")); }
-    if compiled.content_fingerprint.value != artifact.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "compiled model transport fingerprint mismatch")); }
+    if artifact.model_json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "compiled model transport exceeds 8 MiB",
+        ));
+    }
+    let compiled: ospf_rust_framework::solver::remote::CompiledLinearModelArtifact =
+        serde_json::from_str(&artifact.model_json).map_err(invalid)?;
+    if compiled.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported compiled model transport schema",
+        ));
+    }
+    if compiled.content_fingerprint.value != artifact.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "compiled model transport fingerprint mismatch",
+        ));
+    }
     ospf_rust_framework::solver::remote::decode_compiled_linear_model(&compiled).map_err(invalid)
 }
 
 /// 为原生编排还原完整模型，并校验既有交换指纹 / Restore the complete model for native orchestration and verify its existing exchange fingerprint.
 pub fn decode_meta_model(artifact: &ModelArtifact) -> Result<MetaModel<f64>> {
-    if artifact.model_json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "model exceeds 8 MiB")); }
-    let input: SerializedLinearModel = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
+    if artifact.model_json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new("PayloadTooLarge", "model exceeds 8 MiB"));
+    }
+    let input: SerializedLinearModel =
+        serde_json::from_str(&artifact.model_json).map_err(invalid)?;
     let model = compile_linear_meta(&input)?;
     let compiled = model.try_to_linear_triad_model().map_err(invalid)?;
     if linear_model_fingerprint(&compiled).map_err(invalid)?.value != artifact.fingerprint {
-        return Err(BridgeError::new("FingerprintMismatch", "model fingerprint mismatch"));
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "model fingerprint mismatch",
+        ));
     }
     Ok(model)
 }
 
 /// 生成 SDK 协议声明 / Generate SDK protocol declarations.
 pub fn typescript_declarations() -> String {
-    [BridgeError::decl(), ModelArtifact::decl(), ModelKind::decl(), SolveRequest::decl(), SolverTuningOptions::decl(), BackendDescriptor::decl(),
-        ConstraintOptions::decl(), ActivityOptions::decl(), ActivityStatus::decl(), AnalysisCandidateTier::decl(), AnalysisCandidate::decl(), AnalysisCandidateFunnel::decl(), LinearIisAlgorithm::decl(), LinearIisOptions::decl(), LinearIisReport::decl(), LinearSolutionPoolOptions::decl(), LinearSolutionPoolReport::decl(), CertifiedPricingDual::decl(), LinearPricingDuals::decl(), LinearSweepCase::decl(), LinearSweepCaseResult::decl(), LinearSweepReport::decl(), NetworkFlowNode::decl(), NetworkFlowArc::decl(), NetworkFlowNodeQuantity::decl(), NetworkFlowArcQuantity::decl(), NetworkFlowCommodity::decl(), NetworkFlowProblem::decl(), NetworkFlowQuantity::decl(), NetworkFlowArcFlow::decl(), NetworkFlowNamedQuantity::decl(), NetworkFlowSolution::decl(), NetworkFlowReport::decl(), GeneralizedFlowNode::decl(), GeneralizedFlowArc::decl(), GeneralizedFlowProblem::decl(), GeneralizedFlowArcResult::decl(), GeneralizedFlowNodeResult::decl(), GeneralizedFlowSolution::decl(), GeneralizedFlowReport::decl(), NetworkDesignLevel::decl(), NetworkDesignService::decl(), NetworkDesignFacility::decl(), NetworkDesignProblem::decl(), NetworkServiceLevel::decl(), NetworkConstruction::decl(), NetworkDesignSolution::decl(), NetworkDesignReport::decl(), NetworkStructurePartition::decl(), NetworkStructureQuota::decl(), NetworkStructureProblem::decl(), NetworkParentArc::decl(), NetworkPartitionOwner::decl(), NetworkStructureSolution::decl(), NetworkStructureReport::decl(), AllocationNamedQuantity::decl(), AllocationLocationSpec::decl(), AllocationServiceSpec::decl(), AllocationFlowQuantity::decl(), AllocationRequestSpec::decl(), AllocationQuotaSpec::decl(), AllocationHubSpec::decl(), AllocationOptionsSpec::decl(), AllocationProblem::decl(), AllocationShipment::decl(), AllocationSolution::decl(), AllocationReport::decl(), ResilienceDisjointness::decl(), ResilienceConnectivity::decl(), ResilienceArcQuantity::decl(), ResilienceCommodityBalances::decl(), ResilienceNodeSlack::decl(), ResilienceCommoditySlacks::decl(), ResilienceScenario::decl(), NetworkResilienceProblem::decl(), ResilienceScenarioResult::decl(), FlowRadiusValue::decl(), ResilienceEffectiveCapacities::decl(), ResilienceConnectivityFlow::decl(), NetworkResilienceSolution::decl(), NetworkResilienceReport::decl(), VrpAxis::decl(), VrpNodeSpec::decl(), VrpTimeWindow::decl(), VrpDepotSpec::decl(), VrpCustomerSpec::decl(), VrpVehicleTypeSpec::decl(), VrpArcSpec::decl(), VrpUnitsSpec::decl(), VrpTolerancesSpec::decl(), VrpSearchOptions::decl(), VrpProblem::decl(), VrpStop::decl(), VrpRoute::decl(), VrpSolution::decl(), VrpReport::decl(), IndexedKey::decl(), IndexedKeyIndex::decl(), IndexedRegistrationMode::decl(), IndexedVariableKind::decl(), IndexedRegistrationRequest::decl(), IndexedRegistrationReport::decl(), LinearColumnCompletion::decl(), LinearColumnScope::decl(), LinearColumnBatch::decl(), LinearColumnCertificate::decl(), HeartBeatRequest::decl(), HeartBeatSnapshot::decl(), ResponseEnvelope::decl(), LinearColumnState::decl(), LinearColumnOperationKind::decl(), LinearColumnOperation::decl(), LinearLifecycleRequest::decl(), LinearColumnStateEntry::decl(), LinearLifecycleReport::decl(), MasterVariableDomain::decl(), MasterVariableSpec::decl(), MasterCutCoefficient::decl(), MasterCutSense::decl(), MasterCutScope::decl(), MasterCutSpec::decl(), CpAssumptionSpec::decl(), LogicBasedBendersRequest::decl(), LogicBasedBendersReport::decl(), LogicBasedBendersAssumptionBinding::decl(), LogicBasedBendersPlanRequest::decl(), LogicBasedBendersPlanReport::decl(), MasterAssignmentValue::decl(), QueryColumn::decl(), QueryComparison::decl(), QueryScalar::decl(), QueryTrivalent::decl(), QueryFilter::decl(), QueryJoinType::decl(), QueryJoinCardinality::decl(), QuerySourceSpec::decl(), QueryJoinSpec::decl(), QuerySortDirection::decl(), QueryNullsOrder::decl(), QueryOrderSpec::decl(), QueryPageSpec::decl(), QueryPlanLimits::decl(), QueryPlanViolation::decl(), QueryPlanReport::decl(), RelationalQueryPlanSpec::decl(), BendersCutCoefficient::decl(), BendersCutSense::decl(), BendersCutSpec::decl(), BendersMasterReport::decl(), BendersQuadraticTerm::decl(), BendersQuadraticCutSpec::decl(), BendersSubOutcome::decl(), BendersSubReport::decl(), RemoteArtifactReport::decl(), RemoteArtifactRequest::decl(), RemoteCodecOperation::decl(), RemoteFingerprintSpec::decl(), RemoteResumeExpectation::decl(), RemoteCheckpointIdentity::decl(), ConflictExplanationSummary::decl(), ConflictGroupEntry::decl(), CandidateFunnelReport::decl(), EffectivenessProbeSpec::decl(), EffectivenessProbeRow::decl(), EffectivenessProbeRequest::decl(), EffectivenessProbeReport::decl(), CriticalReportRequest::decl(), CriticalReportVerdict::decl(), GroupActivitySpec::decl(), GroupEffectivenessSpec::decl(), GroupSummaryRow::decl(), GroupSummaryRequest::decl(), GroupSummaryReport::decl(), BandProbeSpec::decl(), BandProbeRow::decl(), BandProbeRequest::decl(), BandProbeReport::decl(), InfeasibilityEvidenceSpec::decl(), EvidenceProbeRequest::decl(), EvidenceProbeReport::decl(), ProofSpec::decl(), ProofProbeRequest::decl(), ProofProbeReport::decl(), SnapshotSpec::decl(), GapProbeRequest::decl(), GapProbeReport::decl(), EvaluationSpec::decl(), MessageSpec::decl(), DiagnosticsProbeRequest::decl(), DiagnosticsProbeReport::decl(), AuditFingerprintSpec::decl(), FingerprintProbeRequest::decl(), FingerprintProbeReport::decl(), VerificationSpec::decl(), BlockingSetRequest::decl(), BlockingSetReport::decl(), CorrectionCandidateSpec::decl(), CorrectionMemberRow::decl(), CorrectionProbeRequest::decl(), CorrectionProbeReport::decl(), LocalSensitivitySpec::decl(), SensitivityProbeRequest::decl(), SensitivityProbeReport::decl(), FunnelSortCandidateSpec::decl(), FunnelCandidateRow::decl(), FunnelProbeRequest::decl(), FunnelProbeReport::decl(), EffectivenessEntrySpec::decl(), EffectivenessEntryRow::decl(), EffectivenessRankingRequest::decl(), EffectivenessRankingReport::decl(), PersistenceSortItemSpec::decl(), PersistenceSortRow::decl(), PersistenceSortProbeRequest::decl(), PersistenceSortProbeReport::decl(), PersistenceFieldSpec::decl(), SchemaQueryRow::decl(), PersistenceSchemaRequest::decl(), PersistenceSchemaReport::decl(), PredicateScopeSpec::decl(), PredicateScopeRequest::decl(), PredicateScopeReport::decl(), NativeTerminalProofRequest::decl(), NativeTerminalProofReport::decl(), NativeOutcomeSpec::decl(), NativeLoweringProbeRequest::decl(), NativeLoweringProbeReport::decl(), SolveValueProbeRequest::decl(), SolveValueProbeReport::decl(), SelectionStepSpec::decl(), SelectionObservationSpec::decl(), SelectionProbeRequest::decl(), SelectionProbeReport::decl(), NonStationarySelectSpec::decl(), NonStationaryObservationSpec::decl(), NonStationaryProbeRequest::decl(), NonStationaryProbeReport::decl(), TrainingCaseSpec::decl(), TrainingParameterSpec::decl(), TrainingSplitProbeRequest::decl(), TrainingSplitProbeReport::decl(), AcceptanceDefinitionSpec::decl(), AcceptanceOverrideSpec::decl(), AcceptanceLoadRow::decl(), AcceptanceRecoveryRequest::decl(), AcceptanceRecoveryReport::decl(), HypervolumeMeasurementSpec::decl(), HypervolumeMeasureRow::decl(), HypervolumeProbeRequest::decl(), HypervolumeProbeReport::decl(), OperatorRegistrationSpec::decl(), OperatorRegistrationRow::decl(), OperatorCapabilityRequest::decl(), OperatorCapabilityReport::decl(), ScheduleEventSpec::decl(), ScheduleLogSpec::decl(), ScheduleLogRow::decl(), ScheduleLogRequest::decl(), ScheduleLogReport::decl(), ShortlistEntry::decl(), EffectivenessReport::decl(), EffectivenessRow::decl(), CriticalAnalysisReport::decl(), CriticalBaseline::decl(), CriticalStagePresence::decl(), RelaxationRequest::decl(), RelaxationPolicyInput::decl(), RelaxationCostInput::decl(), RelaxationMember::decl(), RelaxationPlan::decl(), RelaxationReport::decl(), FixedIntegerConfigInput::decl(), FixedIntegerLpReport::decl(), FixedIntegerSensitivityRow::decl(), PerturbationPolicyRequest::decl(), AdaptivePerturbationInput::decl(), AdaptivePerturbationEcho::decl(), PerturbationObservationRow::decl(), PerturbationReportSummary::decl(), PerturbationVerification::decl(), TargetSpec::decl(), TargetEcho::decl(), TargetReportSummary::decl(), TargetVerification::decl(), MultiTargetReportSummary::decl(), MultiTargetResultRow::decl(), BottleneckKindRow::decl(), CriticalityRequest::decl(), CriticalityObservationInput::decl(), CriticalityObservationRow::decl(), CriticalityProfileReport::decl(), HyperHeuristicConfigRequest::decl(), HyperHeuristicConfigReport::decl(), AlgorithmRow::decl(), BudgetRow::decl(), ExecutionRow::decl(), MemoryRow::decl(), LearningRow::decl(), PersistenceRow::decl(), RewardPolicyRequest::decl(), RewardPolicyReport::decl(), TimeNormalizedInput::decl(), ExtremeValueInput::decl(), HypervolumeConfigInput::decl(), HypervolumeRow::decl(), CheckpointRequest::decl(), CheckpointReport::decl(), LinearMappingRequest::decl(), LinearMappingReport::decl(), LbbResumeIdentityRequest::decl(), LbbResumeIdentityReport::decl(), FingerprintInput::decl(), ProvenanceInput::decl(), CancellationInput::decl(), CpCheckpointRequest::decl(), CpCheckpointReport::decl(), BendersMetricsRequest::decl(), BendersMetricsReport::decl(), BendersSnapshotInput::decl(), BendersSnapshotRow::decl(), BendersCutRequest::decl(), BendersCutReport::decl(), BendersCutRow::decl(), SymbolConditionRequest::decl(), SymbolConditionBounds::decl(), SymbolConditionReport::decl(), SymbolConditionSample::decl(), SymbolLinearizationRequest::decl(), SymbolLinearizationReport::decl(), SymbolBinaryzationRow::decl(), SymbolCoreRelation::decl(), SymbolCoreRelationsReport::decl(), SymbolImplyRow::decl(), SymbolInequalityRow::decl(), SymbolInValuesTable::decl(), SymbolCoreRelationsRequest::decl(), HeuristicScheduleRequest::decl(), HeuristicScheduleReport::decl(), HeuristicScheduleSample::decl(), QTableRequest::decl(), QTableReport::decl(), QTransition::decl(), QTransitionOutcome::decl(), QSelector::decl(), QSelectionOutcome::decl(), MasterCutEncodingRequest::decl(), MasterCutEncodingReport::decl(), MasterAssignmentEntry::decl(), MasterNoGoodRowSpec::decl(), AnalysisGroupAggregateRequest::decl(), AnalysisGroupAggregateReport::decl(), AnalysisGroupRow::decl(), PredicateFieldResolutionRequest::decl(), PredicateFieldResolutionReport::decl(), ScalarFunctionRequest::decl(), ScalarFunctionReport::decl(), ScalarFunctionRow::decl(), PolynomialLiftRequest::decl(), PolynomialLiftReport::decl(), LinearTermSpec::decl(), PowerSpec::decl(), BoundedNoGoodRequest::decl(), BoundedNoGoodReport::decl(), BoundedNoGoodRow::decl(), BoundedNoGoodVariableSpec::decl(), BoundedNoGoodValue::decl(), VerifiedConflictRow::decl(), EffectivenessAggregateRequest::decl(), EffectivenessAggregateReport::decl(), AggregateRow::decl(), ObservationSpec::decl(), PerturbationSpec::decl(), FunnelCandidateSpec::decl(), AssumptionBindingRequest::decl(), AssumptionBindingReport::decl(), AssumptionRow::decl(), AssumptionRow2::decl(), AssumptionSpec::decl(), AssumptionMappingSpec::decl(), TierClassificationRequest::decl(), TierClassificationReport::decl(), CandidateSpec::decl(), TierRow::decl(), PolarityRequest::decl(), PolarityReport::decl(), BinaryVariableSpec::decl(), IntegerVariableSpec::decl(), SparseTerm::decl(), RowClosedForm::decl(), FamilyRowForms::decl(), MonomialSpec::decl(), MonomialReport::decl(), MaterializeRequest::decl(), BackendFeaturesRequest::decl(), CanonicalMonomialRequest::decl(), ExpressionKeyRequest::decl(), EncodingLabelRequest::decl(), ActivityBandRequest::decl(), EvidenceSpecRequest::decl(), ActivityReportRequest::decl(), AuxiliaryDomainRequest::decl(), BindingAssignmentRequest::decl(), SourceIdentityRequest::decl(), CutValidityRequest::decl(), AssignmentCompositionRequest::decl(), DumpOptionsSpec::decl(), NativeWriteScopeRequest::decl(), WriterRegistryRequest::decl(), ShortlistRequest::decl(), LazyInitRequest::decl(), LazyInitReport::decl(), DumpBatchRequest::decl(), DumpBatchReport::decl(), DumpFileRow::decl(), QuadraticElasticRequest::decl(), QuadraticElasticReport::decl(), StableValueRequest::decl(), StableValueReport::decl(), StableValueEntry::decl(), MasterAssignmentRequest::decl(), MasterAssignmentReport::decl(), MasterAssignedVariableSpec::decl(), MasterAssignedValue::decl(), SparseTriadRequest::decl(), SparseTriadReport::decl(), SparseEntrySpec::decl(), SparseBoundsSpec::decl(), SparseBoundsRow::decl(), MatrixRowsRequest::decl(), MatrixRowsReport::decl(), MatrixRowSpec::decl(), MatrixEntrySpec::decl(), PolynomialProbeRequest::decl(), PolynomialProbeReport::decl(), PolynomialTermSpec::decl(), LinearTermRow::decl(), ModelViewRequest::decl(), ModelViewReport::decl(), AnalysisOptionsRequest::decl(), AnalysisOptionsReport::decl(), CapabilityMatrixRequest::decl(), CapabilityRow::decl(), CapabilityMatrixReport::decl(), CpConstraintLevelSpec::decl(), CpSupportMergeRequest::decl(), CpFeatureRow::decl(), CpSupportMergeReport::decl(), SubproblemValueSpec::decl(), SubproblemResultRequest::decl(), SubproblemResultReport::decl(), OracleBindingLiteral::decl(), OracleAssignmentEntry::decl(), NoGoodOracleRequest::decl(), OracleCutView::decl(), NoGoodOracleReport::decl(), CpVariableSpec::decl(), CpConstraintSpec::decl(), CpGroupSpec::decl(), CpModelBuildRequest::decl(), CpModelBuildReport::decl(), SnapshotValueSpec::decl(), SnapshotGateRequest::decl(), SnapshotGateReport::decl(), ConstraintShapeSpec::decl(), ConstraintCanonRequest::decl(), ConstraintCanonView::decl(), ConstraintCanonReport::decl(), AssignmentValueSpec::decl(), AssignmentEvalRequest::decl(), IntervalValueView::decl(), AssignmentEvalReport::decl(), ExpressionTermSpec::decl(), ExpressionDomainSpec::decl(), ExpressionBoundsRequest::decl(), ExpressionTermView::decl(), ExpressionBoundsReport::decl(), DomainProbeSpec::decl(), DomainProbeRequest::decl(), DomainView::decl(), DomainProbeReport::decl(), FingerprintSpec::decl(), IdentityWrapRequest::decl(), IdentityWrapView::decl(), IdentityWrapReport::decl(), ContainerTermSpec::decl(), ContainerProbeRequest::decl(), ContainerView::decl(), ContainerProbeReport::decl(), ActivationVariableSpec::decl(), ActivationSourceSpec::decl(), ActivationOpSpec::decl(), ActivationRecordView::decl(), ActivationSetRequest::decl(), ActivationSetReport::decl(), TierOverrideSpec::decl(), TierSelectionRequest::decl(), TierSelectionReport::decl(), EvidenceSourceVariableSpec::decl(), EvidenceSourceSpec::decl(), EvidenceMemberSpec::decl(), EvidenceRemapRequest::decl(), EvidenceSourceView::decl(), EvidenceRemapReport::decl(), DominancePairSpec::decl(), DominanceRequest::decl(), DominancePairView::decl(), DominanceReport::decl(), DispersionRequest::decl(), CrowdingPointView::decl(), DispersionFrontView::decl(), DispersionReport::decl(), ReferencePairSpec::decl(), ReferencePairView::decl(), ReferencePointsRequest::decl(), ReferencePointsReport::decl(), ArchiveRequest::decl(), ArchiveReport::decl(), RankingAssessmentSpec::decl(), ConstraintRankingRequest::decl(), RankingEntryView::decl(), ConstraintRankingReport::decl(), PriorityRequest::decl(), PriorityView::decl(), PriorityReport::decl(), PopulationConfigRequest::decl(), PopulationConfigReport::decl(), BoundaryRequest::decl(), BoundaryReport::decl(), AcceptanceRequest::decl(), AcceptanceReport::decl(), RankingItemRow::decl(), RankingProbeRequest::decl(), RankingProbeReport::decl(), TopologyRequest::decl(), TopologyReport::decl(), MigrationRequest::decl(), MigrationReport::decl(), ArchiveStepRow::decl(), ArchiveProbeRequest::decl(), ArchiveProbeReport::decl(), PiecewisePointSpec::decl(), PiecewiseRequest::decl(), PiecewiseReport::decl(), DiversityRequest::decl(), DiversityReport::decl(), SolutionStatusRequest::decl(), SolutionStatusReport::decl(), FunnelProbeSpec::decl(), FunnelRow::decl(), FunnelRequest::decl(), FunnelReport::decl(), ShortlistReport::decl(), CandidateEntrySpec::decl(), WriterRegistryReport::decl(), WriterSpec::decl(), DestinationRow::decl(), NativeWriteScopeReport::decl(), WriteRecordSpec::decl(), NativeStructureSpec::decl(), OutcomeSpec::decl(), OutcomePredicates::decl(), DumpOptionsReport::decl(), DumpOptionsReportDefaults::decl(), FixedVariableSpec::decl(),  AssignmentCompositionReport::decl(), AssignStep::decl(), AssignLiteral::decl(), AssignOutcome::decl(), PathOutcome::decl(), CutValidityReport::decl(), CutValidityOutcome::decl(), CutValiditySpec::decl(), SourceIdentityReport::decl(), SourceIdentity::decl(), SourceSpec::decl(), BindingAssignmentReport::decl(), BindingLiteral::decl(), AuxiliaryDomainReport::decl(), AuxiliarySpec::decl(), AuxiliaryOutcome::decl(), ActivityReportVerdict::decl(), BoundRecordSpec::decl(), ConstraintRecordSpec::decl(), GroupSummarySpec::decl(), StatusCountSpec::decl(), EvidenceReport::decl(), EvidenceSpec::decl(), EvidenceRow::decl(), ActivityBandReport::decl(), ActivityBandRow::decl(), EncodingLabelReport::decl(), EncodingAssignmentRow::decl(), EncodingTerm::decl(), ExpressionKeyReport::decl(), KeyTerm::decl(), CanonicalMonomialReport::decl(), PowerEntry::decl(), PowerRow::decl(), BackendFeaturesReport::decl(), CompileTimeSnapshot::decl(), MaterializeReport::decl(), StructureSpec::decl(), StructureTrace::decl(), PredicateFieldProbeReport::decl(), PredicateFieldMapping::decl(), PredicateFieldFilterRequest::decl(), PredicateFieldFilterReport::decl(), FilterConditionSpec::decl(), FilterValueSpec::decl(), EqFilterRow::decl(), EqOrInRow::decl(), FieldFilterRow::decl(), ModelConfigurationRequest::decl(), ModelConfigurationReport::decl(), BuildingStatusSpec::decl(), BuildingStatusRow::decl(), ModelConfigurationDefaults::decl(), CacheKeyIdentityRequest::decl(), CacheKeyIdentityReport::decl(), CacheOperationSpec::decl(), CacheOperationRow::decl(), ValueKeySpec::decl(), RangeKeySpec::decl(), CacheKeyAddressRequest::decl(), CacheKeyAddressReport::decl(), EqualValueGroup::decl(), FlattenCacheRequest::decl(), FlattenCacheReport::decl(), FlattenCacheOperation::decl(), FlattenCacheRow::decl(), FlattenSymbolSpec::decl(), UpdateAssignmentRequest::decl(), UpdateAssignmentReport::decl(), AssignmentGroup::decl(), UpdateAssignmentSpec::decl(), AssignmentRow::decl(), UpdateAssignmentValue::decl(), AssignmentExpressionSpec::decl(), BooleanFoldRequest::decl(), BooleanFoldReport::decl(), ScopeStep::decl(), ScopeStepRow::decl(), ScopeValue::decl(), UnsupportedPredicateRequest::decl(), UnsupportedPredicateReport::decl(), PolicyRow::decl(), PolicyAlias::decl(), AnnotationSpec::decl(), RepositoryCallRequest::decl(), RepositoryCallReport::decl(), RepositoryCallRow::decl(), FunctionUsageRequest::decl(), FunctionUsageReport::decl(), UsageFlags::decl(), UsageRow::decl(), InputDomainRequest::decl(), InputDomainReport::decl(), DomainSpec::decl(), DomainPairSpec::decl(), DomainRow::decl(), DomainPairRow::decl(), FloatSpec::decl(), FingerprintRow::decl(), WriteFingerprintRow::decl(), FingerprintCase::decl(), NativeWriteRequest::decl(), NativeWriteReport::decl(), BindingSpec::decl(), BindingRow::decl(), ProofPair::decl(), ProofRow::decl(), ElasticModelRequest::decl(), ElasticModelReport::decl(), ModelVariableSpec::decl(), ModelRowSpec::decl(), TransformRow::decl(), SlackRow::decl(), KindPair::decl(), CombineStatusRequest::decl(), CombineStatusReport::decl(), CombineCell::decl(), NumberTextRequest::decl(), NumberTextReport::decl(), NumberTextRow::decl(), TextFloatSpec::decl(), BigMPolicyRequest::decl(), BigMPolicyReport::decl(), BigMPolynomialSpec::decl(), BigMProbeRow::decl(), BigMIndicatorRow::decl(), ConditionalSemanticsRequest::decl(), ConditionalSemanticsReport::decl(), ConditionPolynomialSpec::decl(), ConditionBoundsSpec::decl(), ClassificationRow::decl(), RelationSemanticsRow::decl(), BoundsProbeRow::decl(), EntryShapeRow::decl(), AliasRow::decl(), SearchBudgetRequest::decl(), SearchBudgetReport::decl(), SliceVerdict::decl(), RandomVerdict::decl(), PredicateSchemaRequest::decl(), PredicateSchemaReport::decl(), SchemaFieldSpec::decl(), ResolveRow::decl(), SameFieldRow::decl(), SortByRequest::decl(), SortByReport::decl(), SortItemSpec::decl(), SortedItemRow::decl(), SupportRow::decl(), VariableKindDomainRequest::decl(), VariableKindDomainReport::decl(), VariableKindRow::decl(), CriticalAssemblyRequest::decl(), CriticalAssemblyReport::decl(), AssemblyCase::decl(), AssemblyRow::decl(), FlattenIdentityRequest::decl(), FlattenIdentityReport::decl(), MasterCutRequest::decl(), MasterCutReport::decl(), MasterCutTerm::decl(), MasterCutTermRow::decl(), FieldResolutionRequest::decl(), FieldResolutionReport::decl(), BooleanScopeRequest::decl(), BooleanScopeReport::decl(), RemoteArtifactKind::decl(), FieldFilterSpec::decl(), FieldFilterEntry::decl(), FieldFilterReport::decl(), AssignmentKind::decl(), AssignmentValue::decl(), AssignmentSpec::decl(), AssignmentEntry::decl(), AssignmentReport::decl(), NullsSupportLevel::decl(), SortItemVerdict::decl(), SortPlanSpec::decl(), SortPlanReport::decl(), RepositoryQuerySpec::decl(), PipelineGroupSpec::decl(), PipelineStepSpec::decl(), PipelineStepVerdict::decl(), PipelineGroupConflict::decl(), PipelinePlanReport::decl(), QuadraticOrchestration::decl(), QuadraticOrchestrationOptions::decl(), QuadraticOrchestrationReport::decl(), AnalysisFunnelOptions::decl(), MipLoweringAnalysis::decl(),
-        IntegerSolutionHint::decl(), ConstraintProgrammingOptions::decl(),
-        NativeBackend::decl(), SerialFallbackPolicy::decl(), SerialLinearOptions::decl(),
-        ParallelCombinatorialMode::decl(), ParallelLinearOptions::decl(),
-        FixedRecourseStage::decl(), StagedVariable::decl(), FixedRecourseOptions::decl(), FixedRecourseStop::decl(), FixedRecourseSummary::decl(),
-        ColumnGenerationBlock::decl(), ColumnGenerationOptions::decl(), ColumnGenerationStop::decl(), ColumnGenerationSummary::decl(),
-        QuantityUnit::decl(), PhysicalQuantity::decl(), Bpp1dItem::decl(), Bpp1dBinType::decl(), Bpp1dObjective::decl(), Bpp1dProblem::decl(),
-        BppLoadingItem::decl(), BppLoadingPosition::decl(), BppLoadingAssignment::decl(), BppLoadingConflict::decl(), BppLoadingLayout::decl(),
-        BppLoadingLayoutGroup::decl(), BppLoadingInterval::decl(), BppLoadingRectangle::decl(), BppLoadingProblem::decl(), BppLoadingSolution::decl(), BppLoadingResult::decl(),
-        BppLoadingLayoutCost::decl(), BppLoadingObjective::decl(), BppLoadingOptions::decl(), BppLoadingApplicationEnvelope::decl(),
-        BppLoadingResource::decl(), BppLoadingResourceResult::decl(),
-        BppLoadingSourceFinishingOptions::decl(), BppLoadingCertificationEvidence::decl(), BppLoadingBendersOptions::decl(), BppLoadingBendersEnvelope::decl(),
-        BppLoadingPartition::decl(), BppLoadingPartitionOptions::decl(), BppLoadingPartitionDecisionRole::decl(), BppLoadingPartitionDecision::decl(),
-        BppLoadingPartitionColumnInput::decl(), BppLoadingPartitionColumn::decl(), BppLoadingPartitionMasterOptions::decl(), BppLoadingPartitionGlobalBinding::decl(), BppLoadingPartitionPricingResult::decl(),
-        BppLoadingPartitionExecutionOptions::decl(), BppLoadingPartitionObservation::decl(), BppLoadingPartitionCall::decl(), BppLoadingPartitionEnvelope::decl(),
-        BppLoadingPartitionIteration::decl(), BppLoadingPartitionSummary::decl(),
-        Geometry2dPoint::decl(), Geometry2dShape::decl(), Geometry2dBox::decl(), Geometry2dPlacement::decl(), Geometry2dSheet::decl(),
-        Geometry2dShapeMetrics::decl(), Geometry2dBoxMetrics::decl(), Geometry2dShapeCandidate::decl(),
-        Bpp1dPattern::decl(), Bpp1dUsage::decl(), Bpp1dGenerationOptions::decl(), Bpp1dPatterns::decl(), Bpp1dPlacement::decl(), Bpp1dPlan::decl(),
-        Bpp2dItem::decl(), Bpp2dSheetType::decl(), Bpp2dDemand::decl(), Bpp2dLayer::decl(), Bpp2dObjective::decl(), Bpp2dProblem::decl(),
-        Bpp2dGeneratorKind::decl(), Bpp2dOptions::decl(), Bpp2dStageKind::decl(), Bpp2dExecutionStop::decl(), Bpp2dPricedColumn::decl(), Bpp2dPricingIteration::decl(),
-        Bpp2dStageSummary::decl(), Bpp2dExecutionSummary::decl(), Bpp2dUsage::decl(), Bpp2dProduction::decl(),
-        Bpp2dRenderPlacement::decl(), Bpp2dRenderSheet::decl(), Bpp2dPackedPattern::decl(), Bpp2dPacking::decl(),
-        Bpp3dOrientation::decl(), Bpp3dAxis::decl(), Bpp3dShape::decl(), Bpp3dPoint::decl(), Bpp3dItem::decl(), Bpp3dBin::decl(), Bpp3dPlacement::decl(), Bpp3dLayer::decl(), Bpp3dProblem::decl(), Bpp3dRadiusPrototype::decl(), Bpp3dRadiusCandidates::decl(), Bpp3dPackageAttribute::decl(), Bpp3dRadiusComponent::decl(), Bpp3dRadiusObjective::decl(), Bpp3dRadiusWeightFunction::decl(),
-        Bpp3dAssignment::decl(), Bpp3dPackedBin::decl(), Bpp3dPacking::decl(), Bpp3dGeneratorKind::decl(), Bpp3dOptions::decl(),
-        Bpp3dExecutionStageKind::decl(), Bpp3dExecutionStageSummary::decl(), Bpp3dExecutionSummary::decl(),
-        GanttTimeRange::decl(), GanttActivityEndpoint::decl(), GanttActivityPresence::decl(), GanttActivityResourceUse::decl(),
-        GanttActivityMode::decl(), GanttActivity::decl(), GanttActivityCapacity::decl(), GanttActivityResource::decl(),
-        GanttActivityDependency::decl(), GanttActivityProblem::decl(), GanttActivitySourceSummary::decl(), GanttActivityOptions::decl(),
-        GanttActivitySelection::decl(), GanttActivityPlan::decl(), GanttActivityReservation::decl(),
-        GanttActivityPlacement::decl(), GanttActivityReplayReport::decl(), GanttActivitySchedule::decl(), GanttActivityExecutionReport::decl(),
-        Bpp1dCsvOptions::decl(), Bpp1dFreeInterval::decl(), Bpp1dKpi::decl(), Bpp1dPacking::decl(), Bpp1dRenderItem::decl(), Bpp1dRenderBin::decl(), Bpp1dRenderSchema::decl(), Bpp1dAlgorithm::decl(), Bpp1dOptions::decl(), Bpp1dSummary::decl(),
-        Csp1dWidthRange::decl(), Csp1dProduct::decl(), Csp1dCostar::decl(), Csp1dMaterial::decl(), Csp1dMachine::decl(), Csp1dDemandMode::decl(), Csp1dDemand::decl(), Csp1dProblem::decl(),
-        Csp1dSlice::decl(), Csp1dPattern::decl(), Csp1dUsage::decl(), Csp1dGeneratorKind::decl(), Csp1dGenerationOptions::decl(), Csp1dPatterns::decl(), Csp1dProduction::decl(),
-        Csp1dStageKind::decl(), Csp1dProductionReportSummary::decl(),
-        Csp2dProduct::decl(), Csp2dCuttingProcess::decl(), Csp2dMaterialShape::decl(), Csp2dGenerationProduct::decl(), Csp2dMaterial::decl(),
-        Csp2dDemand::decl(), Csp2dRegion::decl(), Csp2dCutOrientation::decl(), Csp2dCutNode::decl(), Csp2dCutTree::decl(),
-        Csp2dColumn::decl(), Csp2dObjective::decl(), Csp2dProblem::decl(),
-        Csp2dGeneratorKind::decl(), Csp2dOptions::decl(), Csp2dStageKind::decl(), Csp2dExecutionStop::decl(),
-        Csp2dPricedColumn::decl(), Csp2dPricingIteration::decl(), Csp2dStageSummary::decl(), Csp2dExecutionSummary::decl(), Csp2dUsage::decl(), Csp2dProduction::decl(),
-        Csp1dAlgorithm::decl(), Csp1dOptions::decl(), Csp1dBusinessStatus::decl(), Csp1dExecutionStop::decl(), Csp1dExecutionSummary::decl(),
-        HostCapabilities::decl(), JobStatus::decl(), JobView::decl(), ReportSummary::decl()]
-        .into_iter().map(|decl| format!("export {decl}\n")).collect()
+    [
+        BridgeError::decl(),
+        ModelArtifact::decl(),
+        ModelKind::decl(),
+        SolveRequest::decl(),
+        SolverTuningOptions::decl(),
+        BackendDescriptor::decl(),
+        ConstraintOptions::decl(),
+        ActivityOptions::decl(),
+        ActivityStatus::decl(),
+        AnalysisCandidateTier::decl(),
+        AnalysisCandidate::decl(),
+        AnalysisCandidateFunnel::decl(),
+        LinearIisAlgorithm::decl(),
+        LinearIisOptions::decl(),
+        LinearIisReport::decl(),
+        LinearSolutionPoolOptions::decl(),
+        LinearSolutionPoolReport::decl(),
+        CertifiedPricingDual::decl(),
+        LinearPricingDuals::decl(),
+        LinearSweepCase::decl(),
+        LinearSweepCaseResult::decl(),
+        LinearSweepReport::decl(),
+        NetworkFlowNode::decl(),
+        NetworkFlowArc::decl(),
+        NetworkFlowNodeQuantity::decl(),
+        NetworkFlowArcQuantity::decl(),
+        NetworkFlowCommodity::decl(),
+        NetworkFlowProblem::decl(),
+        NetworkFlowQuantity::decl(),
+        NetworkFlowArcFlow::decl(),
+        NetworkFlowNamedQuantity::decl(),
+        NetworkFlowSolution::decl(),
+        NetworkFlowReport::decl(),
+        GeneralizedFlowNode::decl(),
+        GeneralizedFlowArc::decl(),
+        GeneralizedFlowProblem::decl(),
+        GeneralizedFlowArcResult::decl(),
+        GeneralizedFlowNodeResult::decl(),
+        GeneralizedFlowSolution::decl(),
+        GeneralizedFlowReport::decl(),
+        NetworkDesignLevel::decl(),
+        NetworkDesignService::decl(),
+        NetworkDesignFacility::decl(),
+        NetworkDesignProblem::decl(),
+        NetworkServiceLevel::decl(),
+        NetworkConstruction::decl(),
+        NetworkDesignSolution::decl(),
+        NetworkDesignReport::decl(),
+        NetworkStructurePartition::decl(),
+        NetworkStructureQuota::decl(),
+        NetworkStructureProblem::decl(),
+        NetworkParentArc::decl(),
+        NetworkPartitionOwner::decl(),
+        NetworkStructureSolution::decl(),
+        NetworkStructureReport::decl(),
+        AllocationNamedQuantity::decl(),
+        AllocationLocationSpec::decl(),
+        AllocationServiceSpec::decl(),
+        AllocationFlowQuantity::decl(),
+        AllocationRequestSpec::decl(),
+        AllocationQuotaSpec::decl(),
+        AllocationHubSpec::decl(),
+        AllocationOptionsSpec::decl(),
+        AllocationProblem::decl(),
+        AllocationShipment::decl(),
+        AllocationSolution::decl(),
+        AllocationReport::decl(),
+        ResilienceDisjointness::decl(),
+        ResilienceConnectivity::decl(),
+        ResilienceArcQuantity::decl(),
+        ResilienceCommodityBalances::decl(),
+        ResilienceNodeSlack::decl(),
+        ResilienceCommoditySlacks::decl(),
+        ResilienceScenario::decl(),
+        NetworkResilienceProblem::decl(),
+        ResilienceScenarioResult::decl(),
+        FlowRadiusValue::decl(),
+        ResilienceEffectiveCapacities::decl(),
+        ResilienceConnectivityFlow::decl(),
+        NetworkResilienceSolution::decl(),
+        NetworkResilienceReport::decl(),
+        VrpAxis::decl(),
+        VrpNodeSpec::decl(),
+        VrpTimeWindow::decl(),
+        VrpDepotSpec::decl(),
+        VrpCustomerSpec::decl(),
+        VrpVehicleTypeSpec::decl(),
+        VrpArcSpec::decl(),
+        VrpUnitsSpec::decl(),
+        VrpTolerancesSpec::decl(),
+        VrpSearchOptions::decl(),
+        VrpProblem::decl(),
+        VrpStop::decl(),
+        VrpRoute::decl(),
+        VrpSolution::decl(),
+        VrpReport::decl(),
+        IndexedKey::decl(),
+        IndexedKeyIndex::decl(),
+        IndexedRegistrationMode::decl(),
+        IndexedVariableKind::decl(),
+        IndexedRegistrationRequest::decl(),
+        IndexedRegistrationReport::decl(),
+        LinearColumnCompletion::decl(),
+        LinearColumnScope::decl(),
+        LinearColumnBatch::decl(),
+        LinearColumnCertificate::decl(),
+        HeartBeatRequest::decl(),
+        HeartBeatSnapshot::decl(),
+        ResponseEnvelope::decl(),
+        LinearColumnState::decl(),
+        LinearColumnOperationKind::decl(),
+        LinearColumnOperation::decl(),
+        LinearLifecycleRequest::decl(),
+        LinearColumnStateEntry::decl(),
+        LinearLifecycleReport::decl(),
+        MasterVariableDomain::decl(),
+        MasterVariableSpec::decl(),
+        MasterCutCoefficient::decl(),
+        MasterCutSense::decl(),
+        MasterCutScope::decl(),
+        MasterCutSpec::decl(),
+        CpAssumptionSpec::decl(),
+        LogicBasedBendersRequest::decl(),
+        LogicBasedBendersReport::decl(),
+        LogicBasedBendersAssumptionBinding::decl(),
+        LogicBasedBendersPlanRequest::decl(),
+        LogicBasedBendersPlanReport::decl(),
+        MasterAssignmentValue::decl(),
+        QueryColumn::decl(),
+        QueryComparison::decl(),
+        QueryScalar::decl(),
+        QueryTrivalent::decl(),
+        QueryFilter::decl(),
+        QueryJoinType::decl(),
+        QueryJoinCardinality::decl(),
+        QuerySourceSpec::decl(),
+        QueryJoinSpec::decl(),
+        QuerySortDirection::decl(),
+        QueryNullsOrder::decl(),
+        QueryOrderSpec::decl(),
+        QueryPageSpec::decl(),
+        QueryPlanLimits::decl(),
+        QueryPlanViolation::decl(),
+        QueryPlanReport::decl(),
+        RelationalQueryPlanSpec::decl(),
+        BendersCutCoefficient::decl(),
+        BendersCutSense::decl(),
+        BendersCutSpec::decl(),
+        BendersMasterReport::decl(),
+        BendersQuadraticTerm::decl(),
+        BendersQuadraticCutSpec::decl(),
+        BendersSubOutcome::decl(),
+        BendersSubReport::decl(),
+        RemoteArtifactReport::decl(),
+        RemoteArtifactRequest::decl(),
+        RemoteCodecOperation::decl(),
+        RemoteFingerprintSpec::decl(),
+        RemoteResumeExpectation::decl(),
+        RemoteCheckpointIdentity::decl(),
+        ConflictExplanationSummary::decl(),
+        ConflictGroupEntry::decl(),
+        CandidateFunnelReport::decl(),
+        EffectivenessProbeSpec::decl(),
+        EffectivenessProbeRow::decl(),
+        EffectivenessProbeRequest::decl(),
+        EffectivenessProbeReport::decl(),
+        CriticalReportRequest::decl(),
+        CriticalReportVerdict::decl(),
+        GroupActivitySpec::decl(),
+        GroupEffectivenessSpec::decl(),
+        GroupSummaryRow::decl(),
+        GroupSummaryRequest::decl(),
+        GroupSummaryReport::decl(),
+        BandProbeSpec::decl(),
+        BandProbeRow::decl(),
+        BandProbeRequest::decl(),
+        BandProbeReport::decl(),
+        InfeasibilityEvidenceSpec::decl(),
+        EvidenceProbeRequest::decl(),
+        EvidenceProbeReport::decl(),
+        ProofSpec::decl(),
+        ProofProbeRequest::decl(),
+        ProofProbeReport::decl(),
+        SnapshotSpec::decl(),
+        GapProbeRequest::decl(),
+        GapProbeReport::decl(),
+        EvaluationSpec::decl(),
+        MessageSpec::decl(),
+        DiagnosticsProbeRequest::decl(),
+        DiagnosticsProbeReport::decl(),
+        AuditFingerprintSpec::decl(),
+        FingerprintProbeRequest::decl(),
+        FingerprintProbeReport::decl(),
+        VerificationSpec::decl(),
+        BlockingSetRequest::decl(),
+        BlockingSetReport::decl(),
+        CorrectionCandidateSpec::decl(),
+        CorrectionMemberRow::decl(),
+        CorrectionProbeRequest::decl(),
+        CorrectionProbeReport::decl(),
+        LocalSensitivitySpec::decl(),
+        SensitivityProbeRequest::decl(),
+        SensitivityProbeReport::decl(),
+        FunnelSortCandidateSpec::decl(),
+        FunnelCandidateRow::decl(),
+        FunnelProbeRequest::decl(),
+        FunnelProbeReport::decl(),
+        EffectivenessEntrySpec::decl(),
+        EffectivenessEntryRow::decl(),
+        EffectivenessRankingRequest::decl(),
+        EffectivenessRankingReport::decl(),
+        PersistenceSortItemSpec::decl(),
+        PersistenceSortRow::decl(),
+        PersistenceSortProbeRequest::decl(),
+        PersistenceSortProbeReport::decl(),
+        PersistenceFieldSpec::decl(),
+        SchemaQueryRow::decl(),
+        PersistenceSchemaRequest::decl(),
+        PersistenceSchemaReport::decl(),
+        PredicateScopeSpec::decl(),
+        PredicateScopeRequest::decl(),
+        PredicateScopeReport::decl(),
+        NativeTerminalProofRequest::decl(),
+        NativeTerminalProofReport::decl(),
+        NativeOutcomeSpec::decl(),
+        NativeLoweringProbeRequest::decl(),
+        NativeLoweringProbeReport::decl(),
+        SolveValueProbeRequest::decl(),
+        SolveValueProbeReport::decl(),
+        SelectionStepSpec::decl(),
+        SelectionObservationSpec::decl(),
+        SelectionProbeRequest::decl(),
+        SelectionProbeReport::decl(),
+        NonStationarySelectSpec::decl(),
+        NonStationaryObservationSpec::decl(),
+        NonStationaryProbeRequest::decl(),
+        NonStationaryProbeReport::decl(),
+        TrainingCaseSpec::decl(),
+        TrainingParameterSpec::decl(),
+        TrainingSplitProbeRequest::decl(),
+        TrainingSplitProbeReport::decl(),
+        AcceptanceDefinitionSpec::decl(),
+        AcceptanceOverrideSpec::decl(),
+        AcceptanceLoadRow::decl(),
+        AcceptanceRecoveryRequest::decl(),
+        AcceptanceRecoveryReport::decl(),
+        HypervolumeMeasurementSpec::decl(),
+        HypervolumeMeasureRow::decl(),
+        HypervolumeProbeRequest::decl(),
+        HypervolumeProbeReport::decl(),
+        OperatorRegistrationSpec::decl(),
+        OperatorRegistrationRow::decl(),
+        OperatorCapabilityRequest::decl(),
+        OperatorCapabilityReport::decl(),
+        ScheduleEventSpec::decl(),
+        ScheduleLogSpec::decl(),
+        ScheduleLogRow::decl(),
+        ScheduleLogRequest::decl(),
+        ScheduleLogReport::decl(),
+        ShortlistEntry::decl(),
+        EffectivenessReport::decl(),
+        EffectivenessRow::decl(),
+        CriticalAnalysisReport::decl(),
+        CriticalBaseline::decl(),
+        CriticalStagePresence::decl(),
+        RelaxationRequest::decl(),
+        RelaxationPolicyInput::decl(),
+        RelaxationCostInput::decl(),
+        RelaxationMember::decl(),
+        RelaxationPlan::decl(),
+        RelaxationReport::decl(),
+        FixedIntegerConfigInput::decl(),
+        FixedIntegerLpReport::decl(),
+        FixedIntegerSensitivityRow::decl(),
+        PerturbationPolicyRequest::decl(),
+        AdaptivePerturbationInput::decl(),
+        AdaptivePerturbationEcho::decl(),
+        PerturbationObservationRow::decl(),
+        PerturbationReportSummary::decl(),
+        PerturbationVerification::decl(),
+        TargetSpec::decl(),
+        TargetEcho::decl(),
+        TargetReportSummary::decl(),
+        TargetVerification::decl(),
+        MultiTargetReportSummary::decl(),
+        MultiTargetResultRow::decl(),
+        BottleneckKindRow::decl(),
+        CriticalityRequest::decl(),
+        CriticalityObservationInput::decl(),
+        CriticalityObservationRow::decl(),
+        CriticalityProfileReport::decl(),
+        HyperHeuristicConfigRequest::decl(),
+        HyperHeuristicConfigReport::decl(),
+        AlgorithmRow::decl(),
+        BudgetRow::decl(),
+        ExecutionRow::decl(),
+        MemoryRow::decl(),
+        LearningRow::decl(),
+        PersistenceRow::decl(),
+        RewardPolicyRequest::decl(),
+        RewardPolicyReport::decl(),
+        TimeNormalizedInput::decl(),
+        ExtremeValueInput::decl(),
+        HypervolumeConfigInput::decl(),
+        HypervolumeRow::decl(),
+        CheckpointRequest::decl(),
+        CheckpointReport::decl(),
+        LinearMappingRequest::decl(),
+        LinearMappingReport::decl(),
+        LbbResumeIdentityRequest::decl(),
+        LbbResumeIdentityReport::decl(),
+        FingerprintInput::decl(),
+        ProvenanceInput::decl(),
+        CancellationInput::decl(),
+        CpCheckpointRequest::decl(),
+        CpCheckpointReport::decl(),
+        BendersMetricsRequest::decl(),
+        BendersMetricsReport::decl(),
+        BendersSnapshotInput::decl(),
+        BendersSnapshotRow::decl(),
+        BendersCutRequest::decl(),
+        BendersCutReport::decl(),
+        BendersCutRow::decl(),
+        SymbolConditionRequest::decl(),
+        SymbolConditionBounds::decl(),
+        SymbolConditionReport::decl(),
+        SymbolConditionSample::decl(),
+        SymbolLinearizationRequest::decl(),
+        SymbolLinearizationReport::decl(),
+        SymbolBinaryzationRow::decl(),
+        SymbolCoreRelation::decl(),
+        SymbolCoreRelationsReport::decl(),
+        SymbolImplyRow::decl(),
+        SymbolInequalityRow::decl(),
+        SymbolInValuesTable::decl(),
+        SymbolCoreRelationsRequest::decl(),
+        HeuristicScheduleRequest::decl(),
+        HeuristicScheduleReport::decl(),
+        HeuristicScheduleSample::decl(),
+        QTableRequest::decl(),
+        QTableReport::decl(),
+        QTransition::decl(),
+        QTransitionOutcome::decl(),
+        QSelector::decl(),
+        QSelectionOutcome::decl(),
+        MasterCutEncodingRequest::decl(),
+        MasterCutEncodingReport::decl(),
+        MasterAssignmentEntry::decl(),
+        MasterNoGoodRowSpec::decl(),
+        AnalysisGroupAggregateRequest::decl(),
+        AnalysisGroupAggregateReport::decl(),
+        AnalysisGroupRow::decl(),
+        PredicateFieldResolutionRequest::decl(),
+        PredicateFieldResolutionReport::decl(),
+        ScalarFunctionRequest::decl(),
+        ScalarFunctionReport::decl(),
+        ScalarFunctionRow::decl(),
+        PolynomialLiftRequest::decl(),
+        PolynomialLiftReport::decl(),
+        LinearTermSpec::decl(),
+        PowerSpec::decl(),
+        BoundedNoGoodRequest::decl(),
+        BoundedNoGoodReport::decl(),
+        BoundedNoGoodRow::decl(),
+        BoundedNoGoodVariableSpec::decl(),
+        BoundedNoGoodValue::decl(),
+        VerifiedConflictRow::decl(),
+        EffectivenessAggregateRequest::decl(),
+        EffectivenessAggregateReport::decl(),
+        AggregateRow::decl(),
+        ObservationSpec::decl(),
+        PerturbationSpec::decl(),
+        FunnelCandidateSpec::decl(),
+        AssumptionBindingRequest::decl(),
+        AssumptionBindingReport::decl(),
+        AssumptionRow::decl(),
+        AssumptionRow2::decl(),
+        AssumptionSpec::decl(),
+        AssumptionMappingSpec::decl(),
+        TierClassificationRequest::decl(),
+        TierClassificationReport::decl(),
+        CandidateSpec::decl(),
+        TierRow::decl(),
+        PolarityRequest::decl(),
+        PolarityReport::decl(),
+        BinaryVariableSpec::decl(),
+        IntegerVariableSpec::decl(),
+        SparseTerm::decl(),
+        RowClosedForm::decl(),
+        FamilyRowForms::decl(),
+        MonomialSpec::decl(),
+        MonomialReport::decl(),
+        MaterializeRequest::decl(),
+        BackendFeaturesRequest::decl(),
+        CanonicalMonomialRequest::decl(),
+        ExpressionKeyRequest::decl(),
+        EncodingLabelRequest::decl(),
+        ActivityBandRequest::decl(),
+        EvidenceSpecRequest::decl(),
+        ActivityReportRequest::decl(),
+        AuxiliaryDomainRequest::decl(),
+        BindingAssignmentRequest::decl(),
+        SourceIdentityRequest::decl(),
+        CutValidityRequest::decl(),
+        AssignmentCompositionRequest::decl(),
+        DumpOptionsSpec::decl(),
+        NativeWriteScopeRequest::decl(),
+        WriterRegistryRequest::decl(),
+        ShortlistRequest::decl(),
+        LazyInitRequest::decl(),
+        LazyInitReport::decl(),
+        DumpBatchRequest::decl(),
+        DumpBatchReport::decl(),
+        DumpFileRow::decl(),
+        QuadraticElasticRequest::decl(),
+        QuadraticElasticReport::decl(),
+        StableValueRequest::decl(),
+        StableValueReport::decl(),
+        StableValueEntry::decl(),
+        MasterAssignmentRequest::decl(),
+        MasterAssignmentReport::decl(),
+        MasterAssignedVariableSpec::decl(),
+        MasterAssignedValue::decl(),
+        SparseTriadRequest::decl(),
+        SparseTriadReport::decl(),
+        SparseEntrySpec::decl(),
+        SparseBoundsSpec::decl(),
+        SparseBoundsRow::decl(),
+        MatrixRowsRequest::decl(),
+        MatrixRowsReport::decl(),
+        MatrixRowSpec::decl(),
+        MatrixEntrySpec::decl(),
+        PolynomialProbeRequest::decl(),
+        PolynomialProbeReport::decl(),
+        PolynomialTermSpec::decl(),
+        LinearTermRow::decl(),
+        ModelViewRequest::decl(),
+        ModelViewReport::decl(),
+        AnalysisOptionsRequest::decl(),
+        AnalysisOptionsReport::decl(),
+        CapabilityMatrixRequest::decl(),
+        CapabilityRow::decl(),
+        CapabilityMatrixReport::decl(),
+        CpConstraintLevelSpec::decl(),
+        CpSupportMergeRequest::decl(),
+        CpFeatureRow::decl(),
+        CpSupportMergeReport::decl(),
+        SubproblemValueSpec::decl(),
+        SubproblemResultRequest::decl(),
+        SubproblemResultReport::decl(),
+        OracleBindingLiteral::decl(),
+        OracleAssignmentEntry::decl(),
+        NoGoodOracleRequest::decl(),
+        OracleCutView::decl(),
+        NoGoodOracleReport::decl(),
+        CpVariableSpec::decl(),
+        CpConstraintSpec::decl(),
+        CpGroupSpec::decl(),
+        CpModelBuildRequest::decl(),
+        CpModelBuildReport::decl(),
+        SnapshotValueSpec::decl(),
+        SnapshotGateRequest::decl(),
+        SnapshotGateReport::decl(),
+        ConstraintShapeSpec::decl(),
+        ConstraintCanonRequest::decl(),
+        ConstraintCanonView::decl(),
+        ConstraintCanonReport::decl(),
+        AssignmentValueSpec::decl(),
+        AssignmentEvalRequest::decl(),
+        IntervalValueView::decl(),
+        AssignmentEvalReport::decl(),
+        ExpressionTermSpec::decl(),
+        ExpressionDomainSpec::decl(),
+        ExpressionBoundsRequest::decl(),
+        ExpressionTermView::decl(),
+        ExpressionBoundsReport::decl(),
+        DomainProbeSpec::decl(),
+        DomainProbeRequest::decl(),
+        DomainView::decl(),
+        DomainProbeReport::decl(),
+        FingerprintSpec::decl(),
+        IdentityWrapRequest::decl(),
+        IdentityWrapView::decl(),
+        IdentityWrapReport::decl(),
+        ContainerTermSpec::decl(),
+        ContainerProbeRequest::decl(),
+        ContainerView::decl(),
+        ContainerProbeReport::decl(),
+        ActivationVariableSpec::decl(),
+        ActivationSourceSpec::decl(),
+        ActivationOpSpec::decl(),
+        ActivationRecordView::decl(),
+        ActivationSetRequest::decl(),
+        ActivationSetReport::decl(),
+        TierOverrideSpec::decl(),
+        TierSelectionRequest::decl(),
+        TierSelectionReport::decl(),
+        EvidenceSourceVariableSpec::decl(),
+        EvidenceSourceSpec::decl(),
+        EvidenceMemberSpec::decl(),
+        EvidenceRemapRequest::decl(),
+        EvidenceSourceView::decl(),
+        EvidenceRemapReport::decl(),
+        DominancePairSpec::decl(),
+        DominanceRequest::decl(),
+        DominancePairView::decl(),
+        DominanceReport::decl(),
+        DispersionRequest::decl(),
+        CrowdingPointView::decl(),
+        DispersionFrontView::decl(),
+        DispersionReport::decl(),
+        ReferencePairSpec::decl(),
+        ReferencePairView::decl(),
+        ReferencePointsRequest::decl(),
+        ReferencePointsReport::decl(),
+        ArchiveRequest::decl(),
+        ArchiveReport::decl(),
+        RankingAssessmentSpec::decl(),
+        ConstraintRankingRequest::decl(),
+        RankingEntryView::decl(),
+        ConstraintRankingReport::decl(),
+        PriorityRequest::decl(),
+        PriorityView::decl(),
+        PriorityReport::decl(),
+        PopulationConfigRequest::decl(),
+        PopulationConfigReport::decl(),
+        BoundaryRequest::decl(),
+        BoundaryReport::decl(),
+        AcceptanceRequest::decl(),
+        AcceptanceReport::decl(),
+        RankingItemRow::decl(),
+        RankingProbeRequest::decl(),
+        RankingProbeReport::decl(),
+        TopologyRequest::decl(),
+        TopologyReport::decl(),
+        MigrationRequest::decl(),
+        MigrationReport::decl(),
+        ArchiveStepRow::decl(),
+        ArchiveProbeRequest::decl(),
+        ArchiveProbeReport::decl(),
+        PiecewisePointSpec::decl(),
+        PiecewiseRequest::decl(),
+        PiecewiseReport::decl(),
+        DiversityRequest::decl(),
+        DiversityReport::decl(),
+        SolutionStatusRequest::decl(),
+        SolutionStatusReport::decl(),
+        FunnelProbeSpec::decl(),
+        FunnelRow::decl(),
+        FunnelRequest::decl(),
+        FunnelReport::decl(),
+        ShortlistReport::decl(),
+        CandidateEntrySpec::decl(),
+        WriterRegistryReport::decl(),
+        WriterSpec::decl(),
+        DestinationRow::decl(),
+        NativeWriteScopeReport::decl(),
+        WriteRecordSpec::decl(),
+        NativeStructureSpec::decl(),
+        OutcomeSpec::decl(),
+        OutcomePredicates::decl(),
+        DumpOptionsReport::decl(),
+        DumpOptionsReportDefaults::decl(),
+        FixedVariableSpec::decl(),
+        AssignmentCompositionReport::decl(),
+        AssignStep::decl(),
+        AssignLiteral::decl(),
+        AssignOutcome::decl(),
+        PathOutcome::decl(),
+        CutValidityReport::decl(),
+        CutValidityOutcome::decl(),
+        CutValiditySpec::decl(),
+        SourceIdentityReport::decl(),
+        SourceIdentity::decl(),
+        SourceSpec::decl(),
+        BindingAssignmentReport::decl(),
+        BindingLiteral::decl(),
+        AuxiliaryDomainReport::decl(),
+        AuxiliarySpec::decl(),
+        AuxiliaryOutcome::decl(),
+        ActivityReportVerdict::decl(),
+        BoundRecordSpec::decl(),
+        ConstraintRecordSpec::decl(),
+        GroupSummarySpec::decl(),
+        StatusCountSpec::decl(),
+        EvidenceReport::decl(),
+        EvidenceSpec::decl(),
+        EvidenceRow::decl(),
+        ActivityBandReport::decl(),
+        ActivityBandRow::decl(),
+        EncodingLabelReport::decl(),
+        EncodingAssignmentRow::decl(),
+        EncodingTerm::decl(),
+        ExpressionKeyReport::decl(),
+        KeyTerm::decl(),
+        CanonicalMonomialReport::decl(),
+        PowerEntry::decl(),
+        PowerRow::decl(),
+        BackendFeaturesReport::decl(),
+        CompileTimeSnapshot::decl(),
+        MaterializeReport::decl(),
+        StructureSpec::decl(),
+        StructureTrace::decl(),
+        PredicateFieldProbeReport::decl(),
+        PredicateFieldMapping::decl(),
+        PredicateFieldFilterRequest::decl(),
+        PredicateFieldFilterReport::decl(),
+        FilterConditionSpec::decl(),
+        FilterValueSpec::decl(),
+        EqFilterRow::decl(),
+        EqOrInRow::decl(),
+        FieldFilterRow::decl(),
+        ModelConfigurationRequest::decl(),
+        ModelConfigurationReport::decl(),
+        BuildingStatusSpec::decl(),
+        BuildingStatusRow::decl(),
+        ModelConfigurationDefaults::decl(),
+        CacheKeyIdentityRequest::decl(),
+        CacheKeyIdentityReport::decl(),
+        CacheOperationSpec::decl(),
+        CacheOperationRow::decl(),
+        ValueKeySpec::decl(),
+        RangeKeySpec::decl(),
+        CacheKeyAddressRequest::decl(),
+        CacheKeyAddressReport::decl(),
+        EqualValueGroup::decl(),
+        FlattenCacheRequest::decl(),
+        FlattenCacheReport::decl(),
+        FlattenCacheOperation::decl(),
+        FlattenCacheRow::decl(),
+        FlattenSymbolSpec::decl(),
+        UpdateAssignmentRequest::decl(),
+        UpdateAssignmentReport::decl(),
+        AssignmentGroup::decl(),
+        UpdateAssignmentSpec::decl(),
+        AssignmentRow::decl(),
+        UpdateAssignmentValue::decl(),
+        AssignmentExpressionSpec::decl(),
+        BooleanFoldRequest::decl(),
+        BooleanFoldReport::decl(),
+        ScopeStep::decl(),
+        ScopeStepRow::decl(),
+        ScopeValue::decl(),
+        UnsupportedPredicateRequest::decl(),
+        UnsupportedPredicateReport::decl(),
+        PolicyRow::decl(),
+        PolicyAlias::decl(),
+        AnnotationSpec::decl(),
+        RepositoryCallRequest::decl(),
+        RepositoryCallReport::decl(),
+        RepositoryCallRow::decl(),
+        FunctionUsageRequest::decl(),
+        FunctionUsageReport::decl(),
+        UsageFlags::decl(),
+        UsageRow::decl(),
+        InputDomainRequest::decl(),
+        InputDomainReport::decl(),
+        DomainSpec::decl(),
+        DomainPairSpec::decl(),
+        DomainRow::decl(),
+        DomainPairRow::decl(),
+        FloatSpec::decl(),
+        FingerprintRow::decl(),
+        WriteFingerprintRow::decl(),
+        FingerprintCase::decl(),
+        NativeWriteRequest::decl(),
+        NativeWriteReport::decl(),
+        BindingSpec::decl(),
+        BindingRow::decl(),
+        ProofPair::decl(),
+        ProofRow::decl(),
+        ElasticModelRequest::decl(),
+        ElasticModelReport::decl(),
+        ModelVariableSpec::decl(),
+        ModelRowSpec::decl(),
+        TransformRow::decl(),
+        SlackRow::decl(),
+        KindPair::decl(),
+        CombineStatusRequest::decl(),
+        CombineStatusReport::decl(),
+        CombineCell::decl(),
+        NumberTextRequest::decl(),
+        NumberTextReport::decl(),
+        NumberTextRow::decl(),
+        TextFloatSpec::decl(),
+        BigMPolicyRequest::decl(),
+        BigMPolicyReport::decl(),
+        BigMPolynomialSpec::decl(),
+        BigMProbeRow::decl(),
+        BigMIndicatorRow::decl(),
+        ConditionalSemanticsRequest::decl(),
+        ConditionalSemanticsReport::decl(),
+        ConditionPolynomialSpec::decl(),
+        ConditionBoundsSpec::decl(),
+        ClassificationRow::decl(),
+        RelationSemanticsRow::decl(),
+        BoundsProbeRow::decl(),
+        EntryShapeRow::decl(),
+        AliasRow::decl(),
+        SearchBudgetRequest::decl(),
+        SearchBudgetReport::decl(),
+        SliceVerdict::decl(),
+        RandomVerdict::decl(),
+        PredicateSchemaRequest::decl(),
+        PredicateSchemaReport::decl(),
+        SchemaFieldSpec::decl(),
+        ResolveRow::decl(),
+        SameFieldRow::decl(),
+        SortByRequest::decl(),
+        SortByReport::decl(),
+        SortItemSpec::decl(),
+        SortedItemRow::decl(),
+        SupportRow::decl(),
+        VariableKindDomainRequest::decl(),
+        VariableKindDomainReport::decl(),
+        VariableKindRow::decl(),
+        CriticalAssemblyRequest::decl(),
+        CriticalAssemblyReport::decl(),
+        AssemblyCase::decl(),
+        AssemblyRow::decl(),
+        FlattenIdentityRequest::decl(),
+        FlattenIdentityReport::decl(),
+        MasterCutRequest::decl(),
+        MasterCutReport::decl(),
+        MasterCutTerm::decl(),
+        MasterCutTermRow::decl(),
+        FieldResolutionRequest::decl(),
+        FieldResolutionReport::decl(),
+        BooleanScopeRequest::decl(),
+        BooleanScopeReport::decl(),
+        RemoteArtifactKind::decl(),
+        FieldFilterSpec::decl(),
+        FieldFilterEntry::decl(),
+        FieldFilterReport::decl(),
+        AssignmentKind::decl(),
+        AssignmentValue::decl(),
+        AssignmentSpec::decl(),
+        AssignmentEntry::decl(),
+        AssignmentReport::decl(),
+        NullsSupportLevel::decl(),
+        SortItemVerdict::decl(),
+        SortPlanSpec::decl(),
+        SortPlanReport::decl(),
+        RepositoryQuerySpec::decl(),
+        PipelineGroupSpec::decl(),
+        PipelineStepSpec::decl(),
+        PipelineStepVerdict::decl(),
+        PipelineGroupConflict::decl(),
+        PipelinePlanReport::decl(),
+        QuadraticOrchestration::decl(),
+        QuadraticOrchestrationOptions::decl(),
+        QuadraticOrchestrationReport::decl(),
+        AnalysisFunnelOptions::decl(),
+        MipLoweringAnalysis::decl(),
+        IntegerSolutionHint::decl(),
+        ConstraintProgrammingOptions::decl(),
+        NativeBackend::decl(),
+        SerialFallbackPolicy::decl(),
+        SerialLinearOptions::decl(),
+        ParallelCombinatorialMode::decl(),
+        ParallelLinearOptions::decl(),
+        FixedRecourseStage::decl(),
+        StagedVariable::decl(),
+        FixedRecourseOptions::decl(),
+        FixedRecourseStop::decl(),
+        FixedRecourseSummary::decl(),
+        ColumnGenerationBlock::decl(),
+        ColumnGenerationOptions::decl(),
+        ColumnGenerationStop::decl(),
+        ColumnGenerationSummary::decl(),
+        QuantityUnit::decl(),
+        PhysicalQuantity::decl(),
+        Bpp1dItem::decl(),
+        Bpp1dBinType::decl(),
+        Bpp1dObjective::decl(),
+        Bpp1dProblem::decl(),
+        BppLoadingItem::decl(),
+        BppLoadingPosition::decl(),
+        BppLoadingAssignment::decl(),
+        BppLoadingConflict::decl(),
+        BppLoadingLayout::decl(),
+        BppLoadingLayoutGroup::decl(),
+        BppLoadingInterval::decl(),
+        BppLoadingRectangle::decl(),
+        BppLoadingProblem::decl(),
+        BppLoadingSolution::decl(),
+        BppLoadingResult::decl(),
+        BppLoadingLayoutCost::decl(),
+        BppLoadingObjective::decl(),
+        BppLoadingOptions::decl(),
+        BppLoadingApplicationEnvelope::decl(),
+        BppLoadingResource::decl(),
+        BppLoadingResourceResult::decl(),
+        BppLoadingSourceFinishingOptions::decl(),
+        BppLoadingCertificationEvidence::decl(),
+        BppLoadingBendersOptions::decl(),
+        BppLoadingBendersEnvelope::decl(),
+        BppLoadingPartition::decl(),
+        BppLoadingPartitionOptions::decl(),
+        BppLoadingPartitionDecisionRole::decl(),
+        BppLoadingPartitionDecision::decl(),
+        BppLoadingPartitionColumnInput::decl(),
+        BppLoadingPartitionColumn::decl(),
+        BppLoadingPartitionMasterOptions::decl(),
+        BppLoadingPartitionGlobalBinding::decl(),
+        BppLoadingPartitionPricingResult::decl(),
+        BppLoadingPartitionExecutionOptions::decl(),
+        BppLoadingPartitionObservation::decl(),
+        BppLoadingPartitionCall::decl(),
+        BppLoadingPartitionEnvelope::decl(),
+        BppLoadingPartitionIteration::decl(),
+        BppLoadingPartitionSummary::decl(),
+        Geometry2dPoint::decl(),
+        Geometry2dShape::decl(),
+        Geometry2dBox::decl(),
+        Geometry2dPlacement::decl(),
+        Geometry2dSheet::decl(),
+        Geometry2dShapeMetrics::decl(),
+        Geometry2dBoxMetrics::decl(),
+        Geometry2dShapeCandidate::decl(),
+        Bpp1dPattern::decl(),
+        Bpp1dUsage::decl(),
+        Bpp1dGenerationOptions::decl(),
+        Bpp1dPatterns::decl(),
+        Bpp1dPlacement::decl(),
+        Bpp1dPlan::decl(),
+        Bpp2dItem::decl(),
+        Bpp2dSheetType::decl(),
+        Bpp2dDemand::decl(),
+        Bpp2dLayer::decl(),
+        Bpp2dObjective::decl(),
+        Bpp2dProblem::decl(),
+        Bpp2dGeneratorKind::decl(),
+        Bpp2dOptions::decl(),
+        Bpp2dStageKind::decl(),
+        Bpp2dExecutionStop::decl(),
+        Bpp2dPricedColumn::decl(),
+        Bpp2dPricingIteration::decl(),
+        Bpp2dStageSummary::decl(),
+        Bpp2dExecutionSummary::decl(),
+        Bpp2dUsage::decl(),
+        Bpp2dProduction::decl(),
+        Bpp2dRenderPlacement::decl(),
+        Bpp2dRenderSheet::decl(),
+        Bpp2dPackedPattern::decl(),
+        Bpp2dPacking::decl(),
+        Bpp3dOrientation::decl(),
+        Bpp3dAxis::decl(),
+        Bpp3dShape::decl(),
+        Bpp3dPoint::decl(),
+        Bpp3dItem::decl(),
+        Bpp3dBin::decl(),
+        Bpp3dPlacement::decl(),
+        Bpp3dLayer::decl(),
+        Bpp3dProblem::decl(),
+        Bpp3dRadiusPrototype::decl(),
+        Bpp3dRadiusCandidates::decl(),
+        Bpp3dPackageAttribute::decl(),
+        Bpp3dRadiusComponent::decl(),
+        Bpp3dRadiusObjective::decl(),
+        Bpp3dRadiusWeightFunction::decl(),
+        Bpp3dAssignment::decl(),
+        Bpp3dPackedBin::decl(),
+        Bpp3dPacking::decl(),
+        Bpp3dGeneratorKind::decl(),
+        Bpp3dOptions::decl(),
+        Bpp3dExecutionStageKind::decl(),
+        Bpp3dExecutionStageSummary::decl(),
+        Bpp3dExecutionSummary::decl(),
+        GanttTimeRange::decl(),
+        GanttActivityEndpoint::decl(),
+        GanttActivityPresence::decl(),
+        GanttActivityResourceUse::decl(),
+        GanttActivityMode::decl(),
+        GanttActivity::decl(),
+        GanttActivityCapacity::decl(),
+        GanttActivityResource::decl(),
+        GanttActivityDependency::decl(),
+        GanttActivityProblem::decl(),
+        GanttActivitySourceSummary::decl(),
+        GanttActivityOptions::decl(),
+        GanttActivitySelection::decl(),
+        GanttActivityPlan::decl(),
+        GanttActivityReservation::decl(),
+        GanttActivityPlacement::decl(),
+        GanttActivityReplayReport::decl(),
+        GanttActivitySchedule::decl(),
+        GanttActivityExecutionReport::decl(),
+        Bpp1dCsvOptions::decl(),
+        Bpp1dFreeInterval::decl(),
+        Bpp1dKpi::decl(),
+        Bpp1dPacking::decl(),
+        Bpp1dRenderItem::decl(),
+        Bpp1dRenderBin::decl(),
+        Bpp1dRenderSchema::decl(),
+        Bpp1dAlgorithm::decl(),
+        Bpp1dOptions::decl(),
+        Bpp1dSummary::decl(),
+        Csp1dWidthRange::decl(),
+        Csp1dProduct::decl(),
+        Csp1dCostar::decl(),
+        Csp1dMaterial::decl(),
+        Csp1dMachine::decl(),
+        Csp1dDemandMode::decl(),
+        Csp1dDemand::decl(),
+        Csp1dProblem::decl(),
+        Csp1dSlice::decl(),
+        Csp1dPattern::decl(),
+        Csp1dUsage::decl(),
+        Csp1dGeneratorKind::decl(),
+        Csp1dGenerationOptions::decl(),
+        Csp1dPatterns::decl(),
+        Csp1dProduction::decl(),
+        Csp1dStageKind::decl(),
+        Csp1dProductionReportSummary::decl(),
+        Csp2dProduct::decl(),
+        Csp2dCuttingProcess::decl(),
+        Csp2dMaterialShape::decl(),
+        Csp2dGenerationProduct::decl(),
+        Csp2dMaterial::decl(),
+        Csp2dDemand::decl(),
+        Csp2dRegion::decl(),
+        Csp2dCutOrientation::decl(),
+        Csp2dCutNode::decl(),
+        Csp2dCutTree::decl(),
+        Csp2dColumn::decl(),
+        Csp2dObjective::decl(),
+        Csp2dProblem::decl(),
+        Csp2dGeneratorKind::decl(),
+        Csp2dOptions::decl(),
+        Csp2dStageKind::decl(),
+        Csp2dExecutionStop::decl(),
+        Csp2dPricedColumn::decl(),
+        Csp2dPricingIteration::decl(),
+        Csp2dStageSummary::decl(),
+        Csp2dExecutionSummary::decl(),
+        Csp2dUsage::decl(),
+        Csp2dProduction::decl(),
+        Csp1dAlgorithm::decl(),
+        Csp1dOptions::decl(),
+        Csp1dBusinessStatus::decl(),
+        Csp1dExecutionStop::decl(),
+        Csp1dExecutionSummary::decl(),
+        HostCapabilities::decl(),
+        JobStatus::decl(),
+        JobView::decl(),
+        ReportSummary::decl(),
+    ]
+    .into_iter()
+    .map(|decl| format!("export {decl}\n"))
+    .collect()
 }
 
 #[cfg(test)]
@@ -2476,7 +3945,12 @@ mod tests {
 
     #[test]
     fn rejects_unknown_protocol_fields() {
-        assert!(serde_json::from_str::<ModelArtifact>(r#"{"modelJson":"{}","fingerprint":"x","extra":1}"#).is_err());
+        assert!(
+            serde_json::from_str::<ModelArtifact>(
+                r#"{"modelJson":"{}","fingerprint":"x","extra":1}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -2507,57 +3981,116 @@ mod tests {
             let next = characters.get(index + 1).copied();
             if current == '/' && next == Some('/') {
                 let newline = char::from(10);
-                while index < characters.len() && characters[index] != newline { index += 1; }
+                while index < characters.len() && characters[index] != newline {
+                    index += 1;
+                }
                 continue;
             }
             if current == '/' && next == Some('*') {
                 index += 2;
-                while index + 1 < characters.len() && !(characters[index] == '*' && characters[index + 1] == '/') { index += 1; }
+                while index + 1 < characters.len()
+                    && !(characters[index] == '*' && characters[index + 1] == '/')
+                {
+                    index += 1;
+                }
                 index += 2;
                 continue;
             }
             if current == '"' || current == char::from(39) || current == '`' {
-                let quote = current; index += 1;
-                while index < characters.len() && characters[index] != quote { index += 1; }
+                let quote = current;
+                index += 1;
+                while index < characters.len() && characters[index] != quote {
+                    index += 1;
+                }
                 index += 1;
                 cleaned.push(' ');
                 continue;
             }
-            cleaned.push(current); index += 1;
+            cleaned.push(current);
+            index += 1;
         }
         let mut declared = std::collections::HashSet::new();
         for line in cleaned.lines() {
             let line = line.trim();
             for prefix in ["export type ", "export interface ", "export class "] {
                 if let Some(rest) = line.strip_prefix(prefix) {
-                    let name: String = rest.chars().take_while(|value| value.is_alphanumeric() || *value == '_').collect();
-                    if !name.is_empty() { declared.insert(name); }
+                    let name: String = rest
+                        .chars()
+                        .take_while(|value| value.is_alphanumeric() || *value == '_')
+                        .collect();
+                    if !name.is_empty() {
+                        declared.insert(name);
+                    }
                 }
             }
         }
-        let builtins = ["String", "Boolean", "Number", "BigInt", "Object", "Array", "ReadonlyArray", "Record", "Map",
-            "ReadonlyMap", "Set", "ReadonlySet", "Promise", "Date", "Uint8Array", "Int8Array", "Float64Array", "Float32Array",
-            "Uint32Array", "Int32Array", "Uint16Array", "Int16Array", "ArrayBuffer", "Partial", "Pick", "Omit", "Readonly",
-            "NonNullable", "Exclude", "Extract", "Iterable", "True", "False"];
+        let builtins = [
+            "String",
+            "Boolean",
+            "Number",
+            "BigInt",
+            "Object",
+            "Array",
+            "ReadonlyArray",
+            "Record",
+            "Map",
+            "ReadonlyMap",
+            "Set",
+            "ReadonlySet",
+            "Promise",
+            "Date",
+            "Uint8Array",
+            "Int8Array",
+            "Float64Array",
+            "Float32Array",
+            "Uint32Array",
+            "Int32Array",
+            "Uint16Array",
+            "Int16Array",
+            "ArrayBuffer",
+            "Partial",
+            "Pick",
+            "Omit",
+            "Readonly",
+            "NonNullable",
+            "Exclude",
+            "Extract",
+            "Iterable",
+            "True",
+            "False",
+        ];
         let mut unknown = std::collections::BTreeSet::new();
         for word in cleaned.split(|value: char| !(value.is_alphanumeric() || value == '_')) {
             let mut characters = word.chars();
-            let Some(first) = characters.next() else { continue };
-            if !first.is_uppercase() || word.chars().any(|value| !value.is_ascii()) { continue; }
-            if declared.contains(word) || builtins.contains(&word) { continue; }
+            let Some(first) = characters.next() else {
+                continue;
+            };
+            if !first.is_uppercase() || word.chars().any(|value| !value.is_ascii()) {
+                continue;
+            }
+            if declared.contains(word) || builtins.contains(&word) {
+                continue;
+            }
             unknown.insert(word.to_string());
         }
-        assert!(unknown.is_empty(), "declarations reference unregistered types: {unknown:?}");
+        assert!(
+            unknown.is_empty(),
+            "declarations reference unregistered types: {unknown:?}"
+        );
     }
 
     #[test]
     fn report_summary_only_claims_optimality_with_a_verified_proof() {
         use ospf_rust_core::solver::report::{ProofKind, ProofStatus};
-        use ospf_rust_core::solver::{ProblemStatus, SolveProof, SolveReport, SolveSolution, TerminationReason};
+        use ospf_rust_core::solver::{
+            ProblemStatus, SolveProof, SolveReport, SolveSolution, TerminationReason,
+        };
         let text = |proof: Option<SolveProof<f64>>, reason: TerminationReason| {
             let mut builder = SolveReport::<f64>::builder(ProblemStatus::Feasible, reason)
                 .solution(SolveSolution::vector(vec![1.0]));
-            if let Some(proof) = proof { builder = builder.proof(proof); }
+            if let Some(proof) = proof {
+                builder = builder.proof(proof);
+            }
             serde_json::to_string(&builder.build().unwrap()).unwrap()
         };
         // 没有证明 / No proof at all.
@@ -2565,19 +4098,36 @@ mod tests {
         assert!(!plain.has_optimality_proof);
         assert_eq!(plain.termination_reason, "GAP_LIMIT");
         // 已验证的最优性证明 / A verified optimality proof.
-        let certified = summarize_report(&text(Some(SolveProof::optimality()), TerminationReason::Completed)).unwrap();
+        let certified = summarize_report(&text(
+            Some(SolveProof::optimality()),
+            TerminationReason::Completed,
+        ))
+        .unwrap();
         assert!(certified.has_optimality_proof);
         // 仅声称未验证的证明不算数 / A merely claimed, unverified proof does not count.
         let mut claimed = SolveProof::optimality();
         claimed.status = ProofStatus::Claimed;
-        assert!(!summarize_report(&text(Some(claimed), TerminationReason::Completed)).unwrap().has_optimality_proof);
+        assert!(
+            !summarize_report(&text(Some(claimed), TerminationReason::Completed))
+                .unwrap()
+                .has_optimality_proof
+        );
         // 不可行证明不是最优性证明；core 要求不可行证明必须配不可行状态。
         // An infeasibility proof is not an optimality proof, and core requires it to pair with an infeasible status.
         let mut infeasibility = SolveProof::optimality();
         infeasibility.kind = ProofKind::Infeasibility;
-        let text_infeasible = serde_json::to_string(&SolveReport::<f64>::builder(ProblemStatus::Infeasible, TerminationReason::Completed)
-            .proof(infeasibility).build().unwrap()).unwrap();
-        assert!(!summarize_report(&text_infeasible).unwrap().has_optimality_proof);
+        let text_infeasible = serde_json::to_string(
+            &SolveReport::<f64>::builder(ProblemStatus::Infeasible, TerminationReason::Completed)
+                .proof(infeasibility)
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            !summarize_report(&text_infeasible)
+                .unwrap()
+                .has_optimality_proof
+        );
     }
 
     #[test]
@@ -2587,36 +4137,72 @@ mod tests {
         // Earlier misses (SolverTuningOptions, Bpp3dShape, then Bpp1dRender*) show that asserting internal consistency
         // of the generated text cannot catch a type that is never registered at all. Scan the sources instead.
         fn visit(dir: &std::path::Path, found: &mut std::collections::BTreeSet<String>) {
-            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_dir() { visit(&path, found); continue; }
-                if path.extension().and_then(|value| value.to_str()) != Some("rs") { continue; }
-                let Ok(text) = std::fs::read_to_string(&path) else { continue };
+                if path.is_dir() {
+                    visit(&path, found);
+                    continue;
+                }
+                if path.extension().and_then(|value| value.to_str()) != Some("rs") {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
                 let mut derived = false;
                 for line in text.lines() {
                     let line = line.trim();
-                    if line.starts_with("#[derive(") { derived = derived || line.contains("TS"); continue; }
-                    if !derived { continue; }
+                    if line.starts_with("#[derive(") {
+                        derived = derived || line.contains("TS");
+                        continue;
+                    }
+                    if !derived {
+                        continue;
+                    }
                     // derive 与声明之间还可能有 #[serde(..)]、#[ts(..)] 等属性，不能在此丢标记。
                     // Further attributes such as #[serde(..)] or #[ts(..)] may sit between the derive and the
                     // declaration, so intermediate attributes must not clear the flag.
-                    if line.starts_with("#[") || line.starts_with("///") || line.is_empty() { continue; }
+                    if line.starts_with("#[") || line.starts_with("///") || line.is_empty() {
+                        continue;
+                    }
                     if line.starts_with("pub struct ") || line.starts_with("pub enum ") {
-                        let name: String = line.split_whitespace().nth(2).unwrap_or_default()
-                            .trim_end_matches('{').trim_end_matches(';').trim_end_matches('<').to_string();
-                        if !name.is_empty() { found.insert(name); }
+                        let name: String = line
+                            .split_whitespace()
+                            .nth(2)
+                            .unwrap_or_default()
+                            .trim_end_matches('{')
+                            .trim_end_matches(';')
+                            .trim_end_matches('<')
+                            .to_string();
+                        if !name.is_empty() {
+                            found.insert(name);
+                        }
                     }
                     derived = false;
                 }
             }
         }
         let mut found = std::collections::BTreeSet::new();
-        visit(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
-        assert!(!found.is_empty(), "no TypeScript-derived types were found; the scan itself broke");
+        visit(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
+        assert!(
+            !found.is_empty(),
+            "no TypeScript-derived types were found; the scan itself broke"
+        );
         let text = typescript_declarations();
-        let missing: Vec<&String> = found.iter().filter(|name| !text.contains(&format!("export type {name}"))).collect();
-        assert!(missing.is_empty(), "types derived with TS but never registered: {missing:?}");
+        let missing: Vec<&String> = found
+            .iter()
+            .filter(|name| !text.contains(&format!("export type {name}")))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "types derived with TS but never registered: {missing:?}"
+        );
     }
 
     #[test]
@@ -2626,29 +4212,60 @@ mod tests {
         assert!(request.model_kind.is_none());
         let mut input: serde_json::Value = serde_json::from_str(json).unwrap();
         input["modelKind"] = serde_json::json!("quadratic");
-        assert!(matches!(serde_json::from_value::<SolveRequest>(input.clone()).unwrap().model_kind, Some(ModelKind::Quadratic)));
+        assert!(matches!(
+            serde_json::from_value::<SolveRequest>(input.clone())
+                .unwrap()
+                .model_kind,
+            Some(ModelKind::Quadratic)
+        ));
         input["modelKind"] = serde_json::json!("cp");
-        assert!(matches!(serde_json::from_value::<SolveRequest>(input.clone()).unwrap().model_kind, Some(ModelKind::Cp)));
+        assert!(matches!(
+            serde_json::from_value::<SolveRequest>(input.clone())
+                .unwrap()
+                .model_kind,
+            Some(ModelKind::Cp)
+        ));
         input["modelKind"] = serde_json::json!("bpp2d");
-        assert!(matches!(serde_json::from_value::<SolveRequest>(input.clone()).unwrap().model_kind, Some(ModelKind::Bpp2d)));
+        assert!(matches!(
+            serde_json::from_value::<SolveRequest>(input.clone())
+                .unwrap()
+                .model_kind,
+            Some(ModelKind::Bpp2d)
+        ));
         input["modelKind"] = serde_json::json!("csp2d");
-        assert!(matches!(serde_json::from_value::<SolveRequest>(input.clone()).unwrap().model_kind, Some(ModelKind::Csp2d)));
+        assert!(matches!(
+            serde_json::from_value::<SolveRequest>(input.clone())
+                .unwrap()
+                .model_kind,
+            Some(ModelKind::Csp2d)
+        ));
         input["modelKind"] = serde_json::json!("unknown");
         assert!(serde_json::from_value::<SolveRequest>(input).is_err());
     }
 
     fn example() -> SerializedLinearModel {
-        use ospf_rust_framework::solver::remote::{SerializedVariable, SerializedConstraint, SerializedConstraintCell};
+        use ospf_rust_framework::solver::remote::{
+            SerializedConstraint, SerializedConstraintCell, SerializedVariable,
+        };
         let mut input = SerializedLinearModel::empty("bridge-roundtrip");
         input.variables.push(SerializedVariable {
-            stable_id: "x".into(), index: 0, name: "x".into(),
-            lower_bound: 0.0, upper_bound: f64::INFINITY,
+            stable_id: "x".into(),
+            index: 0,
+            name: "x".into(),
+            lower_bound: 0.0,
+            upper_bound: f64::INFINITY,
             variable_type: SerializedVariableType::Continuous,
         });
         input.constraints.push(SerializedConstraint {
-            stable_id: "limit".into(), name: "limit".into(), rhs: 2.0,
+            stable_id: "limit".into(),
+            name: "limit".into(),
+            rhs: 2.0,
             sign: SerializedConstraintSign::Equal,
-            cells: vec![SerializedConstraintCell { row_index: 0, col_index: 0, coefficient: 1.0 }],
+            cells: vec![SerializedConstraintCell {
+                row_index: 0,
+                col_index: 0,
+                coefficient: 1.0,
+            }],
         });
         input
     }
@@ -2661,7 +4278,10 @@ mod tests {
         let decoded = decode_model(&artifact).unwrap();
         assert_eq!(model.basic.b, decoded.basic.b);
         assert_eq!(model.basic.ub, decoded.basic.ub);
-        assert_eq!(artifact.fingerprint, encode_model(&decoded).unwrap().fingerprint);
+        assert_eq!(
+            artifact.fingerprint,
+            encode_model(&decoded).unwrap().fingerprint
+        );
     }
 
     #[test]
@@ -2679,7 +4299,13 @@ mod tests {
         metadata.basic.constraint_lazy_flags[0] = true;
         assert_eq!(encode_model(&metadata).unwrap_err().code, "Unsupported");
         let compiled = encode_compiled_model(&metadata).unwrap();
-        assert_eq!(decode_compiled_model(&compiled).unwrap().basic.constraint_lazy_flags, metadata.basic.constraint_lazy_flags);
+        assert_eq!(
+            decode_compiled_model(&compiled)
+                .unwrap()
+                .basic
+                .constraint_lazy_flags,
+            metadata.basic.constraint_lazy_flags
+        );
 
         let mut solver_type = original;
         solver_type.basic.var_types[0] = VariableType::Ternary;
@@ -2687,14 +4313,20 @@ mod tests {
         assert_ne!(restored.basic.var_types, solver_type.basic.var_types);
         assert_eq!(encode_model(&solver_type).unwrap_err().code, "Unsupported");
         let compiled = encode_compiled_model(&solver_type).unwrap();
-        assert_eq!(decode_compiled_model(&compiled).unwrap().basic.var_types, solver_type.basic.var_types);
+        assert_eq!(
+            decode_compiled_model(&compiled).unwrap().basic.var_types,
+            solver_type.basic.var_types
+        );
     }
 
     #[test]
     fn tampering_is_rejected() {
         let mut artifact = encode_model(&compile_linear(&example()).unwrap()).unwrap();
         artifact.fingerprint = "tampered".into();
-        assert_eq!(decode_model(&artifact).unwrap_err().code, "FingerprintMismatch");
+        assert_eq!(
+            decode_model(&artifact).unwrap_err().code,
+            "FingerprintMismatch"
+        );
     }
 
     #[test]
@@ -2713,18 +4345,39 @@ mod tests {
         let continuous = SerializedVariableType::Continuous;
         let integer = SerializedVariableType::Integer;
         let binary = SerializedVariableType::Binary;
-        assert_eq!(linear_variable_range(continuous, f64::NEG_INFINITY, f64::INFINITY).unwrap(), VariableRange::new(None, None));
-        assert_eq!(linear_variable_range(integer, -9_007_199_254_740_991.0, 4.0).unwrap(), VariableRange::bounded(-9_007_199_254_740_991.0, 4.0));
-        assert_eq!(linear_variable_range(binary, 1.0, 1.0).unwrap(), VariableRange::fixed(1.0));
+        assert_eq!(
+            linear_variable_range(continuous, f64::NEG_INFINITY, f64::INFINITY).unwrap(),
+            VariableRange::new(None, None)
+        );
+        assert_eq!(
+            linear_variable_range(integer, -9_007_199_254_740_991.0, 4.0).unwrap(),
+            VariableRange::bounded(-9_007_199_254_740_991.0, 4.0)
+        );
+        assert_eq!(
+            linear_variable_range(binary, 1.0, 1.0).unwrap(),
+            VariableRange::fixed(1.0)
+        );
         for (kind, lower, upper) in [
-            (continuous, f64::NAN, 1.0), (continuous, 2.0, 1.0),
-            (continuous, f64::INFINITY, f64::INFINITY), (continuous, f64::NEG_INFINITY, f64::NEG_INFINITY),
-            (integer, 0.5, 2.0), (integer, 0.0, 9_007_199_254_740_992.0),
-            (binary, 0.0, 2.0), (binary, f64::NEG_INFINITY, 1.0),
+            (continuous, f64::NAN, 1.0),
+            (continuous, 2.0, 1.0),
+            (continuous, f64::INFINITY, f64::INFINITY),
+            (continuous, f64::NEG_INFINITY, f64::NEG_INFINITY),
+            (integer, 0.5, 2.0),
+            (integer, 0.0, 9_007_199_254_740_992.0),
+            (binary, 0.0, 2.0),
+            (binary, f64::NEG_INFINITY, 1.0),
         ] {
-            assert_eq!(linear_variable_range(kind, lower, upper).unwrap_err().code, "InvalidInput");
+            assert_eq!(
+                linear_variable_range(kind, lower, upper).unwrap_err().code,
+                "InvalidInput"
+            );
         }
-        assert_eq!(linear_variable_range(SerializedVariableType::Unknown, 0.0, 1.0).unwrap_err().code, "Unsupported");
+        assert_eq!(
+            linear_variable_range(SerializedVariableType::Unknown, 0.0, 1.0)
+                .unwrap_err()
+                .code,
+            "Unsupported"
+        );
     }
 
     #[test]

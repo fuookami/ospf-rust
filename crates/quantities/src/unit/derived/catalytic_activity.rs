@@ -79,7 +79,11 @@ mod tests {
     #[test]
     fn test_katal_equals_sixty_million_enzyme_unit() {
         // 1 开特等于 6e7 酶单位 / One katal equals 6e7 enzyme units
-        assert_factor_relative::<Katal, EnzymeUnit>("60000000", "1e-15", "开特到酶单位 / katal to enzyme unit");
+        assert_factor_relative::<Katal, EnzymeUnit>(
+            "60000000",
+            "1e-15",
+            "开特到酶单位 / katal to enzyme unit",
+        );
     }
 
     #[test]
@@ -100,14 +104,26 @@ mod tests {
         // 所有催化活度单位共享量纲 / All catalytic activity units share the catalytic activity dimension
         assert_same_dimension::<Katal, EnzymeUnit>("开特与酶单位 / katal vs enzyme unit");
         assert_same_dimension::<Katal, Microkatal>("开特与微开特 / katal vs microkatal");
-        assert_different_dimension::<Katal, Mole>("催化活度与物质的量 / catalytic activity vs amount of substance");
-        assert_different_dimension::<Katal, super::super::frequency::Hertz>("催化活度与频率 / catalytic activity vs frequency");
+        assert_different_dimension::<Katal, Mole>(
+            "催化活度与物质的量 / catalytic activity vs amount of substance",
+        );
+        assert_different_dimension::<Katal, super::super::frequency::Hertz>(
+            "催化活度与频率 / catalytic activity vs frequency",
+        );
     }
 
     #[test]
     fn test_catalytic_activity_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<EnzymeUnit>("U", "enzyme unit", "酶单位实例 / enzyme unit instance");
-        assert_instance_symbol_and_name::<Microkatal>("μkat", "microkatal", "微开特实例 / microkatal instance");
+        assert_instance_symbol_and_name::<EnzymeUnit>(
+            "U",
+            "enzyme unit",
+            "酶单位实例 / enzyme unit instance",
+        );
+        assert_instance_symbol_and_name::<Microkatal>(
+            "μkat",
+            "microkatal",
+            "微开特实例 / microkatal instance",
+        );
     }
 }

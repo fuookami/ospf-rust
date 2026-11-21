@@ -22,13 +22,21 @@ mod tests {
     #[test]
     fn test_reciprocal_meter_symbol_and_name() {
         // 波数单位的符号与名称 / Symbol and name of the wavenumber unit
-        assert_symbol_and_name::<ReciprocalMeter>("1/m", "reciprocal meter", "每米 / reciprocal meter");
+        assert_symbol_and_name::<ReciprocalMeter>(
+            "1/m",
+            "reciprocal meter",
+            "每米 / reciprocal meter",
+        );
     }
 
     #[test]
     fn test_reciprocal_meter_scale_is_unit() {
         // 米的倒数比例尺仍为 1 / The reciprocal of meter still has scale 1
-        assert_scale_exact(ReciprocalMeter::SCALE.value(), "1", "每米比例尺 / reciprocal meter scale");
+        assert_scale_exact(
+            ReciprocalMeter::SCALE.value(),
+            "1",
+            "每米比例尺 / reciprocal meter scale",
+        );
     }
 
     #[test]
@@ -40,7 +48,9 @@ mod tests {
     #[test]
     fn test_reciprocal_meter_is_not_length() {
         // 波数与长度量纲不同 / Wavenumber differs in dimension from length
-        assert_different_dimension::<ReciprocalMeter, Meter>("每米与米 / reciprocal meter vs meter");
+        assert_different_dimension::<ReciprocalMeter, Meter>(
+            "每米与米 / reciprocal meter vs meter",
+        );
     }
 
     #[test]
@@ -67,6 +77,10 @@ mod tests {
     #[test]
     fn test_reciprocal_meter_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<ReciprocalMeter>("1/m", "reciprocal meter", "每米实例 / reciprocal meter instance");
+        assert_instance_symbol_and_name::<ReciprocalMeter>(
+            "1/m",
+            "reciprocal meter",
+            "每米实例 / reciprocal meter instance",
+        );
     }
 }

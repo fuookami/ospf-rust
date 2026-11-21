@@ -86,8 +86,14 @@ pub struct SolutionStatusReport {
 }
 
 /// 六个状态名。 / The six status names.
-const STATUS_NAMES: [&str; 6] = ["Optimal", "Feasible", "Infeasible", "Unbounded", "NotSolved",
-    "Unknown"];
+const STATUS_NAMES: [&str; 6] = [
+    "Optimal",
+    "Feasible",
+    "Infeasible",
+    "Unbounded",
+    "NotSolved",
+    "Unknown",
+];
 
 /// 按名字取状态。 / Resolve a status by name.
 fn status_named(name: &str) -> Option<SolutionStatus> {
@@ -104,40 +110,65 @@ fn status_named(name: &str) -> Option<SolutionStatus> {
 
 /// 按名字读状态。 / Read a status as its name.
 fn status_name(status: SolutionStatus) -> String {
-    STATUS_NAMES.iter().copied()
+    STATUS_NAMES
+        .iter()
+        .copied()
         .find(|name| status_named(name) == Some(status))
-        .unwrap_or("Unknown").to_owned()
+        .unwrap_or("Unknown")
+        .to_owned()
 }
 
 /// 铺出解向量。 / Lay out the solution vector.
 fn solution_of(values: &[f64]) -> Solution<f64> {
-    values.iter().enumerate()
-        .map(|(index, value)| (VariableId::new(1, index), *value)).collect()
+    values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| (VariableId::new(1, index), *value))
+        .collect()
 }
 
 /// 走一遍带状态解探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
 pub fn verify_solution_status(request: &SolutionStatusRequest) -> Result<SolutionStatusReport> {
     if request.solution.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "solution status probe failed validation: \
-            at most eight entries are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "solution status probe failed validation: \
+            at most eight entries are accepted",
+        ));
     }
     if request.solution.iter().any(|value| !value.is_finite()) {
-        return Err(BridgeError::new("InvalidInput", "solution status probe failed validation: \
-            non-finite values cannot cross the boundary"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "solution status probe failed validation: \
+            non-finite values cannot cross the boundary",
+        ));
     }
     let objective = request.objective.unwrap_or(0.0);
     if !objective.is_finite() {
-        return Err(BridgeError::new("InvalidInput", "solution status probe failed validation: \
-            the objective must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "solution status probe failed validation: \
+            the objective must be finite",
+        ));
     }
     let mode = request.mode.clone().unwrap_or_else(|| "new".to_owned());
     let status = match mode.as_str() {
         "new" | "optimal" | "feasible" | "infeasible" => None,
-        "withStatus" => Some(status_named(request.status.as_deref().unwrap_or("Feasible"))
-            .ok_or_else(|| BridgeError::new("InvalidInput", "solution status probe failed \
-                validation: unknown status name"))?),
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "solution status probe failed validation: unknown mode `{other}`"))),
+        "withStatus" => Some(
+            status_named(request.status.as_deref().unwrap_or("Feasible")).ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "solution status probe failed \
+                validation: unknown status name",
+                )
+            })?,
+        ),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("solution status probe failed validation: unknown mode `{other}`"),
+            ));
+        }
     };
     let findings = canonical_findings();
     let solution = solution_of(&request.solution);
@@ -159,17 +190,17 @@ pub fn verify_solution_status(request: &SolutionStatusRequest) -> Result<Solutio
         is_feasible: built.is_feasible(),
         solution_len: u32::try_from(built.solution.len()).unwrap_or(u32::MAX),
         objective: built.objective_value,
-        the_default_is_not_solved_with_an_empty_solution:
-            findings.the_default_is_not_solved_with_an_empty_solution,
-        the_status_enum_has_six_variants_defaulting_to_not_solved:
-            findings.the_status_enum_has_six_variants_defaulting_to_not_solved,
-        only_the_optimal_constructor_fills_the_objective:
-            findings.only_the_optimal_constructor_fills_the_objective,
+        the_default_is_not_solved_with_an_empty_solution: findings
+            .the_default_is_not_solved_with_an_empty_solution,
+        the_status_enum_has_six_variants_defaulting_to_not_solved: findings
+            .the_status_enum_has_six_variants_defaulting_to_not_solved,
+        only_the_optimal_constructor_fills_the_objective: findings
+            .only_the_optimal_constructor_fills_the_objective,
         with_status_drops_the_objective: findings.with_status_drops_the_objective,
         optimal_is_a_strict_subset_of_feasible: findings.optimal_is_a_strict_subset_of_feasible,
         unbounded_and_unknown_are_not_feasible: findings.unbounded_and_unknown_are_not_feasible,
-        the_infeasible_constructor_carries_an_empty_solution:
-            findings.the_infeasible_constructor_carries_an_empty_solution,
+        the_infeasible_constructor_carries_an_empty_solution: findings
+            .the_infeasible_constructor_carries_an_empty_solution,
         with_objective_never_checks_the_status: findings.with_objective_never_checks_the_status,
     })
 }
@@ -199,13 +230,17 @@ fn canonical_findings() -> &'static Findings {
             let fresh = SolutionWithStatus::<f64>::new();
             let defaulted = SolutionWithStatus::<f64>::default();
             fresh.status == SolutionStatus::NotSolved
-                && fresh.solution.is_empty() && fresh.objective_value.is_none()
-                && defaulted.status == fresh.status && defaulted.solution == fresh.solution
+                && fresh.solution.is_empty()
+                && fresh.objective_value.is_none()
+                && defaulted.status == fresh.status
+                && defaulted.solution == fresh.solution
         };
         // 2) 六个状态，默认不是 Unknown。 / Six statuses, and the default is not Unknown.
         let the_status_enum_has_six_variants_defaulting_to_not_solved = {
-            let resolved: Vec<SolutionStatus> = STATUS_NAMES.iter()
-                .filter_map(|name| status_named(name)).collect();
+            let resolved: Vec<SolutionStatus> = STATUS_NAMES
+                .iter()
+                .filter_map(|name| status_named(name))
+                .collect();
             // 六个名字都认得、且互不相同。 / All six names resolve and stay distinct.
             resolved.len() == 6
                 && STATUS_NAMES.iter().all(|name| status_named(name).is_some())
@@ -215,14 +250,19 @@ fn canonical_findings() -> &'static Findings {
         // 3) 只有 `optimal` 自带目标值。 / Only `optimal` carries an objective.
         let only_the_optimal_constructor_fills_the_objective = {
             SolutionWithStatus::optimal(sample.clone(), 7.0).objective_value == Some(7.0)
-                && SolutionWithStatus::feasible(sample.clone()).objective_value.is_none()
-                && SolutionWithStatus::<f64>::infeasible().objective_value.is_none()
+                && SolutionWithStatus::feasible(sample.clone())
+                    .objective_value
+                    .is_none()
+                && SolutionWithStatus::<f64>::infeasible()
+                    .objective_value
+                    .is_none()
                 && SolutionWithStatus::with_status(sample.clone(), SolutionStatus::Optimal)
-                    .objective_value.is_none()
+                    .objective_value
+                    .is_none()
         };
         // 4) `with_status` 一定丢掉目标值。 / `with_status` always drops the objective.
         let with_status_drops_the_objective = {
-            // 即使状态是 `Optimal`，目标值也是 `None`；要挂上必须链 `with_objective`。 
+            // 即使状态是 `Optimal`，目标值也是 `None`；要挂上必须链 `with_objective`。
             // Even an `Optimal` status carries no objective; `with_objective` must be chained to attach one.
             let bare = SolutionWithStatus::with_status(sample.clone(), SolutionStatus::Optimal);
             let attached = bare.clone().with_objective(3.0);
@@ -234,15 +274,16 @@ fn canonical_findings() -> &'static Findings {
         let optimal_is_a_strict_subset_of_feasible = {
             let optimal = SolutionWithStatus::optimal(sample.clone(), 1.0);
             let feasible = SolutionWithStatus::feasible(sample.clone());
-            optimal.is_optimal() && optimal.is_feasible()
-                && !feasible.is_optimal() && feasible.is_feasible()
+            optimal.is_optimal()
+                && optimal.is_feasible()
+                && !feasible.is_optimal()
+                && feasible.is_feasible()
         };
         // 6) `Unbounded` 与 `Unknown` 都不算可行。 / `Unbounded` and `Unknown` are not feasible.
         let unbounded_and_unknown_are_not_feasible = {
-            let unbounded = SolutionWithStatus::with_status(sample.clone(),
-                SolutionStatus::Unbounded);
-            let unknown = SolutionWithStatus::with_status(sample.clone(),
-                SolutionStatus::Unknown);
+            let unbounded =
+                SolutionWithStatus::with_status(sample.clone(), SolutionStatus::Unbounded);
+            let unknown = SolutionWithStatus::with_status(sample.clone(), SolutionStatus::Unknown);
             !unbounded.is_feasible() && !unbounded.is_optimal()
                 && !unknown.is_feasible() && !unknown.is_optimal()
                 // 对照：四个不可行的状态全是假。 / Control: all four unproven statuses are false.
@@ -253,7 +294,7 @@ fn canonical_findings() -> &'static Findings {
         // 7) 空解是构造器的、不是状态的。 / Emptiness belongs to the constructor rather than the status.
         let the_infeasible_constructor_carries_an_empty_solution = {
             let infeasible = SolutionWithStatus::<f64>::infeasible();
-            // 同一个状态，`with_status` 却保留了两条解 —— "不可行"不等于"没有解条目"。 
+            // 同一个状态，`with_status` 却保留了两条解 —— "不可行"不等于"没有解条目"。
             // The same status keeps two entries through `with_status`, so "infeasible" does not imply "no entries".
             let kept = SolutionWithStatus::with_status(sample.clone(), SolutionStatus::Infeasible);
             infeasible.status == SolutionStatus::Infeasible
@@ -265,7 +306,7 @@ fn canonical_findings() -> &'static Findings {
         };
         // 8) `with_objective` 不校验状态。 / `with_objective` never checks the status.
         let with_objective_never_checks_the_status = {
-            // `Infeasible` 与 `NotSolved` 都能挂上目标值，且不改状态。 
+            // `Infeasible` 与 `NotSolved` 都能挂上目标值，且不改状态。
             // Both `Infeasible` and `NotSolved` accept an objective without changing the status.
             let infeasible = SolutionWithStatus::<f64>::infeasible().with_objective(-5.0);
             let not_solved = SolutionWithStatus::<f64>::new().with_objective(-5.0);
@@ -292,8 +333,13 @@ mod tests {
     use super::*;
 
     fn request() -> SolutionStatusRequest {
-        SolutionStatusRequest { solution: vec![1.0, 2.0], mode: Some("optimal".to_owned()),
-            status: None, attach_objective: None, objective: Some(7.0) }
+        SolutionStatusRequest {
+            solution: vec![1.0, 2.0],
+            mode: Some("optimal".to_owned()),
+            status: None,
+            attach_objective: None,
+            objective: Some(7.0),
+        }
     }
 
     #[test]
@@ -316,10 +362,14 @@ mod tests {
 
     #[test]
     fn the_default_is_not_solved_and_empty() {
-        // 必须显式换成 `new`：`request()` 默认走 `optimal`。 
+        // 必须显式换成 `new`：`request()` 默认走 `optimal`。
         // The mode must be switched to `new` explicitly, since `request()` defaults to `optimal`.
-        let report = verify_solution_status(&SolutionStatusRequest { solution: Vec::new(),
-            mode: Some("new".to_owned()), ..request() }).unwrap();
+        let report = verify_solution_status(&SolutionStatusRequest {
+            solution: Vec::new(),
+            mode: Some("new".to_owned()),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.status, "NotSolved");
         assert!(!report.is_optimal);
         assert!(!report.is_feasible);
@@ -329,22 +379,34 @@ mod tests {
 
     #[test]
     fn with_status_drops_the_objective_until_it_is_chained() {
-        let bare = verify_solution_status(&SolutionStatusRequest { mode: Some("withStatus"
-            .to_owned()), status: Some("Feasible".to_owned()), objective: Some(7.0), ..request() })
-            .unwrap();
+        let bare = verify_solution_status(&SolutionStatusRequest {
+            mode: Some("withStatus".to_owned()),
+            status: Some("Feasible".to_owned()),
+            objective: Some(7.0),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(bare.objective, None);
         assert!(bare.is_feasible && !bare.is_optimal);
-        let attached = verify_solution_status(&SolutionStatusRequest { mode: Some("withStatus"
-            .to_owned()), status: Some("Feasible".to_owned()), attach_objective: Some(true),
-            ..request() }).unwrap();
+        let attached = verify_solution_status(&SolutionStatusRequest {
+            mode: Some("withStatus".to_owned()),
+            status: Some("Feasible".to_owned()),
+            attach_objective: Some(true),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(attached.objective, Some(7.0));
     }
 
     #[test]
     fn unbounded_and_unknown_are_not_feasible() {
         for name in ["Unbounded", "Unknown", "Infeasible", "NotSolved"] {
-            let report = verify_solution_status(&SolutionStatusRequest { mode: Some("withStatus"
-                .to_owned()), status: Some(name.to_owned()), ..request() }).unwrap();
+            let report = verify_solution_status(&SolutionStatusRequest {
+                mode: Some("withStatus".to_owned()),
+                status: Some(name.to_owned()),
+                ..request()
+            })
+            .unwrap();
             assert!(!report.is_feasible, "{name}");
             assert!(!report.is_optimal, "{name}");
         }
@@ -352,8 +414,12 @@ mod tests {
 
     #[test]
     fn the_infeasible_constructor_ignores_the_solution_and_objective() {
-        let report = verify_solution_status(&SolutionStatusRequest { mode: Some("infeasible"
-            .to_owned()), attach_objective: Some(true), ..request() }).unwrap();
+        let report = verify_solution_status(&SolutionStatusRequest {
+            mode: Some("infeasible".to_owned()),
+            attach_objective: Some(true),
+            ..request()
+        })
+        .unwrap();
         // 解被丢掉，目标值却挂上了。 / The solution is dropped while the objective is attached.
         assert_eq!(report.status, "Infeasible");
         assert_eq!(report.solution_len, 0);
@@ -363,15 +429,43 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_solution_status(&SolutionStatusRequest { solution: vec![1.0; 9],
-            ..request() }).unwrap_err().message.contains("at most eight entries"));
-        assert!(verify_solution_status(&SolutionStatusRequest { solution: vec![f64::NAN],
-            ..request() }).unwrap_err().message.contains("non-finite values"));
-        assert!(verify_solution_status(&SolutionStatusRequest { mode: Some("bogus".to_owned()),
-            ..request() }).unwrap_err().message.contains("unknown mode"));
-        assert!(verify_solution_status(&SolutionStatusRequest { mode: Some("withStatus"
-            .to_owned()), status: Some("Nearly".to_owned()), ..request() }).unwrap_err()
-            .message.contains("unknown status name"));
+        assert!(
+            verify_solution_status(&SolutionStatusRequest {
+                solution: vec![1.0; 9],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight entries")
+        );
+        assert!(
+            verify_solution_status(&SolutionStatusRequest {
+                solution: vec![f64::NAN],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite values")
+        );
+        assert!(
+            verify_solution_status(&SolutionStatusRequest {
+                mode: Some("bogus".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown mode")
+        );
+        assert!(
+            verify_solution_status(&SolutionStatusRequest {
+                mode: Some("withStatus".to_owned()),
+                status: Some("Nearly".to_owned()),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown status name")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -381,7 +475,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"isOptimal\""), "{json}");
         assert!(json.contains("\"solutionLen\""), "{json}");
-        assert!(json.contains("\"withObjectiveNeverChecksTheStatus\""), "{json}");
+        assert!(
+            json.contains("\"withObjectiveNeverChecksTheStatus\""),
+            "{json}"
+        );
         assert!(!json.contains("is_optimal"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

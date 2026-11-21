@@ -36,15 +36,15 @@
 //! tie.
 
 use ospf_rust_core::model::callback::Solution;
+use ospf_rust_core::variable::VariableId;
 use ospf_rust_core_plugin_heuristic::heuristic::individual::Individual;
 use ospf_rust_core_plugin_heuristic::heuristic::model::{ObjectiveModel, VariableModel};
 use ospf_rust_core_plugin_heuristic::heuristic::operator::archive::{
     Archive, BestArchive, HistoryBestArchive,
 };
-use ospf_rust_core::variable::VariableId;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 use std::cmp::Ordering;
+use ts_rs::TS;
 
 use crate::{BridgeError, Result};
 
@@ -94,18 +94,36 @@ pub struct ArchiveProbeReport {
 struct ProbeModel;
 
 impl VariableModel<f64> for ProbeModel {
-    fn num_variables(&self) -> usize { 0 }
-    fn variable_order(&self) -> Vec<VariableId> { Vec::new() }
-    fn lower_bound(&self, _index: usize) -> Option<f64> { None }
-    fn upper_bound(&self, _index: usize) -> Option<f64> { None }
-    fn coerce_in(&self, _index: usize, value: f64) -> f64 { value }
-    fn initial_solutions(&self, _amount: usize) -> Vec<Solution<f64>> { Vec::new() }
-    fn constraint_satisfied(&self, _solution: &Solution<f64>) -> Option<bool> { Some(true) }
+    fn num_variables(&self) -> usize {
+        0
+    }
+    fn variable_order(&self) -> Vec<VariableId> {
+        Vec::new()
+    }
+    fn lower_bound(&self, _index: usize) -> Option<f64> {
+        None
+    }
+    fn upper_bound(&self, _index: usize) -> Option<f64> {
+        None
+    }
+    fn coerce_in(&self, _index: usize, value: f64) -> f64 {
+        value
+    }
+    fn initial_solutions(&self, _amount: usize) -> Vec<Solution<f64>> {
+        Vec::new()
+    }
+    fn constraint_satisfied(&self, _solution: &Solution<f64>) -> Option<bool> {
+        Some(true)
+    }
 }
 
 impl ObjectiveModel<(u32, f64), f64> for ProbeModel {
-    fn default_objective(&self) -> Option<(u32, f64)> { None }
-    fn objective(&self, _solution: &Solution<f64>) -> Option<(u32, f64)> { None }
+    fn default_objective(&self) -> Option<(u32, f64)> {
+        None
+    }
+    fn objective(&self, _solution: &Solution<f64>) -> Option<(u32, f64)> {
+        None
+    }
     fn compare_objective(&self, lhs: &(u32, f64), rhs: &(u32, f64)) -> Option<Ordering> {
         lhs.1.partial_cmp(&rhs.1)
     }
@@ -120,17 +138,32 @@ fn update_all(batches: &[Vec<f64>], amount: usize) -> (Vec<ArchiveStepRow>, Vec<
     let mut best_rows = Vec::with_capacity(batches.len());
     let mut history_rows = Vec::with_capacity(batches.len());
     for batch in batches {
-        let candidates: Vec<Individual<(u32, f64), f64>> = batch.iter().map(|fitness| {
-            let id = next;
-            next = next.saturating_add(1);
-            Individual::new(Solution::new(), (id, *fitness))
-        }).collect();
+        let candidates: Vec<Individual<(u32, f64), f64>> = batch
+            .iter()
+            .map(|fitness| {
+                let id = next;
+                next = next.saturating_add(1);
+                Individual::new(Solution::new(), (id, *fitness))
+            })
+            .collect();
         let best_improved = best.update(&model, candidates.clone());
-        best_rows.push(ArchiveStepRow { improved: best_improved,
-            members: best.individuals().iter().map(|entry| entry.fitness.0).collect() });
+        best_rows.push(ArchiveStepRow {
+            improved: best_improved,
+            members: best
+                .individuals()
+                .iter()
+                .map(|entry| entry.fitness.0)
+                .collect(),
+        });
         let history_improved = history.update(&model, candidates);
-        history_rows.push(ArchiveStepRow { improved: history_improved,
-            members: history.individuals().iter().map(|entry| entry.fitness.0).collect() });
+        history_rows.push(ArchiveStepRow {
+            improved: history_improved,
+            members: history
+                .individuals()
+                .iter()
+                .map(|entry| entry.fitness.0)
+                .collect(),
+        });
     }
     (best_rows, history_rows)
 }
@@ -138,42 +171,59 @@ fn update_all(batches: &[Vec<f64>], amount: usize) -> (Vec<ArchiveStepRow>, Vec<
 /// 走一遍档案探针。非法输入是**错误**。 / Walk the archive probe.
 pub fn verify_archive_probe(request: &ArchiveProbeRequest) -> Result<ArchiveProbeReport> {
     if request.batches.len() > 8 {
-        return Err(BridgeError::new("InvalidInput",
-            "archive probe failed validation: at most eight batches are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "archive probe failed validation: at most eight batches are accepted",
+        ));
     }
     if request.batches.iter().any(|batch| batch.len() > 8) {
-        return Err(BridgeError::new("InvalidInput",
-            "archive probe failed validation: at most eight candidates per batch"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "archive probe failed validation: at most eight candidates per batch",
+        ));
     }
-    if request.batches.iter().flatten().any(|fitness| !fitness.is_finite()) {
-        return Err(BridgeError::new("InvalidInput", "archive probe failed validation: \
-            non-finite fitness cannot cross the boundary"));
+    if request
+        .batches
+        .iter()
+        .flatten()
+        .any(|fitness| !fitness.is_finite())
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "archive probe failed validation: \
+            non-finite fitness cannot cross the boundary",
+        ));
     }
-    let amount = usize::try_from(request.amount.unwrap_or(2))
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "archive probe failed validation: the capacity overflowed"))?;
+    let amount = usize::try_from(request.amount.unwrap_or(2)).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "archive probe failed validation: the capacity overflowed",
+        )
+    })?;
     if amount > 8 {
-        return Err(BridgeError::new("InvalidInput",
-            "archive probe failed validation: the capacity stays at eight"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "archive probe failed validation: the capacity stays at eight",
+        ));
     }
     let findings = canonical_findings();
     let (best, history) = update_all(&request.batches, amount);
     Ok(ArchiveProbeReport {
         best,
         history,
-        the_first_update_always_reports_improvement:
-            findings.the_first_update_always_reports_improvement,
-        a_zero_capacity_archive_swallows_everything:
-            findings.a_zero_capacity_archive_swallows_everything,
-        an_equal_candidate_is_stored_but_never_reported:
-            findings.an_equal_candidate_is_stored_but_never_reported,
+        the_first_update_always_reports_improvement: findings
+            .the_first_update_always_reports_improvement,
+        a_zero_capacity_archive_swallows_everything: findings
+            .a_zero_capacity_archive_swallows_everything,
+        an_equal_candidate_is_stored_but_never_reported: findings
+            .an_equal_candidate_is_stored_but_never_reported,
         the_flag_tracks_the_archive_best: findings.the_flag_tracks_the_archive_best,
         a_tie_keeps_the_older_entry_first: findings.a_tie_keeps_the_older_entry_first,
         clear_resets_the_flag: findings.clear_resets_the_flag,
-        the_history_archive_reports_any_improvement:
-            findings.the_history_archive_reports_any_improvement,
-        the_history_archive_never_takes_an_equal_candidate:
-            findings.the_history_archive_never_takes_an_equal_candidate,
+        the_history_archive_reports_any_improvement: findings
+            .the_history_archive_reports_any_improvement,
+        the_history_archive_never_takes_an_equal_candidate: findings
+            .the_history_archive_never_takes_an_equal_candidate,
     })
 }
 
@@ -209,23 +259,24 @@ fn canonical_findings() -> Findings {
     // 3) 等值候选被存下却不报改进。 / An equal candidate is stored but never reported.
     let an_equal_candidate_is_stored_but_never_reported = {
         let (best, _) = update_all(&[vec![5.0], vec![5.0]], 3);
-        // 第一轮报真、第二轮报假，而档案从 1 个变成 2 个。 
+        // 第一轮报真、第二轮报假，而档案从 1 个变成 2 个。
         // The first round reports true, the second false, yet the archive grows from one member to two.
-        best[0].improved && !best[1].improved
-            && best[0].members == vec![0] && best[1].members == vec![0, 1]
+        best[0].improved
+            && !best[1].improved
+            && best[0].members == vec![0]
+            && best[1].members == vec![0, 1]
     };
     // 4) 旗标跟踪的是档案最优而不是这批候选。 / The flag tracks the archive best rather than the batch.
     let the_flag_tracks_the_archive_best = {
         let (best, _) = update_all(&[vec![5.0], vec![9.0, 8.0], vec![4.0]], 3);
-        // 整批都更差 → 假；只要有一个更好 → 真（第三批的个体是编号 3，排到档案首位）。 
+        // 整批都更差 → 假；只要有一个更好 → 真（第三批的个体是编号 3，排到档案首位）。
         // An all-worse batch is false while any better one is true; the third batch's individual is id 3 and heads the
         // archive.
-        !best[1].improved && best[2].improved
-            && best[2].members == vec![3, 0, 2]
+        !best[1].improved && best[2].improved && best[2].members == vec![3, 0, 2]
     };
     // 5) 并列时先来的排前面。 / A tie keeps the older entry first.
     let a_tie_keeps_the_older_entry_first = {
-        // 同一批里两个等值候选：稳定排序保插入顺序。 
+        // 同一批里两个等值候选：稳定排序保插入顺序。
         // Two equal candidates in one batch keep their insertion order through the stable sort.
         let (best, _) = update_all(&[vec![7.0, 7.0, 7.0]], 3);
         best[0].members == vec![0, 1, 2]
@@ -237,14 +288,17 @@ fn canonical_findings() -> Findings {
         let first = best.update(&model, vec![Individual::new(Solution::new(), (0_u32, 5.0))]);
         let second = best.update(&model, vec![Individual::new(Solution::new(), (1_u32, 9.0))]);
         best.clear();
-        let after = best.update(&model, vec![Individual::new(Solution::new(), (2_u32, 100.0))]);
+        let after = best.update(
+            &model,
+            vec![Individual::new(Solution::new(), (2_u32, 100.0))],
+        );
         // 首轮真、差批假、清空后又真。 / True, then false on a worse batch, then true again after the clear.
         first && !second && after && best.individuals().len() == 1
     };
-    // 7) 历史最优档案对"这批里任何一个更优"都报改进。 
+    // 7) 历史最优档案对"这批里任何一个更优"都报改进。
     // The history archive reports any improvement in the batch.
     let the_history_archive_reports_any_improvement = {
-        // 第一轮种下 5，第二轮 `[9, 3]`：9 不更优、3 更优 → 真，最终留下的是**编号 2**（适应度 3）。 
+        // 第一轮种下 5，第二轮 `[9, 3]`：9 不更优、3 更优 → 真，最终留下的是**编号 2**（适应度 3）。
         // The first round seeds five; the second hands in `[9, 3]`, where nine is not better but three is, so the flag is
         // true and **id 2** (fitness three) wins.
         let (_, history) = update_all(&[vec![5.0], vec![9.0, 3.0]], 2);
@@ -255,7 +309,7 @@ fn canonical_findings() -> Findings {
     };
     // 8) 历史最优档案永不收下等值候选。 / The history archive never takes an equal candidate.
     let the_history_archive_never_takes_an_equal_candidate = {
-        // 第二轮是等值 → 假，且**原来的编号 0 继续留着**。 
+        // 第二轮是等值 → 假，且**原来的编号 0 继续留着**。
         // The second round ties, so the flag is false and the original id 0 survives.
         let (_, history) = update_all(&[vec![5.0], vec![5.0]], 2);
         !history[1].improved && history[1].members == vec![0]
@@ -280,8 +334,10 @@ mod tests {
     use super::*;
 
     fn request() -> ArchiveProbeRequest {
-        ArchiveProbeRequest { batches: vec![vec![5.0], vec![9.0, 8.0], vec![4.0]],
-            amount: Some(3) }
+        ArchiveProbeRequest {
+            batches: vec![vec![5.0], vec![9.0, 8.0], vec![4.0]],
+            amount: Some(3),
+        }
     }
 
     #[test]
@@ -296,7 +352,7 @@ mod tests {
         assert!(report.the_history_archive_reports_any_improvement);
         assert!(report.the_history_archive_never_takes_an_equal_candidate);
         assert_eq!(report.best[0].members, vec![0]);
-        // 更差的候选照样进档案（只是不报改进）：`[0(5), 2(8), 1(9)]`。 
+        // 更差的候选照样进档案（只是不报改进）：`[0(5), 2(8), 1(9)]`。
         // Worse candidates still enter the archive, they merely report no improvement: `[0(5), 2(8), 1(9)]`.
         assert_eq!(report.best[1].members, vec![0, 2, 1]);
         assert_eq!(report.best[2].members, vec![3, 0, 2]);
@@ -309,25 +365,39 @@ mod tests {
 
     #[test]
     fn a_first_round_with_the_worst_candidate_still_reports_true() {
-        let report = verify_archive_probe(&ArchiveProbeRequest { batches: vec![vec![100.0]],
-            amount: Some(2) }).unwrap();
+        let report = verify_archive_probe(&ArchiveProbeRequest {
+            batches: vec![vec![100.0]],
+            amount: Some(2),
+        })
+        .unwrap();
         assert!(report.best[0].improved);
         assert!(report.history[0].improved);
     }
 
     #[test]
     fn a_zero_capacity_archive_swallows_everything() {
-        let report = verify_archive_probe(&ArchiveProbeRequest { batches: vec![vec![1.0, 2.0],
-            vec![3.0]], amount: Some(0) }).unwrap();
-        assert!(report.best.iter().all(|row| !row.improved && row.members.is_empty()));
+        let report = verify_archive_probe(&ArchiveProbeRequest {
+            batches: vec![vec![1.0, 2.0], vec![3.0]],
+            amount: Some(0),
+        })
+        .unwrap();
+        assert!(
+            report
+                .best
+                .iter()
+                .all(|row| !row.improved && row.members.is_empty())
+        );
         assert!(report.history[0].improved);
         assert_eq!(report.history[1].members, vec![0]);
     }
 
     #[test]
     fn an_equal_candidate_grows_the_elite_archive_without_reporting() {
-        let report = verify_archive_probe(&ArchiveProbeRequest { batches: vec![vec![5.0],
-            vec![5.0]], amount: Some(3) }).unwrap();
+        let report = verify_archive_probe(&ArchiveProbeRequest {
+            batches: vec![vec![5.0], vec![5.0]],
+            amount: Some(3),
+        })
+        .unwrap();
         assert!(report.best[0].improved);
         assert!(!report.best[1].improved);
         assert_eq!(report.best[1].members, vec![0, 1]);
@@ -338,20 +408,51 @@ mod tests {
     #[test]
     fn the_capacity_truncates_the_tail() {
         let report = verify_archive_probe(&ArchiveProbeRequest {
-            batches: vec![vec![5.0, 6.0, 7.0]], amount: Some(2) }).unwrap();
+            batches: vec![vec![5.0, 6.0, 7.0]],
+            amount: Some(2),
+        })
+        .unwrap();
         assert_eq!(report.best[0].members, vec![0, 1]);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_archive_probe(&ArchiveProbeRequest { batches: vec![Vec::new(); 9],
-            amount: Some(1) }).unwrap_err().message.contains("at most eight batches"));
-        assert!(verify_archive_probe(&ArchiveProbeRequest { batches: vec![vec![1.0; 9]],
-            amount: Some(1) }).unwrap_err().message.contains("at most eight candidates"));
-        assert!(verify_archive_probe(&ArchiveProbeRequest { batches: vec![vec![f64::NAN]],
-            amount: Some(1) }).unwrap_err().message.contains("non-finite fitness"));
-        assert!(verify_archive_probe(&ArchiveProbeRequest { batches: vec![vec![1.0]],
-            amount: Some(9) }).unwrap_err().message.contains("the capacity stays at eight"));
+        assert!(
+            verify_archive_probe(&ArchiveProbeRequest {
+                batches: vec![Vec::new(); 9],
+                amount: Some(1)
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight batches")
+        );
+        assert!(
+            verify_archive_probe(&ArchiveProbeRequest {
+                batches: vec![vec![1.0; 9]],
+                amount: Some(1)
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight candidates")
+        );
+        assert!(
+            verify_archive_probe(&ArchiveProbeRequest {
+                batches: vec![vec![f64::NAN]],
+                amount: Some(1)
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite fitness")
+        );
+        assert!(
+            verify_archive_probe(&ArchiveProbeRequest {
+                batches: vec![vec![1.0]],
+                amount: Some(9)
+            })
+            .unwrap_err()
+            .message
+            .contains("the capacity stays at eight")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -361,7 +462,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"improved\""), "{json}");
         assert!(json.contains("\"theFlagTracksTheArchiveBest\""), "{json}");
-        assert!(json.contains("\"aZeroCapacityArchiveSwallowsEverything\""), "{json}");
+        assert!(
+            json.contains("\"aZeroCapacityArchiveSwallowsEverything\""),
+            "{json}"
+        );
         assert!(!json.contains("the_flag_tracks"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

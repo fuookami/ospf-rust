@@ -4,5 +4,7 @@
 //! Maps the Kotlin `bpp2d-domain-item-context` submodule.
 
 pub mod model;
+pub mod service;
 
 pub use model::*;
+pub use service::*;

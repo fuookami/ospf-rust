@@ -129,8 +129,12 @@ fn register_interval_once(
     if seen.contains(&identity) {
         return Ok(());
     }
-    model.register_interval(interval_of(id)).map_err(|error| BridgeError::new("InvalidInput",
-        &format!("constraint canonicalization failed validation: {error}")))?;
+    model.register_interval(interval_of(id)).map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("constraint canonicalization failed validation: {error}"),
+        )
+    })?;
     seen.push(identity);
     Ok(())
 }
@@ -160,30 +164,44 @@ fn register_once(
     if let Some(existing) = registered.get(&variable.stable_id.0) {
         return Ok(existing.clone());
     }
-    model.register_variable(variable.clone(), domain)
-        .map_err(|error| BridgeError::new("InvalidInput", &format!(
-            "constraint canonicalization failed validation: {error}")))?;
+    model
+        .register_variable(variable.clone(), domain)
+        .map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("constraint canonicalization failed validation: {error}"),
+            )
+        })?;
     registered.insert(variable.stable_id.0.clone(), variable.clone());
     Ok(variable.clone())
 }
 
 /// 解析 literal 文字。 / Parse a literal text.
-fn literal_of(text: &str, model: &mut ConstraintProgrammingModel,
-    registered: &mut Registered) -> Result<BooleanLiteral> {
+fn literal_of(
+    text: &str,
+    model: &mut ConstraintProgrammingModel,
+    registered: &mut Registered,
+) -> Result<BooleanLiteral> {
     let (negated, id) = match text.strip_prefix('!') {
         Some(rest) => (true, rest),
         None => (false, text),
     };
     if id.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "constraint canonicalization failed validation: literal IDs must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "constraint canonicalization failed validation: literal IDs must not be blank",
+        ));
     }
     let candidate = ospf_rust_core::model::constraint_programming::IntegerVariable::new(id);
     // **布尔域必须是稀疏的 `{0,1}`**：`is_boolean` 只认 `Values([0,1])`，区间 `0..=1` 会被判成"非布尔"。
     // **A Boolean domain must be the sparse `{0,1}`**: `is_boolean` only accepts `Values([0,1])`, so the range `0..=1`
     // counts as "not Boolean".
-    let variable = register_once(model, registered, &candidate,
-        IntegerDomain::values([0, 1]).expect("boolean domain"))?;
+    let variable = register_once(
+        model,
+        registered,
+        &candidate,
+        IntegerDomain::values([0, 1]).expect("boolean domain"),
+    )?;
     Ok(BooleanLiteral { variable, negated })
 }
 
@@ -195,27 +213,45 @@ fn variable_expression(
     registered: &mut Registered,
 ) -> Result<IntegerExpression> {
     if text.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "constraint canonicalization failed validation: variable IDs must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "constraint canonicalization failed validation: variable IDs must not be blank",
+        ));
     }
     let candidate = ospf_rust_core::model::constraint_programming::IntegerVariable::new(text);
-    let variable = register_once(model, registered, &candidate,
-        IntegerDomain::range(0, upper).expect("domain"))?;
+    let variable = register_once(
+        model,
+        registered,
+        &candidate,
+        IntegerDomain::range(0, upper).expect("domain"),
+    )?;
     Ok(IntegerExpression::variable(variable))
 }
 
 /// 把一个 `a,b,c` 形式的元组解析成整数列表。 / Parse a `a,b,c` tuple into integers.
 fn tuple_of(text: &str) -> Result<Vec<i64>> {
     text.split(',')
-        .map(|piece| piece.trim().parse::<i64>().map_err(|_| BridgeError::new("InvalidInput",
-            &format!("constraint canonicalization failed validation: `{piece}` is not an integer"))))
+        .map(|piece| {
+            piece.trim().parse::<i64>().map_err(|_| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!(
+                        "constraint canonicalization failed validation: `{piece}` is not an integer"
+                    ),
+                )
+            })
+        })
         .collect()
 }
 
 /// 把一个 `a:b` 形式切成两段。 / Split an `a:b` pair.
 fn pair_of(text: &str) -> Result<(&str, &str)> {
-    text.split_once(':').ok_or_else(|| BridgeError::new("InvalidInput", &format!(
-        "constraint canonicalization failed validation: `{text}` is not a `a:b` pair")))
+    text.split_once(':').ok_or_else(|| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("constraint canonicalization failed validation: `{text}` is not a `a:b` pair"),
+        )
+    })
 }
 
 /// 造一条约束。 / Build one constraint.
@@ -256,10 +292,14 @@ fn constraint_of(
             }
             if spec.kind == "allowedAssignments" {
                 ConstraintProgrammingConstraint::AllowedAssignments {
-                    expressions: vec![expression], tuples }
+                    expressions: vec![expression],
+                    tuples,
+                }
             } else {
                 ConstraintProgrammingConstraint::ForbiddenAssignments {
-                    expressions: vec![expression], tuples }
+                    expressions: vec![expression],
+                    tuples,
+                }
             }
         }
         "noOverlap" => {
@@ -273,14 +313,24 @@ fn constraint_of(
             let mut tasks: Vec<CumulativeTask> = Vec::with_capacity(items.len());
             for item in items {
                 let (id, demand) = pair_of(item)?;
-                let demand = demand.trim().parse::<i64>().map_err(|_| BridgeError::new(
-                    "InvalidInput", "constraint canonicalization failed validation: bad demand"))?;
-                let mut seen: Vec<IntervalVariableId> = tasks.iter()
-                    .map(|task| task.interval.clone()).collect();
+                let demand = demand.trim().parse::<i64>().map_err(|_| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "constraint canonicalization failed validation: bad demand",
+                    )
+                })?;
+                let mut seen: Vec<IntervalVariableId> =
+                    tasks.iter().map(|task| task.interval.clone()).collect();
                 register_interval_once(model, &mut seen, id)?;
-                tasks.push(CumulativeTask { interval: IntervalVariableId(id.to_owned()), demand });
+                tasks.push(CumulativeTask {
+                    interval: IntervalVariableId(id.to_owned()),
+                    demand,
+                });
             }
-            ConstraintProgrammingConstraint::Cumulative { tasks, capacity: 100 }
+            ConstraintProgrammingConstraint::Cumulative {
+                tasks,
+                capacity: 100,
+            }
         }
         "automaton" => {
             let expression = variable_expression("sequence", 9, model, registered)?;
@@ -288,16 +338,26 @@ fn constraint_of(
             for item in items {
                 let pieces = item.split(':').collect::<Vec<_>>();
                 if pieces.len() != 3 {
-                    return Err(BridgeError::new("InvalidInput", &format!(
-                        "constraint canonicalization failed validation: `{item}` is not `from:value:to`")));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        &format!(
+                            "constraint canonicalization failed validation: `{item}` is not `from:value:to`"
+                        ),
+                    ));
                 }
-                let parse = |text: &str, what: &str| text.trim().parse::<i32>().map_err(|_| {
+                let parse = |text: &str, what: &str| {
+                    text.trim().parse::<i32>().map_err(|_| {
                     BridgeError::new("InvalidInput", &format!(
-                        "constraint canonicalization failed validation: bad {what} in `{item}`")) });
+                        "constraint canonicalization failed validation: bad {what} in `{item}`")) })
+                };
                 transitions.push(AutomatonTransition {
                     from_state: parse(pieces[0], "from")?,
-                    value: pieces[1].trim().parse::<i64>().map_err(|_| BridgeError::new(
-                        "InvalidInput", "constraint canonicalization failed validation: bad value"))?,
+                    value: pieces[1].trim().parse::<i64>().map_err(|_| {
+                        BridgeError::new(
+                            "InvalidInput",
+                            "constraint canonicalization failed validation: bad value",
+                        )
+                    })?,
                     to_state: parse(pieces[2], "to")?,
                 });
             }
@@ -312,17 +372,29 @@ fn constraint_of(
             let mut events = Vec::with_capacity(items.len());
             for item in items {
                 let (time, delta) = pair_of(item)?;
-                let time = time.trim().parse::<i64>().map_err(|_| BridgeError::new("InvalidInput",
-                    "constraint canonicalization failed validation: bad event time"))?;
-                let delta = delta.trim().parse::<i64>().map_err(|_| BridgeError::new("InvalidInput",
-                    "constraint canonicalization failed validation: bad level change"))?;
+                let time = time.trim().parse::<i64>().map_err(|_| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "constraint canonicalization failed validation: bad event time",
+                    )
+                })?;
+                let delta = delta.trim().parse::<i64>().map_err(|_| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "constraint canonicalization failed validation: bad level change",
+                    )
+                })?;
                 events.push(ReservoirEvent {
                     time: IntegerExpression::constant(time),
                     level_change: IntegerExpression::constant(delta),
                 });
             }
             ConstraintProgrammingConstraint::Reservoir {
-                events, initial_level: 0, minimum_level: -100, maximum_level: 100 }
+                events,
+                initial_level: 0,
+                minimum_level: -100,
+                maximum_level: 100,
+            }
         }
         "circuit" => {
             // `circuit` 的后继必须落在 `0..size` 里，所以变量域按项数给。
@@ -335,15 +407,24 @@ fn constraint_of(
             ConstraintProgrammingConstraint::Circuit { successors }
         }
         "integer" => {
-            let expression = variable_expression(items.first().map(String::as_str).unwrap_or("x"),
-                9, model, registered)?;
+            let expression = variable_expression(
+                items.first().map(String::as_str).unwrap_or("x"),
+                9,
+                model,
+                registered,
+            )?;
             ConstraintProgrammingConstraint::integer(
                 expression,
                 ospf_rust_core::model::constraint_programming::IntegerRelation::LessOrEqual,
-                9)
+                9,
+            )
         }
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "constraint canonicalization failed validation: unknown kind `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("constraint canonicalization failed validation: unknown kind `{other}`"),
+            ));
+        }
     })
 }
 
@@ -354,54 +435,114 @@ fn items_of(constraint: &ConstraintProgrammingConstraint) -> (String, Vec<String
         ConstraintProgrammingConstraint::Boolean { literal } => {
             ("boolean".to_owned(), vec![literal_text(literal)])
         }
-        ConstraintProgrammingConstraint::And { literals } => {
-            ("and".to_owned(), literals.iter().map(literal_text).collect())
-        }
+        ConstraintProgrammingConstraint::And { literals } => (
+            "and".to_owned(),
+            literals.iter().map(literal_text).collect(),
+        ),
         ConstraintProgrammingConstraint::Or { literals } => {
             ("or".to_owned(), literals.iter().map(literal_text).collect())
         }
-        ConstraintProgrammingConstraint::Xor { literals } => {
-            ("xor".to_owned(), literals.iter().map(literal_text).collect())
-        }
-        ConstraintProgrammingConstraint::AtMostOne { literals } => {
-            ("atMostOne".to_owned(), literals.iter().map(literal_text).collect())
-        }
-        ConstraintProgrammingConstraint::ExactlyOne { literals } => {
-            ("exactlyOne".to_owned(), literals.iter().map(literal_text).collect())
-        }
+        ConstraintProgrammingConstraint::Xor { literals } => (
+            "xor".to_owned(),
+            literals.iter().map(literal_text).collect(),
+        ),
+        ConstraintProgrammingConstraint::AtMostOne { literals } => (
+            "atMostOne".to_owned(),
+            literals.iter().map(literal_text).collect(),
+        ),
+        ConstraintProgrammingConstraint::ExactlyOne { literals } => (
+            "exactlyOne".to_owned(),
+            literals.iter().map(literal_text).collect(),
+        ),
         ConstraintProgrammingConstraint::Implication { constraint, .. } => {
             ("implication".to_owned(), items_of(constraint).1)
         }
         ConstraintProgrammingConstraint::Reification { constraint, .. } => {
             ("reification".to_owned(), items_of(constraint).1)
         }
-        ConstraintProgrammingConstraint::AllDifferent { expressions } => ("allDifferent".to_owned(),
-            expressions.iter().map(|expression| expression.terms.first()
-                .map(|term| term.variable.stable_id.0.clone()).unwrap_or_default()).collect()),
+        ConstraintProgrammingConstraint::AllDifferent { expressions } => (
+            "allDifferent".to_owned(),
+            expressions
+                .iter()
+                .map(|expression| {
+                    expression
+                        .terms
+                        .first()
+                        .map(|term| term.variable.stable_id.0.clone())
+                        .unwrap_or_default()
+                })
+                .collect(),
+        ),
         ConstraintProgrammingConstraint::Element { .. } => ("element".to_owned(), Vec::new()),
-        ConstraintProgrammingConstraint::AllowedAssignments { tuples, .. } => {
-            ("allowedAssignments".to_owned(), tuples.iter()
-                .map(|tuple| tuple.iter().map(|value| value.to_string())
-                    .collect::<Vec<_>>().join(",")).collect())
-        }
-        ConstraintProgrammingConstraint::ForbiddenAssignments { tuples, .. } => {
-            ("forbiddenAssignments".to_owned(), tuples.iter()
-                .map(|tuple| tuple.iter().map(|value| value.to_string())
-                    .collect::<Vec<_>>().join(",")).collect())
-        }
-        ConstraintProgrammingConstraint::NoOverlap { intervals } => ("noOverlap".to_owned(),
-            intervals.iter().map(|id| id.0.clone()).collect()),
-        ConstraintProgrammingConstraint::Cumulative { tasks, .. } => ("cumulative".to_owned(),
-            tasks.iter().map(|task| format!("{}:{}", task.interval.0, task.demand)).collect()),
-        ConstraintProgrammingConstraint::Circuit { successors } => ("circuit".to_owned(),
-            successors.iter().map(|expression| expression.terms.first()
-                .map(|term| term.variable.stable_id.0.clone()).unwrap_or_default()).collect()),
-        ConstraintProgrammingConstraint::Automaton { transitions, .. } => ("automaton".to_owned(),
-            transitions.iter().map(|transition| format!("{}:{}:{}", transition.from_state,
-                transition.value, transition.to_state)).collect()),
-        ConstraintProgrammingConstraint::Reservoir { events, .. } => ("reservoir".to_owned(),
-            events.iter().map(|event| format!("{}:{}",
-                event.time.constant, event.level_change.constant)).collect()),
+        ConstraintProgrammingConstraint::AllowedAssignments { tuples, .. } => (
+            "allowedAssignments".to_owned(),
+            tuples
+                .iter()
+                .map(|tuple| {
+                    tuple
+                        .iter()
+                        .map(|value| value.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .collect(),
+        ),
+        ConstraintProgrammingConstraint::ForbiddenAssignments { tuples, .. } => (
+            "forbiddenAssignments".to_owned(),
+            tuples
+                .iter()
+                .map(|tuple| {
+                    tuple
+                        .iter()
+                        .map(|value| value.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .collect(),
+        ),
+        ConstraintProgrammingConstraint::NoOverlap { intervals } => (
+            "noOverlap".to_owned(),
+            intervals.iter().map(|id| id.0.clone()).collect(),
+        ),
+        ConstraintProgrammingConstraint::Cumulative { tasks, .. } => (
+            "cumulative".to_owned(),
+            tasks
+                .iter()
+                .map(|task| format!("{}:{}", task.interval.0, task.demand))
+                .collect(),
+        ),
+        ConstraintProgrammingConstraint::Circuit { successors } => (
+            "circuit".to_owned(),
+            successors
+                .iter()
+                .map(|expression| {
+                    expression
+                        .terms
+                        .first()
+                        .map(|term| term.variable.stable_id.0.clone())
+                        .unwrap_or_default()
+                })
+                .collect(),
+        ),
+        ConstraintProgrammingConstraint::Automaton { transitions, .. } => (
+            "automaton".to_owned(),
+            transitions
+                .iter()
+                .map(|transition| {
+                    format!(
+                        "{}:{}:{}",
+                        transition.from_state, transition.value, transition.to_state
+                    )
+                })
+                .collect(),
+        ),
+        ConstraintProgrammingConstraint::Reservoir { events, .. } => (
+            "reservoir".to_owned(),
+            events
+                .iter()
+                .map(|event| format!("{}:{}", event.time.constant, event.level_change.constant))
+                .collect(),
+        ),
     }
 }
 
@@ -418,12 +559,21 @@ fn freeze_with(
             spec.items.reverse();
         }
         let constraint = constraint_of(&spec, &mut model, &mut registered)?;
-        model.add_constraint(ConstraintDefinition::new(format!("c{index}"), constraint))
-            .map_err(|error| BridgeError::new("InvalidInput", &format!(
-                "constraint canonicalization failed validation: {error}")))?;
+        model
+            .add_constraint(ConstraintDefinition::new(format!("c{index}"), constraint))
+            .map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("constraint canonicalization failed validation: {error}"),
+                )
+            })?;
     }
-    model.freeze().map_err(|error| BridgeError::new("InvalidInput", &format!(
-        "constraint canonicalization failed validation: {error}")))
+    model.freeze().map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("constraint canonicalization failed validation: {error}"),
+        )
+    })
 }
 
 /// 走一遍约束规范化探针。非法输入是**错误**。 / Walk the constraint-canonicalization probe.
@@ -431,17 +581,31 @@ pub fn verify_constraint_canonicalization(
     request: &ConstraintCanonRequest,
 ) -> Result<ConstraintCanonReport> {
     if request.constraints.len() > 16 {
-        return Err(BridgeError::new("InvalidInput",
-            "constraint canonicalization failed validation: at most 16 constraints are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "constraint canonicalization failed validation: at most 16 constraints are accepted",
+        ));
     }
     let findings = canonical_findings();
     let outcome = freeze_with(&request.constraints, request.reverse_items);
     let (accepted, refusal, fingerprint, constraints) = match outcome {
-        Ok(snapshot) => (true, None, Some(snapshot.fingerprint.value.clone()),
-            snapshot.constraints.iter().map(|entry| {
-                let (kind, items) = items_of(&entry.constraint);
-                ConstraintCanonView { id: entry.id.0.clone(), kind, items }
-            }).collect::<Vec<_>>()),
+        Ok(snapshot) => (
+            true,
+            None,
+            Some(snapshot.fingerprint.value.clone()),
+            snapshot
+                .constraints
+                .iter()
+                .map(|entry| {
+                    let (kind, items) = items_of(&entry.constraint);
+                    ConstraintCanonView {
+                        id: entry.id.0.clone(),
+                        kind,
+                        items,
+                    }
+                })
+                .collect::<Vec<_>>(),
+        ),
         Err(error) => (false, Some(error.message.clone()), None, Vec::new()),
     };
     Ok(ConstraintCanonReport {
@@ -449,18 +613,18 @@ pub fn verify_constraint_canonicalization(
         refusal,
         fingerprint,
         constraints,
-        the_boolean_combinators_sort_their_literals:
-            findings.the_boolean_combinators_sort_their_literals,
-        the_table_constraints_sort_tuples_not_expressions:
-            findings.the_table_constraints_sort_tuples_not_expressions,
-        cumulative_sorts_by_interval_and_its_demand_tiebreak_is_unreachable:
-            findings.cumulative_sorts_by_interval_and_its_demand_tiebreak_is_unreachable,
+        the_boolean_combinators_sort_their_literals: findings
+            .the_boolean_combinators_sort_their_literals,
+        the_table_constraints_sort_tuples_not_expressions: findings
+            .the_table_constraints_sort_tuples_not_expressions,
+        cumulative_sorts_by_interval_and_its_demand_tiebreak_is_unreachable: findings
+            .cumulative_sorts_by_interval_and_its_demand_tiebreak_is_unreachable,
         the_automaton_sorts_its_transitions_only: findings.the_automaton_sorts_its_transitions_only,
         the_reservoir_sorts_its_events: findings.the_reservoir_sorts_its_events,
         the_untouched_variants_keep_their_order: findings.the_untouched_variants_keep_their_order,
         it_never_dedups_and_never_simplifies: findings.it_never_dedups_and_never_simplifies,
-        the_fingerprint_is_order_insensitive_exactly_where_sorting_happens:
-            findings.the_fingerprint_is_order_insensitive_exactly_where_sorting_happens,
+        the_fingerprint_is_order_insensitive_exactly_where_sorting_happens: findings
+            .the_fingerprint_is_order_insensitive_exactly_where_sorting_happens,
     })
 }
 
@@ -478,14 +642,20 @@ struct Findings {
 
 /// 一份形状声明。 / A shape declaration.
 fn shape(kind: &str, items: &[&str]) -> ConstraintShapeSpec {
-    ConstraintShapeSpec { kind: kind.to_owned(),
-        items: items.iter().map(|item| (*item).to_owned()).collect() }
+    ConstraintShapeSpec {
+        kind: kind.to_owned(),
+        items: items.iter().map(|item| (*item).to_owned()).collect(),
+    }
 }
 
 /// 冻结后取第一条约束的项。 / Freeze and read the first constraint's items.
 fn frozen_items(specs: &[ConstraintShapeSpec], reverse: bool) -> Vec<String> {
-    freeze_with(specs, reverse).expect("probe freezes").constraints.first()
-        .map(|entry| items_of(&entry.constraint).1).unwrap_or_default()
+    freeze_with(specs, reverse)
+        .expect("probe freezes")
+        .constraints
+        .first()
+        .map(|entry| items_of(&entry.constraint).1)
+        .unwrap_or_default()
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -496,18 +666,20 @@ fn canonical_findings() -> Findings {
         // 键是 `(稳定 ID, 取反)`：同一 ID 的 positive 在 negated **之前**，所以 `!a` 排在 `b` 前面。
         // The key is `(stable ID, negated)`: for one ID the positive precedes the negated, so `!a` lands before `b`.
         let sorted = vec!["a".to_owned(), "!a".to_owned(), "b".to_owned()];
-        ["and", "or", "xor", "atMostOne", "exactlyOne"].iter().all(|kind| {
-            let spec = [shape(kind, &["b", "!a", "a"])];
-            let forward = frozen_items(&spec, false);
-            let backward = frozen_items(&spec, true);
-            // `positive` 排在 `negated` 之前，且 `!a` 整体排在 `b` 之前——这是 `(id, negated)` 序，
-            // 不是字符串序（字符串序会把 `!a` 排到最前）。
-            // `positive` precedes `negated`, and `!a` sorts before `b`: that is the `(id, negated)` order, not string
-            // order (which would put `!a` first).
-            forward == sorted && backward == sorted
-        })
+        ["and", "or", "xor", "atMostOne", "exactlyOne"]
+            .iter()
+            .all(|kind| {
+                let spec = [shape(kind, &["b", "!a", "a"])];
+                let forward = frozen_items(&spec, false);
+                let backward = frozen_items(&spec, true);
+                // `positive` 排在 `negated` 之前，且 `!a` 整体排在 `b` 之前——这是 `(id, negated)` 序，
+                // 不是字符串序（字符串序会把 `!a` 排到最前）。
+                // `positive` precedes `negated`, and `!a` sorts before `b`: that is the `(id, negated)` order, not string
+                // order (which would put `!a` first).
+                forward == sorted && backward == sorted
+            })
     };
-    // 2) `allDifferent` 排表达式，两张表约束只排元组。 
+    // 2) `allDifferent` 排表达式，两张表约束只排元组。
     // 2) `allDifferent` sorts expressions; the two table constraints only sort tuples.
     let the_table_constraints_sort_tuples_not_expressions = {
         let different = {
@@ -539,29 +711,33 @@ fn canonical_findings() -> Findings {
         };
         let cumulative = {
             let spec = [shape("cumulative", &["ivC:5", "ivA:1", "ivB:3"])];
-            frozen_items(&spec, true) == vec!["ivA:1".to_owned(), "ivB:3".to_owned(),
-                "ivC:5".to_owned()]
+            frozen_items(&spec, true)
+                == vec!["ivA:1".to_owned(), "ivB:3".to_owned(), "ivC:5".to_owned()]
         };
         // 同一区间两次 → 领域直接拒，所以次键拿不到输入。
         // The same interval twice is refused by the domain outright, so the tiebreaker never gets an input.
         let duplicate_refused = freeze_with(&[shape("cumulative", &["ivA:1", "ivA:3"])], false)
-            .is_err_and(|error| error.message.contains("Cumulative cannot contain the same interval twice"));
+            .is_err_and(|error| {
+                error
+                    .message
+                    .contains("Cumulative cannot contain the same interval twice")
+            });
         overlap && cumulative && duplicate_refused
     };
     // 4) `automaton` 只排转移。 / `automaton` sorts only its transitions.
     let the_automaton_sorts_its_transitions_only = {
         let spec = [shape("automaton", &["1:2:1", "0:1:1", "0:2:1"])];
-        frozen_items(&spec, false) == vec!["0:1:1".to_owned(), "0:2:1".to_owned(),
-            "1:2:1".to_owned()]
-            && frozen_items(&spec, true) == vec!["0:1:1".to_owned(), "0:2:1".to_owned(),
-                "1:2:1".to_owned()]
+        frozen_items(&spec, false)
+            == vec!["0:1:1".to_owned(), "0:2:1".to_owned(), "1:2:1".to_owned()]
+            && frozen_items(&spec, true)
+                == vec!["0:1:1".to_owned(), "0:2:1".to_owned(), "1:2:1".to_owned()]
     };
     // 5) `reservoir` 排事件。 / `reservoir` sorts its events.
     let the_reservoir_sorts_its_events = {
         let spec = [shape("reservoir", &["3:1", "1:2", "2:-1"])];
         frozen_items(&spec, false) == vec!["1:2".to_owned(), "2:-1".to_owned(), "3:1".to_owned()]
-            && frozen_items(&spec, true) == vec!["1:2".to_owned(), "2:-1".to_owned(),
-                "3:1".to_owned()]
+            && frozen_items(&spec, true)
+                == vec!["1:2".to_owned(), "2:-1".to_owned(), "3:1".to_owned()]
     };
     // 6) `circuit` / `integer` 保持原序。 / `circuit` and `integer` keep their order.
     let the_untouched_variants_keep_their_order = {
@@ -576,11 +752,19 @@ fn canonical_findings() -> Findings {
     let it_never_dedups_and_never_simplifies = {
         // 重复 literal 留着。 / Duplicate literals stay.
         let duplicates = frozen_items(&[shape("and", &["a", "a", "!a", "!a"])], false)
-            == vec!["a".to_owned(), "a".to_owned(), "!a".to_owned(), "!a".to_owned()];
-        // 单 literal 的 `and` 仍然是 `and`，不会塌成 `boolean`。 
+            == vec![
+                "a".to_owned(),
+                "a".to_owned(),
+                "!a".to_owned(),
+                "!a".to_owned(),
+            ];
+        // 单 literal 的 `and` 仍然是 `and`，不会塌成 `boolean`。
         // An `and` with one literal stays `and` and never collapses to `boolean`.
         let single = freeze_with(&[shape("and", &["a"])], false).expect("freeze");
-        let kind = single.constraints.first().map(|entry| items_of(&entry.constraint).0)
+        let kind = single
+            .constraints
+            .first()
+            .map(|entry| items_of(&entry.constraint).0)
             .unwrap_or_default();
         duplicates && kind == "and"
     };
@@ -615,87 +799,133 @@ mod tests {
     use super::*;
 
     fn request(specs: Vec<ConstraintShapeSpec>) -> ConstraintCanonRequest {
-        ConstraintCanonRequest { constraints: specs, reverse_items: false }
+        ConstraintCanonRequest {
+            constraints: specs,
+            reverse_items: false,
+        }
     }
 
     fn items(report: &ConstraintCanonReport) -> Vec<String> {
-        report.constraints.first().map(|view| view.items.clone()).unwrap_or_default()
+        report
+            .constraints
+            .first()
+            .map(|view| view.items.clone())
+            .unwrap_or_default()
     }
 
     #[test]
     fn the_boolean_combinators_sort_their_literals() {
         for kind in ["and", "or", "xor", "atMostOne", "exactlyOne"] {
-            let report = verify_constraint_canonicalization(
-                &request(vec![shape(kind, &["b", "!a", "a"])])).unwrap();
+            let report =
+                verify_constraint_canonicalization(&request(vec![shape(kind, &["b", "!a", "a"])]))
+                    .unwrap();
             assert!(report.accepted, "{:?}", report.refusal);
             assert_eq!(report.constraints[0].kind, kind);
-            assert_eq!(items(&report), vec!["a".to_owned(), "!a".to_owned(), "b".to_owned()],
-                "{kind}");
+            assert_eq!(
+                items(&report),
+                vec!["a".to_owned(), "!a".to_owned(), "b".to_owned()],
+                "{kind}"
+            );
             // 反序输入给出同样的结果。 / A reversed input gives the same result.
-            let reversed = verify_constraint_canonicalization(
-                &ConstraintCanonRequest { reverse_items: true, ..request(vec![shape(kind,
-                    &["b", "!a", "a"])]) }).unwrap();
+            let reversed = verify_constraint_canonicalization(&ConstraintCanonRequest {
+                reverse_items: true,
+                ..request(vec![shape(kind, &["b", "!a", "a"])])
+            })
+            .unwrap();
             assert_eq!(items(&reversed), items(&report), "{kind}");
         }
     }
 
     #[test]
     fn all_different_sorts_expressions_and_tables_sort_tuples() {
-        let different = verify_constraint_canonicalization(
-            &request(vec![shape("allDifferent", &["b", "a"])])).unwrap();
+        let different =
+            verify_constraint_canonicalization(&request(vec![shape("allDifferent", &["b", "a"])]))
+                .unwrap();
         assert_eq!(items(&different), vec!["a".to_owned(), "b".to_owned()]);
         for kind in ["allowedAssignments", "forbiddenAssignments"] {
-            let table = verify_constraint_canonicalization(
-                &request(vec![shape(kind, &["3", "1", "2"])])).unwrap();
+            let table =
+                verify_constraint_canonicalization(&request(vec![shape(kind, &["3", "1", "2"])]))
+                    .unwrap();
             assert_eq!(table.constraints[0].kind, kind);
-            assert_eq!(items(&table), vec!["1".to_owned(), "2".to_owned(), "3".to_owned()],
-                "{kind}");
+            assert_eq!(
+                items(&table),
+                vec!["1".to_owned(), "2".to_owned(), "3".to_owned()],
+                "{kind}"
+            );
         }
     }
 
     #[test]
     fn no_overlap_sorts_ids_and_cumulatives_demand_tiebreak_is_unreachable() {
-        let overlap = verify_constraint_canonicalization(
-            &request(vec![shape("noOverlap", &["ivB", "ivA"])])).unwrap();
+        let overlap =
+            verify_constraint_canonicalization(&request(vec![shape("noOverlap", &["ivB", "ivA"])]))
+                .unwrap();
         assert_eq!(items(&overlap), vec!["ivA".to_owned(), "ivB".to_owned()]);
-        let cumulative = verify_constraint_canonicalization(
-            &request(vec![shape("cumulative", &["ivC:5", "ivA:1", "ivB:3"])])).unwrap();
-        assert_eq!(items(&cumulative), vec!["ivA:1".to_owned(), "ivB:3".to_owned(),
-            "ivC:5".to_owned()]);
-        // 同一区间两次被领域拒，所以 demand 次键不可观测。 
+        let cumulative = verify_constraint_canonicalization(&request(vec![shape(
+            "cumulative",
+            &["ivC:5", "ivA:1", "ivB:3"],
+        )]))
+        .unwrap();
+        assert_eq!(
+            items(&cumulative),
+            vec!["ivA:1".to_owned(), "ivB:3".to_owned(), "ivC:5".to_owned()]
+        );
+        // 同一区间两次被领域拒，所以 demand 次键不可观测。
         // The same interval twice is refused by the domain, so the demand tiebreaker is unobservable.
-        let duplicate = verify_constraint_canonicalization(
-            &request(vec![shape("cumulative", &["ivA:1", "ivA:3"])])).unwrap();
+        let duplicate = verify_constraint_canonicalization(&request(vec![shape(
+            "cumulative",
+            &["ivA:1", "ivA:3"],
+        )]))
+        .unwrap();
         assert!(!duplicate.accepted);
-        assert!(duplicate.refusal.as_deref().unwrap()
-            .contains("Cumulative cannot contain the same interval twice"));
+        assert!(
+            duplicate
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("Cumulative cannot contain the same interval twice")
+        );
     }
 
     #[test]
     fn the_automaton_sorts_its_transitions() {
-        let report = verify_constraint_canonicalization(
-            &request(vec![shape("automaton", &["1:2:1", "0:1:1", "0:2:1"])])).unwrap();
-        assert_eq!(items(&report), vec!["0:1:1".to_owned(), "0:2:1".to_owned(),
-            "1:2:1".to_owned()]);
+        let report = verify_constraint_canonicalization(&request(vec![shape(
+            "automaton",
+            &["1:2:1", "0:1:1", "0:2:1"],
+        )]))
+        .unwrap();
+        assert_eq!(
+            items(&report),
+            vec!["0:1:1".to_owned(), "0:2:1".to_owned(), "1:2:1".to_owned()]
+        );
     }
 
     #[test]
     fn the_reservoir_sorts_its_events() {
-        let report = verify_constraint_canonicalization(
-            &request(vec![shape("reservoir", &["3:1", "1:2", "2:-1"])])).unwrap();
-        assert_eq!(items(&report), vec!["1:2".to_owned(), "2:-1".to_owned(), "3:1".to_owned()]);
+        let report = verify_constraint_canonicalization(&request(vec![shape(
+            "reservoir",
+            &["3:1", "1:2", "2:-1"],
+        )]))
+        .unwrap();
+        assert_eq!(
+            items(&report),
+            vec!["1:2".to_owned(), "2:-1".to_owned(), "3:1".to_owned()]
+        );
     }
 
     #[test]
     fn the_circuit_keeps_its_order() {
         // `circuit` 的第 i 项是节点 i 的后继——排序会改语义，所以它没被排序。
         // A circuit's i-th entry is node i's successor, so sorting would change the semantics and it is not sorted.
-        let forward = verify_constraint_canonicalization(
-            &request(vec![shape("circuit", &["n1", "n0"])])).unwrap();
+        let forward =
+            verify_constraint_canonicalization(&request(vec![shape("circuit", &["n1", "n0"])]))
+                .unwrap();
         assert_eq!(items(&forward), vec!["n1".to_owned(), "n0".to_owned()]);
-        let reversed = verify_constraint_canonicalization(
-            &ConstraintCanonRequest { reverse_items: true,
-                ..request(vec![shape("circuit", &["n1", "n0"])]) }).unwrap();
+        let reversed = verify_constraint_canonicalization(&ConstraintCanonRequest {
+            reverse_items: true,
+            ..request(vec![shape("circuit", &["n1", "n0"])])
+        })
+        .unwrap();
         assert_eq!(items(&reversed), vec!["n0".to_owned(), "n1".to_owned()]);
         // 指纹因此不同。 / The fingerprints therefore differ.
         assert_ne!(forward.fingerprint, reversed.fingerprint);
@@ -703,12 +933,22 @@ mod tests {
 
     #[test]
     fn duplicates_survive_and_single_literal_ands_stay_ands() {
-        let report = verify_constraint_canonicalization(
-            &request(vec![shape("and", &["a", "a", "!a", "!a"])])).unwrap();
-        assert_eq!(items(&report), vec!["a".to_owned(), "a".to_owned(), "!a".to_owned(),
-            "!a".to_owned()]);
-        let single = verify_constraint_canonicalization(
-            &request(vec![shape("and", &["a"])])).unwrap();
+        let report = verify_constraint_canonicalization(&request(vec![shape(
+            "and",
+            &["a", "a", "!a", "!a"],
+        )]))
+        .unwrap();
+        assert_eq!(
+            items(&report),
+            vec![
+                "a".to_owned(),
+                "a".to_owned(),
+                "!a".to_owned(),
+                "!a".to_owned()
+            ]
+        );
+        let single =
+            verify_constraint_canonicalization(&request(vec![shape("and", &["a"])])).unwrap();
         assert_eq!(single.constraints[0].kind, "and");
         assert_eq!(items(&single), vec!["a".to_owned()]);
     }
@@ -717,20 +957,26 @@ mod tests {
     fn the_sorted_variants_share_a_fingerprint_and_the_unsorted_ones_do_not() {
         let sorted = request(vec![shape("and", &["b", "a"])]);
         let forward = verify_constraint_canonicalization(&sorted).unwrap();
-        let backward = verify_constraint_canonicalization(
-            &ConstraintCanonRequest { reverse_items: true, ..sorted }).unwrap();
+        let backward = verify_constraint_canonicalization(&ConstraintCanonRequest {
+            reverse_items: true,
+            ..sorted
+        })
+        .unwrap();
         assert_eq!(forward.fingerprint, backward.fingerprint);
         let unsorted = request(vec![shape("circuit", &["n1", "n0"])]);
         let left = verify_constraint_canonicalization(&unsorted).unwrap();
-        let right = verify_constraint_canonicalization(
-            &ConstraintCanonRequest { reverse_items: true, ..unsorted }).unwrap();
+        let right = verify_constraint_canonicalization(&ConstraintCanonRequest {
+            reverse_items: true,
+            ..unsorted
+        })
+        .unwrap();
         assert_ne!(left.fingerprint, right.fingerprint);
     }
 
     #[test]
     fn every_rule_reading_holds_on_a_real_report() {
-        let report = verify_constraint_canonicalization(
-            &request(vec![shape("and", &["b", "a"])])).unwrap();
+        let report =
+            verify_constraint_canonicalization(&request(vec![shape("and", &["b", "a"])])).unwrap();
         assert!(report.the_boolean_combinators_sort_their_literals);
         assert!(report.the_table_constraints_sort_tuples_not_expressions);
         assert!(report.cumulative_sorts_by_interval_and_its_demand_tiebreak_is_unreachable);
@@ -745,12 +991,20 @@ mod tests {
     fn a_domain_error_is_a_refusal_not_an_input_error() {
         // 空 `automaton` 项 → 结构校验拒（领域规则，不是桥接输入错误）。
         // An empty automaton → structural refusal (a domain rule, not a bridge input error).
-        let report = verify_constraint_canonicalization(&request(vec![shape("automaton", &[])])).unwrap();
+        let report =
+            verify_constraint_canonicalization(&request(vec![shape("automaton", &[])])).unwrap();
         assert!(!report.accepted);
-        assert!(report.refusal.as_deref().unwrap().contains("must not be empty"));
+        assert!(
+            report
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("must not be empty")
+        );
         assert!(report.fingerprint.is_none());
         // `circuit` 空后继同样被领域拒。 / An empty circuit is refused by the domain too.
-        let circuit = verify_constraint_canonicalization(&request(vec![shape("circuit", &[])])).unwrap();
+        let circuit =
+            verify_constraint_canonicalization(&request(vec![shape("circuit", &[])])).unwrap();
         assert!(!circuit.accepted);
     }
 
@@ -764,29 +1018,52 @@ mod tests {
             (shape("allowedAssignments", &["1,x"]), "is not an integer"),
             (shape("cumulative", &["ivA"]), "is not a `a:b` pair"),
             (shape("automaton", &["0:1"]), "is not `from:value:to`"),
-            (shape("allDifferent", &["  "]), "variable IDs must not be blank"),
+            (
+                shape("allDifferent", &["  "]),
+                "variable IDs must not be blank",
+            ),
         ] {
             let report = verify_constraint_canonicalization(&request(vec![spec])).unwrap();
             assert!(!report.accepted, "{expected}");
-            assert!(report.refusal.as_deref().unwrap().contains(expected), "{:?}", report.refusal);
+            assert!(
+                report.refusal.as_deref().unwrap().contains(expected),
+                "{:?}",
+                report.refusal
+            );
             assert!(report.fingerprint.is_none());
             assert!(report.constraints.is_empty());
         }
-        assert!(verify_constraint_canonicalization(&ConstraintCanonRequest {
-            constraints: (0..17).map(|index| shape("and", &[&format!("v{index}")])).collect(),
-            reverse_items: false }).unwrap_err().message.contains("at most 16 constraints"));
+        assert!(
+            verify_constraint_canonicalization(&ConstraintCanonRequest {
+                constraints: (0..17)
+                    .map(|index| shape("and", &[&format!("v{index}")]))
+                    .collect(),
+                reverse_items: false
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 constraints")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
     #[test]
     fn the_report_wire_is_camel_case_and_rejects_unknown_fields() {
-        let report = verify_constraint_canonicalization(
-            &request(vec![shape("and", &["a"])])).unwrap();
+        let report =
+            verify_constraint_canonicalization(&request(vec![shape("and", &["a"])])).unwrap();
         let json = serde_json::to_string(&report).unwrap();
-        assert!(json.contains("\"theBooleanCombinatorsSortTheirLiterals\""), "{json}");
-        assert!(json.contains("\"itNeverDedupsAndNeverSimplifies\""), "{json}");
-        assert!(json.contains("\"cumulativeSortsByIntervalAndItsDemandTiebreakIsUnreachable\""),
-            "{json}");
+        assert!(
+            json.contains("\"theBooleanCombinatorsSortTheirLiterals\""),
+            "{json}"
+        );
+        assert!(
+            json.contains("\"itNeverDedupsAndNeverSimplifies\""),
+            "{json}"
+        );
+        assert!(
+            json.contains("\"cumulativeSortsByIntervalAndItsDemandTiebreakIsUnreachable\""),
+            "{json}"
+        );
         assert!(json.contains("\"reverseItems\"") == false, "{json}");
         assert!(!json.contains("the_boolean"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();

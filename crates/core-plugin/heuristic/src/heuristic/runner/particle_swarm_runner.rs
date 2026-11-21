@@ -11,9 +11,7 @@ use crate::heuristic::contract::Runner;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::individual::Individual;
 use crate::heuristic::iteration::Iteration;
-use crate::heuristic::model::{
-    HeuristicValue, ObjectiveModel, to_f64,
-};
+use crate::heuristic::model::{HeuristicValue, ObjectiveModel, to_f64};
 use crate::heuristic::operator::archive::BestArchive;
 use crate::heuristic::operator::clamped_value;
 use crate::heuristic::operator::compare_individuals;
@@ -136,7 +134,8 @@ where
             &mut self.entropy,
             Box::new(crate::heuristic::entropy::SeededEntropy::default()),
         );
-        let result = crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
+        let result =
+            crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
         self.entropy = entropy;
         result
     }
@@ -209,7 +208,11 @@ where
 
         let mut best_index = 0;
         for index in 1..state.len() {
-            if compare_individuals(model, &state[index].individual, &state[best_index].individual) == std::cmp::Ordering::Less
+            if compare_individuals(
+                model,
+                &state[index].individual,
+                &state[best_index].individual,
+            ) == std::cmp::Ordering::Less
             {
                 best_index = index;
             }
@@ -239,8 +242,7 @@ where
                         .map(|value| to_f64(&value))
                         .unwrap_or(current);
 
-                    let mut speed = weight
-                        * particle.velocity.get(index).copied().unwrap_or(0.0)
+                    let mut speed = weight * particle.velocity.get(index).copied().unwrap_or(0.0)
                         + personal * unit(entropy) * (personal_target - current)
                         + social * unit(entropy) * (global_target - current);
                     speed = speed.clamp(-velocity_limit, velocity_limit);
@@ -257,7 +259,8 @@ where
 
                 match fitness_evaluator.evaluate(model, &solution) {
                     Some(candidate) => {
-                        let improved = compare_individuals(model, &candidate, &particle.best) == std::cmp::Ordering::Less;
+                        let improved = compare_individuals(model, &candidate, &particle.best)
+                            == std::cmp::Ordering::Less;
                         let best = if improved {
                             candidate.clone()
                         } else {
@@ -278,7 +281,10 @@ where
     }
 
     fn members_native(state: &Self::State) -> Vec<Individual<V, V>> {
-        state.iter().map(|particle| particle.individual.clone()).collect()
+        state
+            .iter()
+            .map(|particle| particle.individual.clone())
+            .collect()
     }
 
     fn core_native(&mut self) -> &mut RunnerCore<V, V> {

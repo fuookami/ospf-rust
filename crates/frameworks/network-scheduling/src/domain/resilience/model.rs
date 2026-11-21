@@ -1,13 +1,13 @@
 //! 显式故障场景，不自动取消失效节点需求。 / Explicit failure scenarios without automatically waiving failed-node demand.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use ospf_rust_core::solver::value::SolveValue;
-use ospf_rust_quantities::Quantity;
-use ospf_rust_quantities::unit::{Unit, UnitConversionValue};
 use crate::domain::design::{NetworkConstructionSolution, NetworkDesignProblem};
 use crate::domain::flow::{CommodityId, FlowBalanceSlack, FlowSolution};
 use crate::error::{NetworkSchedulingError, Result};
 use crate::infrastructure::{NetworkArcId, NetworkNodeId};
+use ospf_rust_core::solver::value::SolveValue;
+use ospf_rust_quantities::Quantity;
+use ospf_rust_quantities::unit::{Unit, UnitConversionValue};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// 辅助流连通合同，不代表需求容量证明。 / Auxiliary-flow connectivity contract, not a demand-capacity proof.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,14 @@ pub struct FailureScenario<V> {
 impl<V> FailureScenario<V> {
     /// 创建没有隐含故障的空场景。 / Create an empty scenario without implicit failures.
     pub fn new(id: impl Into<String>) -> Self {
-        Self { id: id.into(), closed_arcs: BTreeSet::new(), failed_nodes: BTreeSet::new(), upper_capacities: BTreeMap::new(), balances: BTreeMap::new(), slacks: BTreeMap::new() }
+        Self {
+            id: id.into(),
+            closed_arcs: BTreeSet::new(),
+            failed_nodes: BTreeSet::new(),
+            upper_capacities: BTreeMap::new(),
+            balances: BTreeMap::new(),
+            slacks: BTreeMap::new(),
+        }
     }
 }
 
@@ -74,29 +81,49 @@ impl<V: SolveValue + UnitConversionValue> NetworkResilienceProblem<V> {
     ) -> Result<Self> {
         let mut ids = BTreeSet::new();
         for scenario in &scenarios {
-            if scenario.id.is_empty() || scenario.id == "nominal" || !ids.insert(scenario.id.clone()) {
-                return Err(NetworkSchedulingError::validation("故障场景 ID 非法或重复 / invalid or duplicate failure scenario ID"));
+            if scenario.id.is_empty()
+                || scenario.id == "nominal"
+                || !ids.insert(scenario.id.clone())
+            {
+                return Err(NetworkSchedulingError::validation(
+                    "故障场景 ID 非法或重复 / invalid or duplicate failure scenario ID",
+                ));
             }
             super::aggregation::prepare_scenario(&design, scenario)?;
         }
         for requirement in &connectivity {
-            if requirement.paths == 0 || requirement.paths > u32::MAX as usize || requirement.source == requirement.target
-                || design.flow().node(&requirement.source).is_none() || design.flow().node(&requirement.target).is_none()
+            if requirement.paths == 0
+                || requirement.paths > u32::MAX as usize
+                || requirement.source == requirement.target
+                || design.flow().node(&requirement.source).is_none()
+                || design.flow().node(&requirement.target).is_none()
             {
-                return Err(NetworkSchedulingError::validation("连通要求引用或路径数量非法 / invalid connectivity reference or path count"));
+                return Err(NetworkSchedulingError::validation(
+                    "连通要求引用或路径数量非法 / invalid connectivity reference or path count",
+                ));
             }
         }
-        Ok(Self { design, scenarios, connectivity })
+        Ok(Self {
+            design,
+            scenarios,
+            connectivity,
+        })
     }
 
     /// 共享建设问题 / Shared construction problem.
-    pub fn design(&self) -> &NetworkDesignProblem<V> { &self.design }
+    pub fn design(&self) -> &NetworkDesignProblem<V> {
+        &self.design
+    }
 
     /// 显式故障集合 / Explicit failure set.
-    pub fn scenarios(&self) -> &[FailureScenario<V>] { &self.scenarios }
+    pub fn scenarios(&self) -> &[FailureScenario<V>] {
+        &self.scenarios
+    }
 
     /// 名义图连通要求 / Nominal-graph connectivity requirements.
-    pub fn connectivity(&self) -> &[ConnectivityRequirement] { &self.connectivity }
+    pub fn connectivity(&self) -> &[ConnectivityRequirement] {
+        &self.connectivity
+    }
 }
 
 /// 共享建设、全部场景与独立连通见证。 / Shared construction, all scenarios and independent connectivity witnesses.

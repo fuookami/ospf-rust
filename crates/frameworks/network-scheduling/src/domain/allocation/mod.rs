@@ -4,8 +4,10 @@ mod context;
 mod model;
 
 pub use context::AllocationContext;
-pub use model::{AllocationFlowKey, AllocationHub, AllocationLocation, AllocationOptions, AllocationProblem,
-    AllocationQuota, AllocationRequest, AllocationService, AllocationSolution};
+pub use model::{
+    AllocationFlowKey, AllocationHub, AllocationLocation, AllocationOptions, AllocationProblem,
+    AllocationQuota, AllocationRequest, AllocationService, AllocationSolution,
+};
 
 #[cfg(test)]
 pub(crate) mod tests;

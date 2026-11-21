@@ -110,15 +110,22 @@ pub fn verify_persistence_schema_probe(
     request: &PersistenceSchemaRequest,
 ) -> Result<PersistenceSchemaReport> {
     if request.fields.len() > 8 || request.queries.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "persistence schema probe failed validation: \
-            at most eight entries per list"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "persistence schema probe failed validation: \
+            at most eight entries per list",
+        ));
     }
     let findings = canonical_findings();
-    let mut schema = PredicateSchema::new(request.name.clone().unwrap_or_else(|| "probe".to_owned()));
+    let mut schema =
+        PredicateSchema::new(request.name.clone().unwrap_or_else(|| "probe".to_owned()));
     for spec in &request.fields {
         if spec.path.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "persistence schema probe failed \
-                validation: a field path must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "persistence schema probe failed \
+                validation: a field path must not be blank",
+            ));
         }
         schema = match spec.backend_field.as_deref() {
             None => schema.with_same_field(spec.path.as_str()),
@@ -127,12 +134,16 @@ pub fn verify_persistence_schema_probe(
     }
     let field_map = schema.to_field_map();
     let resolver = schema.resolver();
-    let queries = request.queries.iter().map(|path| SchemaQueryRow {
-        path: path.clone(),
-        resolved: schema.resolve(path.as_str()),
-        resolved_by_resolver: resolver(path.as_str()),
-        resolved_by_map: field_map.get(&PropertyPath::parse(path)).cloned(),
-    }).collect();
+    let queries = request
+        .queries
+        .iter()
+        .map(|path| SchemaQueryRow {
+            path: path.clone(),
+            resolved: schema.resolve(path.as_str()),
+            resolved_by_resolver: resolver(path.as_str()),
+            resolved_by_map: field_map.get(&PropertyPath::parse(path)).cloned(),
+        })
+        .collect();
     Ok(PersistenceSchemaReport {
         name: schema.name().to_owned(),
         field_count: u32::try_from(schema.fields().len()).unwrap_or(u32::MAX),
@@ -142,10 +153,10 @@ pub fn verify_persistence_schema_probe(
         the_resolve_is_first_wins: findings.the_resolve_is_first_wins,
         the_field_map_is_last_wins: findings.the_field_map_is_last_wins,
         the_unknown_path_resolves_to_nothing: findings.the_unknown_path_resolves_to_nothing,
-        the_same_field_mapping_repeats_the_whole_path:
-            findings.the_same_field_mapping_repeats_the_whole_path,
-        the_field_builder_never_checks_registration:
-            findings.the_field_builder_never_checks_registration,
+        the_same_field_mapping_repeats_the_whole_path: findings
+            .the_same_field_mapping_repeats_the_whole_path,
+        the_field_builder_never_checks_registration: findings
+            .the_field_builder_never_checks_registration,
         the_parse_matches_the_constructor: findings.the_parse_matches_the_constructor,
         the_field_map_is_deduplicated_by_path: findings.the_field_map_is_deduplicated_by_path,
     })
@@ -168,7 +179,11 @@ struct Findings {
 
 /// 取映射路径序列。 / Take the mapping path sequence.
 fn schema_paths(schema: &PredicateSchema<String>) -> Vec<String> {
-    schema.fields().iter().map(|mapping| mapping.path.to_string()).collect()
+    schema
+        .fields()
+        .iter()
+        .map(|mapping| mapping.path.to_string())
+        .collect()
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -177,29 +192,33 @@ fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         // 1) with_field 按顺序追加。 / `with_field` appends in order.
         let the_fields_append_in_order = {
-            let schema = PredicateSchema::new("s").with_field("a", "A".to_owned())
-                .with_field("b", "B".to_owned()).with_field_name("c", "C");
+            let schema = PredicateSchema::new("s")
+                .with_field("a", "A".to_owned())
+                .with_field("b", "B".to_owned())
+                .with_field_name("c", "C");
             schema_paths(&schema) == vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]
                 && schema.name() == "s"
                 && PredicateSchema::<String>::new("empty").fields().is_empty()
         };
         // 2) resolve 先到先得。 / `resolve` is first wins.
         let the_resolve_is_first_wins = {
-            let duplicated = PredicateSchema::new("s").with_field("a", "FIRST".to_owned())
+            let duplicated = PredicateSchema::new("s")
+                .with_field("a", "FIRST".to_owned())
                 .with_field("a", "SECOND".to_owned());
             duplicated.resolve("a") == Some("FIRST".to_owned())
         };
         // 3) to_field_map 后到覆盖。 / `to_field_map` is last wins.
         let the_field_map_is_last_wins = {
-            let duplicated = PredicateSchema::new("s").with_field("a", "FIRST".to_owned())
+            let duplicated = PredicateSchema::new("s")
+                .with_field("a", "FIRST".to_owned())
                 .with_field("a", "SECOND".to_owned());
             let map = duplicated.to_field_map();
-            // 同一个 schema，两个面给出相反答案。 
+            // 同一个 schema，两个面给出相反答案。
             // The same schema, with the two faces answering oppositely.
             map.get(&PropertyPath::parse("a")) == Some(&"SECOND".to_owned())
                 && duplicated.resolve("a") == Some("FIRST".to_owned())
         };
-        // 4) 未登记路径一律 None，resolver 同款。 
+        // 4) 未登记路径一律 None，resolver 同款。
         // An unknown path resolves to nothing, and the resolver matches.
         let the_unknown_path_resolves_to_nothing = {
             let schema = PredicateSchema::new("s").with_field("a", "A".to_owned());
@@ -215,20 +234,22 @@ fn canonical_findings() -> &'static Findings {
             let schema = PredicateSchema::new("s")
                 .with_same_field("order.customer.name")
                 .with_same_field("id");
-            let backend: Vec<String> = schema.fields().iter()
-                .map(|mapping| mapping.backend_field.clone()).collect();
-            // 实测：`path.value()` 给的是**整条路径文本**，不是最后一段。 
+            let backend: Vec<String> = schema
+                .fields()
+                .iter()
+                .map(|mapping| mapping.backend_field.clone())
+                .collect();
+            // 实测：`path.value()` 给的是**整条路径文本**，不是最后一段。
             // Measured: `path.value()` yields the **whole path text**, not the last segment.
             backend == vec!["order.customer.name".to_owned(), "id".to_owned()]
-                && schema.resolve("order.customer.name")
-                    == Some("order.customer.name".to_owned())
+                && schema.resolve("order.customer.name") == Some("order.customer.name".to_owned())
         };
         // 6) field() 不校验登记。 / `field()` never checks registration.
         let the_field_builder_never_checks_registration = {
             let schema = PredicateSchema::new("s").with_field("a", "A".to_owned());
             let unregistered: FieldPath<ospf_rust_math::symbol::ExpressionValue> =
                 schema.field("never.registered");
-            // 未登记的路径照样能造出字段路径。 
+            // 未登记的路径照样能造出字段路径。
             // An unregistered path still yields a field path.
             unregistered.path().to_string() == "never.registered"
                 && schema.resolve("never.registered").is_none()
@@ -243,11 +264,13 @@ fn canonical_findings() -> &'static Findings {
         };
         // 8) 映射表按路径去重。 / The field map is deduplicated by path.
         let the_field_map_is_deduplicated_by_path = {
-            let duplicated = PredicateSchema::new("s").with_field("a", "FIRST".to_owned())
+            let duplicated = PredicateSchema::new("s")
+                .with_field("a", "FIRST".to_owned())
                 .with_field("a", "SECOND".to_owned())
                 .with_field("b", "B".to_owned());
             // 三条记录、两张表项。 / Three records, two map entries.
-            duplicated.fields().len() == 3 && duplicated.to_field_map().len() == 2
+            duplicated.fields().len() == 3
+                && duplicated.to_field_map().len() == 2
                 && FieldMapping::new("a", "A".to_owned()).backend_field == "A".to_owned()
         };
         Findings {
@@ -272,13 +295,18 @@ mod tests {
     }
 
     fn spec(path: &str, backend: Option<&str>) -> PersistenceFieldSpec {
-        PersistenceFieldSpec { path: path.to_owned(), backend_field: backend.map(str::to_owned) }
+        PersistenceFieldSpec {
+            path: path.to_owned(),
+            backend_field: backend.map(str::to_owned),
+        }
     }
 
     fn request() -> PersistenceSchemaRequest {
-        PersistenceSchemaRequest { name: None,
+        PersistenceSchemaRequest {
+            name: None,
             fields: vec![spec("a", Some("A")), spec("b", None)],
-            queries: vec!["a".to_owned(), "b".to_owned()] }
+            queries: vec!["a".to_owned(), "b".to_owned()],
+        }
     }
 
     #[test]
@@ -288,7 +316,7 @@ mod tests {
         assert_eq!(report.field_count, 2);
         assert_eq!(report.map_count, 2);
         assert_eq!(report.queries[0].resolved, Some("A".to_owned()));
-        // `with_same_field` 把整条路径文本当后端名。 
+        // `with_same_field` 把整条路径文本当后端名。
         // `with_same_field` repeats the whole path text as the backend name.
         assert_eq!(report.queries[1].resolved, Some("b".to_owned()));
         assert_eq!(report.queries[0].resolved_by_resolver, Some("A".to_owned()));
@@ -307,20 +335,27 @@ mod tests {
     fn the_two_faces_answer_oppositely_on_a_duplicate() {
         let report = ask(PersistenceSchemaRequest {
             fields: vec![spec("a", Some("FIRST")), spec("a", Some("SECOND"))],
-            queries: vec!["a".to_owned()], ..request() });
+            queries: vec!["a".to_owned()],
+            ..request()
+        });
         assert_eq!(report.field_count, 2);
         assert_eq!(report.map_count, 1);
-        // 同一个 schema：`resolve` 给 FIRST，`to_field_map` 给 SECOND。 
+        // 同一个 schema：`resolve` 给 FIRST，`to_field_map` 给 SECOND。
         // One schema: `resolve` says FIRST while `to_field_map` says SECOND.
         assert_eq!(report.queries[0].resolved, Some("FIRST".to_owned()));
         assert_eq!(report.queries[0].resolved_by_map, Some("SECOND".to_owned()));
-        assert_eq!(report.queries[0].resolved_by_resolver, Some("FIRST".to_owned()));
+        assert_eq!(
+            report.queries[0].resolved_by_resolver,
+            Some("FIRST".to_owned())
+        );
     }
 
     #[test]
     fn unknown_paths_resolve_to_nothing() {
-        let report = ask(PersistenceSchemaRequest { queries: vec!["nope".to_owned(),
-            "a.b".to_owned()], ..request() });
+        let report = ask(PersistenceSchemaRequest {
+            queries: vec!["nope".to_owned(), "a.b".to_owned()],
+            ..request()
+        });
         assert_eq!(report.queries[0].resolved, None);
         assert_eq!(report.queries[0].resolved_by_resolver, None);
         assert_eq!(report.queries[0].resolved_by_map, None);
@@ -332,23 +367,48 @@ mod tests {
     fn the_whole_path_becomes_the_backend_name() {
         let report = ask(PersistenceSchemaRequest {
             fields: vec![spec("order.customer.name", None), spec("id", None)],
-            queries: vec!["order.customer.name".to_owned()], ..request() });
+            queries: vec!["order.customer.name".to_owned()],
+            ..request()
+        });
         // 实测：后端名就是整条路径文本。 / Measured: the backend name is the whole path text.
-        assert_eq!(report.queries[0].resolved, Some("order.customer.name".to_owned()));
+        assert_eq!(
+            report.queries[0].resolved,
+            Some("order.customer.name".to_owned())
+        );
         assert_eq!(report.field_count, 2);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_persistence_schema_probe(&PersistenceSchemaRequest {
-            fields: (0..9).map(|index| spec(&format!("f{index}"), None)).collect(),
-            ..request() }).unwrap_err().message.contains("at most eight entries"));
-        assert!(verify_persistence_schema_probe(&PersistenceSchemaRequest {
-            queries: (0..9).map(|index| format!("q{index}")).collect(),
-            ..request() }).unwrap_err().message.contains("at most eight entries"));
-        assert!(verify_persistence_schema_probe(&PersistenceSchemaRequest {
-            fields: vec![spec("   ", None)], ..request() }).unwrap_err()
-            .message.contains("must not be blank"));
+        assert!(
+            verify_persistence_schema_probe(&PersistenceSchemaRequest {
+                fields: (0..9)
+                    .map(|index| spec(&format!("f{index}"), None))
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight entries")
+        );
+        assert!(
+            verify_persistence_schema_probe(&PersistenceSchemaRequest {
+                queries: (0..9).map(|index| format!("q{index}")).collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight entries")
+        );
+        assert!(
+            verify_persistence_schema_probe(&PersistenceSchemaRequest {
+                fields: vec![spec("   ", None)],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("must not be blank")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -359,7 +419,10 @@ mod tests {
         assert!(json.contains("\"fieldCount\""), "{json}");
         assert!(json.contains("\"mapCount\""), "{json}");
         assert!(json.contains("\"theFieldMapIsLastWins\""), "{json}");
-        assert!(json.contains("\"theSameFieldMappingRepeatsTheWholePath\""), "{json}");
+        assert!(
+            json.contains("\"theSameFieldMappingRepeatsTheWholePath\""),
+            "{json}"
+        );
         assert!(!json.contains("field_count"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

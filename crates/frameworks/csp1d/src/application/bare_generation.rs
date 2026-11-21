@@ -8,6 +8,9 @@
 
 use std::collections::HashSet;
 
+use num_bigint::BigInt;
+use num_traits::{FromPrimitive, One, ToPrimitive, Zero};
+
 use crate::{Csp1dError, Csp1dResult};
 
 /// 裸值产品输入 / Bare-value product input
@@ -18,7 +21,7 @@ pub struct BareGenerationProduct {
     /// 产品长度 / Product length
     pub product_length: f64,
     /// 单个方案中的最大数量 / Maximum quantity in one plan
-    pub max_quantity: i64,
+    pub max_quantity: BigInt,
 }
 
 /// 产品数量约束 / Product quantity constraint
@@ -27,33 +30,115 @@ pub struct BareProductConstraint {
     /// 产品身份 / Product identity
     pub product_key: String,
     /// 最小数量 / Minimum quantity
-    pub min_quantity: i64,
+    pub min_quantity: BigInt,
     /// 最大数量 / Maximum quantity
-    pub max_quantity: i64,
+    pub max_quantity: BigInt,
+}
+
+impl BareProductConstraint {
+    /// 判断约束是否主动生效 / Check whether the constraint is active
+    pub fn is_active(&self) -> bool {
+        self.min_quantity > BigInt::zero()
+    }
+
+    /// 返回数量上下界 / Return the quantity lower and upper bounds
+    pub fn quantity_range(&self) -> (&BigInt, &BigInt) {
+        (&self.min_quantity, &self.max_quantity)
+    }
+
+    /// 判断数量是否满足闭区间约束 / Check whether a quantity satisfies the closed range
+    pub fn is_satisfied_by(&self, quantity: &BigInt) -> bool {
+        &self.min_quantity <= quantity && quantity <= &self.max_quantity
+    }
 }
 
 /// 裸值生成约束 / Bare-value generation constraints
 #[derive(Debug, Clone, PartialEq)]
 pub struct BareGenerationConstraints {
     /// 最大刀数；非正值表示不限制 / Maximum knife count; non-positive means unlimited
-    pub max_knife_count: i64,
+    pub max_knife_count: BigInt,
     /// 长度比较精度 / Length comparison precision
     pub precision: f64,
     /// DFS 最大深度 / Maximum DFS depth
-    pub max_depth: i64,
+    pub max_depth: BigInt,
     /// 最大方案数 / Maximum plan count
-    pub max_solutions: i64,
+    pub max_solutions: BigInt,
     /// 产品约束 / Product constraints
     pub product_constraints: Vec<BareProductConstraint>,
+}
+
+/// 裸值长度剪枝配置 / Bare-value length-pruning policy
+#[derive(Debug, Clone, PartialEq)]
+pub struct BareGenerationLengthPruning {
+    /// 原材料总长度 / Total material length
+    pub material_length: f64,
+    /// 最小可接受余料长度 / Minimum acceptable waste length
+    pub min_waste_length: f64,
+    /// 长度比较精度 / Length comparison precision
+    pub precision: f64,
+}
+
+impl BareGenerationLengthPruning {
+    /// 判断剩余长度是否应剪枝 / Whether the remaining length should be pruned
+    pub fn should_prune(&self, remaining_length: f64) -> bool {
+        remaining_length < self.min_waste_length - self.precision
+    }
+
+    /// 判断剩余长度能否容纳产品 / Whether a product fits the remaining length
+    pub fn can_fit_product(&self, remaining_length: f64, product_length: f64) -> bool {
+        remaining_length >= product_length - self.precision
+    }
+
+    /// 计算切割后的剩余长度 / Calculate the remaining length after a cut
+    pub fn remaining_after_cut(&self, remaining_length: f64, cut_length: f64) -> f64 {
+        remaining_length - cut_length
+    }
+
+    /// 计算材料利用率 / Calculate material utilization
+    pub fn utilization_ratio(&self, used_length: f64) -> f64 {
+        if self.material_length <= self.precision {
+            return 0.0;
+        }
+        used_length / self.material_length
+    }
+}
+
+/// 裸值刀数剪枝配置 / Bare-value knife-count pruning policy
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BareGenerationKnifePruning {
+    /// 最大允许刀数；非正值表示不限制 / Maximum knife count; non-positive means unlimited
+    pub max_knife_count: BigInt,
+}
+
+impl BareGenerationKnifePruning {
+    /// 判断当前刀数是否应剪枝 / Whether the current knife count should be pruned
+    pub fn should_prune(&self, current_knife_count: &BigInt) -> bool {
+        self.max_knife_count > BigInt::zero() && current_knife_count > &self.max_knife_count
+    }
+
+    /// 计算剩余可用刀数 / Calculate the remaining available knives
+    pub fn remaining_knives(&self, current_knife_count: &BigInt) -> BigInt {
+        if self.max_knife_count <= BigInt::zero() {
+            return BigInt::zero();
+        }
+        let remaining = &self.max_knife_count - current_knife_count;
+        std::cmp::max(remaining, BigInt::zero())
+    }
+
+    /// 判断能否增加指定数量的切割 / Whether the requested cuts can be added
+    pub fn can_add_cuts(&self, current_knife_count: &BigInt, additional_cuts: &BigInt) -> bool {
+        self.max_knife_count <= BigInt::zero()
+            || current_knife_count + additional_cuts <= self.max_knife_count
+    }
 }
 
 impl Default for BareGenerationConstraints {
     fn default() -> Self {
         Self {
-            max_knife_count: 0,
+            max_knife_count: BigInt::zero(),
             precision: 1e-8,
-            max_depth: 100,
-            max_solutions: 10_000,
+            max_depth: BigInt::from(100),
+            max_solutions: BigInt::from(10_000),
             product_constraints: Vec::new(),
         }
     }
@@ -63,27 +148,66 @@ impl Default for BareGenerationConstraints {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BareCuttingPlan {
     /// 按首次插入顺序保存的产品数量 / Product quantities in first-insertion order
-    pub items: Vec<(String, i64)>,
+    pub items: Vec<(String, BigInt)>,
+}
+
+/// 收集结果及本次新增数量 / Collection result and the number added by this call
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BareCuttingPlanCollection {
+    /// 按首次出现顺序保存的去重方案 / Deduplicated plans in first-seen order
+    pub plans: Vec<BareCuttingPlan>,
+    /// 本次调用新增的方案数 / Number of plans added by this call
+    pub added_count: usize,
 }
 
 impl BareCuttingPlan {
     /// 从全零数量组合创建非空方案 / Build a non-empty plan from a quantity combination
-    fn from_quantities(products: &[BareGenerationProduct], quantities: &[i64]) -> Option<Self> {
+    fn from_quantities(products: &[BareGenerationProduct], quantities: &[BigInt]) -> Option<Self> {
         let mut items = Vec::new();
         for (product, quantity) in products.iter().zip(quantities) {
-            if *quantity > 0 {
-                set_plan_quantity(&mut items, &product.product_key, *quantity);
+            if quantity > &BigInt::zero() {
+                set_plan_quantity(&mut items, &product.product_key, quantity.clone());
             }
         }
         (!items.is_empty()).then_some(Self { items })
     }
 
-    /// Python 规范键对应的产品数量对 / Product-quantity pairs corresponding to the Python canonical key
-    pub fn canonical_pattern(&self) -> Vec<(String, i64)> {
-        let mut pattern = self.items.clone();
-        pattern.sort_by(|left, right| left.0.cmp(&right.0));
-        pattern
+    /// 合并重复键以构建方案去重键 / Merge duplicate keys to build a plan-deduplication key
+    pub fn canonical_pattern(&self) -> Vec<(String, BigInt)> {
+        normalize_items(&self.items)
     }
+
+    /// 为保留调用方对象身份返回 CPython 稳定排序后的输入下标 / Return CPython-stably sorted input indices so the caller can retain object identity
+    pub fn canonical_indices(items: &[(String, BigInt)]) -> Vec<usize> {
+        let mut indices = (0..items.len()).collect::<Vec<_>>();
+        indices.sort_by(|&left, &right| items[left].0.cmp(&items[right].0));
+        indices
+    }
+
+    /// 返回首个指定产品的数量 / Return the first quantity for a product
+    pub fn quantity_of(&self, product_key: &str) -> Option<&BigInt> {
+        self.items
+            .iter()
+            .find(|(key, _)| key == product_key)
+            .map(|(_, quantity)| quantity)
+    }
+
+    /// 判断方案是否包含指定产品 / Whether the plan contains a product
+    pub fn contains_product(&self, product_key: &str) -> bool {
+        self.quantity_of(product_key).is_some()
+    }
+
+    /// 按存储顺序汇总全部数量 / Sum all quantities in storage order
+    pub fn total_quantity(&self) -> BigInt {
+        total_quantity(&self.items)
+    }
+}
+
+/// 按存储顺序汇总产品数量 / Sum product quantities in storage order
+fn total_quantity(items: &[(String, BigInt)]) -> BigInt {
+    items
+        .iter()
+        .fold(BigInt::zero(), |total, (_, quantity)| total + quantity)
 }
 
 /// Python 兼容生成策略 / Python-compatible generation strategy
@@ -127,11 +251,13 @@ impl BareCuttingPlanGenerator {
         }
     }
 
-    /// 把方案规范化为产品键排序后的数量对 / Canonicalize a plan into key-sorted product-quantity pairs
-    pub fn canonical_pattern(items: &[(String, i64)]) -> Vec<(String, i64)> {
-        let mut pattern = normalize_items(items);
-        pattern.sort_by(|left, right| left.0.cmp(&right.0));
-        pattern
+    /// 保留重复对并返回产品键排序后的输入下标 / Retain duplicate pairs and return input indices sorted by product key
+    pub fn canonical_pattern(items: &[(String, BigInt)]) -> Vec<(String, BigInt)> {
+        let indices = BareCuttingPlan::canonical_indices(items);
+        indices
+            .into_iter()
+            .map(|index| items[index].clone())
+            .collect()
     }
 
     /// 按首次出现顺序收集并去重方案 / Collect and deduplicate plans in first-seen order
@@ -139,23 +265,49 @@ impl BareCuttingPlanGenerator {
         existing_plans: &[BareCuttingPlan],
         candidates: &[BareCuttingPlan],
     ) -> Vec<BareCuttingPlan> {
-        let mut collector = PlanCollector::new(existing_plans, i64::MAX);
+        Self::collect_with_count(existing_plans, candidates).plans
+    }
+
+    /// 收集方案并返回本次新增数量 / Collect plans and return the number added by this call
+    pub fn collect_with_count(
+        existing_plans: &[BareCuttingPlan],
+        candidates: &[BareCuttingPlan],
+    ) -> BareCuttingPlanCollection {
+        let mut collector = PlanCollector::new(existing_plans, None, true);
+        let previous_count = collector.plans.len();
         for candidate in candidates {
             collector.try_collect(candidate.clone());
         }
-        collector.finish()
+        let plans = collector.finish();
+        BareCuttingPlanCollection {
+            added_count: plans.len() - previous_count,
+            plans,
+        }
+    }
+
+    /// 判断调用方提供的长度是否为零 / Test whether the caller-provided length is zero
+    pub fn length_is_zero(length: usize) -> bool {
+        length == 0
     }
 }
 
 struct PlanCollector {
     plans: Vec<BareCuttingPlan>,
-    seen: HashSet<Vec<(String, i64)>>,
-    max_solutions: i64,
+    seen: HashSet<Vec<(String, BigInt)>>,
+    max_solutions: Option<BigInt>,
 }
 
 impl PlanCollector {
-    fn new(existing_plans: &[BareCuttingPlan], max_solutions: i64) -> Self {
-        let plans = existing_plans.to_vec();
+    fn new(
+        existing_plans: &[BareCuttingPlan],
+        max_solutions: Option<BigInt>,
+        merge_duplicate_keys: bool,
+    ) -> Self {
+        let plans = if merge_duplicate_keys {
+            existing_plans.to_vec()
+        } else {
+            deduplicate_plans(existing_plans)
+        };
         let seen = plans
             .iter()
             .map(BareCuttingPlan::canonical_pattern)
@@ -168,7 +320,9 @@ impl PlanCollector {
     }
 
     fn limit_reached(&self) -> bool {
-        self.plans.len() as i64 >= self.max_solutions
+        self.max_solutions.as_ref().is_some_and(|maximum| {
+            BigInt::from(self.plans.len()).cmp(maximum) != std::cmp::Ordering::Less
+        })
     }
 
     fn try_collect(&mut self, plan: BareCuttingPlan) {
@@ -183,6 +337,15 @@ impl PlanCollector {
     }
 }
 
+fn deduplicate_plans(plans: &[BareCuttingPlan]) -> Vec<BareCuttingPlan> {
+    let mut seen = HashSet::new();
+    plans
+        .iter()
+        .filter(|plan| seen.insert(plan.canonical_pattern()))
+        .cloned()
+        .collect()
+}
+
 fn generate_n_same(
     material_length: f64,
     products: &[BareGenerationProduct],
@@ -192,22 +355,29 @@ fn generate_n_same(
     if products.is_empty() {
         return Ok(Vec::new());
     }
-    let mut collector = PlanCollector::new(existing_plans, constraints.max_solutions);
+    let mut collector = PlanCollector::new(
+        existing_plans,
+        Some(constraints.max_solutions.clone()),
+        true,
+    );
     for product in products {
         if product.product_length <= 0.0 {
             continue;
         }
         let max_by_length = step_index(material_length / product.product_length)?;
-        let mut effective_max = product.max_quantity.min(max_by_length);
+        let mut effective_max = std::cmp::min(product.max_quantity.clone(), max_by_length);
         let (mut min_quantity, constrained_max) = constraints
             .product_constraints
             .iter()
             .find(|constraint| constraint.product_key == product.product_key)
-            .map_or((1, effective_max), |constraint| {
-                (constraint.min_quantity.max(1), constraint.max_quantity)
+            .map_or((BigInt::one(), effective_max.clone()), |constraint| {
+                (
+                    std::cmp::max(constraint.min_quantity.clone(), BigInt::one()),
+                    constraint.max_quantity.clone(),
+                )
             });
-        effective_max = effective_max.min(constrained_max);
-        min_quantity = min_quantity.max(1);
+        effective_max = std::cmp::min(effective_max, constrained_max);
+        min_quantity = std::cmp::max(min_quantity, BigInt::one());
 
         let mut quantity = min_quantity;
         while quantity <= effective_max {
@@ -215,12 +385,9 @@ fn generate_n_same(
                 return Ok(collector.finish());
             }
             collector.try_collect(BareCuttingPlan {
-                items: vec![(product.product_key.clone(), quantity)],
+                items: vec![(product.product_key.clone(), quantity.clone())],
             });
-            let Some(next) = quantity.checked_add(1) else {
-                break;
-            };
-            quantity = next;
+            quantity += BigInt::one();
         }
     }
     Ok(collector.finish())
@@ -238,19 +405,30 @@ fn generate_full_sum(
     let mut ranges = Vec::with_capacity(products.len());
     for product in products {
         let constraint = constraint_for(constraints, &product.product_key);
-        let min_quantity = constraint.map_or(0, |constraint| constraint.min_quantity);
-        let mut effective_max = product
-            .max_quantity
-            .min(constraint.map_or(product.max_quantity, |constraint| constraint.max_quantity));
+        let min_quantity =
+            constraint.map_or_else(BigInt::zero, |constraint| constraint.min_quantity.clone());
+        let mut effective_max = std::cmp::min(
+            product.max_quantity.clone(),
+            constraint.map_or_else(
+                || product.max_quantity.clone(),
+                |constraint| constraint.max_quantity.clone(),
+            ),
+        );
         if product.product_length > 0.0 {
-            effective_max =
-                effective_max.min(step_index(material_length / product.product_length)?);
+            effective_max = std::cmp::min(
+                effective_max,
+                step_index(material_length / product.product_length)?,
+            );
         }
         ranges.push((min_quantity, effective_max));
     }
 
-    let mut collector = PlanCollector::new(existing_plans, constraints.max_solutions);
-    let mut quantities = vec![0; products.len()];
+    let mut collector = PlanCollector::new(
+        existing_plans,
+        Some(constraints.max_solutions.clone()),
+        true,
+    );
+    let mut quantities = vec![BigInt::zero(); products.len()];
     enumerate_full_sum(
         material_length,
         products,
@@ -258,42 +436,40 @@ fn generate_full_sum(
         0,
         &mut quantities,
         &mut collector,
-    );
+    )?;
     Ok(collector.finish())
 }
 
 fn enumerate_full_sum(
     material_length: f64,
     products: &[BareGenerationProduct],
-    ranges: &[(i64, i64)],
+    ranges: &[(BigInt, BigInt)],
     index: usize,
-    quantities: &mut [i64],
+    quantities: &mut [BigInt],
     collector: &mut PlanCollector,
-) {
+) -> Csp1dResult<()> {
     if collector.limit_reached() {
-        return;
+        return Ok(());
     }
     if index == ranges.len() {
-        let total_length = products
-            .iter()
-            .zip(quantities.iter())
-            .fold(0.0, |total, (product, quantity)| {
-                total + product.product_length * *quantity as f64
-            });
-        if total_length <= material_length {
-            if let Some(plan) = BareCuttingPlan::from_quantities(products, quantities) {
-                collector.try_collect(plan);
-            }
+        let mut total_length = 0.0;
+        for (product, quantity) in products.iter().zip(quantities.iter()) {
+            total_length += product.product_length * quantity_to_f64(quantity)?;
         }
-        return;
+        if total_length <= material_length
+            && let Some(plan) = BareCuttingPlan::from_quantities(products, quantities)
+        {
+            collector.try_collect(plan);
+        }
+        return Ok(());
     }
-    let (minimum, maximum) = ranges[index];
-    let mut quantity = minimum;
-    while quantity <= maximum {
+    let (minimum, maximum) = &ranges[index];
+    let mut quantity = minimum.clone();
+    while quantity.cmp(maximum) != std::cmp::Ordering::Greater {
         if collector.limit_reached() {
-            return;
+            return Ok(());
         }
-        quantities[index] = quantity;
+        quantities[index] = quantity.clone();
         enumerate_full_sum(
             material_length,
             products,
@@ -301,12 +477,10 @@ fn enumerate_full_sum(
             index + 1,
             quantities,
             collector,
-        );
-        let Some(next) = quantity.checked_add(1) else {
-            break;
-        };
-        quantity = next;
+        )?;
+        quantity += BigInt::one();
     }
+    Ok(())
 }
 
 fn generate_n_sum(
@@ -325,18 +499,25 @@ fn generate_n_sum(
         }
         let constraint = constraint_for(constraints, &product.product_key);
         let max_by_length = step_index(material_length / product.product_length)?;
-        let effective_max = product
-            .max_quantity
-            .min(max_by_length)
-            .min(constraint.map_or(product.max_quantity, |constraint| constraint.max_quantity));
-        let min_quantity = constraint.map_or(0, |constraint| constraint.min_quantity);
+        let effective_max = std::cmp::min(
+            std::cmp::min(product.max_quantity.clone(), max_by_length),
+            constraint.map_or_else(
+                || product.max_quantity.clone(),
+                |constraint| constraint.max_quantity.clone(),
+            ),
+        );
+        let min_quantity =
+            constraint.map_or_else(BigInt::zero, |constraint| constraint.min_quantity.clone());
         entries.push((product, min_quantity, effective_max));
     }
 
-    let mut collector = PlanCollector::new(existing_plans, constraints.max_solutions);
+    let mut collector = PlanCollector::new(
+        existing_plans,
+        Some(constraints.max_solutions.clone()),
+        true,
+    );
     let mut plan = Vec::new();
     search_n_sum(
-        material_length,
         &entries,
         0,
         material_length,
@@ -344,22 +525,21 @@ fn generate_n_sum(
         constraints.precision,
         &mut plan,
         &mut collector,
-    );
+    )?;
     Ok(collector.finish())
 }
 
 fn search_n_sum(
-    material_length: f64,
-    entries: &[(&BareGenerationProduct, i64, i64)],
+    entries: &[(&BareGenerationProduct, BigInt, BigInt)],
     index: usize,
     remaining_length: f64,
     used_products: usize,
     precision: f64,
-    plan: &mut Vec<(String, i64)>,
+    plan: &mut Vec<(String, BigInt)>,
     collector: &mut PlanCollector,
-) {
+) -> Csp1dResult<()> {
     if collector.limit_reached() {
-        return;
+        return Ok(());
     }
     if index >= entries.len() {
         if used_products >= 2 {
@@ -367,22 +547,24 @@ fn search_n_sum(
                 items: plan.clone(),
             });
         }
-        return;
+        return Ok(());
     }
-    let (product, minimum, maximum) = entries[index];
-    let mut quantity = minimum;
-    while quantity <= maximum {
-        let needed = product.product_length * quantity as f64;
-        if quantity > 0 && !(remaining_length >= needed - precision) {
+    let (product, minimum, maximum) = &entries[index];
+    let mut quantity = minimum.clone();
+    while quantity.cmp(maximum) != std::cmp::Ordering::Greater {
+        let needed = product.product_length * quantity_to_f64(&quantity)?;
+        let cannot_fit_remaining = remaining_length
+            .partial_cmp(&(needed - precision))
+            .is_none_or(|ordering| ordering == std::cmp::Ordering::Less);
+        if quantity > BigInt::zero() && cannot_fit_remaining {
             break;
         }
         if collector.limit_reached() {
-            return;
+            return Ok(());
         }
-        if quantity > 0 {
-            set_plan_quantity(plan, &product.product_key, quantity);
+        if quantity > BigInt::zero() {
+            set_plan_quantity(plan, &product.product_key, quantity.clone());
             search_n_sum(
-                material_length,
                 entries,
                 index + 1,
                 remaining_length - needed,
@@ -390,11 +572,10 @@ fn search_n_sum(
                 precision,
                 plan,
                 collector,
-            );
+            )?;
             remove_plan_quantity(plan, &product.product_key);
         } else {
             search_n_sum(
-                material_length,
                 entries,
                 index + 1,
                 remaining_length,
@@ -402,13 +583,11 @@ fn search_n_sum(
                 precision,
                 plan,
                 collector,
-            );
+            )?;
         }
-        let Some(next) = quantity.checked_add(1) else {
-            break;
-        };
-        quantity = next;
+        quantity += BigInt::one();
     }
+    Ok(())
 }
 
 fn generate_dfs(
@@ -417,11 +596,14 @@ fn generate_dfs(
     constraints: &BareGenerationConstraints,
     existing_plans: &[BareCuttingPlan],
 ) -> Csp1dResult<Vec<BareCuttingPlan>> {
-    let mut collector = PlanCollector::new(existing_plans, constraints.max_solutions);
+    let mut collector = PlanCollector::new(
+        existing_plans,
+        Some(constraints.max_solutions.clone()),
+        true,
+    );
     let mut plan = Vec::new();
-    let mut current_cuts = 0i64;
+    let mut current_cuts = BigInt::zero();
     search_dfs(
-        material_length,
         material_length,
         products,
         0,
@@ -436,17 +618,16 @@ fn generate_dfs(
 
 #[allow(clippy::too_many_arguments)]
 fn search_dfs(
-    material_length: f64,
     remaining_length: f64,
     products: &[BareGenerationProduct],
     product_index: usize,
-    plan: &mut Vec<(String, i64)>,
-    current_cuts: &mut i64,
+    plan: &mut Vec<(String, BigInt)>,
+    current_cuts: &mut BigInt,
     depth: i64,
     constraints: &BareGenerationConstraints,
     collector: &mut PlanCollector,
 ) -> Csp1dResult<()> {
-    if depth >= constraints.max_depth {
+    if BigInt::from(depth) >= constraints.max_depth {
         collect_dfs_plan(plan, collector);
         return Ok(());
     }
@@ -460,39 +641,40 @@ fn search_dfs(
 
     let product = &products[product_index];
     let constraint = constraint_for(constraints, &product.product_key);
-    let minimum = constraint.map_or(0, |constraint| constraint.min_quantity);
-    let maximum = product
-        .max_quantity
-        .min(constraint.map_or(product.max_quantity, |constraint| constraint.max_quantity));
+    let minimum =
+        constraint.map_or_else(BigInt::zero, |constraint| constraint.min_quantity.clone());
+    let maximum = std::cmp::min(
+        product.max_quantity.clone(),
+        constraint.map_or_else(
+            || product.max_quantity.clone(),
+            |constraint| constraint.max_quantity.clone(),
+        ),
+    );
     let mut quantity = minimum;
     while quantity <= maximum {
-        let needed = product.product_length * quantity as f64;
-        if quantity > 0 && !(remaining_length >= needed - constraints.precision) {
+        let needed = product.product_length * quantity_to_f64(&quantity)?;
+        let cannot_fit_remaining = remaining_length
+            .partial_cmp(&(needed - constraints.precision))
+            .is_none_or(|ordering| ordering == std::cmp::Ordering::Less);
+        if quantity > BigInt::zero() && cannot_fit_remaining {
             break;
         }
-        let next_cuts =
-            current_cuts
-                .checked_add(quantity)
-                .ok_or_else(|| Csp1dError::InvalidInput {
-                    message: "切割数量超出整数范围 / Cut quantity exceeds the integer range"
-                        .to_string(),
-                })?;
-        if quantity > 0
-            && constraints.max_knife_count > 0
+        let next_cuts = current_cuts.clone() + &quantity;
+        if quantity > BigInt::zero()
+            && constraints.max_knife_count > BigInt::zero()
             && next_cuts > constraints.max_knife_count
         {
             break;
         }
 
-        if quantity > 0 {
-            set_plan_quantity(plan, &product.product_key, quantity);
+        if quantity > BigInt::zero() {
+            set_plan_quantity(plan, &product.product_key, quantity.clone());
         } else {
             remove_plan_quantity(plan, &product.product_key);
         }
-        let previous_cuts = *current_cuts;
+        let previous_cuts = current_cuts.clone();
         *current_cuts = next_cuts;
         search_dfs(
-            material_length,
             remaining_length - needed,
             products,
             product_index + 1,
@@ -504,15 +686,11 @@ fn search_dfs(
         )?;
         *current_cuts = previous_cuts;
 
-        let Some(next) = quantity.checked_add(1) else {
-            break;
-        };
-        quantity = next;
+        quantity += BigInt::one();
     }
 
     remove_plan_quantity(plan, &product.product_key);
     search_dfs(
-        material_length,
         remaining_length,
         products,
         product_index + 1,
@@ -524,7 +702,7 @@ fn search_dfs(
     )
 }
 
-fn collect_dfs_plan(plan: &[(String, i64)], collector: &mut PlanCollector) {
+fn collect_dfs_plan(plan: &[(String, BigInt)], collector: &mut PlanCollector) {
     if !plan.is_empty() {
         collector.try_collect(BareCuttingPlan {
             items: plan.to_vec(),
@@ -542,15 +720,16 @@ fn constraint_for<'a>(
         .find(|constraint| constraint.product_key == product_key)
 }
 
-fn normalize_items(items: &[(String, i64)]) -> Vec<(String, i64)> {
+fn normalize_items(items: &[(String, BigInt)]) -> Vec<(String, BigInt)> {
     let mut normalized = Vec::with_capacity(items.len());
     for (key, quantity) in items {
-        set_plan_quantity(&mut normalized, key, *quantity);
+        set_plan_quantity(&mut normalized, key, quantity.clone());
     }
+    normalized.sort_by(|(left, _), (right, _)| left.cmp(right));
     normalized
 }
 
-fn set_plan_quantity(items: &mut Vec<(String, i64)>, key: &str, quantity: i64) {
+fn set_plan_quantity(items: &mut Vec<(String, BigInt)>, key: &str, quantity: BigInt) {
     if let Some((_, current)) = items.iter_mut().find(|(current, _)| current == key) {
         *current = quantity;
     } else {
@@ -558,14 +737,23 @@ fn set_plan_quantity(items: &mut Vec<(String, i64)>, key: &str, quantity: i64) {
     }
 }
 
-fn remove_plan_quantity(items: &mut Vec<(String, i64)>, key: &str) {
+fn remove_plan_quantity(items: &mut Vec<(String, BigInt)>, key: &str) {
     if let Some(index) = items.iter().position(|(current, _)| current == key) {
         items.remove(index);
     }
 }
 
+fn quantity_to_f64(quantity: &BigInt) -> Csp1dResult<f64> {
+    quantity
+        .to_f64()
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| Csp1dError::IntegerFloatOverflow {
+            message: "int too large to convert to float".to_string(),
+        })
+}
+
 /// Python `step_index` 的逐分支实现 / Branch-for-branch implementation of Python `step_index`
-fn step_index(ratio: f64) -> Csp1dResult<i64> {
+fn step_index(ratio: f64) -> Csp1dResult<BigInt> {
     if !ratio.is_finite() {
         return Err(Csp1dError::InvalidInput {
             message:
@@ -579,12 +767,10 @@ fn step_index(ratio: f64) -> Csp1dResult<i64> {
     } else {
         ratio.trunc()
     };
-    if selected < i64::MIN as f64 || selected > i64::MAX as f64 {
-        return Err(Csp1dError::InvalidInput {
-            message: "步进数量超出整数范围 / Step quantity exceeds the integer range".to_string(),
-        });
-    }
-    Ok(selected as i64)
+    BigInt::from_f64(selected).ok_or_else(|| Csp1dError::InvalidInput {
+        message: "步进数量无法转换为整数 / Step quantity cannot be converted to an integer"
+            .to_string(),
+    })
 }
 
 /// 过滤包含不兼容协切关系的裸值方案 / Filter bare plans containing incompatible co-cut pairs
@@ -614,6 +800,40 @@ pub fn fill_costars(
         .collect()
 }
 
+/// 返回可通过协切过滤的方案下标 / Return indices of plans that pass co-cut filtering
+///
+/// `None` 表示调用方必须原样返回输入；`Some(indices)` 表示按原顺序保留指定条目。
+/// `None` means the caller must return the input unchanged; `Some(indices)` means
+/// retain the selected entries in their original order.
+pub fn compatible_costar_plan_indices(
+    plans: &[BareCuttingPlan],
+    costars: &[(String, String, bool)],
+    rest_width: Option<f64>,
+) -> Option<Vec<usize>> {
+    if rest_width.is_some_and(|width| width <= 0.0) || costars.is_empty() {
+        return None;
+    }
+    Some(
+        plans
+            .iter()
+            .enumerate()
+            .filter(|(_, plan)| {
+                let product_keys = plan
+                    .items
+                    .iter()
+                    .map(|(key, _)| key.as_str())
+                    .collect::<HashSet<_>>();
+                costars.iter().all(|(left, right, compatible)| {
+                    *compatible
+                        || !product_keys.contains(left.as_str())
+                        || !product_keys.contains(right.as_str())
+                })
+            })
+            .map(|(index, _)| index)
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -622,20 +842,112 @@ mod tests {
         BareGenerationProduct {
             product_key: key.to_string(),
             product_length: length,
-            max_quantity,
+            max_quantity: max_quantity.into(),
         }
     }
 
-    fn quantities(plans: &[BareCuttingPlan], key: &str) -> Vec<i64> {
+    fn quantities(plans: &[BareCuttingPlan], key: &str) -> Vec<BigInt> {
         plans
             .iter()
             .filter_map(|plan| {
                 plan.items
                     .iter()
                     .find(|(current, _)| current == key)
-                    .map(|(_, quantity)| *quantity)
+                    .map(|(_, quantity)| quantity.clone())
             })
             .collect()
+    }
+
+    #[test]
+    fn canonical_plan_queries_preserve_first_match_and_storage_order() {
+        let plan = BareCuttingPlan {
+            items: vec![
+                ("b".to_string(), 5.into()),
+                ("a".to_string(), 3.into()),
+                ("a".to_string(), 7.into()),
+            ],
+        };
+
+        assert_eq!(plan.quantity_of("a"), Some(&BigInt::from(3)));
+        assert_eq!(plan.quantity_of("missing"), None);
+        assert!(plan.contains_product("b"));
+        assert!(!plan.contains_product("missing"));
+        assert_eq!(plan.total_quantity(), BigInt::from(15));
+    }
+
+    #[test]
+    fn canonical_indices_preserve_duplicates_and_input_order_for_equal_keys() {
+        let items = vec![
+            ("b".to_string(), 5.into()),
+            ("a".to_string(), 3.into()),
+            ("a".to_string(), 7.into()),
+        ];
+
+        assert_eq!(BareCuttingPlan::canonical_indices(&items), vec![1, 2, 0]);
+    }
+
+    #[test]
+    fn canonical_pattern_preserves_duplicate_pairs_after_stable_sort() {
+        let items = vec![
+            ("b".to_string(), 5.into()),
+            ("a".to_string(), 3.into()),
+            ("a".to_string(), 7.into()),
+        ];
+
+        assert_eq!(
+            BareCuttingPlanGenerator::canonical_pattern(&items),
+            vec![
+                ("a".to_string(), 3.into()),
+                ("a".to_string(), 7.into()),
+                ("b".to_string(), 5.into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn collection_merges_duplicate_keys_for_deduplication_but_returns_original_pairs() {
+        let plans = vec![
+            BareCuttingPlan {
+                items: vec![("b".to_string(), 2.into()), ("a".to_string(), 1.into())],
+            },
+            BareCuttingPlan {
+                items: vec![("a".to_string(), 1.into()), ("b".to_string(), 2.into())],
+            },
+            BareCuttingPlan {
+                items: vec![("c".to_string(), 3.into())],
+            },
+        ];
+
+        assert_eq!(
+            BareCuttingPlanGenerator::collect(&[], &plans),
+            vec![plans[0].clone(), plans[2].clone()]
+        );
+        assert_eq!(plans[0].canonical_pattern(), plans[1].canonical_pattern());
+    }
+
+    #[test]
+    fn collection_reports_only_new_plans() {
+        let existing = vec![BareCuttingPlan {
+            items: vec![("b".to_string(), 2.into()), ("a".to_string(), 1.into())],
+        }];
+        let candidates = vec![
+            BareCuttingPlan {
+                items: vec![("a".to_string(), 1.into()), ("b".to_string(), 2.into())],
+            },
+            BareCuttingPlan {
+                items: vec![("c".to_string(), 3.into())],
+            },
+            BareCuttingPlan {
+                items: vec![("c".to_string(), 3.into())],
+            },
+        ];
+
+        let result = BareCuttingPlanGenerator::collect_with_count(&existing, &candidates);
+        assert_eq!(result.added_count, 1);
+        assert_eq!(result.plans.len(), 2);
+        assert_eq!(result.plans[1].items, vec![("c".to_string(), 3.into())]);
+        assert!(BareCuttingPlanGenerator::length_is_zero(0));
+        assert!(!BareCuttingPlanGenerator::length_is_zero(1));
     }
 
     #[test]
@@ -644,8 +956,8 @@ mod tests {
         let constraints = BareGenerationConstraints {
             product_constraints: vec![BareProductConstraint {
                 product_key: "p1".to_string(),
-                min_quantity: 2,
-                max_quantity: 4,
+                min_quantity: 2.into(),
+                max_quantity: 4.into(),
             }],
             ..BareGenerationConstraints::default()
         };
@@ -661,22 +973,22 @@ mod tests {
             plans,
             vec![
                 BareCuttingPlan {
-                    items: vec![("p1".to_string(), 2)]
+                    items: vec![("p1".to_string(), 2.into())]
                 },
                 BareCuttingPlan {
-                    items: vec![("p1".to_string(), 3)]
+                    items: vec![("p1".to_string(), 3.into())]
                 },
                 BareCuttingPlan {
-                    items: vec![("p1".to_string(), 4)]
+                    items: vec![("p1".to_string(), 4.into())]
                 },
                 BareCuttingPlan {
-                    items: vec![("p2".to_string(), 1)]
+                    items: vec![("p2".to_string(), 1.into())]
                 },
                 BareCuttingPlan {
-                    items: vec![("p2".to_string(), 2)]
+                    items: vec![("p2".to_string(), 2.into())]
                 },
                 BareCuttingPlan {
-                    items: vec![("p2".to_string(), 3)]
+                    items: vec![("p2".to_string(), 3.into())]
                 },
             ]
         );
@@ -686,8 +998,8 @@ mod tests {
     fn dfs_keeps_the_knife_limit_inclusive_and_honors_depth() {
         let products = vec![product("p1", 20.0, 5)];
         let constraints = BareGenerationConstraints {
-            max_knife_count: 5,
-            max_depth: 10,
+            max_knife_count: 5.into(),
+            max_depth: 10.into(),
             ..BareGenerationConstraints::default()
         };
         let plans = BareCuttingPlanGenerator::generate(
@@ -700,10 +1012,13 @@ mod tests {
         .unwrap();
         let mut quantities = quantities(&plans, "p1");
         quantities.sort_unstable();
-        assert_eq!(quantities, vec![1, 2, 3, 4, 5]);
+        assert_eq!(
+            quantities,
+            vec![1.into(), 2.into(), 3.into(), 4.into(), 5.into()]
+        );
 
         let no_depth = BareGenerationConstraints {
-            max_depth: 0,
+            max_depth: 0.into(),
             ..BareGenerationConstraints::default()
         };
         assert!(
@@ -754,30 +1069,224 @@ mod tests {
             .map(BareCuttingPlan::canonical_pattern)
             .collect::<HashSet<_>>();
         assert_eq!(keys.len(), plans.len());
-        assert!(keys.contains(&vec![("a".to_string(), 1), ("b".to_string(), 1)]));
+        assert!(keys.contains(&vec![
+            ("a".to_string(), 1.into()),
+            ("b".to_string(), 1.into())
+        ]));
     }
 
     #[test]
     fn step_index_absorbs_near_integer_noise_and_truncates_fractions() {
-        assert_eq!(step_index(0.3 / 0.1).unwrap(), 3);
-        assert_eq!(step_index(60.0 + 1e-8).unwrap(), 60);
-        assert_eq!(step_index(2.5).unwrap(), 2);
-        assert_eq!(step_index(-2.5).unwrap(), -2);
+        assert_eq!(step_index(0.3 / 0.1).unwrap(), BigInt::from(3));
+        assert_eq!(step_index(60.0 + 1e-8).unwrap(), BigInt::from(60));
+        assert_eq!(step_index(2.5).unwrap(), BigInt::from(2));
+        assert_eq!(step_index(-2.5).unwrap(), BigInt::from(-2));
+        assert!(step_index(1e30).unwrap() > BigInt::from(i64::MAX));
         assert!(step_index(f64::NAN).is_err());
+    }
+
+    #[test]
+    fn generation_accepts_quantities_and_limits_beyond_i64() {
+        let first = (BigInt::one() << 70usize) + BigInt::from(5);
+        let second = (BigInt::one() << 71usize) + BigInt::from(9);
+        let first_max = &first + BigInt::one();
+        let second_max = &second + BigInt::one();
+        let products = vec![
+            BareGenerationProduct {
+                product_key: "p1".to_string(),
+                product_length: 1.0,
+                max_quantity: first_max.clone(),
+            },
+            BareGenerationProduct {
+                product_key: "p2".to_string(),
+                product_length: 1.0,
+                max_quantity: second_max.clone(),
+            },
+        ];
+        let constraints = BareGenerationConstraints {
+            max_knife_count: &first + &second,
+            max_depth: BigInt::one() << 70usize,
+            max_solutions: BigInt::one() << 71usize,
+            product_constraints: vec![
+                BareProductConstraint {
+                    product_key: "p1".to_string(),
+                    min_quantity: first.clone(),
+                    max_quantity: first_max,
+                },
+                BareProductConstraint {
+                    product_key: "p2".to_string(),
+                    min_quantity: second.clone(),
+                    max_quantity: second_max,
+                },
+            ],
+            ..BareGenerationConstraints::default()
+        };
+
+        for strategy in [
+            BareCuttingPlanStrategy::Dfs,
+            BareCuttingPlanStrategy::FullSum,
+            BareCuttingPlanStrategy::NSame,
+            BareCuttingPlanStrategy::NSum,
+        ] {
+            let plans =
+                BareCuttingPlanGenerator::generate(1e30, &products, strategy, &constraints, &[])
+                    .unwrap();
+            assert!(!plans.is_empty());
+            assert!(
+                plans
+                    .iter()
+                    .flat_map(|plan| &plan.items)
+                    .all(|(_, quantity)| { quantity > &BigInt::from(i64::MAX) })
+            );
+            assert!(plans.iter().any(|plan| {
+                plan.items
+                    .iter()
+                    .any(|(key, quantity)| key == "p1" && quantity == &first)
+            }));
+            assert!(plans.iter().any(|plan| {
+                plan.items
+                    .iter()
+                    .any(|(key, quantity)| key == "p2" && quantity == &second)
+            }));
+        }
+    }
+
+    #[test]
+    fn generation_reports_quantities_outside_the_finite_float_domain() {
+        let huge = BigInt::one() << 1_100usize;
+        let products = vec![BareGenerationProduct {
+            product_key: "p1".to_string(),
+            product_length: 1.0,
+            max_quantity: huge.clone(),
+        }];
+        let constraints = BareGenerationConstraints {
+            max_depth: BigInt::from(10),
+            max_solutions: BigInt::from(1),
+            product_constraints: vec![BareProductConstraint {
+                product_key: "p1".to_string(),
+                min_quantity: huge.clone(),
+                max_quantity: huge,
+            }],
+            ..BareGenerationConstraints::default()
+        };
+
+        let error = BareCuttingPlanGenerator::generate(
+            f64::MAX,
+            &products,
+            BareCuttingPlanStrategy::Dfs,
+            &constraints,
+            &[],
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            Csp1dError::IntegerFloatOverflow { message }
+                if message == "int too large to convert to float"
+        ));
     }
 
     #[test]
     fn costar_filter_preserves_nonpositive_rest_width_and_input_order() {
         let plans = vec![
             BareCuttingPlan {
-                items: vec![("A".to_string(), 2), ("C".to_string(), 1)],
+                items: vec![("A".to_string(), 2.into()), ("C".to_string(), 1.into())],
             },
             BareCuttingPlan {
-                items: vec![("A".to_string(), 2), ("B".to_string(), 3)],
+                items: vec![("A".to_string(), 2.into()), ("B".to_string(), 3.into())],
             },
         ];
         let costars = vec![("A".to_string(), "B".to_string(), false)];
         assert_eq!(fill_costars(&plans, &costars, Some(0.0)), plans);
         assert_eq!(fill_costars(&plans, &costars, None), vec![plans[0].clone()]);
+        assert_eq!(
+            compatible_costar_plan_indices(&plans, &costars, Some(0.0)),
+            None
+        );
+        assert_eq!(
+            compatible_costar_plan_indices(&plans, &costars, None),
+            Some(vec![0])
+        );
+    }
+
+    #[test]
+    fn length_pruning_preserves_python_float_boundaries() {
+        let pruning = BareGenerationLengthPruning {
+            material_length: 100.0,
+            min_waste_length: 5.0,
+            precision: 1e-8,
+        };
+        assert!(pruning.should_prune(4.999));
+        assert!(!pruning.should_prune(5.0));
+        assert!(pruning.can_fit_product(20.0, 20.0));
+        assert!(!pruning.can_fit_product(19.999, 20.0));
+        assert_eq!(pruning.remaining_after_cut(100.0, 30.0), 70.0);
+        assert_eq!(pruning.utilization_ratio(80.0), 0.8);
+
+        let zero = BareGenerationLengthPruning {
+            material_length: 0.0,
+            min_waste_length: 0.0,
+            precision: 1e-8,
+        };
+        assert_eq!(zero.utilization_ratio(10.0), 0.0);
+
+        let nan = BareGenerationLengthPruning {
+            material_length: f64::NAN,
+            min_waste_length: f64::NAN,
+            precision: f64::NAN,
+        };
+        assert!(!nan.should_prune(f64::NAN));
+        assert!(!nan.can_fit_product(f64::NAN, f64::NAN));
+        assert!(nan.utilization_ratio(1.0).is_nan());
+    }
+
+    #[test]
+    fn knife_pruning_accepts_exact_limits_and_arbitrary_precision() {
+        let wide = BigInt::one() << 100usize;
+        let pruning = BareGenerationKnifePruning {
+            max_knife_count: wide.clone(),
+        };
+        assert!(!pruning.should_prune(&wide));
+        assert!(pruning.should_prune(&(&wide + BigInt::one())));
+        assert_eq!(pruning.remaining_knives(&BigInt::zero()), wide);
+        assert!(pruning.can_add_cuts(&(&wide - BigInt::one()), &BigInt::one()));
+        assert!(!pruning.can_add_cuts(&wide, &BigInt::one()));
+
+        let unlimited = BareGenerationKnifePruning {
+            max_knife_count: BigInt::zero(),
+        };
+        assert!(!unlimited.should_prune(&(BigInt::one() << 1_000usize)));
+        assert_eq!(unlimited.remaining_knives(&BigInt::one()), BigInt::zero());
+        assert!(unlimited.can_add_cuts(
+            &(BigInt::one() << 1_000usize),
+            &(BigInt::one() << 1_000usize),
+        ));
+    }
+
+    #[test]
+    fn product_constraint_preserves_activity_range_and_satisfaction() {
+        let huge = BigInt::one() << 1_000usize;
+        let constraint = BareProductConstraint {
+            product_key: "p1".to_string(),
+            min_quantity: huge.clone(),
+            max_quantity: huge.clone() + BigInt::one(),
+        };
+
+        assert!(constraint.is_active());
+        assert_eq!(
+            constraint.quantity_range(),
+            (&constraint.min_quantity, &constraint.max_quantity)
+        );
+        assert!(!constraint.is_satisfied_by(&(&huge - BigInt::one())));
+        assert!(constraint.is_satisfied_by(&huge));
+        assert!(constraint.is_satisfied_by(&(&huge + BigInt::one())));
+        assert!(!constraint.is_satisfied_by(&(&huge + BigInt::from(2))));
+
+        let inactive = BareProductConstraint {
+            product_key: String::new(),
+            min_quantity: BigInt::zero(),
+            max_quantity: BigInt::zero(),
+        };
+        assert!(!inactive.is_active());
+        assert!(inactive.is_satisfied_by(&BigInt::zero()));
     }
 }

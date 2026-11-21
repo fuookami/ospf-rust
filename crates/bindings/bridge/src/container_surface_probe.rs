@@ -31,7 +31,8 @@
 //! preserves the constant and lifts the kind.** And **`clone()` changes the key but not the `Debug` text**.
 
 use ospf_rust_core::model::flatten::{
-    Cacheable, Canonical, CanonicalMonomial, Linear, LinearMonomial, Quadratic, QuadraticMonomialKind,
+    Cacheable, Canonical, CanonicalMonomial, Linear, LinearMonomial, Quadratic,
+    QuadraticMonomialKind,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -113,7 +114,8 @@ pub struct ContainerProbeReport {
 
 /// 造线性项。 / Build linear terms.
 fn linear_terms(specs: &[ContainerTermSpec]) -> Vec<LinearMonomial<f64>> {
-    specs.iter()
+    specs
+        .iter()
         .map(|spec| LinearMonomial::new(spec.coefficient, spec.var_index as usize))
         .collect()
 }
@@ -136,7 +138,10 @@ fn linear_view(request: &ContainerProbeRequest) -> ContainerView {
     if request.append
         && let Some(spec) = &request.appended
     {
-        linear.add_monomial(LinearMonomial::new(spec.coefficient, spec.var_index as usize));
+        linear.add_monomial(LinearMonomial::new(
+            spec.coefficient,
+            spec.var_index as usize,
+        ));
         mutated = true;
     }
     let key_stable = mutated.then(|| linear_key(&linear) == original_key);
@@ -148,9 +153,13 @@ fn linear_view(request: &ContainerProbeRequest) -> ContainerView {
         constant: *linear.constant_term(),
         monomial_count: u32::try_from(linear.monomials().len()).unwrap_or(u32::MAX),
         key_stable,
-        // 未改值时给构造时的文本，改过之后给新文本——两条都用得上。 
+        // 未改值时给构造时的文本，改过之后给新文本——两条都用得上。
         // Before mutation this is the construction text; after mutation it is the new text — both are useful.
-        debug_text: if mutated { format!("{linear:?}") } else { original_debug },
+        debug_text: if mutated {
+            format!("{linear:?}")
+        } else {
+            original_debug
+        },
     }
 }
 
@@ -158,7 +167,9 @@ fn linear_view(request: &ContainerProbeRequest) -> ContainerView {
 fn quadratic_view(request: &ContainerProbeRequest) -> ContainerView {
     let linear = Linear::new(linear_terms(&request.terms), request.constant);
     let quadratic = Quadratic::from_linear(&linear);
-    let kinds = quadratic.monomials().iter()
+    let kinds = quadratic
+        .monomials()
+        .iter()
         .map(|monomial| match monomial.kind() {
             QuadraticMonomialKind::Linear => "linear",
             QuadraticMonomialKind::Quadratic => "quadratic",
@@ -172,16 +183,22 @@ fn quadratic_view(request: &ContainerProbeRequest) -> ContainerView {
         constant: *quadratic.constant(),
         monomial_count: u32::try_from(quadratic.monomials().len()).unwrap_or(u32::MAX),
         key_stable: None,
-        // 每个项都必须是 `Linear` kind——这是 `from_linear` 的实测结论；空表给 `none`，不产生空文本。 
+        // 每个项都必须是 `Linear` kind——这是 `from_linear` 的实测结论；空表给 `none`，不产生空文本。
         // Every monomial must be of `Linear` kind — the measured result of `from_linear`; an empty list yields `none`
         // rather than blank text.
-        debug_text: if kinds.is_empty() { "none".to_owned() } else { kinds.join(",") },
+        debug_text: if kinds.is_empty() {
+            "none".to_owned()
+        } else {
+            kinds.join(",")
+        },
     }
 }
 
 /// 造标准容器并读面。 / Build the canonical container and read its face.
 fn canonical_view(request: &ContainerProbeRequest) -> ContainerView {
-    let monomials = request.terms.iter()
+    let monomials = request
+        .terms
+        .iter()
         .map(|spec| CanonicalMonomial::new_variable(spec.coefficient, spec.var_index as usize))
         .collect::<Vec<_>>();
     let canonical = Canonical::new(monomials, request.constant);
@@ -200,28 +217,35 @@ fn canonical_view(request: &ContainerProbeRequest) -> ContainerView {
 /// 走一遍容器面探针。非法输入是**错误**。 / Walk the container-surface probe.
 pub fn verify_container_surface(request: &ContainerProbeRequest) -> Result<ContainerProbeReport> {
     if request.terms.len() > 32 {
-        return Err(BridgeError::new("InvalidInput",
-            "container probe failed validation: at most 32 terms are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "container probe failed validation: at most 32 terms are accepted",
+        ));
     }
     if !request.constant.is_finite() {
-        return Err(BridgeError::new("InvalidInput",
-            "container probe failed validation: the constant must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "container probe failed validation: the constant must be finite",
+        ));
     }
     let findings = canonical_findings();
-    let containers = vec![linear_view(request), quadratic_view(request), canonical_view(request)];
+    let containers = vec![
+        linear_view(request),
+        quadratic_view(request),
+        canonical_view(request),
+    ];
     Ok(ContainerProbeReport {
         containers,
-        is_empty_and_is_constant_only_are_one_predicate:
-            findings.is_empty_and_is_constant_only_are_one_predicate,
+        is_empty_and_is_constant_only_are_one_predicate: findings
+            .is_empty_and_is_constant_only_are_one_predicate,
         len_counts_monomials_only: findings.len_counts_monomials_only,
         zero_and_constant_are_the_same_shape: findings.zero_and_constant_are_the_same_shape,
         mutation_keeps_the_cache_key: findings.mutation_keeps_the_cache_key,
         add_monomial_appends_without_merging: findings.add_monomial_appends_without_merging,
         no_value_equality_anywhere: findings.no_value_equality_anywhere,
-        from_linear_preserves_the_constant_and_lifts_the_kind:
-            findings.from_linear_preserves_the_constant_and_lifts_the_kind,
-        clone_changes_the_key_but_not_the_debug:
-            findings.clone_changes_the_key_but_not_the_debug,
+        from_linear_preserves_the_constant_and_lifts_the_kind: findings
+            .from_linear_preserves_the_constant_and_lifts_the_kind,
+        clone_changes_the_key_but_not_the_debug: findings.clone_changes_the_key_but_not_the_debug,
     })
 }
 
@@ -239,13 +263,22 @@ struct Findings {
 
 /// 一份线性项。 / One linear term.
 fn term(coefficient: f64, var_index: u32) -> ContainerTermSpec {
-    ContainerTermSpec { coefficient, var_index }
+    ContainerTermSpec {
+        coefficient,
+        var_index,
+    }
 }
 
 /// 一份空请求（只有常数项）。 / An empty request (constant only).
 fn request(constant: f64) -> ContainerProbeRequest {
-    ContainerProbeRequest { terms: Vec::new(), constant, mutate_constant: false,
-        new_constant: None, append: false, appended: None }
+    ContainerProbeRequest {
+        terms: Vec::new(),
+        constant,
+        mutate_constant: false,
+        new_constant: None,
+        append: false,
+        appended: None,
+    }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -257,22 +290,31 @@ fn canonical_findings() -> Findings {
         // A polynomial with constant 5: `len() == 0`, `is_empty()` true, `is_constant_only()` true — yet it is **not**
         // zero.
         let view = linear_view(&request(5.0));
-        let with_terms = linear_view(&ContainerProbeRequest { terms: vec![term(2.0, 0)],
-            ..request(1.0) });
-        view.is_empty && view.is_constant_only && view.constant == 5.0
-            && !with_terms.is_empty && !with_terms.is_constant_only
+        let with_terms = linear_view(&ContainerProbeRequest {
+            terms: vec![term(2.0, 0)],
+            ..request(1.0)
+        });
+        view.is_empty
+            && view.is_constant_only
+            && view.constant == 5.0
+            && !with_terms.is_empty
+            && !with_terms.is_constant_only
     };
     // 2) `len()` 只数单项式。 / `len()` counts monomials only.
     let len_counts_monomials_only = {
         let view = linear_view(&ContainerProbeRequest {
-            terms: vec![term(1.0, 0), term(2.0, 1), term(3.0, 2)], ..request(7.0) });
+            terms: vec![term(1.0, 0), term(2.0, 1), term(3.0, 2)],
+            ..request(7.0)
+        });
         // 三项 + 一个常数项，`len()` 报 3。 / Three terms plus a constant: `len()` reports 3.
-        view.len == 3 && view.monomial_count == 3 && view.constant == 7.0
+        view.len == 3
+            && view.monomial_count == 3
+            && view.constant == 7.0
             && linear_view(&request(7.0)).len == 0
     };
     // 3) `zero` 与 `constant` 同形。 / `zero` and `constant` share one shape.
     let zero_and_constant_are_the_same_shape = {
-        // `zero(5.0)` 与 `constant(5.0)` 的 `Debug` 文本完全相同——所以 `zero` 只表示"无单项式"。 
+        // `zero(5.0)` 与 `constant(5.0)` 的 `Debug` 文本完全相同——所以 `zero` 只表示"无单项式"。
         // `zero(5.0)` and `constant(5.0)` have identical `Debug` text, so `zero` only means "no monomials".
         let zero = Linear::zero(5.0f64);
         let constant = Linear::constant(5.0f64);
@@ -284,14 +326,22 @@ fn canonical_findings() -> Findings {
     // 4) 改值不改键。 / Mutating the value keeps the key.
     let mutation_keeps_the_cache_key = {
         // 改常数项。 / Mutate the constant.
-        let constant = linear_view(&ContainerProbeRequest { mutate_constant: true,
-            new_constant: Some(99.0), ..request(1.0) });
+        let constant = linear_view(&ContainerProbeRequest {
+            mutate_constant: true,
+            new_constant: Some(99.0),
+            ..request(1.0)
+        });
         // 追加项。 / Append a term.
-        let appended = linear_view(&ContainerProbeRequest { append: true,
-            appended: Some(term(4.0, 3)), ..request(1.0) });
+        let appended = linear_view(&ContainerProbeRequest {
+            append: true,
+            appended: Some(term(4.0, 3)),
+            ..request(1.0)
+        });
         // 两种改法都不动 `Box` 指针，所以键不变。 / Neither mutation moves the `Box`, so the key stays.
-        constant.key_stable == Some(true) && appended.key_stable == Some(true)
-            && constant.constant == 99.0 && appended.len == 1
+        constant.key_stable == Some(true)
+            && appended.key_stable == Some(true)
+            && constant.constant == 99.0
+            && appended.len == 1
     };
     // 5) 追加不合并。 / Appending does not merge.
     let add_monomial_appends_without_merging = {
@@ -299,13 +349,20 @@ fn canonical_findings() -> Findings {
         linear.add_monomial(LinearMonomial::new(2.0f64, 0));
         // 同一个变量两次 → 两项，系数各自独立。 / The same variable twice gives two terms with independent coefficients.
         linear.len() == 2
-            && linear.monomials().iter().map(|monomial| *monomial.coefficient())
-                .collect::<Vec<_>>() == vec![1.0, 2.0]
-            && linear.monomials().iter().all(|monomial| monomial.var_index() == 0)
+            && linear
+                .monomials()
+                .iter()
+                .map(|monomial| *monomial.coefficient())
+                .collect::<Vec<_>>()
+                == vec![1.0, 2.0]
+            && linear
+                .monomials()
+                .iter()
+                .all(|monomial| monomial.var_index() == 0)
     };
     // 6) 三个容器都没有值相等。 / No value equality on any container.
     let no_value_equality_anywhere = {
-        // 类型层面没有 `PartialEq`，所以"内容相同"只能靠 `Debug` 文本判——两条文本相同、键不同。 
+        // 类型层面没有 `PartialEq`，所以"内容相同"只能靠 `Debug` 文本判——两条文本相同、键不同。
         // There is no `PartialEq` at the type level, so "same content" can only be judged by `Debug` text: two equal
         // texts with different keys.
         let left = Linear::new(vec![LinearMonomial::new(1.0f64, 0)], 2.0);
@@ -318,14 +375,24 @@ fn canonical_findings() -> Findings {
     };
     // 7) `from_linear` 保留常数项并抬 kind。 / `from_linear` preserves the constant and lifts the kind.
     let from_linear_preserves_the_constant_and_lifts_the_kind = {
-        let linear = Linear::new(vec![LinearMonomial::new(1.5f64, 0), LinearMonomial::new(2.5f64, 1)],
-            9.0);
+        let linear = Linear::new(
+            vec![
+                LinearMonomial::new(1.5f64, 0),
+                LinearMonomial::new(2.5f64, 1),
+            ],
+            9.0,
+        );
         let quadratic = Quadratic::from_linear(&linear);
         quadratic.len() == 2
             && *quadratic.constant() == 9.0
-            && quadratic.monomials().iter()
+            && quadratic
+                .monomials()
+                .iter()
                 .all(|monomial| monomial.kind() == QuadraticMonomialKind::Linear)
-            && quadratic.monomials().iter().all(|monomial| monomial.var_index2().is_none())
+            && quadratic
+                .monomials()
+                .iter()
+                .all(|monomial| monomial.var_index2().is_none())
     };
     // 8) 克隆换键不换文本。 / A clone changes the key but not the text.
     let clone_changes_the_key_but_not_the_debug = {
@@ -351,12 +418,21 @@ mod tests {
     use super::*;
 
     fn term(coefficient: f64, var_index: u32) -> ContainerTermSpec {
-        ContainerTermSpec { coefficient, var_index }
+        ContainerTermSpec {
+            coefficient,
+            var_index,
+        }
     }
 
     fn request(constant: f64) -> ContainerProbeRequest {
-        ContainerProbeRequest { terms: Vec::new(), constant, mutate_constant: false,
-            new_constant: None, append: false, appended: None }
+        ContainerProbeRequest {
+            terms: Vec::new(),
+            constant,
+            mutate_constant: false,
+            new_constant: None,
+            append: false,
+            appended: None,
+        }
     }
 
     #[test]
@@ -384,7 +460,10 @@ mod tests {
     #[test]
     fn len_counts_only_the_monomials() {
         let report = verify_container_surface(&ContainerProbeRequest {
-            terms: vec![term(1.0, 0), term(2.0, 1), term(3.0, 2)], ..request(7.0) }).unwrap();
+            terms: vec![term(1.0, 0), term(2.0, 1), term(3.0, 2)],
+            ..request(7.0)
+        })
+        .unwrap();
         let linear = &report.containers[0];
         assert_eq!(linear.len, 3);
         assert!(!linear.is_empty);
@@ -395,36 +474,56 @@ mod tests {
 
     #[test]
     fn mutating_the_value_keeps_the_cache_key() {
-        let report = verify_container_surface(&ContainerProbeRequest { mutate_constant: true,
-            new_constant: Some(99.0), ..request(1.0) }).unwrap();
+        let report = verify_container_surface(&ContainerProbeRequest {
+            mutate_constant: true,
+            new_constant: Some(99.0),
+            ..request(1.0)
+        })
+        .unwrap();
         assert_eq!(report.containers[0].key_stable, Some(true));
         assert_eq!(report.containers[0].constant, 99.0);
-        let appended = verify_container_surface(&ContainerProbeRequest { append: true,
-            appended: Some(term(4.0, 3)), ..request(1.0) }).unwrap();
+        let appended = verify_container_surface(&ContainerProbeRequest {
+            append: true,
+            appended: Some(term(4.0, 3)),
+            ..request(1.0)
+        })
+        .unwrap();
         assert_eq!(appended.containers[0].key_stable, Some(true));
         assert_eq!(appended.containers[0].len, 1);
         // 未改值时不报键稳定性。 / Without a mutation there is no key-stability claim.
-        assert_eq!(verify_container_surface(&request(1.0)).unwrap().containers[0].key_stable, None);
+        assert_eq!(
+            verify_container_surface(&request(1.0)).unwrap().containers[0].key_stable,
+            None
+        );
     }
 
     #[test]
     fn from_linear_keeps_the_constant_and_lifts_the_kind() {
         let report = verify_container_surface(&ContainerProbeRequest {
-            terms: vec![term(1.5, 0), term(2.5, 1)], ..request(9.0) }).unwrap();
+            terms: vec![term(1.5, 0), term(2.5, 1)],
+            ..request(9.0)
+        })
+        .unwrap();
         let quadratic = &report.containers[1];
         assert_eq!(quadratic.container, "quadratic");
         assert_eq!(quadratic.len, 2);
         assert_eq!(quadratic.constant, 9.0);
-        // `debug_text` 里装的是每个项的 kind，全部 `linear`。 
+        // `debug_text` 里装的是每个项的 kind，全部 `linear`。
         // `debug_text` holds each monomial's kind, all `linear`.
         assert_eq!(quadratic.debug_text, "linear,linear");
     }
 
     #[test]
     fn adding_a_monomial_never_merges() {
-        let report = verify_container_surface(&ContainerProbeRequest { append: true,
+        let report = verify_container_surface(&ContainerProbeRequest {
+            append: true,
             appended: Some(term(2.0, 0)),
-            ..ContainerProbeRequest { terms: vec![term(1.0, 0)], ..request(0.0) } }).unwrap();
+            ..ContainerProbeRequest {
+                terms: vec![term(1.0, 0)],
+                ..request(0.0)
+            }
+        })
+        .unwrap();
         // 同一变量加两次 → 两项。 / The same variable twice gives two monomials.
         assert_eq!(report.containers[0].len, 2);
         assert!(report.add_monomial_appends_without_merging);
@@ -432,13 +531,27 @@ mod tests {
 
     #[test]
     fn a_non_finite_constant_is_refused() {
-        assert!(verify_container_surface(&request(f64::NAN)).unwrap_err().message
-            .contains("the constant must be finite"));
-        assert!(verify_container_surface(&request(f64::INFINITY)).unwrap_err().message
-            .contains("the constant must be finite"));
-        assert!(verify_container_surface(&ContainerProbeRequest {
-            terms: (0..33).map(|index| term(1.0, index)).collect(), ..request(0.0) })
-            .unwrap_err().message.contains("at most 32 terms"));
+        assert!(
+            verify_container_surface(&request(f64::NAN))
+                .unwrap_err()
+                .message
+                .contains("the constant must be finite")
+        );
+        assert!(
+            verify_container_surface(&request(f64::INFINITY))
+                .unwrap_err()
+                .message
+                .contains("the constant must be finite")
+        );
+        assert!(
+            verify_container_surface(&ContainerProbeRequest {
+                terms: (0..33).map(|index| term(1.0, index)).collect(),
+                ..request(0.0)
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 32 terms")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

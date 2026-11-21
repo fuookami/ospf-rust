@@ -67,8 +67,14 @@
 | `ColumnGenerationAlgorithm` | RMP → 定价 → 加列 → 最终 MILP 编排。 | migration |
 | `ColumnGenerationApplicationService` | 端到端入口。 | migration |
 | `PackingGeometryGuard` / `Packer` / `FreeSpaceAnalyzer` | 终态几何校验、装箱与余料报告。 | migration |
+| `pack_positioned_sheet_flt64` | 用米制裸值校验并汇总单张已定位板材，返回独立快照。 | 裸值边界 |
+| `classify_positioned_items_with_host` / `positioned_items_input_with_host` | 对动态宿主对象分类并按序构造目录，同时保留宿主数值回调。 | 宿主协议 |
 | `TailSheetOptimizer` | 按剩余需求重选尾板列。 | migration |
 | `CsvDatasetLoader` | `grouped-layer` 与 `material-width-amount` 数据集。 | migration |
+
+单板已定位入口不生成放置方案，也不执行物品重量约束。它校验目录身份、实际放置
+形状、旋转、边界和重叠，并按现有口径返回装箱及余料；为保持兼容，未使用的目录
+项即使形状无效，也不会单独使空板失败。
 
 ## 建模扩展点
 

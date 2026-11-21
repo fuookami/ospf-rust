@@ -22,7 +22,8 @@ pub use id::{
     single_batch_no,
 };
 pub use item::{
-    AbstractItem, ActualItem, ItemKey, PatternItem, item_candidate_shapes, item_key, item_shape_type,
+    AbstractItem, ActualItem, ItemKey, PatternItem, item_candidate_shapes, item_key,
+    item_shape_type,
 };
 pub use layer::{Layer, SheetLayer, layer_area, placement_area, same_sheet_type, sheet_type_code};
 pub use material::{

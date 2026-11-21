@@ -44,15 +44,15 @@ pub mod session;
 #[cfg(test)]
 mod parity;
 
-pub use composition::{SearchConfig, hill_climbing, neighborhood_search, random_walk, simulated_annealing};
+pub use composition::{
+    SearchConfig, hill_climbing, neighborhood_search, random_walk, simulated_annealing,
+};
 pub use contract::{HeuristicSolver, Runner, RunnerSolver};
-pub use facade::{hill_climbing as hca_solver, neighborhood_search as ns_solver};
 pub use entropy::{Entropy, FnEntropy, SeededEntropy};
+pub use facade::{hill_climbing as hca_solver, neighborhood_search as ns_solver};
 pub use individual::Individual;
 pub use iteration::Iteration;
-pub use model::{
-    HeuristicValue, ObjectiveModel, ObjectiveView, VariableModel, from_f64, to_f64,
-};
+pub use model::{HeuristicValue, ObjectiveModel, ObjectiveView, VariableModel, from_f64, to_f64};
 pub use operator::archive::{Archive, BestArchive, HistoryBestArchive};
 pub use operator::compare_strictly;
 pub use operator::stopping::{
@@ -62,9 +62,9 @@ pub use result::{
     HeuristicError, HeuristicResult, HeuristicSolutionStatus, MultiObjectiveResult,
     MultiObjectiveSolver, Result,
 };
+pub use runner::{IterationObserver, RunnerCore, drive};
 pub use session::{
     HookedSkeleton, JsonValue, NsgaSessionHooks, RunnerSession, SearchBudget, SearchCodec,
-    SearchEncoding, SearchProblem, SearchRandom, SearchSession, SearchSessionSnapshot,
-    SearchSlice, SearchStepResult, SearchTermination, SessionCodecs, SessionHooks,
+    SearchEncoding, SearchProblem, SearchRandom, SearchSession, SearchSessionSnapshot, SearchSlice,
+    SearchStepResult, SearchTermination, SessionCodecs, SessionHooks,
 };
-pub use runner::{IterationObserver, RunnerCore, drive};

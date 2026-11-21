@@ -49,38 +49,38 @@ pub fn analyze_yield<V: SolveValue>(
         );
         let supplied_value = supplied.get(&key).map(|(_, total)| *total).unwrap_or(0.0);
         let required = to_f64(&demand.quantity.value).unwrap_or(f64::INFINITY);
-        if supplied_value > 0.0 {
-            if let Some(value) = from_f64(supplied_value) {
-                outputs.push(ProductOutput {
-                    product: demand.product.clone(),
-                    total_quantity: Csp1dQuantity {
-                        value,
-                        unit: demand.quantity.unit.clone(),
-                    },
-                    mode: demand.mode,
-                });
-            }
+        if supplied_value > 0.0
+            && let Some(value) = from_f64(supplied_value)
+        {
+            outputs.push(ProductOutput {
+                product: demand.product.clone(),
+                total_quantity: Csp1dQuantity {
+                    value,
+                    unit: demand.quantity.unit.clone(),
+                },
+                mode: demand.mode,
+            });
         }
-        if supplied_value + f64::EPSILON < required {
-            if let Some(value) = from_f64(required - supplied_value) {
-                under_productions.push(ModeledUnderProduction {
-                    demand: demand.clone(),
-                    shortfall: Csp1dQuantity {
-                        value,
-                        unit: demand.quantity.unit.clone(),
-                    },
-                });
-            }
-        } else if supplied_value > required + f64::EPSILON {
-            if let Some(value) = from_f64(supplied_value - required) {
-                over_productions.push(ModeledOverProduction {
-                    demand: demand.clone(),
-                    surplus: Csp1dQuantity {
-                        value,
-                        unit: demand.quantity.unit.clone(),
-                    },
-                });
-            }
+        if supplied_value + f64::EPSILON < required
+            && let Some(value) = from_f64(required - supplied_value)
+        {
+            under_productions.push(ModeledUnderProduction {
+                demand: demand.clone(),
+                shortfall: Csp1dQuantity {
+                    value,
+                    unit: demand.quantity.unit.clone(),
+                },
+            });
+        } else if supplied_value > required + f64::EPSILON
+            && let Some(value) = from_f64(supplied_value - required)
+        {
+            over_productions.push(ModeledOverProduction {
+                demand: demand.clone(),
+                surplus: Csp1dQuantity {
+                    value,
+                    unit: demand.quantity.unit.clone(),
+                },
+            });
         }
     }
     YieldAnalysis {

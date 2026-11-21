@@ -79,10 +79,12 @@ impl<'a> PlanCoverage<'a> {
     ) -> Self {
         let mut products = BTreeMap::new();
         for placement in &plan.pattern.placements {
-            let Some(id) = placement.item_id.as_deref() else { continue; };
-            let entry = products.entry(id).or_insert_with(|| {
-                (0, needs_area.then(|| placement.shape.area().value))
-            });
+            let Some(id) = placement.item_id.as_deref() else {
+                continue;
+            };
+            let entry = products
+                .entry(id)
+                .or_insert_with(|| (0, needs_area.then(|| placement.shape.area().value)));
             entry.0 += 1;
         }
         Self { products }
@@ -112,9 +114,17 @@ impl CoverageProjection {
     }
 
     pub(crate) fn coverage(&self, usage: &[f64]) -> Vec<f64> {
-        self.rows.iter().map(|row| row.iter().enumerate()
-            .map(|(index, coefficient)| coefficient * usage.get(index).copied().unwrap_or(0.0))
-            .sum()).collect()
+        self.rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .enumerate()
+                    .map(|(index, coefficient)| {
+                        coefficient * usage.get(index).copied().unwrap_or(0.0)
+                    })
+                    .sum()
+            })
+            .collect()
     }
 }
 
@@ -126,11 +136,15 @@ pub(crate) struct PlanWaste<'a> {
 
 impl<'a> PlanWaste<'a> {
     pub(crate) fn new(assignment: &'a Csp2dPatternAssignment) -> Self {
-        Self { assignment, values: vec![None; assignment.len()] }
+        Self {
+            assignment,
+            values: vec![None; assignment.len()],
+        }
     }
 
     pub(crate) fn for_scoring(&mut self, plan_index: usize) -> f64 {
-        *self.values[plan_index].get_or_insert_with(|| self.assignment.waste_area(plan_index).max(1e-9))
+        *self.values[plan_index]
+            .get_or_insert_with(|| self.assignment.waste_area(plan_index).max(1e-9))
     }
 }
 
@@ -202,7 +216,9 @@ impl Csp2dPatternAssignment {
         let mut count = 0u64;
         let mut unit_area = None;
         for placement in &plan.pattern.placements {
-            if placement.item_id.as_deref() != Some(demand.product_id.as_str()) { continue; }
+            if placement.item_id.as_deref() != Some(demand.product_id.as_str()) {
+                continue;
+            }
             count += 1;
             if demand.mode == DemandMode2::Area && unit_area.is_none() {
                 unit_area = Some(placement.shape.area().value);
@@ -216,13 +232,22 @@ impl Csp2dPatternAssignment {
 
     pub(crate) fn coverage_projection(&self, demands: &[Csp2dMasterDemand]) -> CoverageProjection {
         let plans = self.plan_coverages(demands);
-        CoverageProjection { rows: demands.iter().map(|demand| plans.iter()
-            .map(|plan| plan.coefficient(demand)).collect()).collect() }
+        CoverageProjection {
+            rows: demands
+                .iter()
+                .map(|demand| plans.iter().map(|plan| plan.coefficient(demand)).collect())
+                .collect(),
+        }
     }
 
     fn plan_coverages(&self, demands: &[Csp2dMasterDemand]) -> Vec<PlanCoverage<'_>> {
-        let needs_area = demands.iter().any(|demand| demand.mode == DemandMode2::Area);
-        self.plans.iter().map(|plan| PlanCoverage::new(plan, needs_area)).collect()
+        let needs_area = demands
+            .iter()
+            .any(|demand| demand.mode == DemandMode2::Area);
+        self.plans
+            .iter()
+            .map(|plan| PlanCoverage::new(plan, needs_area))
+            .collect()
     }
 
     /// 消耗量：方案 `plan_index` 消耗的料域面积 / Consumption: the region area consumed by a plan
@@ -253,16 +278,23 @@ impl Csp2dPatternAssignment {
     }
 
     /// 按使用次数累计各需求的覆盖量 / Accumulate coverage per demand using the usage counts
-    pub fn coverage(
-        &self,
-        usage: &[f64],
-        demands: &[Csp2dMasterDemand],
-    ) -> Vec<f64> {
-        if demands.is_empty() { return Vec::new(); }
+    pub fn coverage(&self, usage: &[f64], demands: &[Csp2dMasterDemand]) -> Vec<f64> {
+        if demands.is_empty() {
+            return Vec::new();
+        }
         let plans = self.plan_coverages(demands);
-        demands.iter().map(|demand| plans.iter().enumerate()
-            .map(|(index, plan)| plan.coefficient(demand) * usage.get(index).copied().unwrap_or(0.0))
-            .sum()).collect()
+        demands
+            .iter()
+            .map(|demand| {
+                plans
+                    .iter()
+                    .enumerate()
+                    .map(|(index, plan)| {
+                        plan.coefficient(demand) * usage.get(index).copied().unwrap_or(0.0)
+                    })
+                    .sum()
+            })
+            .collect()
     }
 
     /// 需求是否全部被覆盖 / Whether every demand is covered
@@ -304,10 +336,7 @@ pub struct Csp2dMasterProblem {
 
 impl Csp2dMasterProblem {
     /// 创建主问题 / Create the master problem
-    pub fn new(
-        assignment: Csp2dPatternAssignment,
-        demands: Vec<Csp2dMasterDemand>,
-    ) -> Ret<Self> {
+    pub fn new(assignment: Csp2dPatternAssignment, demands: Vec<Csp2dMasterDemand>) -> Ret<Self> {
         if demands.is_empty() {
             return Err(validation_error(
                 "主问题没有需求项 / The master problem has no demand entry",
@@ -346,14 +375,12 @@ impl Csp2dMasterProblem {
 
     /// 物料可用量是否被满足 / Whether the material availability holds
     pub fn material_available(&self, usage: &[f64]) -> bool {
-        self.material_usage(usage)
-            .iter()
-            .all(|(material, used)| {
-                self.material_availability
-                    .get(material)
-                    .map(|available| used <= available)
-                    .unwrap_or(true)
-            })
+        self.material_usage(usage).iter().all(|(material, used)| {
+            self.material_availability
+                .get(material)
+                .map(|available| used <= available)
+                .unwrap_or(true)
+        })
     }
 
     /// 目标项：余料面积加权 / Objective terms: weighted remnant area
@@ -435,7 +462,10 @@ pub fn residual_products(
     assignment: &Csp2dPatternAssignment,
     usage: &[f64],
     demands: &[Csp2dMasterDemand],
-    products: &[crate::domain::material::Product2<f64, ospf_rust_quantities::unit::derived::Meter>],
+    products: &[crate::domain::material::Product2<
+        f64,
+        ospf_rust_quantities::unit::derived::Meter,
+    >],
 ) -> Vec<(
     crate::domain::material::Product2<f64, ospf_rust_quantities::unit::derived::Meter>,
     u64,

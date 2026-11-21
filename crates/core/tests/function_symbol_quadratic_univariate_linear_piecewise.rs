@@ -1,5 +1,5 @@
-use ospf_rust_core::symbol::function::QuadraticUnivariateLinearPiecewiseFunction;
 use ospf_rust_core::symbol::FunctionSymbol;
+use ospf_rust_core::symbol::function::QuadraticUnivariateLinearPiecewiseFunction;
 
 fn assert_function_symbol<T: FunctionSymbol<f64>>() {}
 

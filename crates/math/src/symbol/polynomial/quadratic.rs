@@ -1785,7 +1785,9 @@ mod tests {
         let mut result = vec![vec![T::zero(); symbols.len()]; symbols.len()];
         for monomial in &polynomial.monomials {
             if let Some(second) = &monomial.symbol2 {
-                let first = symbols.iter().position(|symbol| symbol == &monomial.symbol1);
+                let first = symbols
+                    .iter()
+                    .position(|symbol| symbol == &monomial.symbol1);
                 let second = symbols.iter().position(|symbol| symbol == second);
                 if let (Some(first), Some(second)) = (first, second) {
                     result[first][second] += &monomial.coefficient;
@@ -1799,25 +1801,64 @@ mod tests {
     #[test]
     fn indexed_hessian_preserves_first_requested_symbol_and_accumulation_order() {
         for case in 0..32 {
-            let symbols = (0..8).map(|id| make_symbol(&format!("x-{id}"), id)).collect::<Vec<_>>();
+            let symbols = (0..8)
+                .map(|id| make_symbol(&format!("x-{id}"), id))
+                .collect::<Vec<_>>();
             let mut requested = symbols.iter().step_by(2).cloned().collect::<Vec<_>>();
             requested.push(symbols[0].clone());
             requested.push(make_symbol("same-identity-different-name", 0));
-            let terms = (0..128).map(|i| QuadraticMonomial::new(((i * 17 + case) % 19) as f64 - 9.0,
-                symbols[(i + case) % 8].clone(), (i % 5 != 0).then(|| symbols[(i * 3 + case) % 8].clone()))).collect();
+            let terms = (0..128)
+                .map(|i| {
+                    QuadraticMonomial::new(
+                        ((i * 17 + case) % 19) as f64 - 9.0,
+                        symbols[(i + case) % 8].clone(),
+                        (i % 5 != 0).then(|| symbols[(i * 3 + case) % 8].clone()),
+                    )
+                })
+                .collect();
             let polynomial = Quadratic::new(terms, 7.0);
-            assert_eq!(polynomial.hessian(&requested), original_hessian(&polynomial, &requested));
+            assert_eq!(
+                polynomial.hessian(&requested),
+                original_hessian(&polynomial, &requested)
+            );
             assert!(polynomial.hessian(&[]).is_empty());
-            let exact = Quadratic::new(polynomial.monomials.iter().map(|term| QuadraticMonomial::new(
-                bigdecimal::BigDecimal::from(term.coefficient as i32), term.symbol1.clone(), term.symbol2.clone(),
-            )).collect(), bigdecimal::BigDecimal::from(7));
-            assert_eq!(exact.hessian(&requested), original_hessian(&exact, &requested));
+            let exact = Quadratic::new(
+                polynomial
+                    .monomials
+                    .iter()
+                    .map(|term| {
+                        QuadraticMonomial::new(
+                            bigdecimal::BigDecimal::from(term.coefficient as i32),
+                            term.symbol1.clone(),
+                            term.symbol2.clone(),
+                        )
+                    })
+                    .collect(),
+                bigdecimal::BigDecimal::from(7),
+            );
+            assert_eq!(
+                exact.hessian(&requested),
+                original_hessian(&exact, &requested)
+            );
         }
         let x = make_symbol("x", 0);
-        let polynomial = Quadratic::new([1e16, 1.0, -1e16, -0.0, f64::NAN].into_iter()
-            .map(|coefficient| QuadraticMonomial::quadratic(coefficient, x.clone(), x.clone())).collect(), 0.0);
-        let bits = |matrix: Vec<Vec<f64>>| matrix.into_iter().map(|row| row.into_iter().map(f64::to_bits).collect::<Vec<_>>()).collect::<Vec<_>>();
-        assert_eq!(bits(polynomial.hessian(&[x.clone(), x.clone()])), bits(original_hessian(&polynomial, &[x.clone(), x])));
+        let polynomial = Quadratic::new(
+            [1e16, 1.0, -1e16, -0.0, f64::NAN]
+                .into_iter()
+                .map(|coefficient| QuadraticMonomial::quadratic(coefficient, x.clone(), x.clone()))
+                .collect(),
+            0.0,
+        );
+        let bits = |matrix: Vec<Vec<f64>>| {
+            matrix
+                .into_iter()
+                .map(|row| row.into_iter().map(f64::to_bits).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            bits(polynomial.hessian(&[x.clone(), x.clone()])),
+            bits(original_hessian(&polynomial, &[x.clone(), x]))
+        );
     }
 
     #[test]

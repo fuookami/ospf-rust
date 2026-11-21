@@ -1,8 +1,6 @@
 //! 高斯（正态）分布 / Gaussian (normal) distribution
 
-use super::{
-    Distribution, DistributionError, DistributionResult, Entropy, standard_gaussian,
-};
+use super::{Distribution, DistributionError, DistributionResult, Entropy, standard_gaussian};
 
 /// 高斯分布 / Gaussian distribution
 #[derive(Debug, Clone, Copy, PartialEq)]

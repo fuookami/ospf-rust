@@ -30,8 +30,13 @@ fn rectangle_item(width: f64, height: f64) -> ActualItem<f64, Meter> {
 }
 
 fn sheet_type(code: &str, is_main: bool) -> SheetType<f64, Meter> {
-    SheetType::new(meters(10.0), meters(8.0), meters(100.0), SheetTypeId::new(code))
-        .with_main(is_main)
+    SheetType::new(
+        meters(10.0),
+        meters(8.0),
+        meters(100.0),
+        SheetTypeId::new(code),
+    )
+    .with_main(is_main)
 }
 
 // ============================================================================

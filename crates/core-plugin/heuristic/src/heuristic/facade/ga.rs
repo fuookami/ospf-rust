@@ -1,7 +1,7 @@
 //! 遗传算法入口 / Genetic algorithm entry
 
-use crate::heuristic::composition::population::genetic as compose;
 use crate::heuristic::composition::PopulationSolver;
+use crate::heuristic::composition::population::genetic as compose;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::model::HeuristicValue;
 use crate::heuristic::operator::stopping::StoppingCriterion;

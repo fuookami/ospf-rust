@@ -676,7 +676,10 @@ mod tests {
         assert_eq!(from_path, from_str);
         assert_eq!(from_path, from_helper);
         assert_eq!(from_path.path(), &PropertyPath::parse("user.age"));
-        assert_eq!(from_path.clone().into_path(), PropertyPath::parse("user.age"));
+        assert_eq!(
+            from_path.clone().into_path(),
+            PropertyPath::parse("user.age")
+        );
     }
 
     #[test]
@@ -685,7 +688,10 @@ mod tests {
         let typed = runtime.typed::<i32>();
 
         assert_eq!(typed.path(), runtime.path());
-        assert_eq!(typed.as_scalar(), ScalarExpression::<i32>::reference("user.age"));
+        assert_eq!(
+            typed.as_scalar(),
+            ScalarExpression::<i32>::reference("user.age")
+        );
     }
 
     #[test]
@@ -911,8 +917,14 @@ mod tests {
 
     #[test]
     fn path_and_typed_path_helpers_build_matching_builders() {
-        assert_eq!(path("user.age"), PathBuilder::<ExpressionValue>::parse("  user.age  "));
-        assert_eq!(typed_path::<i32>("user.age").path(), path("user.age").path());
+        assert_eq!(
+            path("user.age"),
+            PathBuilder::<ExpressionValue>::parse("  user.age  ")
+        );
+        assert_eq!(
+            typed_path::<i32>("user.age").path(),
+            path("user.age").path()
+        );
         assert_eq!(
             scalar_path::<ExpressionValue>("user.age"),
             ScalarExpression::reference("user.age")
@@ -949,7 +961,10 @@ mod tests {
         });
 
         assert_eq!(calls.get(), 1);
-        assert_eq!(expression, BooleanExpression::<ExpressionValue>::true_constant());
+        assert_eq!(
+            expression,
+            BooleanExpression::<ExpressionValue>::true_constant()
+        );
     }
 
     #[test]
@@ -966,11 +981,26 @@ mod tests {
     #[test]
     fn string_and_numeric_helpers_build_expected_function_names() {
         let helpers = [
-            (abs::<ExpressionValue>(scalar("a")), ScalarFunctionNames::ABS),
-            (lower::<ExpressionValue>(scalar("a")), ScalarFunctionNames::LOWER),
-            (upper::<ExpressionValue>(scalar("a")), ScalarFunctionNames::UPPER),
-            (trim::<ExpressionValue>(scalar("a")), ScalarFunctionNames::TRIM),
-            (length::<ExpressionValue>(scalar("a")), ScalarFunctionNames::LENGTH),
+            (
+                abs::<ExpressionValue>(scalar("a")),
+                ScalarFunctionNames::ABS,
+            ),
+            (
+                lower::<ExpressionValue>(scalar("a")),
+                ScalarFunctionNames::LOWER,
+            ),
+            (
+                upper::<ExpressionValue>(scalar("a")),
+                ScalarFunctionNames::UPPER,
+            ),
+            (
+                trim::<ExpressionValue>(scalar("a")),
+                ScalarFunctionNames::TRIM,
+            ),
+            (
+                length::<ExpressionValue>(scalar("a")),
+                ScalarFunctionNames::LENGTH,
+            ),
         ];
 
         for (expression, expected) in helpers {
@@ -1079,7 +1109,10 @@ mod tests {
 
     #[test]
     fn quick_null_check_helpers_build_runtime_expressions() {
-        assert_eq!(is_null("deleted_at"), BooleanExpression::is_null("deleted_at"));
+        assert_eq!(
+            is_null("deleted_at"),
+            BooleanExpression::is_null("deleted_at")
+        );
         assert_eq!(
             is_not_null("profile.email"),
             BooleanExpression::is_not_null("profile.email")
@@ -1148,13 +1181,10 @@ mod tests {
     #[cfg(feature = "parser")]
     #[test]
     fn dsl_and_parser_agree_on_and_expression() {
-        let dsl_expression = path("age")
-            .gt(18)
-            .and_expr(path("status").eq("active"));
-        let parser_expression = crate::symbol::expression::parse_boolean_expression(
-            "age > 18 and status = 'active'",
-        )
-        .unwrap();
+        let dsl_expression = path("age").gt(18).and_expr(path("status").eq("active"));
+        let parser_expression =
+            crate::symbol::expression::parse_boolean_expression("age > 18 and status = 'active'")
+                .unwrap();
 
         assert_eq!(dsl_expression, parser_expression);
     }
@@ -1163,10 +1193,9 @@ mod tests {
     #[test]
     fn dsl_and_parser_agree_on_in_expression() {
         let dsl_expression = path("status").in_values(["active", "pending"]);
-        let parser_expression = crate::symbol::expression::parse_boolean_expression(
-            "status in ('active', 'pending')",
-        )
-        .unwrap();
+        let parser_expression =
+            crate::symbol::expression::parse_boolean_expression("status in ('active', 'pending')")
+                .unwrap();
 
         assert_eq!(dsl_expression, parser_expression);
     }
@@ -1196,10 +1225,9 @@ mod tests {
     #[test]
     fn dsl_and_parser_agree_on_nested_path_reference() {
         let dsl_expression = path("user.address.city").eq("Beijing");
-        let parser_expression = crate::symbol::expression::parse_boolean_expression(
-            "user.address.city = 'Beijing'",
-        )
-        .unwrap();
+        let parser_expression =
+            crate::symbol::expression::parse_boolean_expression("user.address.city = 'Beijing'")
+                .unwrap();
 
         assert_eq!(dsl_expression, parser_expression);
     }

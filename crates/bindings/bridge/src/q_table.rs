@@ -29,11 +29,11 @@
 //! entropy source makes a whole selection sequence reproducible. Sizes are capped (`states × actions <= 4096`,
 //! transitions <= 1024, selection queries <= 256) as **trust boundaries**.
 
+use ospf_rust_core_plugin_heuristic::heuristic::SeededEntropy;
 use ospf_rust_core_plugin_heuristic::heuristic::operator::rl::action_selector::{
     ActionSelector, EpsilonGreedyActionSelector, GreedyActionSelector,
 };
 use ospf_rust_core_plugin_heuristic::heuristic::operator::rl::q_table::QTable;
-use ospf_rust_core_plugin_heuristic::heuristic::SeededEntropy;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -161,59 +161,108 @@ const MAX_SELECTIONS: usize = 256;
 /// 解码初始表、依次施加转移、投影最终表与动作选择。非法输入是**错误**，原因原样带出。
 /// Decode the initial table, apply the transitions in order and project the final table and selections.
 pub fn verify_q_table(request: &QTableRequest) -> Result<QTableReport> {
-    let states = usize::try_from(request.state_amount).map_err(|_| BridgeError::new("InvalidInput",
-        "q table failed validation: state count exceeds the platform index range"))?;
-    let actions = usize::try_from(request.action_amount).map_err(|_| BridgeError::new("InvalidInput",
-        "q table failed validation: action count exceeds the platform index range"))?;
+    let states = usize::try_from(request.state_amount).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "q table failed validation: state count exceeds the platform index range",
+        )
+    })?;
+    let actions = usize::try_from(request.action_amount).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "q table failed validation: action count exceeds the platform index range",
+        )
+    })?;
     if states == 0 || actions == 0 {
-        return Err(BridgeError::new("InvalidInput",
-            "q table failed validation: a table needs at least one state and one action"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "q table failed validation: a table needs at least one state and one action",
+        ));
     }
     if (request.state_amount as u64) * (request.action_amount as u64) > MAX_CELLS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "q table failed validation: at most {MAX_CELLS} cells are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("q table failed validation: at most {MAX_CELLS} cells are accepted"),
+        ));
     }
     if request.transitions.len() > MAX_TRANSITIONS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "q table failed validation: at most {MAX_TRANSITIONS} transitions are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "q table failed validation: at most {MAX_TRANSITIONS} transitions are accepted"
+            ),
+        ));
     }
     if request.selection_states.len() > MAX_SELECTIONS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "q table failed validation: at most {MAX_SELECTIONS} selection queries are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "q table failed validation: at most {MAX_SELECTIONS} selection queries are accepted"
+            ),
+        ));
     }
     let mut table = QTable::new(states, actions);
     let initial_supplied = !request.initial_values.is_empty();
     if initial_supplied {
         if request.initial_values.len() != states * actions {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "q table failed validation: the initial table needs exactly {} values, got {}",
-                states * actions, request.initial_values.len())));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "q table failed validation: the initial table needs exactly {} values, got {}",
+                    states * actions,
+                    request.initial_values.len()
+                ),
+            ));
         }
         // `restore` 是领域解码器：形状精确、数值必须有限、原子写入。
         // `restore` is the domain decoder: exact shape, finite values and atomic writes.
-        let rows = request.initial_values.chunks(actions).map(<[f64]>::to_vec).collect::<Vec<_>>();
-        table.restore(&rows).map_err(|error| BridgeError::new("InvalidInput",
-            &format!("q table failed validation: {error}")))?;
+        let rows = request
+            .initial_values
+            .chunks(actions)
+            .map(<[f64]>::to_vec)
+            .collect::<Vec<_>>();
+        table.restore(&rows).map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("q table failed validation: {error}"),
+            )
+        })?;
     }
     let mut transitions = Vec::with_capacity(request.transitions.len());
     for (index, transition) in request.transitions.iter().enumerate() {
-        let available = transition.available_actions.as_ref().map(|mask| mask.iter()
-            .map(|action| usize::try_from(*action).map_err(|_| BridgeError::new("InvalidInput",
-                "q table failed validation: action index exceeds the platform index range")))
-            .collect::<Result<Vec<usize>>>()).transpose()?;
-        let updated = table.update(
-            usize::try_from(transition.state).unwrap_or(usize::MAX),
-            usize::try_from(transition.action).unwrap_or(usize::MAX),
-            transition.reward,
-            usize::try_from(transition.next_state).unwrap_or(usize::MAX),
-            transition.alpha,
-            transition.gamma,
-            transition.terminal,
-            available.as_deref(),
-        ).map_err(|error| BridgeError::new("InvalidInput", &format!(
-            "q table failed validation: transition {index}: {error}")))?;
+        let available = transition
+            .available_actions
+            .as_ref()
+            .map(|mask| {
+                mask.iter()
+                    .map(|action| {
+                        usize::try_from(*action).map_err(|_| BridgeError::new("InvalidInput",
+                "q table failed validation: action index exceeds the platform index range"))
+                    })
+                    .collect::<Result<Vec<usize>>>()
+            })
+            .transpose()?;
+        let updated = table
+            .update(
+                usize::try_from(transition.state).unwrap_or(usize::MAX),
+                usize::try_from(transition.action).unwrap_or(usize::MAX),
+                transition.reward,
+                usize::try_from(transition.next_state).unwrap_or(usize::MAX),
+                transition.alpha,
+                transition.gamma,
+                transition.terminal,
+                available.as_deref(),
+            )
+            .map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("q table failed validation: transition {index}: {error}"),
+                )
+            })?;
         transitions.push(QTransitionOutcome {
-            index: u32::try_from(index).unwrap_or(u32::MAX), updated_value: updated });
+            index: u32::try_from(index).unwrap_or(u32::MAX),
+            updated_value: updated,
+        });
     }
     let selector = request.selector.as_ref();
     let kind = selector.map_or("greedy", |selector| selector.kind.as_str());
@@ -221,10 +270,14 @@ pub fn verify_q_table(request: &QTableRequest) -> Result<QTableReport> {
     // The kind is validated **up front**: an unknown selector must not pass merely because no query asked for it, otherwise
     // an empty query would become a way to bypass validation.
     if !matches!(kind, "greedy" | "epsilonGreedy") {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "q table failed validation: unknown selector `{kind}`")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("q table failed validation: unknown selector `{kind}`"),
+        ));
     }
-    let seed = selector.and_then(|selector| selector.seed).unwrap_or_else(default_seed);
+    let seed = selector
+        .and_then(|selector| selector.seed)
+        .unwrap_or_else(default_seed);
     let mut entropy = SeededEntropy::new(seed);
     let greedy = GreedyActionSelector;
     let epsilon = selector.and_then(|selector| selector.epsilon);
@@ -233,8 +286,10 @@ pub fn verify_q_table(request: &QTableRequest) -> Result<QTableReport> {
     for state in &request.selection_states {
         let state = usize::try_from(*state).unwrap_or(usize::MAX);
         if state >= states {
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "q table failed validation: selection state {state} is outside the table")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("q table failed validation: selection state {state} is outside the table"),
+            ));
         }
         let values = table.values_of(state);
         let action = match kind {
@@ -246,8 +301,9 @@ pub fn verify_q_table(request: &QTableRequest) -> Result<QTableReport> {
             action: u32::try_from(action).unwrap_or(u32::MAX),
         });
     }
-    let best_actions = (0..states).map(|state| u32::try_from(table.best_action(state))
-        .unwrap_or(u32::MAX)).collect();
+    let best_actions = (0..states)
+        .map(|state| u32::try_from(table.best_action(state)).unwrap_or(u32::MAX))
+        .collect();
     let final_values = table.snapshot().into_iter().flatten().collect();
     Ok(QTableReport {
         state_amount: request.state_amount,
@@ -265,20 +321,42 @@ pub fn verify_q_table(request: &QTableRequest) -> Result<QTableReport> {
 }
 
 /// 领域默认种子（与 `SeededEntropy::default` 一致）。 / The domain default seed.
-fn default_seed() -> u64 { SeededEntropy::default().state() }
+fn default_seed() -> u64 {
+    SeededEntropy::default().state()
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn request(states: u32, actions: u32) -> QTableRequest {
-        QTableRequest { state_amount: states, action_amount: actions, initial_values: Vec::new(),
-            transitions: Vec::new(), selector: None, selection_states: Vec::new() }
+        QTableRequest {
+            state_amount: states,
+            action_amount: actions,
+            initial_values: Vec::new(),
+            transitions: Vec::new(),
+            selector: None,
+            selection_states: Vec::new(),
+        }
     }
 
-    fn transition(state: u32, action: u32, reward: f64, next_state: u32, terminal: bool) -> QTransition {
-        QTransition { state, action, reward, next_state, alpha: 1.0, gamma: 1.0, terminal,
-            available_actions: None }
+    fn transition(
+        state: u32,
+        action: u32,
+        reward: f64,
+        next_state: u32,
+        terminal: bool,
+    ) -> QTransition {
+        QTransition {
+            state,
+            action,
+            reward,
+            next_state,
+            alpha: 1.0,
+            gamma: 1.0,
+            terminal,
+            available_actions: None,
+        }
     }
 
     #[test]
@@ -308,7 +386,10 @@ mod tests {
         let mut terminal = request(2, 2);
         terminal.initial_values = vec![9.0, 9.0, 1.0, 4.0];
         terminal.transitions = vec![transition(0, 0, 2.0, 1, true)];
-        assert_eq!(verify_q_table(&terminal).unwrap().transitions[0].updated_value, 2.0);
+        assert_eq!(
+            verify_q_table(&terminal).unwrap().transitions[0].updated_value,
+            2.0
+        );
         // 掩码参与取最大：只允许动作 0 时，下一状态的最大值是 1 而不是 4。
         // The mask participates in the maximum: allowing only action 0 gives 1 instead of 4.
         let mut masked = request(2, 2);
@@ -316,14 +397,20 @@ mod tests {
         let mut masked_transition = transition(0, 0, 0.0, 1, false);
         masked_transition.available_actions = Some(vec![0]);
         masked.transitions = vec![masked_transition];
-        assert_eq!(verify_q_table(&masked).unwrap().transitions[0].updated_value, 1.0);
+        assert_eq!(
+            verify_q_table(&masked).unwrap().transitions[0].updated_value,
+            1.0
+        );
         // 半程学习率：`Q += alpha * (target - Q)`。 / A partial learning rate.
         let mut partial = request(2, 2);
         partial.initial_values = vec![0.0, 0.0, 1.0, 4.0];
         let mut partial_transition = transition(0, 0, 0.0, 1, false);
         partial_transition.alpha = 0.5;
         partial.transitions = vec![partial_transition];
-        assert_eq!(verify_q_table(&partial).unwrap().transitions[0].updated_value, 2.0);
+        assert_eq!(
+            verify_q_table(&partial).unwrap().transitions[0].updated_value,
+            2.0
+        );
         // 多次转移按顺序累加。 / Several transitions accumulate in order.
         let mut twice = request(1, 1);
         let mut first = transition(0, 0, 1.0, 0, true);
@@ -345,44 +432,94 @@ mod tests {
         let report = verify_q_table(&document).unwrap();
         assert_eq!(report.selector_kind, "greedy");
         assert_eq!(report.selections[0].action, 3);
-        assert_eq!(report.selector_vocabulary, vec!["greedy".to_owned(), "epsilonGreedy".to_owned()]);
+        assert_eq!(
+            report.selector_vocabulary,
+            vec!["greedy".to_owned(), "epsilonGreedy".to_owned()]
+        );
         // ε = 0 等价于贪心。 / ε = 0 is plain greedy.
         let mut greedy = document.clone();
-        greedy.selector = Some(QSelector { kind: "epsilonGreedy".to_owned(), epsilon: Some(0.0), seed: Some(5) });
+        greedy.selector = Some(QSelector {
+            kind: "epsilonGreedy".to_owned(),
+            epsilon: Some(0.0),
+            seed: Some(5),
+        });
         let report = verify_q_table(&greedy).unwrap();
         assert_eq!(report.selections[0].action, 3);
         assert_eq!(report.seed, 5);
         // ε = 1 时同一种子给出可复现序列，且始终在范围内。 / ε = 1 with one seed is reproducible and in range.
         let mut explore = document.clone();
         explore.selection_states = vec![0; 16];
-        explore.selector = Some(QSelector { kind: "epsilonGreedy".to_owned(), epsilon: Some(1.0), seed: Some(9) });
+        explore.selector = Some(QSelector {
+            kind: "epsilonGreedy".to_owned(),
+            epsilon: Some(1.0),
+            seed: Some(9),
+        });
         let first = verify_q_table(&explore).unwrap();
         let again = verify_q_table(&explore).unwrap();
         assert_eq!(first.selections, again.selections);
-        assert!(first.selections.iter().all(|selection| selection.action < 4));
+        assert!(
+            first
+                .selections
+                .iter()
+                .all(|selection| selection.action < 4)
+        );
         // 换种子改变序列。 / A different seed changes the sequence.
-        explore.selector = Some(QSelector { kind: "epsilonGreedy".to_owned(), epsilon: Some(1.0), seed: Some(10) });
-        assert_ne!(first.selections, verify_q_table(&explore).unwrap().selections);
+        explore.selector = Some(QSelector {
+            kind: "epsilonGreedy".to_owned(),
+            epsilon: Some(1.0),
+            seed: Some(10),
+        });
+        assert_ne!(
+            first.selections,
+            verify_q_table(&explore).unwrap().selections
+        );
     }
 
     #[test]
     fn illegal_inputs_are_refused() {
         // 维度为零 / 单元格过多。 / Zero dimensions and too many cells.
-        assert!(verify_q_table(&request(0, 1)).unwrap_err().message.contains("at least one state"));
-        assert!(verify_q_table(&request(1, 0)).unwrap_err().message.contains("at least one state"));
-        assert!(verify_q_table(&request(65, 64)).unwrap_err().message.contains("at most 4096 cells"));
+        assert!(
+            verify_q_table(&request(0, 1))
+                .unwrap_err()
+                .message
+                .contains("at least one state")
+        );
+        assert!(
+            verify_q_table(&request(1, 0))
+                .unwrap_err()
+                .message
+                .contains("at least one state")
+        );
+        assert!(
+            verify_q_table(&request(65, 64))
+                .unwrap_err()
+                .message
+                .contains("at most 4096 cells")
+        );
         // 初始表长度不符 / 含非有限值：`restore` 整份拒绝。
         // A wrong initial length and a non-finite value: `restore` refuses the whole table.
         let mut wrong = request(2, 2);
         wrong.initial_values = vec![0.0, 1.0, 2.0];
-        assert!(verify_q_table(&wrong).unwrap_err().message.contains("exactly 4 values"));
+        assert!(
+            verify_q_table(&wrong)
+                .unwrap_err()
+                .message
+                .contains("exactly 4 values")
+        );
         let mut infinite = request(2, 2);
         infinite.initial_values = vec![0.0, 1.0, 2.0, f64::INFINITY];
-        assert!(verify_q_table(&infinite).unwrap_err().message.contains("shape or values"));
+        assert!(
+            verify_q_table(&infinite)
+                .unwrap_err()
+                .message
+                .contains("shape or values")
+        );
         // 越界状态 / 动作 / 下一状态。 / Out-of-range state, action and next state.
-        for broken in [transition(9, 0, 0.0, 0, false), transition(0, 9, 0.0, 0, false),
-            transition(0, 0, 0.0, 9, false)]
-        {
+        for broken in [
+            transition(9, 0, 0.0, 0, false),
+            transition(0, 9, 0.0, 0, false),
+            transition(0, 0, 0.0, 9, false),
+        ] {
             let mut document = request(2, 2);
             document.transitions = vec![broken];
             let error = verify_q_table(&document).unwrap_err();
@@ -393,35 +530,79 @@ mod tests {
         let mut sample = transition(0, 0, 0.0, 1, false);
         sample.alpha = 1.5;
         bad_alpha.transitions = vec![sample];
-        assert!(verify_q_table(&bad_alpha).unwrap_err().message.contains("alpha"));
+        assert!(
+            verify_q_table(&bad_alpha)
+                .unwrap_err()
+                .message
+                .contains("alpha")
+        );
         let mut bad_gamma = request(2, 2);
         let mut sample = transition(0, 0, 0.0, 1, false);
         sample.gamma = -0.5;
         bad_gamma.transitions = vec![sample];
-        assert!(verify_q_table(&bad_gamma).unwrap_err().message.contains("gamma"));
+        assert!(
+            verify_q_table(&bad_gamma)
+                .unwrap_err()
+                .message
+                .contains("gamma")
+        );
         // 非有限奖励 / 掩码越界。 / A non-finite reward and an out-of-range mask.
         let mut bad_reward = request(2, 2);
         bad_reward.transitions = vec![transition(0, 0, f64::NAN, 1, false)];
-        assert!(verify_q_table(&bad_reward).unwrap_err().message.contains("reward"));
+        assert!(
+            verify_q_table(&bad_reward)
+                .unwrap_err()
+                .message
+                .contains("reward")
+        );
         let mut bad_mask = request(2, 2);
         let mut sample = transition(0, 0, 0.0, 1, false);
         sample.available_actions = Some(vec![7]);
         bad_mask.transitions = vec![sample];
-        assert!(verify_q_table(&bad_mask).unwrap_err().message.contains("action mask"));
+        assert!(
+            verify_q_table(&bad_mask)
+                .unwrap_err()
+                .message
+                .contains("action mask")
+        );
         // 选择状态越界 / 未知选择器。 / An out-of-range selection state and an unknown selector.
         let mut outside = request(2, 2);
         outside.selection_states = vec![5];
-        assert!(verify_q_table(&outside).unwrap_err().message.contains("outside the table"));
+        assert!(
+            verify_q_table(&outside)
+                .unwrap_err()
+                .message
+                .contains("outside the table")
+        );
         let mut unknown = request(2, 2);
-        unknown.selector = Some(QSelector { kind: "softmax".to_owned(), epsilon: None, seed: None });
+        unknown.selector = Some(QSelector {
+            kind: "softmax".to_owned(),
+            epsilon: None,
+            seed: None,
+        });
         unknown.selection_states = vec![0];
-        assert!(verify_q_table(&unknown).unwrap_err().message.contains("unknown selector"));
+        assert!(
+            verify_q_table(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown selector")
+        );
         // 规模上限。 / The size caps.
         let mut many = request(2, 2);
         many.transitions = vec![transition(0, 0, 0.0, 1, false); MAX_TRANSITIONS + 1];
-        assert!(verify_q_table(&many).unwrap_err().message.contains("at most 1024 transitions"));
+        assert!(
+            verify_q_table(&many)
+                .unwrap_err()
+                .message
+                .contains("at most 1024 transitions")
+        );
         let mut queries = request(2, 2);
         queries.selection_states = vec![0; MAX_SELECTIONS + 1];
-        assert!(verify_q_table(&queries).unwrap_err().message.contains("at most 256 selection"));
+        assert!(
+            verify_q_table(&queries)
+                .unwrap_err()
+                .message
+                .contains("at most 256 selection")
+        );
     }
 }

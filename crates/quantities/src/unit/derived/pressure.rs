@@ -98,10 +98,22 @@ mod tests {
         assert_symbol_and_name::<Kilopascal>("kPa", "kilopascal", "千帕 / kilopascal");
         assert_symbol_and_name::<Megapascal>("MPa", "megapascal", "兆帕 / megapascal");
         assert_symbol_and_name::<Bar>("bar", "bar", "巴 / bar");
-        assert_symbol_and_name::<StandardAtmosphericPressure>("atm", "standard atmospheric pressure", "标准大气压 / standard atmospheric pressure");
+        assert_symbol_and_name::<StandardAtmosphericPressure>(
+            "atm",
+            "standard atmospheric pressure",
+            "标准大气压 / standard atmospheric pressure",
+        );
         assert_symbol_and_name::<MeterMercury>("mHg", "meter mercury", "米汞柱 / meter mercury");
-        assert_symbol_and_name::<MillimeterMercury>("mmHg", "millimeter mercury", "毫米汞柱 / millimeter mercury");
-        assert_symbol_and_name::<InchOfMercury>("inHg", "inch of mercury", "英寸汞柱 / inch of mercury");
+        assert_symbol_and_name::<MillimeterMercury>(
+            "mmHg",
+            "millimeter mercury",
+            "毫米汞柱 / millimeter mercury",
+        );
+        assert_symbol_and_name::<InchOfMercury>(
+            "inHg",
+            "inch of mercury",
+            "英寸汞柱 / inch of mercury",
+        );
         assert_symbol_and_name::<Millibar>("mbar", "millibar", "毫巴 / millibar");
     }
 
@@ -109,8 +121,14 @@ mod tests {
     fn test_megapascal_equals_one_million_pascal() {
         // 1 兆帕等于 1e6 帕斯卡 / One megapascal equals 1e6 pascals
         assert_factor_exact::<Megapascal, Pascal>("1000000", "兆帕到帕斯卡 / megapascal to pascal");
-        assert_factor_exact::<Megapascal, Kilopascal>("1000", "兆帕到千帕 / megapascal to kilopascal");
-        assert_factor_exact::<Megapascal, Hectopascal>("10000", "兆帕到百帕 / megapascal to hectopascal");
+        assert_factor_exact::<Megapascal, Kilopascal>(
+            "1000",
+            "兆帕到千帕 / megapascal to kilopascal",
+        );
+        assert_factor_exact::<Megapascal, Hectopascal>(
+            "10000",
+            "兆帕到百帕 / megapascal to hectopascal",
+        );
     }
 
     #[test]
@@ -138,23 +156,46 @@ mod tests {
     #[test]
     fn test_standard_atmospheric_pressure_equals_101325_pascal() {
         // 1 标准大气压等于 101325 帕斯卡 / One standard atmosphere equals 101325 pascals
-        assert_factor_exact::<StandardAtmosphericPressure, Pascal>("101325", "标准大气压到帕斯卡 / standard atmosphere to pascal");
+        assert_factor_exact::<StandardAtmosphericPressure, Pascal>(
+            "101325",
+            "标准大气压到帕斯卡 / standard atmosphere to pascal",
+        );
     }
 
     #[test]
     fn test_mercury_column_pressure_units() {
         // 汞柱压力单位的换算关系 / Conversion relations of mercury column pressure units
-        assert_factor_relative::<MeterMercury, Pascal>("133322.387415", FUZZ, "米汞柱到帕斯卡 / meter mercury to pascal");
-        assert_factor_relative::<MillimeterMercury, MeterMercury>("0.001", FUZZ, "毫米汞柱到米汞柱 / millimeter mercury to meter mercury");
-        assert_factor_relative::<MillimeterMercury, Pascal>("133.322387415", FUZZ, "毫米汞柱到帕斯卡 / millimeter mercury to pascal");
-        assert_factor_relative::<InchOfMercury, Pascal>("3386.38815789", FUZZ, "英寸汞柱到帕斯卡 / inch of mercury to pascal");
+        assert_factor_relative::<MeterMercury, Pascal>(
+            "133322.387415",
+            FUZZ,
+            "米汞柱到帕斯卡 / meter mercury to pascal",
+        );
+        assert_factor_relative::<MillimeterMercury, MeterMercury>(
+            "0.001",
+            FUZZ,
+            "毫米汞柱到米汞柱 / millimeter mercury to meter mercury",
+        );
+        assert_factor_relative::<MillimeterMercury, Pascal>(
+            "133.322387415",
+            FUZZ,
+            "毫米汞柱到帕斯卡 / millimeter mercury to pascal",
+        );
+        assert_factor_relative::<InchOfMercury, Pascal>(
+            "3386.38815789",
+            FUZZ,
+            "英寸汞柱到帕斯卡 / inch of mercury to pascal",
+        );
     }
 
     #[test]
     fn test_inch_of_mercury_is_25_4_millimeter_mercury() {
         // 1 英寸汞柱应约等于 25.4 毫米汞柱；两个常量均只保留有限有效数字，故使用 1e-6 容差
         // One inch of mercury should be about 25.4 millimeter mercury; both constants keep limited significant digits, so a 1e-6 tolerance is used
-        assert_factor_relative::<InchOfMercury, MillimeterMercury>("25.4", "1e-6", "英寸汞柱到毫米汞柱 / inch of mercury to millimeter mercury");
+        assert_factor_relative::<InchOfMercury, MillimeterMercury>(
+            "25.4",
+            "1e-6",
+            "英寸汞柱到毫米汞柱 / inch of mercury to millimeter mercury",
+        );
     }
 
     #[test]
@@ -167,9 +208,13 @@ mod tests {
     fn test_pressure_units_share_dimension() {
         // 所有压力单位共享压力量纲 / All pressure units share the pressure dimension
         assert_same_dimension::<Pascal, Bar>("帕斯卡与巴 / pascal vs bar");
-        assert_same_dimension::<Pascal, InchOfMercury>("帕斯卡与英寸汞柱 / pascal vs inch of mercury");
+        assert_same_dimension::<Pascal, InchOfMercury>(
+            "帕斯卡与英寸汞柱 / pascal vs inch of mercury",
+        );
         assert_different_dimension::<Pascal, Newton>("压力与力 / pressure vs force");
-        assert_different_dimension::<Pascal, super::super::area::SquareMeter>("压力与面积 / pressure vs area");
+        assert_different_dimension::<Pascal, super::super::area::SquareMeter>(
+            "压力与面积 / pressure vs area",
+        );
     }
 
     #[test]
@@ -184,7 +229,15 @@ mod tests {
     #[test]
     fn test_pressure_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<Megapascal>("MPa", "megapascal", "兆帕实例 / megapascal instance");
-        assert_instance_symbol_and_name::<Millibar>("mbar", "millibar", "毫巴实例 / millibar instance");
+        assert_instance_symbol_and_name::<Megapascal>(
+            "MPa",
+            "megapascal",
+            "兆帕实例 / megapascal instance",
+        );
+        assert_instance_symbol_and_name::<Millibar>(
+            "mbar",
+            "millibar",
+            "毫巴实例 / millibar instance",
+        );
     }
 }

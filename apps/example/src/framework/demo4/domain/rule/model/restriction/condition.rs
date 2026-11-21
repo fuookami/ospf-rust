@@ -1,10 +1,12 @@
 //! 通用限制共享完整分配视图，内置条件和扩展条件不持有模型状态。 / General restrictions share full assignment views; built-in and extension conditions hold no model state.
 
+use super::RestrictionReferences;
+use crate::framework::demo4::domain::task::model::{
+    Aircraft, Airport, FlightTaskImpl, FlightTaskRecovery, RecoveryError,
+};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use time::OffsetDateTime;
-use crate::framework::demo4::domain::task::model::{Aircraft, Airport, FlightTaskImpl, FlightTaskRecovery, RecoveryError};
-use super::RestrictionReferences;
 
 /// 原任务或完整实际恢复的只读分配视图。 / Read-only assignment view for original tasks or complete actual recoveries.
 #[derive(Debug, Clone, Copy)]
@@ -24,13 +26,24 @@ pub struct RestrictionAssignment<'a> {
 impl<'a> RestrictionAssignment<'a> {
     /// 使用原任务的有效飞机及时间，不虚构缺失时间。 / Use the task's effective aircraft and times without inventing absent times.
     pub fn from_task(task: &'a FlightTaskImpl) -> Self {
-        Self { task, aircraft: task.aircraft(), departure: task.dep(), arrival: task.arr(), time: task.time() }
+        Self {
+            task,
+            aircraft: task.aircraft(),
+            departure: task.dep(),
+            arrival: task.arr(),
+            time: task.time(),
+        }
     }
 
     /// 所有条件消费同一完整实际恢复。 / All conditions consume the same complete actual recovery.
     pub fn from_recovery(recovery: &'a FlightTaskRecovery) -> Self {
-        Self { task: recovery.original(), aircraft: Some(recovery.aircraft()), departure: &recovery.route().dep,
-            arrival: &recovery.route().arr, time: Some(recovery.time()) }
+        Self {
+            task: recovery.original(),
+            aircraft: Some(recovery.aircraft()),
+            departure: &recovery.route().dep,
+            arrival: &recovery.route().arr,
+            time: Some(recovery.time()),
+        }
     }
 }
 
@@ -81,37 +94,92 @@ pub enum GeneralRestrictionCondition {
 impl GeneralRestrictionCondition {
     /// 缺少被要求的时间时不命中，不回退到原始估计时间。 / Do not match when required times are absent, without falling back to original estimates.
     pub fn matches(&self, assignment: &RestrictionAssignment<'_>) -> bool {
-        let contained = |window: &Option<(OffsetDateTime, OffsetDateTime)>, event: Option<OffsetDateTime>| {
-            window.is_none_or(|(start, end)| event.is_some_and(|event| start <= event && event <= end))
+        let contained = |window: &Option<(OffsetDateTime, OffsetDateTime)>,
+                         event: Option<OffsetDateTime>| {
+            window.is_none_or(|(start, end)| {
+                event.is_some_and(|event| start <= event && event <= end)
+            })
         };
         match self {
             Self::Flights(tasks) => tasks.contains(&assignment.task.plan.id),
-            Self::Departure { airports, time } => airports.contains(&assignment.departure.icao.0)
-                && contained(time, assignment.time.map(|time| time.0)),
-            Self::Arrival { airports, time } => airports.contains(&assignment.arrival.icao.0)
-                && contained(time, assignment.time.map(|time| time.1)),
-            Self::Bidirectional { first, second, time } => ((first.contains(&assignment.departure.icao.0) && second.contains(&assignment.arrival.icao.0))
-                || (second.contains(&assignment.departure.icao.0) && first.contains(&assignment.arrival.icao.0)))
-                && contained(time, assignment.time.map(|time| time.0)) && contained(time, assignment.time.map(|time| time.1)),
-            Self::EnabledAircraft(aircraft) => assignment.aircraft.is_some_and(|executor| aircraft.contains(&executor.reg_no.0)),
-            Self::DisabledAircraft(aircraft) => assignment.aircraft.is_none_or(|executor| !aircraft.contains(&executor.reg_no.0)),
-            Self::All(conditions) => conditions.iter().all(|condition| condition.matches(assignment)),
+            Self::Departure { airports, time } => {
+                airports.contains(&assignment.departure.icao.0)
+                    && contained(time, assignment.time.map(|time| time.0))
+            }
+            Self::Arrival { airports, time } => {
+                airports.contains(&assignment.arrival.icao.0)
+                    && contained(time, assignment.time.map(|time| time.1))
+            }
+            Self::Bidirectional {
+                first,
+                second,
+                time,
+            } => {
+                ((first.contains(&assignment.departure.icao.0)
+                    && second.contains(&assignment.arrival.icao.0))
+                    || (second.contains(&assignment.departure.icao.0)
+                        && first.contains(&assignment.arrival.icao.0)))
+                    && contained(time, assignment.time.map(|time| time.0))
+                    && contained(time, assignment.time.map(|time| time.1))
+            }
+            Self::EnabledAircraft(aircraft) => assignment
+                .aircraft
+                .is_some_and(|executor| aircraft.contains(&executor.reg_no.0)),
+            Self::DisabledAircraft(aircraft) => assignment
+                .aircraft
+                .is_none_or(|executor| !aircraft.contains(&executor.reg_no.0)),
+            Self::All(conditions) => conditions
+                .iter()
+                .all(|condition| condition.matches(assignment)),
             Self::Custom(predicate) => predicate.matches(assignment),
         }
     }
 
-    pub(super) fn validate(&self, references: &RestrictionReferences<'_>) -> Result<(), RecoveryError> {
-        let valid_window = |time: &Option<(OffsetDateTime, OffsetDateTime)>| time.is_none_or(|(start, end)| start <= end);
+    pub(super) fn validate(
+        &self,
+        references: &RestrictionReferences<'_>,
+    ) -> Result<(), RecoveryError> {
+        let valid_window = |time: &Option<(OffsetDateTime, OffsetDateTime)>| {
+            time.is_none_or(|(start, end)| start <= end)
+        };
         let valid = match self {
-            Self::Flights(tasks) => tasks.iter().all(|task| references.tasks.contains(task.as_str())),
-            Self::Departure { airports, time } | Self::Arrival { airports, time } => valid_window(time)
-                && airports.iter().all(|airport| references.airports.contains(airport.as_str())),
-            Self::Bidirectional { first, second, time } => valid_window(time)
-                && first.iter().chain(second).all(|airport| references.airports.contains(airport.as_str())),
-            Self::EnabledAircraft(aircraft) | Self::DisabledAircraft(aircraft) => aircraft.iter().all(|executor| references.aircraft.contains(executor.as_str())),
-            Self::All(conditions) => { for condition in conditions { condition.validate(references)?; } true },
+            Self::Flights(tasks) => tasks
+                .iter()
+                .all(|task| references.tasks.contains(task.as_str())),
+            Self::Departure { airports, time } | Self::Arrival { airports, time } => {
+                valid_window(time)
+                    && airports
+                        .iter()
+                        .all(|airport| references.airports.contains(airport.as_str()))
+            }
+            Self::Bidirectional {
+                first,
+                second,
+                time,
+            } => {
+                valid_window(time)
+                    && first
+                        .iter()
+                        .chain(second)
+                        .all(|airport| references.airports.contains(airport.as_str()))
+            }
+            Self::EnabledAircraft(aircraft) | Self::DisabledAircraft(aircraft) => aircraft
+                .iter()
+                .all(|executor| references.aircraft.contains(executor.as_str())),
+            Self::All(conditions) => {
+                for condition in conditions {
+                    condition.validate(references)?;
+                }
+                true
+            }
             Self::Custom(_) => true,
         };
-        if valid { Ok(()) } else { Err(RecoveryError::InvalidRule("unknown restriction condition reference or reversed time window".into())) }
+        if valid {
+            Ok(())
+        } else {
+            Err(RecoveryError::InvalidRule(
+                "unknown restriction condition reference or reversed time window".into(),
+            ))
+        }
     }
 }

@@ -1,6 +1,8 @@
 //! Gantt 可选网络路径桥接，不拥有主模型或启动求解。 / Optional Gantt network-path bridge without master-model ownership or nested solves.
 
-use ospf_rust_framework::model::{ColumnGenerationBatch, ColumnGenerationCompletion, ColumnGenerationScope};
+use ospf_rust_framework::model::{
+    ColumnGenerationBatch, ColumnGenerationCompletion, ColumnGenerationScope,
+};
 use ospf_rust_framework_network_scheduling::Result;
 use ospf_rust_framework_network_scheduling::domain::path::{
     PathCandidate, PathPolicy, PathProblem, PathSearchBudget, PathSearchCompletion,
@@ -56,17 +58,26 @@ impl NetworkBunchGenerationContext {
             }
         }
         let completion = match search.completion {
-            PathSearchCompletion::Exhausted if !extraction_rejected => ColumnGenerationCompletion::Exhausted,
+            PathSearchCompletion::Exhausted if !extraction_rejected => {
+                ColumnGenerationCompletion::Exhausted
+            }
             PathSearchCompletion::BudgetLimit => ColumnGenerationCompletion::BudgetLimit,
             PathSearchCompletion::Interrupted => ColumnGenerationCompletion::Interrupted,
             _ => ColumnGenerationCompletion::Heuristic,
         };
         let no_improving_columns = if completion == ColumnGenerationCompletion::Exhausted {
             Some(no_improvement_evidence(&search)?)
-        } else { None };
+        } else {
+            None
+        };
         Ok(NetworkBunchGenerationResult {
-            batch: ColumnGenerationBatch { columns, completion, scope: Some(scope),
-                no_improving_columns, children: Vec::new() },
+            batch: ColumnGenerationBatch {
+                columns,
+                completion,
+                scope: Some(scope),
+                no_improving_columns,
+                children: Vec::new(),
+            },
             search,
         })
     }
@@ -76,58 +87,123 @@ impl NetworkBunchGenerationContext {
 mod tests {
     use super::*;
     use ospf_rust_framework_network_scheduling::domain::path::PathTrace;
-    use ospf_rust_framework_network_scheduling::infrastructure::{NetworkArc, NetworkGraph, NetworkNode};
+    use ospf_rust_framework_network_scheduling::infrastructure::{
+        NetworkArc, NetworkGraph, NetworkNode,
+    };
 
     struct Policy;
     impl PathPolicy<(), i32, i32> for Policy {
-        fn start(&self, _: &NetworkNode<()>) -> Result<Option<i32>> { Ok(Some(0)) }
-        fn extend(&self, state: &i32, arc: &NetworkArc<i32>, _: &NetworkNode<()>) -> Result<Option<i32>> { Ok(Some(state + arc.payload)) }
-        fn finish(&self, trace: &PathTrace<'_, (), i32, i32>) -> Result<Option<i32>> { Ok(trace.states.last().map(|value| **value + 5)) }
+        fn start(&self, _: &NetworkNode<()>) -> Result<Option<i32>> {
+            Ok(Some(0))
+        }
+        fn extend(
+            &self,
+            state: &i32,
+            arc: &NetworkArc<i32>,
+            _: &NetworkNode<()>,
+        ) -> Result<Option<i32>> {
+            Ok(Some(state + arc.payload))
+        }
+        fn finish(&self, trace: &PathTrace<'_, (), i32, i32>) -> Result<Option<i32>> {
+            Ok(trace.states.last().map(|value| **value + 5))
+        }
     }
 
     fn scope() -> ColumnGenerationScope {
-        ColumnGenerationScope { request: "request".into(), model: "model".into(), dual: "dual".into(),
-            branch: "root".into(), groups: ["aircraft".into()].into(), executor_slots: ["aircraft:0".into()].into(), global: true }
+        ColumnGenerationScope {
+            request: "request".into(),
+            model: "model".into(),
+            dual: "dual".into(),
+            branch: "root".into(),
+            groups: ["aircraft".into()].into(),
+            executor_slots: ["aircraft:0".into()].into(),
+            global: true,
+        }
     }
 
     #[test]
     fn preserves_full_state_trace_and_budget_status() {
-        let graph = NetworkGraph::new(vec![NetworkNode::new("s", ()), NetworkNode::new("t", ())],
-            vec![NetworkArc::new("flight", "s", "t", 2)]).unwrap();
+        let graph = NetworkGraph::new(
+            vec![NetworkNode::new("s", ()), NetworkNode::new("t", ())],
+            vec![NetworkArc::new("flight", "s", "t", 2)],
+        )
+        .unwrap();
         let mut problem = PathProblem::new(&graph, Policy);
         problem.starts = vec!["s".into()];
         problem.terminals = ["t".into()].into();
         let context = NetworkBunchGenerationContext::default();
-        let generated = context.generate(&problem, &PathSearchBudget::default(), scope(),
-            |path, search| Ok(Some((path.state, search.trace(path.label)?))), |_| Ok(false)).unwrap();
+        let generated = context
+            .generate(
+                &problem,
+                &PathSearchBudget::default(),
+                scope(),
+                |path, search| Ok(Some((path.state, search.trace(path.label)?))),
+                |_| Ok(false),
+            )
+            .unwrap();
         assert_eq!(generated.batch.columns, vec![(7, vec!["flight".into()])]);
         assert!(generated.batch.certifies(&scope()));
         assert!(!generated.batch.certifies_no_improving_columns(&scope()));
-        let budget = PathSearchBudget { maximum_labels: Some(1), ..Default::default() };
-        let generated = context.generate(&problem, &budget, scope(), |path, _| Ok(Some(path.state)),
-            |_| panic!("不应为截断搜索调用证据回调 / no evidence callback for truncated search")).unwrap();
+        let budget = PathSearchBudget {
+            maximum_labels: Some(1),
+            ..Default::default()
+        };
+        let generated = context
+            .generate(
+                &problem,
+                &budget,
+                scope(),
+                |path, _| Ok(Some(path.state)),
+                |_| {
+                    panic!("不应为截断搜索调用证据回调 / no evidence callback for truncated search")
+                },
+            )
+            .unwrap();
         assert!(generated.batch.columns.is_empty());
-        assert_eq!(generated.batch.completion, ColumnGenerationCompletion::BudgetLimit);
+        assert_eq!(
+            generated.batch.completion,
+            ColumnGenerationCompletion::BudgetLimit
+        );
         assert!(!generated.batch.certifies(&scope()));
     }
 
     #[test]
     fn output_limit_and_extraction_rejection_do_not_create_proof() {
-        let graph = NetworkGraph::new(vec![NetworkNode::new("s", ()), NetworkNode::new("t", ())],
-            vec![NetworkArc::new("flight", "s", "t", 2)]).unwrap();
+        let graph = NetworkGraph::new(
+            vec![NetworkNode::new("s", ()), NetworkNode::new("t", ())],
+            vec![NetworkArc::new("flight", "s", "t", 2)],
+        )
+        .unwrap();
         let mut problem = PathProblem::new(&graph, Policy);
         problem.starts = vec!["s".into()];
         problem.terminals = ["t".into()].into();
         problem.options.maximum_results = Some(0);
         let context = NetworkBunchGenerationContext::default();
-        let generated = context.generate(&problem, &PathSearchBudget::default(), scope(),
-            |path, _| Ok(Some(path.state)), |search| Ok(search.diagnostics.total_results == 0)).unwrap();
+        let generated = context
+            .generate(
+                &problem,
+                &PathSearchBudget::default(),
+                scope(),
+                |path, _| Ok(Some(path.state)),
+                |search| Ok(search.diagnostics.total_results == 0),
+            )
+            .unwrap();
         assert!(generated.search.complete());
         assert!(generated.batch.columns.is_empty());
         assert!(!generated.batch.certifies_no_improving_columns(&scope()));
         problem.options.maximum_results = None;
-        let generated = context.generate(&problem, &PathSearchBudget::default(), scope(),
-            |_, _| Ok(None::<()>), |_| Ok(true)).unwrap();
-        assert_eq!(generated.batch.completion, ColumnGenerationCompletion::Heuristic);
+        let generated = context
+            .generate(
+                &problem,
+                &PathSearchBudget::default(),
+                scope(),
+                |_, _| Ok(None::<()>),
+                |_| Ok(true),
+            )
+            .unwrap();
+        assert_eq!(
+            generated.batch.completion,
+            ColumnGenerationCompletion::Heuristic
+        );
     }
 }

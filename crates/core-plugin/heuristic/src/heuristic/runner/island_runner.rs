@@ -114,9 +114,7 @@ where
                     })
                     .collect();
 
-                if *migration_period == 0
-                    || iteration.iteration() % *migration_period != 0
-                {
+                if *migration_period == 0 || iteration.iteration() % *migration_period != 0 {
                     return Ok(advanced);
                 }
                 Ok(migration.migrate(iteration, advanced, model, entropy))

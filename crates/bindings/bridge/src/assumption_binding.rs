@@ -37,9 +37,7 @@ use ospf_rust_core::model::constraint_programming::domain::IntegerDomain;
 use ospf_rust_core::model::constraint_programming::literal::BooleanLiteral;
 use ospf_rust_core::model::constraint_programming::variable::IntegerVariable;
 use ospf_rust_core::solver::report::StableVariableId;
-use ospf_rust_core::solver::{
-    ConstraintProgrammingAssumption, ConstraintProgrammingAssumptionId,
-};
+use ospf_rust_core::solver::{ConstraintProgrammingAssumption, ConstraintProgrammingAssumptionId};
 use ospf_rust_framework::solver::logic_based_benders::{
     MasterAssignmentAssumptionBinding, VerifiedMasterConflict,
 };
@@ -170,8 +168,12 @@ fn build(spec: &AssumptionSpec) -> Result<ConstraintProgrammingAssumption> {
                 .map_err(|error| BridgeError::new("InvalidInput", &error))?;
             ConstraintProgrammingAssumption::SparseDomain(variable, domain)
         }
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "CP assumption binding failed validation: unknown shape `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("CP assumption binding failed validation: unknown shape `{other}`"),
+            ));
+        }
     })
 }
 
@@ -185,37 +187,61 @@ pub fn verify_assumption_binding(
     request: &AssumptionBindingRequest,
 ) -> Result<AssumptionBindingReport> {
     if request.assumptions.len() > MAX_ASSUMPTIONS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "CP assumption binding failed validation: at most {MAX_ASSUMPTIONS} assumptions are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "CP assumption binding failed validation: at most {MAX_ASSUMPTIONS} assumptions are accepted"
+            ),
+        ));
     }
     for spec in &request.assumptions {
         if spec.variable.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "CP assumption binding failed validation: variable IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "CP assumption binding failed validation: variable IDs must not be blank",
+            ));
         }
     }
-    let assumptions: Vec<ConstraintProgrammingAssumption> = request.assumptions.iter()
-        .map(build).collect::<Result<_>>()?;
+    let assumptions: Vec<ConstraintProgrammingAssumption> = request
+        .assumptions
+        .iter()
+        .map(build)
+        .collect::<Result<_>>()?;
     // 绑定：映射下标 → assumption 身份。下标越界在这里就是错误。
     // The binding: mapped position to assumption identity. An out-of-range position is an error here.
     let mut mapped = BTreeMap::new();
     for mapping in &request.mappings {
-        let position = usize::try_from(mapping.assumption).map_err(|_| BridgeError::new(
-            "InvalidInput", "CP assumption binding failed validation: mapping position overflows"))?;
-        let assumption = assumptions.get(position).ok_or_else(|| BridgeError::new(
-            "InvalidInput",
-            "CP assumption binding failed validation: a mapping position is out of range"))?;
+        let position = usize::try_from(mapping.assumption).map_err(|_| {
+            BridgeError::new(
+                "InvalidInput",
+                "CP assumption binding failed validation: mapping position overflows",
+            )
+        })?;
+        let assumption = assumptions.get(position).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "CP assumption binding failed validation: a mapping position is out of range",
+            )
+        })?;
         if mapping.master_variable.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "CP assumption binding failed validation: master variables must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "CP assumption binding failed validation: master variables must not be blank",
+            ));
         }
         // 重复映射同一个 assumption → 领域报 "mappings must be unique"。
         // Mapping the same assumption twice makes the domain report "mappings must be unique".
-        if mapped.insert(assumption.stable_id(),
-            StableVariableId(mapping.master_variable.clone())).is_some()
+        if mapped
+            .insert(
+                assumption.stable_id(),
+                StableVariableId(mapping.master_variable.clone()),
+            )
+            .is_some()
         {
-            return Err(BridgeError::new("InvalidInput",
-                "CP assumption binding failed validation: mappings must be unique"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "CP assumption binding failed validation: mappings must be unique",
+            ));
         }
     }
     let binding = MasterAssignmentAssumptionBinding::new(assumptions.clone(), mapped)
@@ -224,24 +250,45 @@ pub fn verify_assumption_binding(
     // The conflict subset: resolve assumption IDs through the mapping; a missing entry is refused by the domain.
     let mut member_ids = Vec::with_capacity(request.conflict_members.len());
     for member in &request.conflict_members {
-        let position = usize::try_from(*member).map_err(|_| BridgeError::new("InvalidInput",
-            "CP assumption binding failed validation: a conflict position overflows"))?;
-        let assumption = assumptions.get(position).ok_or_else(|| BridgeError::new(
-            "InvalidInput",
-            "CP assumption binding failed validation: a conflict position is out of range"))?;
+        let position = usize::try_from(*member).map_err(|_| {
+            BridgeError::new(
+                "InvalidInput",
+                "CP assumption binding failed validation: a conflict position overflows",
+            )
+        })?;
+        let assumption = assumptions.get(position).ok_or_else(|| {
+            BridgeError::new(
+                "InvalidInput",
+                "CP assumption binding failed validation: a conflict position is out of range",
+            )
+        })?;
         member_ids.push(assumption.stable_id());
     }
-    let conflict = VerifiedMasterConflict::from_assumption_ids(member_ids,
-        &binding.master_variables, request.proof_reference.as_str())
-        .map_err(|error| BridgeError::new("InvalidInput", &error))?;
+    let conflict = VerifiedMasterConflict::from_assumption_ids(
+        member_ids,
+        &binding.master_variables,
+        request.proof_reference.as_str(),
+    )
+    .map_err(|error| BridgeError::new("InvalidInput", &error))?;
     let findings = canonical_findings();
     Ok(AssumptionBindingReport {
-        rows: assumptions.iter().map(|assumption| row(assumption)).collect(),
-        mapping: binding.master_variables.iter()
-            .map(|(id, variable)| AssumptionRow2 { assumption: id.0.clone(),
-                master_variable: variable.0.clone() })
+        rows: assumptions
+            .iter()
+            .map(|assumption| row(assumption))
             .collect(),
-        conflict_members: conflict.variable_ids.iter().map(|id| id.0.clone()).collect(),
+        mapping: binding
+            .master_variables
+            .iter()
+            .map(|(id, variable)| AssumptionRow2 {
+                assumption: id.0.clone(),
+                master_variable: variable.0.clone(),
+            })
+            .collect(),
+        conflict_members: conflict
+            .variable_ids
+            .iter()
+            .map(|id| id.0.clone())
+            .collect(),
         proof_reference: conflict.proof_reference.clone(),
         identity_is_length_prefixed: findings.identity_is_length_prefixed,
         sparse_domain_identity_ignores_values: findings.sparse_domain_identity_ignores_values,
@@ -264,7 +311,11 @@ fn row(assumption: &ConstraintProgrammingAssumption) -> AssumptionRow {
         },
         _ => 0,
     };
-    AssumptionRow { prefix: prefix_of(&id), stable_id: id, value_count }
+    AssumptionRow {
+        prefix: prefix_of(&id),
+        stable_id: id,
+        value_count,
+    }
 }
 
 /// 八条规则属性的内部固定探针。 / The eight rule properties measured by fixed internal probes.
@@ -285,64 +336,83 @@ fn canonical_findings() -> Findings {
     let variable = IntegerVariable::new("probe.x");
     let equal_five = ConstraintProgrammingAssumption::Equal(variable.clone(), 5);
     let equal_six = ConstraintProgrammingAssumption::Equal(variable.clone(), 6);
-    let positive = ConstraintProgrammingAssumption::Literal(BooleanLiteral::positive(variable.clone()));
-    let negative = ConstraintProgrammingAssumption::Literal(BooleanLiteral::negative(variable.clone()));
+    let positive =
+        ConstraintProgrammingAssumption::Literal(BooleanLiteral::positive(variable.clone()));
+    let negative =
+        ConstraintProgrammingAssumption::Literal(BooleanLiteral::negative(variable.clone()));
     // 1) 长度前缀：`equal/5:probe.x/5`——变量名前面是它的长度。
     // 1) Length prefix: the variable name is preceded by its own length.
     let equal_id = equal_five.stable_id().0;
     let identity_is_length_prefixed = equal_id.starts_with("equal/")
         && equal_id.contains(&format!("{}:probe.x", "probe.x".len()));
-    // 2) 值域不进身份：两份不同值域 → 同一身份。 
+    // 2) 值域不进身份：两份不同值域 → 同一身份。
     // 2) Domain values stay out of the identity: two different domains share it.
-    let narrow = ConstraintProgrammingAssumption::SparseDomain(variable.clone(),
-        IntegerDomain::values([1, 2]).expect("probe domain"));
-    let wide = ConstraintProgrammingAssumption::SparseDomain(variable.clone(),
-        IntegerDomain::values([3]).expect("probe domain"));
+    let narrow = ConstraintProgrammingAssumption::SparseDomain(
+        variable.clone(),
+        IntegerDomain::values([1, 2]).expect("probe domain"),
+    );
+    let wide = ConstraintProgrammingAssumption::SparseDomain(
+        variable.clone(),
+        IntegerDomain::values([3]).expect("probe domain"),
+    );
     let sparse_domain_identity_ignores_values =
-        narrow.stable_id() == wide.stable_id()
-            && narrow.stable_id().0 == wide.stable_id().0;
+        narrow.stable_id() == wide.stable_id() && narrow.stable_id().0 == wide.stable_id().0;
     let different_domains_collide = narrow.stable_id() == wide.stable_id();
     // 3) 数值进身份：5 与 6 不同。 / The number is part of the identity: 5 differs from 6.
     let different_numbers_do_not_collide = equal_five.stable_id() != equal_six.stable_id();
     // 4) 极性进身份。 / Polarity is part of the identity.
     let polarity_is_part_of_the_identity = positive.stable_id() != negative.stable_id()
-        && positive.stable_id().0.ends_with("/true") && negative.stable_id().0.ends_with("/false");
+        && positive.stable_id().0.ends_with("/true")
+        && negative.stable_id().0.ends_with("/false");
     // 5) 值域排序去重。 / Domains are sorted and deduplicated.
     let messy = IntegerDomain::values([3, 1, 3, 2, 1]).expect("probe domain");
     let domain_values_are_normalized = messy == IntegerDomain::Values(vec![1, 2, 3]);
-    // 6) 名字里的分隔符不构成歧义：`a/b` 与 `a` + `b` 不会撞。 
+    // 6) 名字里的分隔符不构成歧义：`a/b` 与 `a` + `b` 不会撞。
     // 6) Separators inside names cause no ambiguity: `a/b` never collides with `a` plus `b`.
     let slash = IntegerVariable::new("a/b");
     let plain = IntegerVariable::new("a");
-    let separators_are_unambiguous =
-        ConstraintProgrammingAssumption::Equal(slash, 1).stable_id()
-            != ConstraintProgrammingAssumption::Equal(plain, 1).stable_id();
-    // 7) 映射必须恰好覆盖一次：少一个与多一个都拒绝。 
+    let separators_are_unambiguous = ConstraintProgrammingAssumption::Equal(slash, 1).stable_id()
+        != ConstraintProgrammingAssumption::Equal(plain, 1).stable_id();
+    // 7) 映射必须恰好覆盖一次：少一个与多一个都拒绝。
     // 7) The mapping must cover exactly once: too few and too many are both refused.
     let two = vec![equal_five.clone(), equal_six.clone()];
     let one_entry: BTreeMap<ConstraintProgrammingAssumptionId, StableVariableId> =
-        [(equal_five.stable_id(), StableVariableId("m".to_owned()))].into_iter().collect();
+        [(equal_five.stable_id(), StableVariableId("m".to_owned()))]
+            .into_iter()
+            .collect();
     let extra_entry: BTreeMap<ConstraintProgrammingAssumptionId, StableVariableId> = [
         (equal_five.stable_id(), StableVariableId("m".to_owned())),
         (equal_six.stable_id(), StableVariableId("n".to_owned())),
-        (ConstraintProgrammingAssumptionId("stranger".to_owned()),
-            StableVariableId("o".to_owned())),
-    ].into_iter().collect();
+        (
+            ConstraintProgrammingAssumptionId("stranger".to_owned()),
+            StableVariableId("o".to_owned()),
+        ),
+    ]
+    .into_iter()
+    .collect();
     let complete: BTreeMap<ConstraintProgrammingAssumptionId, StableVariableId> = [
         (equal_five.stable_id(), StableVariableId("m".to_owned())),
         (equal_six.stable_id(), StableVariableId("n".to_owned())),
-    ].into_iter().collect();
+    ]
+    .into_iter()
+    .collect();
     let mapping_must_cover_exactly_once =
         MasterAssignmentAssumptionBinding::new(two.clone(), one_entry).is_err()
             && MasterAssignmentAssumptionBinding::new(two.clone(), extra_entry).is_err()
             && MasterAssignmentAssumptionBinding::new(two, complete).is_ok();
-    // 顺带确认：两份碰撞的 SparseDomain 无法同时登记（身份重复）。 
+    // 顺带确认：两份碰撞的 SparseDomain 无法同时登记（身份重复）。
     // Also confirmed: two colliding `SparseDomain`s cannot both be registered (duplicate identities).
     let _ = BTreeSet::<ConstraintProgrammingAssumptionId>::new();
-    Findings { identity_is_length_prefixed, sparse_domain_identity_ignores_values,
-        different_domains_collide, different_numbers_do_not_collide,
-        polarity_is_part_of_the_identity, domain_values_are_normalized, separators_are_unambiguous,
-        mapping_must_cover_exactly_once }
+    Findings {
+        identity_is_length_prefixed,
+        sparse_domain_identity_ignores_values,
+        different_domains_collide,
+        different_numbers_do_not_collide,
+        polarity_is_part_of_the_identity,
+        domain_values_are_normalized,
+        separators_are_unambiguous,
+        mapping_must_cover_exactly_once,
+    }
 }
 
 #[cfg(test)]
@@ -352,17 +422,41 @@ mod tests {
     fn request() -> AssumptionBindingRequest {
         AssumptionBindingRequest {
             assumptions: vec![
-                AssumptionSpec { variable: "cp.x".to_owned(), shape: "equal".to_owned(),
-                    negated: false, value: 5, values: Vec::new() },
-                AssumptionSpec { variable: "cp.y".to_owned(), shape: "sparseDomain".to_owned(),
-                    negated: false, value: 0, values: vec![3, 1, 3] },
-                AssumptionSpec { variable: "cp.z".to_owned(), shape: "literal".to_owned(),
-                    negated: true, value: 0, values: Vec::new() },
+                AssumptionSpec {
+                    variable: "cp.x".to_owned(),
+                    shape: "equal".to_owned(),
+                    negated: false,
+                    value: 5,
+                    values: Vec::new(),
+                },
+                AssumptionSpec {
+                    variable: "cp.y".to_owned(),
+                    shape: "sparseDomain".to_owned(),
+                    negated: false,
+                    value: 0,
+                    values: vec![3, 1, 3],
+                },
+                AssumptionSpec {
+                    variable: "cp.z".to_owned(),
+                    shape: "literal".to_owned(),
+                    negated: true,
+                    value: 0,
+                    values: Vec::new(),
+                },
             ],
             mappings: vec![
-                AssumptionMappingSpec { assumption: 0, master_variable: "m.x".to_owned() },
-                AssumptionMappingSpec { assumption: 1, master_variable: "m.y".to_owned() },
-                AssumptionMappingSpec { assumption: 2, master_variable: "m.z".to_owned() },
+                AssumptionMappingSpec {
+                    assumption: 0,
+                    master_variable: "m.x".to_owned(),
+                },
+                AssumptionMappingSpec {
+                    assumption: 1,
+                    master_variable: "m.y".to_owned(),
+                },
+                AssumptionMappingSpec {
+                    assumption: 2,
+                    master_variable: "m.z".to_owned(),
+                },
             ],
             conflict_members: vec![0, 2],
             proof_reference: "probe/proof".to_owned(),
@@ -399,28 +493,51 @@ mod tests {
         // and both are mapped) rather than duplicate identity — the collision surfaces at the mapping layer first.
         // Measured correction of my original expectation.
         let mut colliding = request();
-        colliding.assumptions.push(AssumptionSpec { variable: "cp.y".to_owned(),
-            shape: "sparseDomain".to_owned(), negated: false, value: 0, values: vec![9] });
-        colliding.mappings.push(AssumptionMappingSpec { assumption: 3,
-            master_variable: "m.y2".to_owned() });
+        colliding.assumptions.push(AssumptionSpec {
+            variable: "cp.y".to_owned(),
+            shape: "sparseDomain".to_owned(),
+            negated: false,
+            value: 0,
+            values: vec![9],
+        });
+        colliding.mappings.push(AssumptionMappingSpec {
+            assumption: 3,
+            master_variable: "m.y2".to_owned(),
+        });
         let error = verify_assumption_binding(&colliding).unwrap_err();
-        assert!(error.message.contains("mappings must be unique"), "{}", error.message);
+        assert!(
+            error.message.contains("mappings must be unique"),
+            "{}",
+            error.message
+        );
         // 干脆不给映射时才会撞到领域自己的"身份重复"检查（映射这一层已经不插手了）。
         // With no mappings at all the domain's own identity check fires, since the mapping layer no longer interferes.
         let mut bare = request();
-        bare.assumptions.push(AssumptionSpec { variable: "cp.y".to_owned(),
-            shape: "sparseDomain".to_owned(), negated: false, value: 0, values: vec![9] });
+        bare.assumptions.push(AssumptionSpec {
+            variable: "cp.y".to_owned(),
+            shape: "sparseDomain".to_owned(),
+            negated: false,
+            value: 0,
+            values: vec![9],
+        });
         bare.mappings = Vec::new();
         bare.conflict_members = vec![0];
         let error = verify_assumption_binding(&bare).unwrap_err();
-        assert!(error.message.contains("identities must be unique"), "{}", error.message);
+        assert!(
+            error.message.contains("identities must be unique"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
     fn the_conflict_subset_resolves_through_the_mapping() {
         let report = verify_assumption_binding(&request()).unwrap();
         // 两个成员映射到 m.x 与 m.z。 / The two members resolve to m.x and m.z.
-        assert_eq!(report.conflict_members, vec!["m.x".to_owned(), "m.z".to_owned()]);
+        assert_eq!(
+            report.conflict_members,
+            vec!["m.x".to_owned(), "m.z".to_owned()]
+        );
         assert_eq!(report.proof_reference, "probe/proof");
         assert_eq!(report.mapping.len(), 3);
         assert!(report.mapping_must_cover_exactly_once);
@@ -429,10 +546,17 @@ mod tests {
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
         let mut other = request();
-        other.assumptions = vec![AssumptionSpec { variable: "only".to_owned(),
-            shape: "lowerBound".to_owned(), negated: false, value: -2, values: Vec::new() }];
-        other.mappings = vec![AssumptionMappingSpec { assumption: 0,
-            master_variable: "m.only".to_owned() }];
+        other.assumptions = vec![AssumptionSpec {
+            variable: "only".to_owned(),
+            shape: "lowerBound".to_owned(),
+            negated: false,
+            value: -2,
+            values: Vec::new(),
+        }];
+        other.mappings = vec![AssumptionMappingSpec {
+            assumption: 0,
+            master_variable: "m.only".to_owned(),
+        }];
         other.conflict_members = vec![0];
         let report = verify_assumption_binding(&other).unwrap();
         assert!(report.identity_is_length_prefixed);
@@ -450,29 +574,55 @@ mod tests {
     fn bad_input_is_refused() {
         let mut unknown = request();
         unknown.assumptions[0].shape = "between".to_owned();
-        assert!(verify_assumption_binding(&unknown).unwrap_err().message
-            .contains("unknown shape"));
+        assert!(
+            verify_assumption_binding(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown shape")
+        );
         let mut blank = request();
         blank.assumptions[0].variable = "  ".to_owned();
-        assert!(verify_assumption_binding(&blank).unwrap_err().message
-            .contains("variable IDs must not be blank"));
+        assert!(
+            verify_assumption_binding(&blank)
+                .unwrap_err()
+                .message
+                .contains("variable IDs must not be blank")
+        );
         let mut incomplete = request();
         incomplete.mappings.pop();
-        assert!(verify_assumption_binding(&incomplete).unwrap_err().message
-            .contains("cover every assumption exactly once"));
+        assert!(
+            verify_assumption_binding(&incomplete)
+                .unwrap_err()
+                .message
+                .contains("cover every assumption exactly once")
+        );
         let mut extra = request();
-        extra.mappings.push(AssumptionMappingSpec { assumption: 0,
-            master_variable: "m.again".to_owned() });
-        assert!(verify_assumption_binding(&extra).unwrap_err().message
-            .contains("mappings must be unique"));
+        extra.mappings.push(AssumptionMappingSpec {
+            assumption: 0,
+            master_variable: "m.again".to_owned(),
+        });
+        assert!(
+            verify_assumption_binding(&extra)
+                .unwrap_err()
+                .message
+                .contains("mappings must be unique")
+        );
         let mut blank_master = request();
         blank_master.mappings[0].master_variable = "  ".to_owned();
-        assert!(verify_assumption_binding(&blank_master).unwrap_err().message
-            .contains("master variables must not be blank"));
+        assert!(
+            verify_assumption_binding(&blank_master)
+                .unwrap_err()
+                .message
+                .contains("master variables must not be blank")
+        );
         let mut out_of_range = request();
         out_of_range.mappings[0].assumption = 9;
-        assert!(verify_assumption_binding(&out_of_range).unwrap_err().message
-            .contains("mapping position is out of range"));
+        assert!(
+            verify_assumption_binding(&out_of_range)
+                .unwrap_err()
+                .message
+                .contains("mapping position is out of range")
+        );
         let mut empty_conflict = request();
         empty_conflict.conflict_members = Vec::new();
         assert!(verify_assumption_binding(&empty_conflict).is_err());
@@ -480,10 +630,17 @@ mod tests {
         blank_proof.proof_reference = "  ".to_owned();
         assert!(verify_assumption_binding(&blank_proof).is_err());
         let mut unmapped = request();
-        unmapped.assumptions.push(AssumptionSpec { variable: "cp.w".to_owned(),
-            shape: "equal".to_owned(), negated: false, value: 1, values: Vec::new() });
-        unmapped.mappings.push(AssumptionMappingSpec { assumption: 3,
-            master_variable: "m.w".to_owned() });
+        unmapped.assumptions.push(AssumptionSpec {
+            variable: "cp.w".to_owned(),
+            shape: "equal".to_owned(),
+            negated: false,
+            value: 1,
+            values: Vec::new(),
+        });
+        unmapped.mappings.push(AssumptionMappingSpec {
+            assumption: 3,
+            master_variable: "m.w".to_owned(),
+        });
         unmapped.conflict_members = vec![3];
         // 新 assumption 有映射，所以这里应当成功——用它反过来证明"缺映射才失败"。
         // The new assumption has a mapping, so this succeeds — proving that only a missing mapping fails.
@@ -496,7 +653,10 @@ mod tests {
         let report = verify_assumption_binding(&request()).unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"identityIsLengthPrefixed\""), "{json}");
-        assert!(json.contains("\"sparseDomainIdentityIgnoresValues\""), "{json}");
+        assert!(
+            json.contains("\"sparseDomainIdentityIgnoresValues\""),
+            "{json}"
+        );
         assert!(json.contains("\"stableId\""), "{json}");
         assert!(!json.contains("stable_id"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();

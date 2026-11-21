@@ -10,7 +10,9 @@ pub struct CrewContext {
 }
 
 impl Default for CrewContext {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl CrewContext {

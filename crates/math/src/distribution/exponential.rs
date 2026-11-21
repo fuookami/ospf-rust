@@ -1,6 +1,8 @@
 //! 指数分布 / Exponential distribution
 
-use super::{Distribution, DistributionError, DistributionResult, Entropy, UNIT_EPSILON, uniform_unit};
+use super::{
+    Distribution, DistributionError, DistributionResult, Entropy, UNIT_EPSILON, uniform_unit,
+};
 
 /// 指数分布 / Exponential distribution
 #[derive(Debug, Clone, Copy, PartialEq)]

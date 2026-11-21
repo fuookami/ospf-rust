@@ -30,7 +30,10 @@ use crate::shape::{CirclePackingShape2, PackingShape2, RectanglePackingShape2};
 // ============================================================================
 
 /// 按刀缝膨胀形状 / Inflate a shape by the kerf spacing
-pub fn inflated_by_shape<V, U>(shape: &PackingShape2<V, U>, spacing: &Quantity<V, U>) -> PackingShape2<V, U>
+pub fn inflated_by_shape<V, U>(
+    shape: &PackingShape2<V, U>,
+    spacing: &Quantity<V, U>,
+) -> PackingShape2<V, U>
 where
     V: Field + Clone + PartialOrd + num_traits::Float,
     U: UnitTrait + CTUnit + Clone,
@@ -91,7 +94,10 @@ where
 /// 规则网格使用该节距排布，使相邻件的真实间隙恰为 `spacing`。间距为零时直接返回包围尺寸。
 /// Regular grids lay out by this pitch so the real gap between adjacent pieces is exactly `spacing`.
 /// A zero spacing returns the bounding size unchanged.
-pub fn pitch_of<V, U>(shape: &PackingShape2<V, U>, spacing: &Quantity<V, U>) -> (Quantity<V, U>, Quantity<V, U>)
+pub fn pitch_of<V, U>(
+    shape: &PackingShape2<V, U>,
+    spacing: &Quantity<V, U>,
+) -> (Quantity<V, U>, Quantity<V, U>)
 where
     V: Field + Clone + PartialOrd + num_traits::Float,
     U: UnitTrait + CTUnit + Clone,

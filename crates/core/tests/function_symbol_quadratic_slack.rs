@@ -32,10 +32,12 @@ fn quadratic_slack_registers_only_operation_helpers_and_rows() {
         linear.mechanism_constraints(&linear_indices).unwrap().len(),
         4
     );
-    assert!(linear
-        .quadratic_mechanism_constraints(&linear_indices)
-        .unwrap()
-        .is_empty());
+    assert!(
+        linear
+            .quadratic_mechanism_constraints(&linear_indices)
+            .unwrap()
+            .is_empty()
+    );
 
     let quadratic = QuadraticSlackFunction::new(
         3,

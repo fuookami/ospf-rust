@@ -43,13 +43,13 @@ pub mod parallel_combinatorial_column_generation_solver;
 pub mod parallel_combinatorial_linear_solver;
 pub mod parallel_combinatorial_mode;
 pub mod parallel_combinatorial_quadratic_solver;
-pub mod projected_column_generation;
 #[doc(hidden)]
 pub mod parallel_linear;
 #[doc(hidden)]
 pub mod parallel_mode;
 #[doc(hidden)]
 pub mod parallel_quadratic;
+pub mod projected_column_generation;
 pub mod quadratic_benders_decomposition_solver;
 #[cfg(feature = "remote-codec")]
 pub mod remote;

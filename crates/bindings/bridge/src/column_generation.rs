@@ -1,12 +1,12 @@
 //! 宿主列生成配置及无损受限主问题报告。 / Host column-generation configuration and lossless restricted-master reports.
 
-use std::collections::BTreeSet;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use crate::{BridgeError, ModelArtifact, NativeBackend, Result, decode_meta_model, invalid};
 use ospf_rust_core::model::{MetaModel, ObjectiveCategory};
 use ospf_rust_core::solver::{CURRENT_SOLVE_REPORT_SCHEMA_VERSION, SolveReport};
 use ospf_rust_framework::solver::{ColumnDecision, ProjectedColumnGenerationResult};
-use crate::{BridgeError, ModelArtifact, NativeBackend, Result, decode_meta_model, invalid};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use ts_rs::TS;
 
 /// 源交换列索引定义的局部配置块。 / Local configuration block defined by source exchange column indices.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -40,21 +40,44 @@ pub struct ColumnGenerationOptions {
 impl ColumnGenerationOptions {
     /// 在解码/创建原生模型前限制协议工作量。 / Bound protocol work before decoding/constructing native models.
     pub fn validate(&self) -> Result<()> {
-        if self.blocks.is_empty() || self.blocks.len() > 256
-            || self.iteration_limit.is_some_and(|value| value == 0 || value > 10_000)
-            || self.column_limit.is_some_and(|value| value == 0 || value > 10_000)
-            || self.tolerance.is_some_and(|value| !value.is_finite() || value <= 0.0 || value >= 0.5) {
-            return Err(invalid("invalid column-generation blocks, budget or tolerance"));
+        if self.blocks.is_empty()
+            || self.blocks.len() > 256
+            || self
+                .iteration_limit
+                .is_some_and(|value| value == 0 || value > 10_000)
+            || self
+                .column_limit
+                .is_some_and(|value| value == 0 || value > 10_000)
+            || self
+                .tolerance
+                .is_some_and(|value| !value.is_finite() || value <= 0.0 || value >= 0.5)
+        {
+            return Err(invalid(
+                "invalid column-generation blocks, budget or tolerance",
+            ));
         }
         let mut names = BTreeSet::new();
         let mut indices = BTreeSet::new();
         for block in &self.blocks {
-            if block.id.trim().is_empty() || block.id.len() > 256 || !names.insert(&block.id) || block.variable_indices.is_empty() {
+            if block.id.trim().is_empty()
+                || block.id.len() > 256
+                || !names.insert(&block.id)
+                || block.variable_indices.is_empty()
+            {
                 return Err(invalid("invalid or duplicate column-generation block"));
             }
             for index in &block.variable_indices {
-                if !indices.insert(*index) { return Err(invalid("duplicate source variable in column-generation blocks")); }
-                if indices.len() > 100_000 { return Err(BridgeError::new("PayloadTooLarge", "too many mapped column-generation variables")); }
+                if !indices.insert(*index) {
+                    return Err(invalid(
+                        "duplicate source variable in column-generation blocks",
+                    ));
+                }
+                if indices.len() > 100_000 {
+                    return Err(BridgeError::new(
+                        "PayloadTooLarge",
+                        "too many mapped column-generation variables",
+                    ));
+                }
             }
         }
         Ok(())
@@ -63,10 +86,26 @@ impl ColumnGenerationOptions {
     /// 在 worker 所有的 MetaModel 内映射真实身份，不传进程内 ID。 / Map real identities inside the worker-owned MetaModel, never transporting process-local IDs.
     pub fn decisions(&self, source: &MetaModel<f64>) -> Result<Vec<ColumnDecision>> {
         self.validate()?;
-        self.blocks.iter().flat_map(|block| block.variable_indices.iter().map(move |index| (block, index))).map(|(block, index)| {
-            let token = source.tokens().get(*index as usize).ok_or_else(|| invalid("unknown column-generation source variable"))?;
-            Ok(ColumnDecision { id: format!("variable-{index}"), block_id: block.id.clone(), variable: token.id() })
-        }).collect()
+        self.blocks
+            .iter()
+            .flat_map(|block| {
+                block
+                    .variable_indices
+                    .iter()
+                    .map(move |index| (block, index))
+            })
+            .map(|(block, index)| {
+                let token = source
+                    .tokens()
+                    .get(*index as usize)
+                    .ok_or_else(|| invalid("unknown column-generation source variable"))?;
+                Ok(ColumnDecision {
+                    id: format!("variable-{index}"),
+                    block_id: block.id.clone(),
+                    variable: token.id(),
+                })
+            })
+            .collect()
     }
 }
 
@@ -148,23 +187,75 @@ pub fn encode_column_generation_result(
 ) -> Result<String> {
     use ospf_rust_framework::solver::ProjectedColumnGenerationStop as Stop;
     let stop = match result.stop {
-        Stop::Completed => ColumnGenerationStop::Completed, Stop::IterationLimit => ColumnGenerationStop::IterationLimit,
-        Stop::ColumnLimit => ColumnGenerationStop::ColumnLimit, Stop::PhaseOneStall => ColumnGenerationStop::PhaseOneStall,
-        Stop::PricingStall => ColumnGenerationStop::PricingStall, Stop::MasterTermination => ColumnGenerationStop::MasterTermination,
-        Stop::PricingTermination => ColumnGenerationStop::PricingTermination, Stop::FinalTermination => ColumnGenerationStop::FinalTermination,
-        Stop::CertificateInvalid => ColumnGenerationStop::CertificateInvalid, Stop::Cancelled => ColumnGenerationStop::Cancelled,
+        Stop::Completed => ColumnGenerationStop::Completed,
+        Stop::IterationLimit => ColumnGenerationStop::IterationLimit,
+        Stop::ColumnLimit => ColumnGenerationStop::ColumnLimit,
+        Stop::PhaseOneStall => ColumnGenerationStop::PhaseOneStall,
+        Stop::PricingStall => ColumnGenerationStop::PricingStall,
+        Stop::MasterTermination => ColumnGenerationStop::MasterTermination,
+        Stop::PricingTermination => ColumnGenerationStop::PricingTermination,
+        Stop::FinalTermination => ColumnGenerationStop::FinalTermination,
+        Stop::CertificateInvalid => ColumnGenerationStop::CertificateInvalid,
+        Stop::Cancelled => ColumnGenerationStop::Cancelled,
         Stop::TimeLimit => ColumnGenerationStop::TimeLimit,
     };
-    let sign = if source.linear_model_snapshot().map_err(invalid)?.objective_category == ObjectiveCategory::Maximum { -1.0 } else { 1.0 };
-    let report = ColumnGenerationReport { schema_version: "1.0".into(), fingerprint: artifact.fingerprint.clone(), tolerance,
-        summary: ColumnGenerationSummary { stop, phase_one_complete: result.phase_one_complete, pricing_converged: result.pricing_converged,
-            iterations: u32::try_from(result.iterations).map_err(invalid)?, pricing_calls: u32::try_from(result.pricing_calls).map_err(invalid)?,
-            column_count: u32::try_from(result.column_count).map_err(invalid)?, pricing_block: result.pricing_block.clone(),
-            values: if result.objective.is_some() { source.tokens().iter().map(|token| result.values.get(&token.id()).copied().ok_or_else(|| invalid("incomplete source incumbent"))).collect::<Result<_>>()? } else { vec![] },
-            objective_value: result.objective.map(|value| sign * value) },
-        master_report_json: result.master_report.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?,
-        pricing_report_json: result.pricing_report.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?,
-        final_report_json: result.final_report.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?,
+    let sign = if source
+        .linear_model_snapshot()
+        .map_err(invalid)?
+        .objective_category
+        == ObjectiveCategory::Maximum
+    {
+        -1.0
+    } else {
+        1.0
+    };
+    let report = ColumnGenerationReport {
+        schema_version: "1.0".into(),
+        fingerprint: artifact.fingerprint.clone(),
+        tolerance,
+        summary: ColumnGenerationSummary {
+            stop,
+            phase_one_complete: result.phase_one_complete,
+            pricing_converged: result.pricing_converged,
+            iterations: u32::try_from(result.iterations).map_err(invalid)?,
+            pricing_calls: u32::try_from(result.pricing_calls).map_err(invalid)?,
+            column_count: u32::try_from(result.column_count).map_err(invalid)?,
+            pricing_block: result.pricing_block.clone(),
+            values: if result.objective.is_some() {
+                source
+                    .tokens()
+                    .iter()
+                    .map(|token| {
+                        result
+                            .values
+                            .get(&token.id())
+                            .copied()
+                            .ok_or_else(|| invalid("incomplete source incumbent"))
+                    })
+                    .collect::<Result<_>>()?
+            } else {
+                vec![]
+            },
+            objective_value: result.objective.map(|value| sign * value),
+        },
+        master_report_json: result
+            .master_report
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(invalid)?,
+        pricing_report_json: result
+            .pricing_report
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(invalid)?,
+        final_report_json: result
+            .final_report
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(invalid)?,
     };
     let json = serde_json::to_string(&report).map_err(invalid)?;
     decode_column_generation_report(&json, artifact)?;
@@ -173,41 +264,112 @@ pub fn encode_column_generation_result(
 
 /// 验证源赋值、目标、schema、指纹及子报告不变量；不独立重放定价或签发源证明。
 /// Validate source assignments/objective, schema, fingerprint and child invariants, without independently replaying pricing or issuing source proofs.
-pub fn decode_column_generation_report(json: &str, artifact: &ModelArtifact) -> Result<ColumnGenerationReport> {
-    if json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "column-generation report exceeds 8 MiB")); }
+pub fn decode_column_generation_report(
+    json: &str,
+    artifact: &ModelArtifact,
+) -> Result<ColumnGenerationReport> {
+    if json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "column-generation report exceeds 8 MiB",
+        ));
+    }
     let report: ColumnGenerationReport = serde_json::from_str(json).map_err(invalid)?;
-    if report.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported column-generation report schema")); }
+    if report.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported column-generation report schema",
+        ));
+    }
     let source = decode_meta_model(artifact)?;
-    if report.fingerprint != artifact.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "column-generation report belongs to another source")); }
+    if report.fingerprint != artifact.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "column-generation report belongs to another source",
+        ));
+    }
     let summary = &report.summary;
-    if !report.tolerance.is_finite() || report.tolerance <= 0.0 || report.tolerance >= 0.5
-        || summary.iterations > 10_000 || summary.column_count > 10_000 || summary.pricing_calls > summary.iterations * 256 || summary.column_count > summary.pricing_calls
+    if !report.tolerance.is_finite()
+        || report.tolerance <= 0.0
+        || report.tolerance >= 0.5
+        || summary.iterations > 10_000
+        || summary.column_count > 10_000
+        || summary.pricing_calls > summary.iterations * 256
+        || summary.column_count > summary.pricing_calls
         || (summary.iterations > 0) != report.master_report_json.is_some()
         || (summary.pricing_calls > 0) != report.pricing_report_json.is_some()
         || report.pricing_report_json.is_some() != summary.pricing_block.is_some()
-        || summary.pricing_block.as_ref().is_some_and(|id| id.trim().is_empty() || id.len() > 256)
+        || summary
+            .pricing_block
+            .as_ref()
+            .is_some_and(|id| id.trim().is_empty() || id.len() > 256)
         || (summary.phase_one_complete && (summary.iterations == 0 || summary.column_count == 0))
         || (summary.pricing_converged && !summary.phase_one_complete)
         || (report.final_report_json.is_some() && !summary.phase_one_complete)
-        || (summary.stop == ColumnGenerationStop::Completed && (!summary.pricing_converged || report.final_report_json.is_none() || summary.objective_value.is_none())) {
+        || (summary.stop == ColumnGenerationStop::Completed
+            && (!summary.pricing_converged
+                || report.final_report_json.is_none()
+                || summary.objective_value.is_none()))
+    {
         return Err(invalid("inconsistent column-generation report metadata"));
     }
     if let Some(objective) = summary.objective_value {
-        if !objective.is_finite() || summary.values.len() != source.tokens().len() || report.final_report_json.is_none() { return Err(invalid("invalid source incumbent shape")); }
-        let values = source.tokens().iter().zip(&summary.values).map(|(token, value)| (token.id(), *value)).collect();
+        if !objective.is_finite()
+            || summary.values.len() != source.tokens().len()
+            || report.final_report_json.is_none()
+        {
+            return Err(invalid("invalid source incumbent shape"));
+        }
+        let values = source
+            .tokens()
+            .iter()
+            .zip(&summary.values)
+            .map(|(token, value)| (token.id(), *value))
+            .collect();
         let snapshot = source.linear_model_snapshot().map_err(invalid)?;
-        snapshot.validate_solution(&values, &report.tolerance).map_err(invalid)?;
-        let sign = if snapshot.objective_category == ObjectiveCategory::Maximum { -1.0 } else { 1.0 };
-        if sign * snapshot.evaluate_objective_flt64(&values).map_err(invalid)?.total_value().map_err(invalid)? != objective { return Err(invalid("source incumbent objective mismatch")); }
-    } else if !summary.values.is_empty() { return Err(invalid("source values without an objective")); }
-    for json in [&report.master_report_json, &report.pricing_report_json, &report.final_report_json].into_iter().flatten() {
+        snapshot
+            .validate_solution(&values, &report.tolerance)
+            .map_err(invalid)?;
+        let sign = if snapshot.objective_category == ObjectiveCategory::Maximum {
+            -1.0
+        } else {
+            1.0
+        };
+        if sign
+            * snapshot
+                .evaluate_objective_flt64(&values)
+                .map_err(invalid)?
+                .total_value()
+                .map_err(invalid)?
+            != objective
+        {
+            return Err(invalid("source incumbent objective mismatch"));
+        }
+    } else if !summary.values.is_empty() {
+        return Err(invalid("source values without an objective"));
+    }
+    for json in [
+        &report.master_report_json,
+        &report.pricing_report_json,
+        &report.final_report_json,
+    ]
+    .into_iter()
+    .flatten()
+    {
         let child: SolveReport<f64, u64> = serde_json::from_str(json).map_err(invalid)?;
-        if child.schema_version != CURRENT_SOLVE_REPORT_SCHEMA_VERSION { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported child report schema")); }
+        if child.schema_version != CURRENT_SOLVE_REPORT_SCHEMA_VERSION {
+            return Err(BridgeError::new(
+                "UnsupportedProtocolVersion",
+                "unsupported child report schema",
+            ));
+        }
         child.validate().map_err(invalid)?;
     }
     if let Some(json) = &report.final_report_json {
         let child: SolveReport<f64, u64> = serde_json::from_str(json).map_err(invalid)?;
-        if child.has_incumbent() != summary.objective_value.is_some() || (summary.stop == ColumnGenerationStop::Completed && !child.is_optimal()) {
+        if child.has_incumbent() != summary.objective_value.is_some()
+            || (summary.stop == ColumnGenerationStop::Completed && !child.is_optimal())
+        {
             return Err(invalid("source incumbent and final report disagree"));
         }
     }
@@ -221,11 +383,21 @@ mod tests {
 
     #[test]
     fn configuration_is_bounded_distinct_and_uses_source_columns() {
-        for json in [r#"{"backend":"scip","blocks":[]}"#, r#"{"backend":"scip","blocks":[{"id":"a","variableIndices":[0,0]}]}"#,
-            r#"{"backend":"scip","blocks":[{"id":"a","variableIndices":[0]}],"callback":"code"}"#] {
-            assert!(serde_json::from_str::<ColumnGenerationOptions>(json).and_then(|config| config.validate().map_err(serde::de::Error::custom)).is_err());
+        for json in [
+            r#"{"backend":"scip","blocks":[]}"#,
+            r#"{"backend":"scip","blocks":[{"id":"a","variableIndices":[0,0]}]}"#,
+            r#"{"backend":"scip","blocks":[{"id":"a","variableIndices":[0]}],"callback":"code"}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<ColumnGenerationOptions>(json)
+                    .and_then(|config| config.validate().map_err(serde::de::Error::custom))
+                    .is_err()
+            );
         }
-        let configuration: ColumnGenerationOptions = serde_json::from_str(r#"{"backend":"scip","blocks":[{"id":"a","variableIndices":[0]}]}"#).unwrap();
+        let configuration: ColumnGenerationOptions = serde_json::from_str(
+            r#"{"backend":"scip","blocks":[{"id":"a","variableIndices":[0]}]}"#,
+        )
+        .unwrap();
         assert!(configuration.decisions(&MetaModel::new("empty")).is_err());
     }
 
@@ -233,20 +405,55 @@ mod tests {
     fn codec_keeps_exact_child_counters_and_rejects_false_source_assignments() {
         let source = MetaModel::<f64>::new("report-source");
         let artifact = crate::encode_model(&source.try_to_linear_triad_model().unwrap()).unwrap();
-        let mut solution = SolveSolution::<f64>::vector(vec![]); solution.objective_value = Some(0.0);
-        let child = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed).solution(solution).proof(SolveProof::optimality()).build().unwrap();
-        let child = serde_json::to_string(&child).unwrap().replace("\"nodes\":null", "\"nodes\":18446744073709551615");
-        let mut report = ColumnGenerationReport { schema_version: "1.0".into(), fingerprint: artifact.fingerprint.clone(), tolerance: 1e-7,
-            summary: ColumnGenerationSummary { stop: ColumnGenerationStop::Completed, phase_one_complete: true, pricing_converged: true,
-                iterations: 2, pricing_calls: 1, column_count: 1, pricing_block: Some("block".into()), values: vec![], objective_value: Some(0.0) },
-            master_report_json: Some(child.clone()), pricing_report_json: Some(child.clone()), final_report_json: Some(child.clone()) };
-        let decoded = decode_column_generation_report(&serde_json::to_string(&report).unwrap(), &artifact).unwrap();
+        let mut solution = SolveSolution::<f64>::vector(vec![]);
+        solution.objective_value = Some(0.0);
+        let child = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
+            .solution(solution)
+            .proof(SolveProof::optimality())
+            .build()
+            .unwrap();
+        let child = serde_json::to_string(&child)
+            .unwrap()
+            .replace("\"nodes\":null", "\"nodes\":18446744073709551615");
+        let mut report = ColumnGenerationReport {
+            schema_version: "1.0".into(),
+            fingerprint: artifact.fingerprint.clone(),
+            tolerance: 1e-7,
+            summary: ColumnGenerationSummary {
+                stop: ColumnGenerationStop::Completed,
+                phase_one_complete: true,
+                pricing_converged: true,
+                iterations: 2,
+                pricing_calls: 1,
+                column_count: 1,
+                pricing_block: Some("block".into()),
+                values: vec![],
+                objective_value: Some(0.0),
+            },
+            master_report_json: Some(child.clone()),
+            pricing_report_json: Some(child.clone()),
+            final_report_json: Some(child.clone()),
+        };
+        let decoded =
+            decode_column_generation_report(&serde_json::to_string(&report).unwrap(), &artifact)
+                .unwrap();
         assert_eq!(decoded.final_report_json.as_ref(), Some(&child));
         report.summary.objective_value = Some(1.0);
-        assert!(decode_column_generation_report(&serde_json::to_string(&report).unwrap(), &artifact).is_err());
+        assert!(
+            decode_column_generation_report(&serde_json::to_string(&report).unwrap(), &artifact)
+                .is_err()
+        );
         report.summary.objective_value = None;
-        assert!(decode_column_generation_report(&serde_json::to_string(&report).unwrap(), &artifact).is_err());
+        assert!(
+            decode_column_generation_report(&serde_json::to_string(&report).unwrap(), &artifact)
+                .is_err()
+        );
         report.schema_version = "99.0".into();
-        assert_eq!(decode_column_generation_report(&serde_json::to_string(&report).unwrap(), &artifact).unwrap_err().code, "UnsupportedProtocolVersion");
+        assert_eq!(
+            decode_column_generation_report(&serde_json::to_string(&report).unwrap(), &artifact)
+                .unwrap_err()
+                .code,
+            "UnsupportedProtocolVersion"
+        );
     }
 }

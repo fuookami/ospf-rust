@@ -1,9 +1,5 @@
 //! ESPPRC 精确定价器 / ESPPRC exact pricer.
 
-use std::cell::Cell;
-use ospf_rust_quantities::Quantity;
-use ospf_rust_quantities::unit::UnitConversionValue;
-use ospf_rust_core::solver::value::{SolveValue, SolveValueConversionPolicy};
 use crate::domain::path::{PathProblem, PathSearchBudget, PathSearchCompletion, PathSearchContext};
 use crate::domain::route_generation::graph::{PricingGraph, RouteGraphBuilder};
 use crate::domain::route_generation::model::{
@@ -18,6 +14,10 @@ use crate::domain::route_generation::policy::{
 use crate::domain::vrp::{Route, RoutePricingArc, RouteStop, RouteValidator};
 use crate::error::{NetworkSchedulingError, Result};
 use crate::infrastructure::NetworkSchedulingSolverValueAdapter;
+use ospf_rust_core::solver::value::{SolveValue, SolveValueConversionPolicy};
+use ospf_rust_quantities::Quantity;
+use ospf_rust_quantities::unit::UnitConversionValue;
+use std::cell::Cell;
 
 /// ESPPRC 标签定价器 / ESPPRC label-based pricing service.
 pub struct EspprcPricer<
@@ -97,15 +97,28 @@ where
             ));
         }
         validate_reduced_cost_snapshot(graph, request)?;
-        self.graph_builder.pricing_rows.validate_dual_keys(&request.duals.extension)?;
+        self.graph_builder
+            .pricing_rows
+            .validate_dual_keys(&request.duals.extension)?;
         let adapter = NetworkSchedulingSolverValueAdapter::<V>::default();
         for arc in &graph.arcs {
-            let coefficients: std::collections::BTreeMap<_, _> = self.graph_builder.pricing_rows.arc_coefficients(&RoutePricingArc {
-                instance: &request.instance, vehicle_type: &request.vehicle_type_id, arc: &arc.arc_id,
-                from: &graph.nodes[arc.from].node_id, to: &graph.nodes[arc.to].node_id,
-            })?.into_iter().map(|(id, value)| Ok((id, adapter.to_solver(&value)?))).collect::<Result<_>>()?;
+            let coefficients: std::collections::BTreeMap<_, _> = self
+                .graph_builder
+                .pricing_rows
+                .arc_coefficients(&RoutePricingArc {
+                    instance: &request.instance,
+                    vehicle_type: &request.vehicle_type_id,
+                    arc: &arc.arc_id,
+                    from: &graph.nodes[arc.from].node_id,
+                    to: &graph.nodes[arc.to].node_id,
+                })?
+                .into_iter()
+                .map(|(id, value)| Ok((id, adapter.to_solver(&value)?)))
+                .collect::<Result<_>>()?;
             if coefficients != arc.row_coefficients {
-                return Err(NetworkSchedulingError::pricing("扩展行提供器与图快照不一致 / extension-row provider disagrees with graph snapshot"));
+                return Err(NetworkSchedulingError::pricing(
+                    "扩展行提供器与图快照不一致 / extension-row provider disagrees with graph snapshot",
+                ));
             }
         }
         if graph.nodes.is_empty()
@@ -133,16 +146,29 @@ where
         let unreachable = Cell::new(0);
         let minimum = Cell::new(f64::INFINITY);
         let root = EspprcLabel {
-            reduced_cost: 0.0, time: start_node.ready_time, load: 0.0, current_node: start_index,
-            visited: VisitedCustomers::empty(customer_count), forbidden: ForbiddenCustomers::empty(customer_count),
-            predecessor: None, predecessor_arc: None,
+            reduced_cost: 0.0,
+            time: start_node.ready_time,
+            load: 0.0,
+            current_node: start_index,
+            visited: VisitedCustomers::empty(customer_count),
+            forbidden: ForbiddenCustomers::empty(customer_count),
+            predecessor: None,
+            predecessor_arc: None,
         };
-        let extend = |index: usize, label: &EspprcLabel, arc_index: usize, _: usize| -> Result<Option<EspprcLabel>> {
+        let extend = |index: usize,
+                      label: &EspprcLabel,
+                      arc_index: usize,
+                      _: usize|
+         -> Result<Option<EspprcLabel>> {
             let arc = &graph.arcs[arc_index];
             let node = &graph.nodes[arc.to];
-            if arc.to == end_index && label.visited.count() == 0 { return Ok(None); }
+            if arc.to == end_index && label.visited.count() == 0 {
+                return Ok(None);
+            }
             if let Some(customer) = node.customer_index {
-                if label.visited.contains(customer) || label.forbidden.contains(customer) { return Ok(None); }
+                if label.visited.contains(customer) || label.forbidden.contains(customer) {
+                    return Ok(None);
+                }
                 if label.visited.count() >= max_depth {
                     depth_limited.set(true);
                     return Ok(None);
@@ -153,32 +179,66 @@ where
             let load = label.load + node.demand;
             if service_start > node.due_time + request.instance.tolerances.feasibility
                 || load > graph.vehicle_capacity + request.instance.tolerances.feasibility
-            { return Ok(None); }
-            let visited = node.customer_index.map_or_else(|| label.visited.clone(), |index| label.visited.add(index));
-            let (forbidden, markings) = update_forbidden_customers(&label.forbidden, graph,
-                arc.to, &visited, load, request.instance.tolerances.feasibility);
+            {
+                return Ok(None);
+            }
+            let visited = node
+                .customer_index
+                .map_or_else(|| label.visited.clone(), |index| label.visited.add(index));
+            let (forbidden, markings) = update_forbidden_customers(
+                &label.forbidden,
+                graph,
+                arc.to,
+                &visited,
+                load,
+                request.instance.tolerances.feasibility,
+            );
             unreachable.set(unreachable.get() + markings);
             Ok(Some(EspprcLabel {
                 reduced_cost: label.reduced_cost + arc.reduced_cost,
-                time: service_start + node.service_time, load, current_node: arc.to, visited, forbidden,
-                predecessor: Some(index), predecessor_arc: Some(arc_index),
+                time: service_start + node.service_time,
+                load,
+                current_node: arc.to,
+                visited,
+                forbidden,
+                predecessor: Some(index),
+                predecessor_arc: Some(arc_index),
             }))
         };
         let finish = |labels: &[EspprcLabel]| -> Result<Option<(EspprcLabel, Route<V>)>> {
             let route = self.backtrack_route(graph, labels, labels.len() - 1, request)?;
             let cost = match request.duals.phase {
                 crate::domain::vrp::PricingPhase::PhaseOne => 0.0,
-                crate::domain::vrp::PricingPhase::PhaseTwo => route.cost.value
+                crate::domain::vrp::PricingPhase::PhaseTwo => route
+                    .cost
+                    .value
                     .to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
-                    .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?,
+                    .map_err(|error| NetworkSchedulingError::Conversion {
+                        message: error.to_string(),
+                    })?,
             };
-            let coefficients = self.graph_builder.pricing_rows.route_coefficients(&route, &request.instance)?;
-            let row_price = coefficients.iter().map(|(id, value)| Ok(adapter.to_solver(value)? * request.duals.extension[id]))
-                .collect::<Result<Vec<_>>>()?.into_iter().sum::<f64>();
-            let reduced_cost = cost - request.duals.fleet_dual(&request.vehicle_type_id)
-                - route.customer_ids().iter().map(|id| request.duals.customer_dual(id)).sum::<f64>() - row_price;
+            let coefficients = self
+                .graph_builder
+                .pricing_rows
+                .route_coefficients(&route, &request.instance)?;
+            let row_price = coefficients
+                .iter()
+                .map(|(id, value)| Ok(adapter.to_solver(value)? * request.duals.extension[id]))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .sum::<f64>();
+            let reduced_cost = cost
+                - request.duals.fleet_dual(&request.vehicle_type_id)
+                - route
+                    .customer_ids()
+                    .iter()
+                    .map(|id| request.duals.customer_dual(id))
+                    .sum::<f64>()
+                - row_price;
             if !cost.is_finite() || !reduced_cost.is_finite() {
-                return Err(NetworkSchedulingError::pricing("完整路径费用必须有限 / complete-path costs must be finite"));
+                return Err(NetworkSchedulingError::pricing(
+                    "完整路径费用必须有限 / complete-path costs must be finite",
+                ));
             }
             minimum.set(minimum.get().min(reduced_cost));
             Ok((reduced_cost < -request.pricing_tolerance).then(|| {
@@ -187,37 +247,81 @@ where
                 (label, route)
             }))
         };
-        let dominates = |left: &EspprcLabel, right: &EspprcLabel| self.dominance_policy.dominates(left, right);
-        let compare = |left: &EspprcLabel, a: &Route<V>, right: &EspprcLabel, b: &Route<V>|
-            left.reduced_cost.total_cmp(&right.reduced_cost).then_with(|| a.signature().cmp(&b.signature()));
-        let use_dominance = self.graph_builder.route_cost_policy.additive_label_cost_is_exact()
-            && self.dominance_policy.is_certified() && self.graph_builder.pricing_rows.additive_decomposition_is_exact();
-        let graph_view = path_search::graph(graph.nodes.len(), graph.arcs.iter().map(|arc| (arc.arc_id.clone(), arc.from, arc.to)))?;
-        let policy = PricingPathPolicy { root, extend: &extend, finish: &finish,
-            dominates: use_dominance.then_some(&dominates), compare: &compare };
+        let dominates =
+            |left: &EspprcLabel, right: &EspprcLabel| self.dominance_policy.dominates(left, right);
+        let compare = |left: &EspprcLabel, a: &Route<V>, right: &EspprcLabel, b: &Route<V>| {
+            left.reduced_cost
+                .total_cmp(&right.reduced_cost)
+                .then_with(|| a.signature().cmp(&b.signature()))
+        };
+        let use_dominance = self
+            .graph_builder
+            .route_cost_policy
+            .additive_label_cost_is_exact()
+            && self.dominance_policy.is_certified()
+            && self
+                .graph_builder
+                .pricing_rows
+                .additive_decomposition_is_exact();
+        let graph_view = path_search::graph(
+            graph.nodes.len(),
+            graph
+                .arcs
+                .iter()
+                .map(|arc| (arc.arc_id.clone(), arc.from, arc.to)),
+        )?;
+        let policy = PricingPathPolicy {
+            root,
+            extend: &extend,
+            finish: &finish,
+            dominates: use_dominance.then_some(&dominates),
+            compare: &compare,
+        };
         let mut problem = PathProblem::new(&graph_view, policy);
         problem.starts = vec![path_search::node_id(start_index)];
         problem.terminals = [path_search::node_id(end_index)].into();
         problem.options.maximum_steps = Some(customer_count + 1);
         let interrupt = || request.interrupted();
-        let search = PathSearchContext.search(&problem, &PathSearchBudget {
-            maximum_labels: request.max_labels, interrupted: Some(&interrupt), ..Default::default()
-        })?;
+        let search = PathSearchContext.search(
+            &problem,
+            &PathSearchBudget {
+                maximum_labels: request.max_labels,
+                interrupted: Some(&interrupt),
+                ..Default::default()
+            },
+        )?;
         let interrupted = search.completion == PathSearchCompletion::Interrupted;
         let exact_pricing_complete = search.complete() && !depth_limited.get();
         let statistics = LabelStatistics {
-            labels_created: search.diagnostics.generated_labels, extensions: search.diagnostics.extensions,
-            dominance_checks: search.diagnostics.dominance_checks, dominated_labels: search.diagnostics.dominated_labels,
+            labels_created: search.diagnostics.generated_labels,
+            extensions: search.diagnostics.extensions,
+            dominance_checks: search.diagnostics.dominance_checks,
+            dominated_labels: search.diagnostics.dominated_labels,
             unreachable_markings: unreachable.get(),
         };
-        let routes: Vec<_> = search.paths.into_iter().filter_map(|candidate| candidate.state.route).collect();
-        let selected_routes = self.column_selector.select(&routes, request.max_columns_per_pricing);
-        let truncation_reason = if search.completion == PathSearchCompletion::BudgetLimit { Some(TruncationReason::MaxLabels) }
-            else if depth_limited.get() { Some(TruncationReason::MaxDepth) }
-            else if selected_routes.len() < routes.len() { Some(TruncationReason::MaxColumns) }
-            else { None };
+        let routes: Vec<_> = search
+            .paths
+            .into_iter()
+            .filter_map(|candidate| candidate.state.route)
+            .collect();
+        let selected_routes = self
+            .column_selector
+            .select(&routes, request.max_columns_per_pricing);
+        let truncation_reason = if search.completion == PathSearchCompletion::BudgetLimit {
+            Some(TruncationReason::MaxLabels)
+        } else if depth_limited.get() {
+            Some(TruncationReason::MaxDepth)
+        } else if selected_routes.len() < routes.len() {
+            Some(TruncationReason::MaxColumns)
+        } else {
+            None
+        };
         let truncated = truncation_reason.is_some();
-        let min_reduced_cost = if minimum.get().is_finite() { minimum.get() } else { 0.0 };
+        let min_reduced_cost = if minimum.get().is_finite() {
+            minimum.get()
+        } else {
+            0.0
+        };
         let diagnostic = VehiclePricingDiagnostic {
             vehicle_type_id: request.vehicle_type_id.clone(),
             min_reduced_cost,
@@ -327,8 +431,13 @@ where
                 })?;
                 total_distance += arc.distance;
                 arc_costs.push(Quantity::new(
-                    V::from_f64_with_policy(arc.arc_cost, SolveValueConversionPolicy::AllowRounding)
-                        .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?,
+                    V::from_f64_with_policy(
+                        arc.arc_cost,
+                        SolveValueConversionPolicy::AllowRounding,
+                    )
+                    .map_err(|error| NetworkSchedulingError::Conversion {
+                        message: error.to_string(),
+                    })?,
                     request.instance.units.cost_unit.clone(),
                 ));
             }
@@ -353,13 +462,27 @@ where
                 accumulated_load,
             });
         }
-        let vehicle = request.instance.vehicle_type(&request.vehicle_type_id).ok_or_else(||
-            NetworkSchedulingError::structure("车辆类型不存在 / missing vehicle type"))?;
-        let policy_cost = self.graph_builder.route_cost_policy.cost(vehicle, &arc_costs, &request.instance)?;
-        crate::infrastructure::validate_linear_units([&policy_cost.unit, &request.instance.units.cost_unit])?;
-        let complete_cost = policy_cost.to_unit(&request.instance.units.cost_unit)
-            .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
-        crate::infrastructure::NetworkSchedulingSolverValueAdapter::<V>::default().to_solver(&complete_cost.value)?;
+        let vehicle = request
+            .instance
+            .vehicle_type(&request.vehicle_type_id)
+            .ok_or_else(|| {
+                NetworkSchedulingError::structure("车辆类型不存在 / missing vehicle type")
+            })?;
+        let policy_cost =
+            self.graph_builder
+                .route_cost_policy
+                .cost(vehicle, &arc_costs, &request.instance)?;
+        crate::infrastructure::validate_linear_units([
+            &policy_cost.unit,
+            &request.instance.units.cost_unit,
+        ])?;
+        let complete_cost = policy_cost
+            .to_unit(&request.instance.units.cost_unit)
+            .map_err(|error| NetworkSchedulingError::Conversion {
+                message: error.to_string(),
+            })?;
+        crate::infrastructure::NetworkSchedulingSolverValueAdapter::<V>::default()
+            .to_solver(&complete_cost.value)?;
         let route = Route::with_arc_ids(
             request.vehicle_type_id.clone(),
             stops,
@@ -431,12 +554,17 @@ where
             crate::domain::vrp::PricingPhase::PhaseTwo => arc.route_cost,
         };
         if arc.row_coefficients.len() != request.duals.extension.len() {
-            return Err(NetworkSchedulingError::pricing("图扩展行与对偶域不一致 / graph extension rows disagree with dual domain"));
+            return Err(NetworkSchedulingError::pricing(
+                "图扩展行与对偶域不一致 / graph extension rows disagree with dual domain",
+            ));
         }
         let mut row_price = 0.0;
         for (id, value) in &arc.row_coefficients {
-            let price = request.duals.extension.get(id).ok_or_else(|| NetworkSchedulingError::pricing(
-                "图扩展行缺少对偶 / graph extension row lacks a dual"))?;
+            let price = request.duals.extension.get(id).ok_or_else(|| {
+                NetworkSchedulingError::pricing(
+                    "图扩展行缺少对偶 / graph extension row lacks a dual",
+                )
+            })?;
             row_price += value * price;
         }
         let expected = phase_cost - customer_dual - fleet_dual - row_price;

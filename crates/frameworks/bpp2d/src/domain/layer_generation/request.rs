@@ -220,8 +220,10 @@ pub trait Bpp2dLayerGenerator<V, U: UnitTrait> {
     fn name(&self) -> &str;
 
     /// 生成候选层 / Generate candidate layers
-    fn generate(&self, request: &Bpp2dLayerGenerationRequest<V, U>)
-    -> Vec<Bpp2dLayerGenerationResult<V, U>>;
+    fn generate(
+        &self,
+        request: &Bpp2dLayerGenerationRequest<V, U>,
+    ) -> Vec<Bpp2dLayerGenerationResult<V, U>>;
 }
 
 // ============================================================================
@@ -248,10 +250,7 @@ where
 ///
 /// 量纲不兼容时返回 `None`，由调用方决定回退策略。
 /// Returns `None` on an incompatible dimension so the caller can choose the fallback.
-pub fn subtract_quantity<V, U>(
-    lhs: &Quantity<V, U>,
-    rhs: &Quantity<V, U>,
-) -> Option<Quantity<V, U>>
+pub fn subtract_quantity<V, U>(lhs: &Quantity<V, U>, rhs: &Quantity<V, U>) -> Option<Quantity<V, U>>
 where
     V: ospf_rust_math::algebra::concept::Field + Clone,
     U: UnitTrait + Clone,
@@ -271,9 +270,5 @@ where
     V: PartialOrd,
     U: UnitTrait,
 {
-    if rhs.value > lhs.value {
-        rhs
-    } else {
-        lhs
-    }
+    if rhs.value > lhs.value { rhs } else { lhs }
 }

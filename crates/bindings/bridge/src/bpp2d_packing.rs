@@ -1,12 +1,21 @@
 //! 有界压缩装箱与渲染，复用原装箱器且不展开生产份数。 / Bounded compressed packing/rendering, reusing the original packer without expanding production copies.
 
-use std::collections::BTreeMap;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use ospf_rust_framework_bpp2d::{domain::{item::model::{Sheet, SheetLayer}, packing::{Packer, PackingAggregation, PackingRendererAdapter}}, infrastructure::dto::RenderShape2Type};
-use crate::{Bpp2dLayer, Bpp2dUsage, BridgeError, Geometry2d, Geometry2dBox, Geometry2dPlacement, Geometry2dPoint, Geometry2dShape, Geometry2dSheet,
-    ModelArtifact, PhysicalQuantity, QuantityUnit, Result, decode_bpp2d_layers, decode_bpp2d_problem, encode_bpp2d_layer, invalid};
 use crate::bpp2d::{BPP2D_MAX_BYTES, count};
+use crate::{
+    Bpp2dLayer, Bpp2dUsage, BridgeError, Geometry2d, Geometry2dBox, Geometry2dPlacement,
+    Geometry2dPoint, Geometry2dShape, Geometry2dSheet, ModelArtifact, PhysicalQuantity,
+    QuantityUnit, Result, decode_bpp2d_layers, decode_bpp2d_problem, encode_bpp2d_layer, invalid,
+};
+use ospf_rust_framework_bpp2d::{
+    domain::{
+        item::model::{Sheet, SheetLayer},
+        packing::{Packer, PackingAggregation, PackingRendererAdapter},
+    },
+    infrastructure::dto::RenderShape2Type,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ts_rs::TS;
 
 /// 原渲染器的带单位放置，装载顺序来自原装箱器。 / Unit-bearing placement from the original renderer, with loading order from the original packer.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -75,14 +84,22 @@ pub struct Bpp2dPacking {
 }
 
 fn quantity(value: f64, unit: QuantityUnit) -> Result<PhysicalQuantity> {
-    if !value.is_finite() || value < 0.0 { return Err(invalid("BPP2D packing quantity is nonfinite or negative")); }
+    if !value.is_finite() || value < 0.0 {
+        return Err(invalid("BPP2D packing quantity is nonfinite or negative"));
+    }
     Ok(PhysicalQuantity { value, unit })
 }
 
-fn length(value: f64) -> Result<PhysicalQuantity> { quantity(value, QuantityUnit::Meter) }
-fn area(value: f64) -> Result<PhysicalQuantity> { quantity(value, QuantityUnit::SquareMeter) }
+fn length(value: f64) -> Result<PhysicalQuantity> {
+    quantity(value, QuantityUnit::Meter)
+}
+fn area(value: f64) -> Result<PhysicalQuantity> {
+    quantity(value, QuantityUnit::SquareMeter)
+}
 fn add_count(total: &mut u128, value: u128) -> Result<()> {
-    *total = total.checked_add(value).ok_or_else(|| invalid("BPP2D packing count overflow"))?;
+    *total = total
+        .checked_add(value)
+        .ok_or_else(|| invalid("BPP2D packing count overflow"))?;
     Ok(())
 }
 
@@ -99,16 +116,33 @@ pub fn pack_bpp2d_layers(
     let mut budget = 0usize;
     for usage in usages {
         let index = usage.column_index as usize;
-        if index >= layers.len() || previous.is_some_and(|previous| index <= previous) || count(&usage.count)? == 0 {
-            return Err(invalid("BPP2D packing usages require increasing valid indices and canonical positive exact-range copies"));
+        if index >= layers.len()
+            || previous.is_some_and(|previous| index <= previous)
+            || count(&usage.count)? == 0
+        {
+            return Err(invalid(
+                "BPP2D packing usages require increasing valid indices and canonical positive exact-range copies",
+            ));
         }
         previous = Some(index);
         let placements = layers[index].units.len();
         // 在调用会分配余料的原分析器前约束保守上界，不截断结果。 / Bound the conservative output before invoking the allocating original remnant analyzer, never truncating results.
         budget += (2 * placements + 1) * (placements + 1);
-        if placements > 128 || budget > 65_536 { return Err(BridgeError::new("PayloadTooLarge", "BPP2D packing exceeds 128 placements per pattern or the 65536 remnant-work budget")); }
+        if placements > 128 || budget > 65_536 {
+            return Err(BridgeError::new(
+                "PayloadTooLarge",
+                "BPP2D packing exceeds 128 placements per pattern or the 65536 remnant-work budget",
+            ));
+        }
     }
-    let packer = Packer::new().with_items(&input.request.items.iter().map(|(item, _)| item.clone()).collect::<Vec<_>>());
+    let packer = Packer::new().with_items(
+        &input
+            .request
+            .items
+            .iter()
+            .map(|(item, _)| item.clone())
+            .collect::<Vec<_>>(),
+    );
     let geometry = Geometry2d::new(QuantityUnit::Meter)?;
     let mut patterns = Vec::with_capacity(usages.len());
     let mut material_counts = BTreeMap::<String, u128>::new();
@@ -116,40 +150,127 @@ pub fn pack_bpp2d_layers(
     let (mut consumed, mut occupied, mut remnant) = (0.0, 0.0, 0.0);
     for usage in usages {
         let layer = &layers[usage.column_index as usize];
-        let sheet_type = layer.sheet.clone().ok_or_else(|| invalid("BPP2D packing layer lacks a source sheet"))?;
-        let sheet = Sheet::new(sheet_type.clone()).with_layers(vec![SheetLayer::new(sheet_type, layer.shape.clone(), vec![layer.clone()])]);
-        let packed = packer.invoke(&[sheet], &PackingAggregation::new("bridge"), input.request.kerf.as_ref()).map_err(invalid)?;
+        let sheet_type = layer
+            .sheet
+            .clone()
+            .ok_or_else(|| invalid("BPP2D packing layer lacks a source sheet"))?;
+        let sheet = Sheet::new(sheet_type.clone()).with_layers(vec![SheetLayer::new(
+            sheet_type,
+            layer.shape.clone(),
+            vec![layer.clone()],
+        )]);
+        let packed = packer
+            .invoke(
+                &[sheet],
+                &PackingAggregation::new("bridge"),
+                input.request.kerf.as_ref(),
+            )
+            .map_err(invalid)?;
         let rendered = PackingRendererAdapter::new().to_render(&packed);
-        let packed_sheet = packed.sheets.first().ok_or_else(|| invalid("BPP2D packer omitted a sheet"))?;
-        let rendered_sheet = rendered.sheets.first().ok_or_else(|| invalid("BPP2D renderer omitted a sheet"))?;
-        let placements = rendered_sheet.layers.iter().flat_map(|layer| layer.placements.iter()).zip(&packed_sheet.items).map(|(placement, item)| {
-            let shape = match placement.shape_type {
-                RenderShape2Type::Rectangle => Geometry2dShape::Rectangle { width: length(placement.width)?, height: length(placement.height)? },
-                RenderShape2Type::Circle => Geometry2dShape::Circle { radius: length(placement.radius.ok_or_else(|| invalid("BPP2D renderer lost a circle radius"))?)? },
-            };
-            Ok(Bpp2dRenderPlacement { placement: Geometry2dPlacement { shape, position: Geometry2dPoint { x: length(placement.x)?, y: length(placement.y)? },
-                rotated: placement.rotated, item_id: placement.item_id.clone() }, loading_order: u32::try_from(item.loading_order).map_err(invalid)? })
-        }).collect::<Result<Vec<_>>>()?;
-        if placements.len() != layer.units.len() { return Err(invalid("BPP2D renderer changed the placement count")); }
+        let packed_sheet = packed
+            .sheets
+            .first()
+            .ok_or_else(|| invalid("BPP2D packer omitted a sheet"))?;
+        let rendered_sheet = rendered
+            .sheets
+            .first()
+            .ok_or_else(|| invalid("BPP2D renderer omitted a sheet"))?;
+        let placements = rendered_sheet
+            .layers
+            .iter()
+            .flat_map(|layer| layer.placements.iter())
+            .zip(&packed_sheet.items)
+            .map(|(placement, item)| {
+                let shape = match placement.shape_type {
+                    RenderShape2Type::Rectangle => Geometry2dShape::Rectangle {
+                        width: length(placement.width)?,
+                        height: length(placement.height)?,
+                    },
+                    RenderShape2Type::Circle => Geometry2dShape::Circle {
+                        radius: length(
+                            placement
+                                .radius
+                                .ok_or_else(|| invalid("BPP2D renderer lost a circle radius"))?,
+                        )?,
+                    },
+                };
+                Ok(Bpp2dRenderPlacement {
+                    placement: Geometry2dPlacement {
+                        shape,
+                        position: Geometry2dPoint {
+                            x: length(placement.x)?,
+                            y: length(placement.y)?,
+                        },
+                        rotated: placement.rotated,
+                        item_id: placement.item_id.clone(),
+                    },
+                    loading_order: u32::try_from(item.loading_order).map_err(invalid)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if placements.len() != layer.units.len() {
+            return Err(invalid("BPP2D renderer changed the placement count"));
+        }
         let copies = u128::from(count(&usage.count)?);
         add_count(&mut sheet_count, copies)?;
-        add_count(&mut item_count, copies.checked_mul(u128::from(rendered.total_amount)).ok_or_else(|| invalid("BPP2D packed item count overflow"))?)?;
+        add_count(
+            &mut item_count,
+            copies
+                .checked_mul(u128::from(rendered.total_amount))
+                .ok_or_else(|| invalid("BPP2D packed item count overflow"))?,
+        )?;
         for (key, amount) in &packed.material_summary.amounts {
-            add_count(material_counts.entry(key.no.as_str().into()).or_default(), copies.checked_mul(u128::from(*amount)).ok_or_else(|| invalid("BPP2D material count overflow"))?)?;
+            add_count(
+                material_counts.entry(key.no.as_str().into()).or_default(),
+                copies
+                    .checked_mul(u128::from(*amount))
+                    .ok_or_else(|| invalid("BPP2D material count overflow"))?,
+            )?;
         }
         consumed += rendered_sheet.area * copies as f64;
         occupied += rendered.total_area * copies as f64;
         remnant += rendered.total_waste_area * copies as f64;
-        patterns.push(Bpp2dPackedPattern { usage: usage.clone(), layer: encode_bpp2d_layer(&packed_sheet.layers[0].layer)?,
-            render: Bpp2dRenderSheet { sheet_id: rendered_sheet.sheet_type_code.clone(), geometry: Geometry2dSheet { width: length(rendered_sheet.width)?, height: length(rendered_sheet.height)? },
-                area: area(rendered_sheet.area)?, loading_rate: rendered_sheet.loading_rate, placements },
-            remnants: packed_sheet.remnants.iter().map(|remnant| geometry.write_box(remnant.rectangle.clone())).collect::<Result<_>>()?,
-            occupied_area: area(rendered.total_area)?, remnant_area: area(rendered.total_waste_area)? });
+        patterns.push(Bpp2dPackedPattern {
+            usage: usage.clone(),
+            layer: encode_bpp2d_layer(&packed_sheet.layers[0].layer)?,
+            render: Bpp2dRenderSheet {
+                sheet_id: rendered_sheet.sheet_type_code.clone(),
+                geometry: Geometry2dSheet {
+                    width: length(rendered_sheet.width)?,
+                    height: length(rendered_sheet.height)?,
+                },
+                area: area(rendered_sheet.area)?,
+                loading_rate: rendered_sheet.loading_rate,
+                placements,
+            },
+            remnants: packed_sheet
+                .remnants
+                .iter()
+                .map(|remnant| geometry.write_box(remnant.rectangle.clone()))
+                .collect::<Result<_>>()?,
+            occupied_area: area(rendered.total_area)?,
+            remnant_area: area(rendered.total_waste_area)?,
+        });
     }
-    let result = Bpp2dPacking { source_fingerprint: source.fingerprint.clone(), patterns,
-        material_counts: material_counts.into_iter().map(|(id, count)| (id, count.to_string())).collect(), sheet_count: sheet_count.to_string(), item_count: item_count.to_string(),
-        consumed_area: area(consumed)?, occupied_area: area(occupied)?, remnant_area: area(remnant)? };
-    if serde_json::to_vec(&result).map_err(invalid)?.len() > BPP2D_MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP2D packing output exceeds 8 MiB")); }
+    let result = Bpp2dPacking {
+        source_fingerprint: source.fingerprint.clone(),
+        patterns,
+        material_counts: material_counts
+            .into_iter()
+            .map(|(id, count)| (id, count.to_string()))
+            .collect(),
+        sheet_count: sheet_count.to_string(),
+        item_count: item_count.to_string(),
+        consumed_area: area(consumed)?,
+        occupied_area: area(occupied)?,
+        remnant_area: area(remnant)?,
+    };
+    if serde_json::to_vec(&result).map_err(invalid)?.len() > BPP2D_MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP2D packing output exceeds 8 MiB",
+        ));
+    }
     Ok(result)
 }
 

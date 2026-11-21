@@ -19,15 +19,15 @@ use ospf_rust_core::model::constraint_programming::{
 };
 use ospf_rust_core::model::intermediate::{BasicLinearTriadModel, LinearTriadModel, SparseVector};
 use ospf_rust_core::solver::constraint_programming::ConstraintProgrammingSolver;
-use ospf_rust_core_plugin_scip::{
-    SCIPConfig, SCIPNativeControl, SCIPNativeObserver, SCIPNativeWhere, SCIPSolver,
-    ScipConstraintProgrammingSolver,
-};
 use ospf_rust_core::solver::{
     LinearSolver, ProblemStatus, SolveHandle, StableVariableId, TerminationReason,
 };
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{BinaryVariableItem, VariableId, VariableType};
+use ospf_rust_core_plugin_scip::{
+    SCIPConfig, SCIPNativeControl, SCIPNativeObserver, SCIPNativeWhere, SCIPSolver,
+    ScipConstraintProgrammingSolver,
+};
 use russcip::prelude::{
     ModelWithProblem, ProblemOrSolving, WithSolutions, WithSolvingStats, cons, eventhdlr, var,
 };

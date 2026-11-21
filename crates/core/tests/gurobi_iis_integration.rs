@@ -2,9 +2,9 @@
 
 use ospf_rust_core::model::intermediate::{BasicLinearTriadModel, SparseVector};
 use ospf_rust_core::solver::iis::{ConstraintSource, IISConfig};
-use ospf_rust_core_plugin_gurobi::iis::compute_iis;
 use ospf_rust_core::token::Token;
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
+use ospf_rust_core_plugin_gurobi::iis::compute_iis;
 
 fn sparse_row(entries: &[(usize, f64)]) -> SparseVector<f64> {
     let mut row = SparseVector::new();

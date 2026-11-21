@@ -4,11 +4,13 @@
 use ospf_rust_core::error::{CoreError, Result};
 use ospf_rust_core::model::intermediate::{LinearTriadModel, QuadraticTetradModel};
 use ospf_rust_core::model::object::ObjectiveCategory;
-use ospf_rust_core::solver::solver::{emit_progress_start, emit_progress_terminal, emit_progress_update};
+use ospf_rust_core::solver::solver::{
+    emit_progress_start, emit_progress_terminal, emit_progress_update,
+};
 use ospf_rust_core::solver::{
-    CapabilitySupport, LinearSolver, QuadraticSolver, SolveHandle, SolveProgressReporter, SolveReport, SolveWarning,
-    SolverCapabilities, SolverCapability, SolverDescriptor, SolverInfo, SolverOutput,
-    SolverProvenance, SolverStatus, SolvingStatus, attach_linear_solution_audit,
+    CapabilitySupport, LinearSolver, QuadraticSolver, SolveHandle, SolveProgressReporter,
+    SolveReport, SolveWarning, SolverCapabilities, SolverCapability, SolverDescriptor, SolverInfo,
+    SolverOutput, SolverProvenance, SolverStatus, SolvingStatus, attach_linear_solution_audit,
     attach_quadratic_model_mapping, cancelled_solve_report,
     solver_output_to_report_with_cancellation, solver_output_to_report_with_provenance,
     validate_per_solve_limits, verify_native_terminal_proof,
@@ -257,11 +259,17 @@ impl GurobiSolver {
         Self::environment_error_with_context("param", error)
     }
 
-    fn environment_start_error(context: &str, error: grb::Error) -> ospf_rust_core::error::CoreError {
+    fn environment_start_error(
+        context: &str,
+        error: grb::Error,
+    ) -> ospf_rust_core::error::CoreError {
         Self::environment_error_with_context(context, error)
     }
 
-    fn environment_error_with_context(context: &str, error: grb::Error) -> ospf_rust_core::error::CoreError {
+    fn environment_error_with_context(
+        context: &str,
+        error: grb::Error,
+    ) -> ospf_rust_core::error::CoreError {
         let message = error.to_string();
         match error {
             grb::Error::FromAPI(_, code) if code == Self::GRB_ERROR_NO_LICENSE => {
@@ -278,10 +286,12 @@ impl GurobiSolver {
                         | Self::GRB_ERROR_VALUE_OUT_OF_RANGE
                 ) =>
             {
-                ospf_rust_core::error::CoreError::Solver(ospf_rust_core::error::SolverError::InvalidInput(format!(
-                    "Gurobi {} configuration error: {}",
-                    context, message
-                )))
+                ospf_rust_core::error::CoreError::Solver(
+                    ospf_rust_core::error::SolverError::InvalidInput(format!(
+                        "Gurobi {} configuration error: {}",
+                        context, message
+                    )),
+                )
             }
             _ => ospf_rust_core::error::CoreError::solver_environment(format!(
                 "Gurobi {} error: {}",
@@ -290,8 +300,14 @@ impl GurobiSolver {
         }
     }
 
-    fn backend_error(context: &str, error: impl std::fmt::Display) -> ospf_rust_core::error::CoreError {
-        ospf_rust_core::error::CoreError::solver_backend(format!("Gurobi {} error: {}", context, error))
+    fn backend_error(
+        context: &str,
+        error: impl std::fmt::Display,
+    ) -> ospf_rust_core::error::CoreError {
+        ospf_rust_core::error::CoreError::solver_backend(format!(
+            "Gurobi {} error: {}",
+            context, error
+        ))
     }
 
     fn record_callback_error(slot: &Arc<Mutex<Option<CoreError>>>, message: impl Into<String>) {
@@ -504,8 +520,11 @@ impl GurobiSolver {
         let mut pending_observer_terminate = false;
         let callback_vars = grb_vars.map(|vars| vars.to_vec());
         let cancellation_handle = cancellation_handle.cloned();
-        let progress_reporter = progress_reporter.map(|(reporter, started_at)| (reporter.clone(), started_at));
-        let progress_interval = telemetry_min_interval.filter(|seconds| seconds.is_finite()).unwrap_or(0.1);
+        let progress_reporter =
+            progress_reporter.map(|(reporter, started_at)| (reporter.clone(), started_at));
+        let progress_interval = telemetry_min_interval
+            .filter(|seconds| seconds.is_finite())
+            .unwrap_or(0.1);
         let solver_name = self.name().to_owned();
         let callback_error = Arc::new(Mutex::new(None::<CoreError>));
         let callback_error_for_closure = Arc::clone(&callback_error);
@@ -609,27 +628,52 @@ impl GurobiSolver {
             };
 
             if let Some((reporter, started_at)) = progress_reporter.as_ref()
-                && matches!(&where_ctx,
-                    grb::callback::Where::PreSolve(_) | grb::callback::Where::Simplex(_)
-                    | grb::callback::Where::MIP(_) | grb::callback::Where::MIPSol(_)
-                    | grb::callback::Where::MIPNode(_) | grb::callback::Where::Barrier(_))
-                && last_progress_emit_time.is_none_or(|last| last.elapsed().as_secs_f64() >= progress_interval)
+                && matches!(
+                    &where_ctx,
+                    grb::callback::Where::PreSolve(_)
+                        | grb::callback::Where::Simplex(_)
+                        | grb::callback::Where::MIP(_)
+                        | grb::callback::Where::MIPSol(_)
+                        | grb::callback::Where::MIPNode(_)
+                        | grb::callback::Where::Barrier(_)
+                )
+                && last_progress_emit_time
+                    .is_none_or(|last| last.elapsed().as_secs_f64() >= progress_interval)
             {
                 // MIPSol 的候选可能尚未被接受；只发布已有 incumbent。 / A MIPSol candidate may not be accepted yet; publish the incumbent only.
                 let objective = match &where_ctx {
                     grb::callback::Where::MIPSol(context) => context.obj_best().ok(),
                     _ => snapshot.objective_value,
-                }.filter(|value| value.is_finite() && value.abs() < grb::INFINITY);
-                let bound = snapshot.best_bound.filter(|value| value.is_finite() && value.abs() < grb::INFINITY);
-                let gap = objective.zip(bound).map(|(objective, bound)| Self::compute_relative_gap(objective, bound));
-                if let Err(error) = emit_progress_update(reporter, &solver_name, started_at.elapsed(), objective, bound, gap) {
-                    let mut slot = callback_error_for_closure.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    if slot.is_none() { *slot = Some(error); }
+                }
+                .filter(|value| value.is_finite() && value.abs() < grb::INFINITY);
+                let bound = snapshot
+                    .best_bound
+                    .filter(|value| value.is_finite() && value.abs() < grb::INFINITY);
+                let gap = objective
+                    .zip(bound)
+                    .map(|(objective, bound)| Self::compute_relative_gap(objective, bound));
+                if let Err(error) = emit_progress_update(
+                    reporter,
+                    &solver_name,
+                    started_at.elapsed(),
+                    objective,
+                    bound,
+                    gap,
+                ) {
+                    let mut slot = callback_error_for_closure
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if slot.is_none() {
+                        *slot = Some(error);
+                    }
                     terminate(&where_ctx);
                     return Ok(());
                 }
                 last_progress_emit_time = Some(Instant::now());
-                if cancellation_handle.as_ref().is_some_and(SolveHandle::is_cancelled) {
+                if cancellation_handle
+                    .as_ref()
+                    .is_some_and(SolveHandle::is_cancelled)
+                {
                     terminate(&where_ctx);
                 }
             }
@@ -794,23 +838,21 @@ impl GurobiSolver {
         }
     }
 
-    /// 区分非零 MIP gap 终止与精确最优 / Distinguish non-zero MIP-gap termination from an exact optimum.
+    /// 区分仍有 MIP gap 的终止与精确最优 / Distinguish a terminal with a remaining MIP gap from an exact optimum.
     ///
-    /// Gurobi reports both cases as `OPTIMAL`.  A positive configured gap is
-    /// therefore an exact certificate only when the returned incumbent and
-    /// bound agree within the report tolerance.
+    /// Gurobi reports both cases as `OPTIMAL`.  Exactness therefore depends on
+    /// the actual incumbent/bound gap, regardless of the configured tolerance
+    /// or an environment callback that changed the effective backend value.
     pub(crate) fn refine_status_with_mip_gap(
         status: SolverStatus,
         has_solution: bool,
         has_integer_variables: bool,
-        configured_gap: Option<f64>,
         actual_gap: Option<f64>,
     ) -> SolverStatus {
         if status == SolverStatus::Optimal
             && has_solution
             && has_integer_variables
-            && configured_gap.is_some_and(|gap| gap.is_finite() && gap > 0.0)
-            && actual_gap.is_none_or(|gap| gap > 1e-8)
+            && actual_gap.is_none_or(|gap| !gap.is_finite() || gap > 0.0)
         {
             SolverStatus::GapLimit
         } else {
@@ -864,7 +906,10 @@ impl GurobiSolver {
         &self,
         mechanism: ospf_rust_core::MechanismModel<f64>,
         options: Option<&ospf_rust_core::SolveOptions<'_>>,
-    ) -> Result<(SolverOutput, ospf_rust_core::intermediate::NativeLoweringReport)> {
+    ) -> Result<(
+        SolverOutput,
+        ospf_rust_core::intermediate::NativeLoweringReport,
+    )> {
         linear::solve_linear_with_native_lowering(self, mechanism, options)
     }
 
@@ -887,7 +932,10 @@ impl GurobiSolver {
             super::native::GurobiNativeContainer,
             f64,
         >,
-    ) -> Result<(SolverOutput, ospf_rust_core::intermediate::NativeLoweringReport)> {
+    ) -> Result<(
+        SolverOutput,
+        ospf_rust_core::intermediate::NativeLoweringReport,
+    )> {
         linear::solve_linear_with_native_writers(self, mechanism, options, registry)
     }
 
@@ -1044,18 +1092,52 @@ impl GurobiSolver {
         output: SolverOutput,
         cancellation_handle: Option<&SolveHandle>,
     ) -> Result<SolveReport<f64>> {
+        self.report_from_output_with_provenance(output, cancellation_handle, self.provenance())
+    }
+
+    fn provenance_with_time_limit(&self, time_limit: Option<Duration>) -> SolverProvenance {
+        let mut provenance = self.provenance();
+        if let Some(time_limit) = time_limit {
+            let value = format!("{:?}", Some(time_limit.as_secs_f64()));
+            provenance
+                .requested_configuration
+                .insert("time_limit".to_owned(), value.clone());
+            provenance
+                .effective_configuration
+                .insert("time_limit".to_owned(), value);
+        }
+        provenance
+    }
+
+    fn report_from_output_with_options(
+        &self,
+        output: SolverOutput,
+        options: &ospf_rust_core::solver::SolveOptions<'_>,
+    ) -> Result<SolveReport<f64>> {
+        self.report_from_output_with_provenance(
+            output,
+            options.cancellation_handle,
+            self.provenance_with_time_limit(options.time_limit),
+        )
+    }
+
+    fn report_from_output_with_provenance(
+        &self,
+        output: SolverOutput,
+        cancellation_handle: Option<&SolveHandle>,
+        provenance: SolverProvenance,
+    ) -> Result<SolveReport<f64>> {
         let native_status = output.status;
         if let Some(handle) = cancellation_handle {
             handle.mark_completed();
         }
         let mut report = match cancellation_handle {
             Some(handle) => {
-                solver_output_to_report_with_cancellation(output, self.provenance(), handle)
+                solver_output_to_report_with_cancellation(output, provenance.clone(), handle)
             }
-            None => solver_output_to_report_with_provenance(output, self.provenance()),
+            None => solver_output_to_report_with_provenance(output, provenance.clone()),
         }?;
         verify_native_terminal_proof(&mut report, native_status)?;
-        let provenance = self.provenance();
         report.fingerprints.configuration = Some(configuration_fingerprint(
             &provenance.effective_configuration,
         ));
@@ -1148,7 +1230,10 @@ impl LinearSolver for GurobiSolver {
         if let Some(handle) = options.cancellation_handle
             && handle.is_cancelled()
         {
-            let report = cancelled_solve_report(self.provenance(), handle)?;
+            let report = cancelled_solve_report(
+                self.provenance_with_time_limit(options.time_limit),
+                handle,
+            )?;
             emit_progress_terminal(options.progress_reporter, self.name(), &report)?;
             return Ok(report);
         }
@@ -1166,7 +1251,7 @@ impl LinearSolver for GurobiSolver {
         {
             let final_status = SolvingStatus::from_output(self.name(), &output);
             let mut report = self.attach_model_fingerprint(
-                self.report_from_output(output, options.cancellation_handle)?,
+                self.report_from_output_with_options(output, options)?,
                 model,
             )?;
             if let Some(solution) = report.solution.as_mut() {
@@ -1181,7 +1266,7 @@ impl LinearSolver for GurobiSolver {
         let output = linear::solve_linear_with_options(self, model, options)?;
         let final_status = SolvingStatus::from_output(self.name(), &output);
         let report = self.attach_model_fingerprint(
-            self.report_from_output(output, options.cancellation_handle)?,
+            self.report_from_output_with_options(output, options)?,
             model,
         )?;
         if let Some(callback) = options.solving_status_callback {
@@ -1244,7 +1329,10 @@ impl QuadraticSolver for GurobiSolver {
         if let Some(handle) = options.cancellation_handle
             && handle.is_cancelled()
         {
-            let report = cancelled_solve_report(self.provenance(), handle)?;
+            let report = cancelled_solve_report(
+                self.provenance_with_time_limit(options.time_limit),
+                handle,
+            )?;
             emit_progress_terminal(options.progress_reporter, self.name(), &report)?;
             return Ok(report);
         }
@@ -1262,7 +1350,7 @@ impl QuadraticSolver for GurobiSolver {
         {
             let final_status = SolvingStatus::from_output(self.name(), &output);
             let mut report = self.attach_quadratic_model_fingerprint(
-                self.report_from_output(output, options.cancellation_handle)?,
+                self.report_from_output_with_options(output, options)?,
                 model,
             )?;
             if let Some(solution) = report.solution.as_mut() {
@@ -1277,7 +1365,7 @@ impl QuadraticSolver for GurobiSolver {
         let output = quadratic::solve_quadratic_with_options(self, model, options)?;
         let final_status = SolvingStatus::from_output(self.name(), &output);
         let report = self.attach_quadratic_model_fingerprint(
-            self.report_from_output(output, options.cancellation_handle)?,
+            self.report_from_output_with_options(output, options)?,
             model,
         )?;
         if let Some(callback) = options.solving_status_callback {
@@ -1325,9 +1413,196 @@ impl QuadraticSolver for GurobiSolver {
 
 #[cfg(test)]
 mod tests {
-    use super::GurobiSolver;
+    use super::{GurobiConfig, GurobiSolver};
     use ospf_rust_core::error::{CoreError, SolverErrorClass};
-    use ospf_rust_core::solver::{CapabilitySupport, SolverInfo};
+    use ospf_rust_core::solver::{
+        CancellationOrigin, CapabilitySupport, LinearSolver, QuadraticSolver, SolveHandle,
+        SolveOptions, SolverInfo, configuration_fingerprint, solver_provenance_fingerprint,
+    };
+    use std::time::Duration;
+
+    #[test]
+    fn gurobi_linear_report_preserves_a_nonzero_objective_constant() {
+        use ospf_rust_core::model::{LinearObjectiveInput, MetaModel};
+        use ospf_rust_core::variable::{Continuous, VariableRange};
+
+        let mut source = MetaModel::new("gurobi-objective-constant");
+        let x = source
+            .register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 2.0))
+            .unwrap();
+        source.set_linear_objective_input(
+            LinearObjectiveInput::maximize("reward")
+                .term(x, 1.0)
+                .constant(5.0),
+        );
+        let model = source.try_into_linear_triad_model().unwrap();
+        let solver = GurobiSolver::with_config(GurobiConfig::new().with_output(false));
+
+        let report = solver.solve_linear_report(&model).unwrap();
+        let solution = report.solution.as_ref().unwrap();
+        assert_eq!(solution.values, vec![2.0]);
+        assert_eq!(solution.objective_value, Some(7.0));
+        assert_eq!(report.statistics.best_bound_value, Some(7.0));
+        assert_eq!(report.statistics.absolute_gap, Some(0.0));
+        assert_eq!(report.statistics.relative_gap, Some(0.0));
+    }
+
+    #[test]
+    fn per_solve_time_limit_is_recorded_in_gurobi_reports() {
+        use ospf_rust_core::model::intermediate::{
+            BasicQuadraticTetradModel, QuadraticTetradModel, SparseMatrix, SparseVector,
+        };
+        use ospf_rust_core::model::{LinearObjectiveInput, MetaModel, ObjectiveCategory};
+        use ospf_rust_core::token::Token;
+        use ospf_rust_core::variable::{UContinuous, UContinuousVariableItem, VariableType};
+
+        let mut model = MetaModel::new("gurobi-time-report");
+        let x = model.register_auto_variable::<UContinuous>("x").unwrap();
+        model
+            .add_ge_constraint(&[(x, 1.0)], 1.0, "minimum")
+            .unwrap();
+        model.add_linear_objective_input(LinearObjectiveInput::minimize("cost").term(x, 1.0));
+        let model = model
+            .linear_model_snapshot()
+            .unwrap()
+            .compile_flt64()
+            .unwrap()
+            .model;
+        let solver =
+            GurobiSolver::with_config(GurobiConfig::new().with_output(false).with_time_limit(30.5));
+        let solve = |seconds: Option<f64>, pool: bool| {
+            let options = SolveOptions::new()
+                .with_time_limit(seconds.map(Duration::from_secs_f64))
+                .with_solution_amount(if pool { 2 } else { 1 });
+            solver
+                .solve_linear_report_with_options(&model, &options)
+                .unwrap()
+        };
+        let baseline = solve(None, false);
+        let same = solve(Some(30.5), false);
+        let first = solve(Some(10.25), false);
+        let second = solve(Some(20.5), false);
+        let repeated = solve(Some(10.25), false);
+        let pool = solve(Some(10.25), true);
+        for (report, expected) in [
+            (&baseline, "Some(30.5)"),
+            (&same, "Some(30.5)"),
+            (&first, "Some(10.25)"),
+            (&second, "Some(20.5)"),
+            (&repeated, "Some(10.25)"),
+            (&pool, "Some(10.25)"),
+        ] {
+            assert_eq!(
+                report.provenance.requested_configuration["time_limit"],
+                expected
+            );
+            assert_eq!(
+                report.provenance.effective_configuration["time_limit"],
+                expected
+            );
+            assert_eq!(
+                report.fingerprints.configuration,
+                Some(configuration_fingerprint(
+                    &report.provenance.effective_configuration
+                ))
+            );
+            assert_eq!(
+                report.fingerprints.solver,
+                Some(solver_provenance_fingerprint(&report.provenance))
+            );
+        }
+        assert_eq!(
+            baseline.fingerprints.configuration,
+            same.fingerprints.configuration
+        );
+        assert_eq!(
+            first.fingerprints.configuration,
+            repeated.fingerprints.configuration
+        );
+        assert_ne!(
+            first.fingerprints.configuration,
+            second.fingerprints.configuration
+        );
+        assert_ne!(
+            baseline.fingerprints.configuration,
+            first.fingerprints.configuration
+        );
+        assert_eq!(solver.config.time_limit, Some(30.5));
+
+        let mut basic = BasicQuadraticTetradModel::new("gurobi-time-quadratic");
+        basic.linear.add_variable_with_bounds(
+            Token::from_generic(UContinuousVariableItem::auto("x"), 0),
+            0.0,
+            10.0,
+            VariableType::UContinuous,
+        );
+        let mut quadratic = QuadraticTetradModel::from_basic(basic);
+        let mut q = SparseMatrix::new();
+        q.add_row(SparseVector::new());
+        quadratic.set_objective(vec![1.0], q, ObjectiveCategory::Maximum);
+        let options = SolveOptions::new().with_time_limit(Some(Duration::from_secs_f64(10.25)));
+        let report = solver
+            .solve_quadratic_report_with_options(&quadratic, &options)
+            .unwrap();
+        assert_eq!(
+            report.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_eq!(
+            report.fingerprints.configuration,
+            first.fingerprints.configuration
+        );
+        let pooled_options = options.with_solution_amount(2);
+        let pooled = solver
+            .solve_quadratic_report_with_options(&quadratic, &pooled_options)
+            .unwrap();
+        assert_eq!(
+            pooled.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+
+        let unset = GurobiSolver::with_config(GurobiConfig::new().with_output(false));
+        let unlimited = unset
+            .solve_linear_report_with_options(&model, &SolveOptions::new())
+            .unwrap();
+        let report = unset
+            .solve_linear_report_with_options(&model, &options)
+            .unwrap();
+        assert_eq!(
+            unlimited.provenance.effective_configuration["time_limit"],
+            "None"
+        );
+        assert_eq!(
+            report.provenance.requested_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_eq!(
+            report.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_ne!(
+            unlimited.fingerprints.configuration,
+            report.fingerprints.configuration
+        );
+        assert!(unset.config.time_limit.is_none());
+
+        let handle = SolveHandle::new();
+        handle.cancel(CancellationOrigin::User);
+        let options = options.with_cancellation_handle(Some(&handle));
+        let cancelled = solver
+            .solve_linear_report_with_options(&model, &options)
+            .unwrap();
+        assert_eq!(
+            cancelled.provenance.requested_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_eq!(
+            cancelled.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert!(cancelled.fingerprints.configuration.is_none());
+        assert!(cancelled.fingerprints.solver.is_none());
+    }
 
     #[test]
     fn provenance_separates_binding_feature_native_and_package_versions() {

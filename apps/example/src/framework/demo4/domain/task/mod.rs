@@ -69,7 +69,9 @@ pub struct FlightTaskContext {
 }
 
 impl Default for FlightTaskContext {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl FlightTaskContext {

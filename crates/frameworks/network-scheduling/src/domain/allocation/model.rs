@@ -1,13 +1,19 @@
 //! 运输分配输入到既有 Flow/Design 的单一映射边界。 / Single mapping boundary from allocation inputs to the existing Flow/Design kernel.
 
-use std::collections::{BTreeMap, BTreeSet};
+use crate::domain::design::{CapacityLevel, NetworkDesignProblem, NetworkFacility, NetworkService};
+use crate::domain::flow::{
+    CommodityId, FlowArc, FlowCommodity, FlowNode, FlowProblem, FlowResource, FlowSolution,
+    FlowUnits,
+};
+use crate::error::{NetworkSchedulingError, Result};
+use crate::infrastructure::{
+    CapacityBounds, NetworkArcId, NetworkCost, NetworkNodeId, NetworkSchedulingSolverValueAdapter,
+    validate_linear_units,
+};
+use ospf_rust_core::solver::value::SolveValue;
 use ospf_rust_quantities::Quantity;
 use ospf_rust_quantities::unit::{CTUnit, NoneUnit, Unit, UnitConversionValue};
-use ospf_rust_core::solver::value::SolveValue;
-use crate::domain::design::{CapacityLevel, NetworkDesignProblem, NetworkFacility, NetworkService};
-use crate::domain::flow::{CommodityId, FlowArc, FlowCommodity, FlowNode, FlowProblem, FlowResource, FlowSolution, FlowUnits};
-use crate::error::{NetworkSchedulingError, Result};
-use crate::infrastructure::{CapacityBounds, NetworkArcId, NetworkCost, NetworkNodeId, NetworkSchedulingSolverValueAdapter, validate_linear_units};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 地点；可选层级约束服务方向为非递减。 / Location with optional nondecreasing service layers.
 #[derive(Debug, Clone)]
@@ -22,7 +28,13 @@ pub struct AllocationLocation<V> {
 
 impl<V> AllocationLocation<V> {
     /// 创建无层级地点。 / Create a location without a layer.
-    pub fn new(id: impl Into<NetworkNodeId>) -> Self { Self { id: id.into(), layer: None, attributes: BTreeMap::new() } }
+    pub fn new(id: impl Into<NetworkNodeId>) -> Self {
+        Self {
+            id: id.into(),
+            layer: None,
+            attributes: BTreeMap::new(),
+        }
+    }
 }
 
 /// 固定或带建设容量等级的服务。 / Fixed service or service with construction capacity levels.
@@ -75,8 +87,16 @@ impl<V> AllocationRequest<V> {
         destination: impl Into<NetworkNodeId>,
         quantity: Quantity<V, Unit>,
     ) -> Self {
-        Self { id: id.into(), origin: origin.into(), destination: destination.into(), unit: quantity.unit.clone(),
-            quantity, integer_step: None, allowed_services: None, costs: BTreeMap::new() }
+        Self {
+            id: id.into(),
+            origin: origin.into(),
+            destination: destination.into(),
+            unit: quantity.unit.clone(),
+            quantity,
+            integer_step: None,
+            allowed_services: None,
+            costs: BTreeMap::new(),
+        }
     }
 }
 
@@ -134,8 +154,14 @@ pub struct AllocationOptions<V> {
 impl<V> Default for AllocationOptions<V> {
     fn default() -> Self {
         let unit = NoneUnit::INSTANT;
-        Self { capacity_unit: unit.clone(), cost_unit: unit.clone(), quotas: Vec::new(),
-            hubs: Vec::new(), service_usage: BTreeMap::new(), budget: None }
+        Self {
+            capacity_unit: unit.clone(),
+            cost_unit: unit.clone(),
+            quotas: Vec::new(),
+            hubs: Vec::new(),
+            service_usage: BTreeMap::new(),
+            budget: None,
+        }
     }
 }
 
@@ -161,107 +187,241 @@ impl<V: SolveValue + UnitConversionValue> AllocationProblem<V> {
         let adapter = NetworkSchedulingSolverValueAdapter::<V>::default();
         let mut location_ids = BTreeMap::new();
         for location in &locations {
-            if location.id.as_str().trim().is_empty() || location_ids.insert(location.id.clone(), location).is_some() {
-                return Err(NetworkSchedulingError::validation("地点 ID 为空或重复 / empty or duplicate location ID"));
+            if location.id.as_str().trim().is_empty()
+                || location_ids.insert(location.id.clone(), location).is_some()
+            {
+                return Err(NetworkSchedulingError::validation(
+                    "地点 ID 为空或重复 / empty or duplicate location ID",
+                ));
             }
-            for attribute in location.attributes.values() { adapter.normalize(attribute, &attribute.unit)?; }
+            for attribute in location.attributes.values() {
+                adapter.normalize(attribute, &attribute.unit)?;
+            }
         }
         let mut service_ids = BTreeSet::new();
         for service in &services {
             let from = location_ids.get(&service.from);
             let to = location_ids.get(&service.to);
-            if service.id.as_str().trim().is_empty() || !service_ids.insert(service.id.clone()) || from.is_none() || to.is_none()
-                || from.and_then(|location| location.layer).zip(to.and_then(|location| location.layer)).is_some_and(|(from, to)| from > to)
+            if service.id.as_str().trim().is_empty()
+                || !service_ids.insert(service.id.clone())
+                || from.is_none()
+                || to.is_none()
+                || from
+                    .and_then(|location| location.layer)
+                    .zip(to.and_then(|location| location.layer))
+                    .is_some_and(|(from, to)| from > to)
             {
-                return Err(NetworkSchedulingError::validation("服务 ID、端点或层级方向非法 / invalid service ID, endpoints or layer direction"));
+                return Err(NetworkSchedulingError::validation(
+                    "服务 ID、端点或层级方向非法 / invalid service ID, endpoints or layer direction",
+                ));
             }
-            for attribute in service.attributes.values() { adapter.normalize(attribute, &attribute.unit)?; }
+            for attribute in service.attributes.values() {
+                adapter.normalize(attribute, &attribute.unit)?;
+            }
         }
         let mut request_ids = BTreeMap::new();
         for request in &requests {
-            if request.id.as_str().trim().is_empty() || request_ids.insert(request.id.clone(), request).is_some()
-                || !location_ids.contains_key(&request.origin) || !location_ids.contains_key(&request.destination)
-                || request.origin == request.destination || request.allowed_services.iter().flatten().any(|id| !service_ids.contains(id))
+            if request.id.as_str().trim().is_empty()
+                || request_ids.insert(request.id.clone(), request).is_some()
+                || !location_ids.contains_key(&request.origin)
+                || !location_ids.contains_key(&request.destination)
+                || request.origin == request.destination
+                || request
+                    .allowed_services
+                    .iter()
+                    .flatten()
+                    .any(|id| !service_ids.contains(id))
                 || request.costs.keys().any(|id| !service_ids.contains(id))
             {
-                return Err(NetworkSchedulingError::validation("请求 ID、端点、兼容服务或费用覆盖非法 / invalid request ID, endpoints, compatible service or cost override"));
+                return Err(NetworkSchedulingError::validation(
+                    "请求 ID、端点、兼容服务或费用覆盖非法 / invalid request ID, endpoints, compatible service or cost override",
+                ));
             }
             if adapter.normalize(&request.quantity, &request.unit)? <= 0.0 {
-                return Err(NetworkSchedulingError::validation("请求数量必须为有限正数 / request amount must be finite and positive"));
+                return Err(NetworkSchedulingError::validation(
+                    "请求数量必须为有限正数 / request amount must be finite and positive",
+                ));
             }
         }
         let validate_key = |key: &AllocationFlowKey| -> Result<()> {
-            if !service_ids.contains(&key.service) || request_ids.get(&key.request).is_none_or(|request|
-                request.allowed_services.as_ref().is_some_and(|ids| !ids.contains(&key.service)))
+            if !service_ids.contains(&key.service)
+                || request_ids.get(&key.request).is_none_or(|request| {
+                    request
+                        .allowed_services
+                        .as_ref()
+                        .is_some_and(|ids| !ids.contains(&key.service))
+                })
             {
-                return Err(NetworkSchedulingError::structure("配额或容量用量引用未知或不兼容的请求服务 / quota or capacity usage references an unknown or incompatible request-service pair"));
+                return Err(NetworkSchedulingError::structure(
+                    "配额或容量用量引用未知或不兼容的请求服务 / quota or capacity usage references an unknown or incompatible request-service pair",
+                ));
             }
             Ok(())
         };
-        for key in options.service_usage.keys() { validate_key(key)?; }
+        for key in options.service_usage.keys() {
+            validate_key(key)?;
+        }
         let mut quota_ids = BTreeSet::new();
         for quota in &options.quotas {
-            if quota.id.trim().is_empty() || quota.id.starts_with("arc:") || !quota_ids.insert(quota.id.clone()) {
-                return Err(NetworkSchedulingError::validation("配额 ID 为空、重复或使用保留前缀 / empty, duplicate or reserved quota ID"));
+            if quota.id.trim().is_empty()
+                || quota.id.starts_with("arc:")
+                || !quota_ids.insert(quota.id.clone())
+            {
+                return Err(NetworkSchedulingError::validation(
+                    "配额 ID 为空、重复或使用保留前缀 / empty, duplicate or reserved quota ID",
+                ));
             }
-            for key in quota.usage.keys() { validate_key(key)?; }
+            for key in quota.usage.keys() {
+                validate_key(key)?;
+            }
         }
         let mut hubs = BTreeSet::new();
         let mut controlled = BTreeSet::new();
         for hub in &options.hubs {
-            if !location_ids.contains_key(&hub.location) || !hubs.insert(hub.location.clone())
-                || hub.quota_ids.iter().any(|id| !quota_ids.contains(id) || !controlled.insert(id.clone()))
+            if !location_ids.contains_key(&hub.location)
+                || !hubs.insert(hub.location.clone())
+                || hub
+                    .quota_ids
+                    .iter()
+                    .any(|id| !quota_ids.contains(id) || !controlled.insert(id.clone()))
             {
-                return Err(NetworkSchedulingError::validation("枢纽或受控配额未知、重复 / unknown or duplicate hub or controlled quota"));
+                return Err(NetworkSchedulingError::validation(
+                    "枢纽或受控配额未知、重复 / unknown or duplicate hub or controlled quota",
+                ));
             }
         }
-        let commodities = requests.iter().map(|request| {
-            let amount = request.quantity.to_unit(&request.unit)
-                .map_err(|error| NetworkSchedulingError::Conversion { message: error.to_string() })?;
-            let negative = adapter.from_solver(0.0)? - amount.value.clone();
-            adapter.to_solver(&negative)?;
-            let mut commodity = FlowCommodity::new(request.id.clone())
-                .with_balance(request.origin.clone(), amount)
-                .with_balance(request.destination.clone(), Quantity::new(negative, request.unit.clone()));
-            commodity.unit = Some(request.unit.clone());
-            commodity.integer_step = request.integer_step.clone();
-            commodity.allowed_arcs = request.allowed_services.as_ref().map(|ids| ids.iter().cloned().collect());
-            commodity.costs = request.costs.iter().map(|(id, cost)| (id.clone(), NetworkCost::new(cost.clone()))).collect();
-            commodity.capacity_consumption = options.service_usage.iter().filter(|(key, _)| key.request == request.id)
-                .map(|(key, usage)| (key.service.clone(), usage.clone())).collect();
-            Ok(commodity)
-        }).collect::<Result<Vec<_>>>()?;
+        let commodities = requests
+            .iter()
+            .map(|request| {
+                let amount = request.quantity.to_unit(&request.unit).map_err(|error| {
+                    NetworkSchedulingError::Conversion {
+                        message: error.to_string(),
+                    }
+                })?;
+                let negative = adapter.from_solver(0.0)? - amount.value.clone();
+                adapter.to_solver(&negative)?;
+                let mut commodity = FlowCommodity::new(request.id.clone())
+                    .with_balance(request.origin.clone(), amount)
+                    .with_balance(
+                        request.destination.clone(),
+                        Quantity::new(negative, request.unit.clone()),
+                    );
+                commodity.unit = Some(request.unit.clone());
+                commodity.integer_step = request.integer_step.clone();
+                commodity.allowed_arcs = request
+                    .allowed_services
+                    .as_ref()
+                    .map(|ids| ids.iter().cloned().collect());
+                commodity.costs = request
+                    .costs
+                    .iter()
+                    .map(|(id, cost)| (id.clone(), NetworkCost::new(cost.clone())))
+                    .collect();
+                commodity.capacity_consumption = options
+                    .service_usage
+                    .iter()
+                    .filter(|(key, _)| key.request == request.id)
+                    .map(|(key, usage)| (key.service.clone(), usage.clone()))
+                    .collect();
+                Ok(commodity)
+            })
+            .collect::<Result<Vec<_>>>()?;
         let flow = FlowProblem::new_with_units(
-            locations.iter().map(|location| FlowNode::new(location.id.clone())).collect(),
-            services.iter().map(|service| FlowArc::new(service.id.clone(), service.from.clone(), service.to.clone(),
-                service.capacity.clone(), NetworkCost::new(service.cost.clone()))).collect(),
+            locations
+                .iter()
+                .map(|location| FlowNode::new(location.id.clone()))
+                .collect(),
+            services
+                .iter()
+                .map(|service| {
+                    FlowArc::new(
+                        service.id.clone(),
+                        service.from.clone(),
+                        service.to.clone(),
+                        service.capacity.clone(),
+                        NetworkCost::new(service.cost.clone()),
+                    )
+                })
+                .collect(),
             commodities,
-            FlowUnits::new(options.capacity_unit.clone(), (&options.cost_unit / &options.capacity_unit).build())?,
-        )?.with_resources(options.quotas.iter().map(|quota| FlowResource {
-            id: quota.id.clone(), capacity: quota.bounds.clone(),
-            consumptions: quota.usage.iter().map(|(key, usage)| ((key.request.clone(), key.service.clone()), usage.clone())).collect(),
-        }).collect())?;
-        let design = NetworkDesignProblem::new(flow, services.iter().filter(|service| !service.capacity_levels.is_empty())
-            .map(|service| NetworkService { arc: service.id.clone(), levels: service.capacity_levels.clone(), required: service.required }).collect(),
-            options.hubs.iter().map(|hub| NetworkFacility { node: hub.location.clone(), cost: hub.opening_cost.clone(),
-                required: hub.required, capacity_rows: hub.quota_ids.clone() }).collect(), options.budget.clone())?;
-        Ok(Self { locations, services, requests, options, design })
+            FlowUnits::new(
+                options.capacity_unit.clone(),
+                (&options.cost_unit / &options.capacity_unit).build(),
+            )?,
+        )?
+        .with_resources(
+            options
+                .quotas
+                .iter()
+                .map(|quota| FlowResource {
+                    id: quota.id.clone(),
+                    capacity: quota.bounds.clone(),
+                    consumptions: quota
+                        .usage
+                        .iter()
+                        .map(|(key, usage)| {
+                            ((key.request.clone(), key.service.clone()), usage.clone())
+                        })
+                        .collect(),
+                })
+                .collect(),
+        )?;
+        let design = NetworkDesignProblem::new(
+            flow,
+            services
+                .iter()
+                .filter(|service| !service.capacity_levels.is_empty())
+                .map(|service| NetworkService {
+                    arc: service.id.clone(),
+                    levels: service.capacity_levels.clone(),
+                    required: service.required,
+                })
+                .collect(),
+            options
+                .hubs
+                .iter()
+                .map(|hub| NetworkFacility {
+                    node: hub.location.clone(),
+                    cost: hub.opening_cost.clone(),
+                    required: hub.required,
+                    capacity_rows: hub.quota_ids.clone(),
+                })
+                .collect(),
+            options.budget.clone(),
+        )?;
+        Ok(Self {
+            locations,
+            services,
+            requests,
+            options,
+            design,
+        })
     }
 
     /// 地点快照 / Location snapshot.
-    pub fn locations(&self) -> &[AllocationLocation<V>] { &self.locations }
+    pub fn locations(&self) -> &[AllocationLocation<V>] {
+        &self.locations
+    }
 
     /// 服务快照 / Service snapshot.
-    pub fn services(&self) -> &[AllocationService<V>] { &self.services }
+    pub fn services(&self) -> &[AllocationService<V>] {
+        &self.services
+    }
 
     /// 请求快照 / Request snapshot.
-    pub fn requests(&self) -> &[AllocationRequest<V>] { &self.requests }
+    pub fn requests(&self) -> &[AllocationRequest<V>] {
+        &self.requests
+    }
 
     /// 单位、配额和枢纽配置快照 / Units, quotas and hub configuration snapshot.
-    pub fn options(&self) -> &AllocationOptions<V> { &self.options }
+    pub fn options(&self) -> &AllocationOptions<V> {
+        &self.options
+    }
 
     /// 预校验的唯一 Flow/Design 映射，供扩展复用 / Prevalidated single Flow/Design mapping for extensions.
-    pub fn design(&self) -> &NetworkDesignProblem<V> { &self.design }
+    pub fn design(&self) -> &NetworkDesignProblem<V> {
+        &self.design
+    }
 }
 
 /// 运输分配和建设决策。 / Transportation allocation and construction decisions.

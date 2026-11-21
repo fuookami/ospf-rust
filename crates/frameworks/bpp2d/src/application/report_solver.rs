@@ -1,11 +1,15 @@
 //! 显式报告驱动的 BPP2D 原生主问题入口，不改写旧闭包执行器。 / Explicit report-driven native BPP2D master entry, without replacing legacy closure executors.
 
-use std::sync::Arc;
-use std::time::Duration;
+use crate::domain::layer_assignment::{
+    Bpp2dDemandShadowPriceMap, LayerAssignmentModel, LayerAssignmentStage,
+};
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::solver::LinearSolver;
-use ospf_rust_framework::solver::{LinearExecutionMode, LinearExecutionOptions, LinearReportExecutor, LinearStageReport};
-use crate::domain::layer_assignment::{Bpp2dDemandShadowPriceMap, LayerAssignmentModel, LayerAssignmentStage};
+use ospf_rust_framework::solver::{
+    LinearExecutionMode, LinearExecutionOptions, LinearReportExecutor, LinearStageReport,
+};
+use std::sync::Arc;
+use std::time::Duration;
 
 /// 同一次领域调用共享的总预算、进度与取消选项。 / Total budget, progress and cancellation options shared by one domain invocation.
 pub type Bpp2dExecutionOptions = LinearExecutionOptions;
@@ -39,24 +43,39 @@ pub struct Bpp2dNativeBackend {
 
 impl Bpp2dNativeBackend {
     /// 后端必须显式注入；不会选择默认后端或启发式替代。 / A backend must be explicitly injected; never choose a default backend or heuristic substitute.
-    pub fn new(solver: Arc<dyn LinearSolver>, options: Bpp2dExecutionOptions) -> ospf_rust_core::Result<Self> {
-        Ok(Self { executor: LinearReportExecutor::new(solver, options)? })
+    pub fn new(
+        solver: Arc<dyn LinearSolver>,
+        options: Bpp2dExecutionOptions,
+    ) -> ospf_rust_core::Result<Self> {
+        Ok(Self {
+            executor: LinearReportExecutor::new(solver, options)?,
+        })
     }
 
     /// 实际后端名。 / Actual backend name.
-    pub fn name(&self) -> &str { self.executor.name() }
+    pub fn name(&self) -> &str {
+        self.executor.name()
+    }
 
     /// 剩余总预算，供生成编排在子求解之间检查。 / Remaining total budget for generation orchestration to check between child solves.
-    pub fn remaining_time(&self) -> Duration { self.executor.remaining_time() }
+    pub fn remaining_time(&self) -> Duration {
+        self.executor.remaining_time()
+    }
 
     /// 外部合作取消状态。 / External cooperative cancellation state.
-    pub fn is_cancelled(&self) -> bool { self.executor.is_cancelled() }
+    pub fn is_cancelled(&self) -> bool {
+        self.executor.is_cancelled()
+    }
 
     /// 原快照复验容差。 / Original-snapshot validation tolerance.
-    pub fn tolerance(&self) -> f64 { self.executor.tolerance() }
+    pub fn tolerance(&self) -> f64 {
+        self.executor.tolerance()
+    }
 
     /// 已通过执行门禁的原始子报告副本，包括不可行、限时和取消终态。 / Copies of original child reports accepted by the execution gates, including infeasible, timeout and cancellation terminals.
-    pub fn reports(&self) -> Vec<Bpp2dStageReport> { self.executor.reports() }
+    pub fn reports(&self) -> Vec<Bpp2dStageReport> {
+        self.executor.reports()
+    }
 
     /// 求解已由领域 context 注册的主问题；允许下游在调用前追加业务 pipeline。
     /// Solve a master registered by the domain context; downstream code may append business pipelines before this call.
@@ -73,14 +92,38 @@ impl Bpp2dNativeBackend {
         let execution = self.executor.solve(
             model,
             stage,
-            if stage == LayerAssignmentStage::Integer { LinearExecutionMode::Milp } else { LinearExecutionMode::Lp },
+            if stage == LayerAssignmentStage::Integer {
+                LinearExecutionMode::Milp
+            } else {
+                LinearExecutionMode::Lp
+            },
         )?;
-        let copies = execution.source_values.as_ref().map(|values| assignment.extract_copies(model, values, self.tolerance())).transpose()?;
+        let copies = execution
+            .source_values
+            .as_ref()
+            .map(|values| assignment.extract_copies(model, values, self.tolerance()))
+            .transpose()?;
         let deficits = if stage == LayerAssignmentStage::FeasibilityLp {
-            execution.source_values.as_ref().map(|values| assignment.extract_deficits(model, values, self.tolerance())).transpose()?
-        } else { None };
-        let shadow_prices = execution.original_duals.as_ref().map(|duals| assignment.extract_shadow_prices(model, duals)).transpose()?;
-        Ok(Bpp2dMasterResult { stage_report: execution.stage_report, copies, objective: execution.objective, deficits, shadow_prices })
+            execution
+                .source_values
+                .as_ref()
+                .map(|values| assignment.extract_deficits(model, values, self.tolerance()))
+                .transpose()?
+        } else {
+            None
+        };
+        let shadow_prices = execution
+            .original_duals
+            .as_ref()
+            .map(|duals| assignment.extract_shadow_prices(model, duals))
+            .transpose()?;
+        Ok(Bpp2dMasterResult {
+            stage_report: execution.stage_report,
+            copies,
+            objective: execution.objective,
+            deficits,
+            shadow_prices,
+        })
     }
 }
 

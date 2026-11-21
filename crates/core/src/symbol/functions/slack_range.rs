@@ -700,7 +700,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -734,7 +737,8 @@ mod tests {
         // 第一种 Big-M 来源：无显式值时按令牌边界推断每候选 M。
         // First Big-M source: with no explicit value the per-candidate M is inferred from token
         // bounds.
-        let inferred = SlackRangeFunction::new(31010, "slack_range_inferred", input.clone(), 1.0, 3.0);
+        let inferred =
+            SlackRangeFunction::new(31010, "slack_range_inferred", input.clone(), 1.0, 3.0);
         let structure = inferred
             .deferred_structure_with_tokens(&tokens)
             .expect("slack-range should expose a deferred structure");
@@ -789,11 +793,12 @@ mod tests {
         let eager = explicit
             .mechanism_constraints_with_tokens(&symbol_to_index, &tokens)
             .expect("eager slack-range constraints should be generated");
-        let eager_default = <SlackRangeFunction<f64> as IntermediateSymbol<f64>>::mechanism_constraints(
-            &explicit,
-            &symbol_to_index,
-        )
-        .expect("default eager slack-range constraints should be generated");
+        let eager_default =
+            <SlackRangeFunction<f64> as IntermediateSymbol<f64>>::mechanism_constraints(
+                &explicit,
+                &symbol_to_index,
+            )
+            .expect("default eager slack-range constraints should be generated");
         let deferred = structure
             .materialize(&symbol_to_index)
             .expect("slack-range structure should materialize");

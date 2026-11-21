@@ -1,14 +1,19 @@
 //! BPP3D 默认长方体／轴感知圆柱源协议及原领域物理回放。 / BPP3D default-cuboid and axis-aware cylinder source protocol with original-domain physical replay.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use ospf_rust_quantities::quantity::Quantity;
-use ospf_rust_quantities::unit::{CTUnit, derived::{Kilogram, Meter}};
+use crate::{
+    BridgeError, Geometry2d, ModelArtifact, NativeBackend, PhysicalQuantity, QuantityUnit, Result,
+    invalid,
+};
 use ospf_rust_framework_bpp3d::{
-    application::{ColumnGenerationApplicationState, CsvMaterializedApplicationRequest, LayerTracePair, replay_strict_grouped_packing},
+    application::{
+        ColumnGenerationApplicationState, CsvMaterializedApplicationRequest, LayerTracePair,
+        replay_strict_grouped_packing,
+    },
     domain::{
-        item::{ActualItem, BinLayer, BinType, Bpp3dDemandKey, Bpp3dDemandMode, Bpp3dLayerDemandCoverage, PackageShapeSpec},
+        item::{
+            ActualItem, BinLayer, BinType, Bpp3dDemandKey, Bpp3dDemandMode,
+            Bpp3dLayerDemandCoverage, PackageShapeSpec,
+        },
         layer_assignment::{LayerAssignment, PreciseAssignmentSelection},
         layer_generation::{LayerGenerationContext, LayerPlacementTrace},
         packing::{LayerAssignmentTraceReplayRequest, LayerTraceReplayAdapter, PackedBin},
@@ -16,15 +21,28 @@ use ospf_rust_framework_bpp3d::{
     infrastructure::{geometry::MetricPoint3, orientation::Orientation},
 };
 use ospf_rust_math::geometry::Axis3;
-use crate::{BridgeError, Geometry2d, ModelArtifact, NativeBackend, PhysicalQuantity, QuantityUnit, Result, invalid};
+use ospf_rust_quantities::quantity::Quantity;
+use ospf_rust_quantities::unit::{
+    CTUnit,
+    derived::{Kilogram, Meter},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use ts_rs::TS;
 
 mod execution;
 mod pool;
 mod stage;
+pub use execution::{
+    Bpp3dExecutionReport, Bpp3dExecutionReportArtifact, Bpp3dExecutionStageArtifact,
+    Bpp3dExecutionStageKind, Bpp3dExecutionStageSummary, Bpp3dExecutionSummary,
+    decode_bpp3d_execution_report, encode_bpp3d_execution_report,
+};
 pub use pool::{decode_bpp3d_column_pool, encode_bpp3d_column_pool};
-pub use stage::{Bpp3dStageReport, Bpp3dStageReportArtifact, decode_bpp3d_stage_report, encode_bpp3d_stage_report};
-pub use execution::{Bpp3dExecutionReport, Bpp3dExecutionReportArtifact, Bpp3dExecutionStageArtifact, Bpp3dExecutionStageKind,
-    Bpp3dExecutionStageSummary, Bpp3dExecutionSummary, decode_bpp3d_execution_report, encode_bpp3d_execution_report};
+pub use stage::{
+    Bpp3dStageReport, Bpp3dStageReportArtifact, decode_bpp3d_stage_report,
+    encode_bpp3d_stage_report,
+};
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_LAYER_PLACEMENTS: usize = 256;
@@ -128,7 +146,11 @@ pub enum Bpp3dAxis {
 
 impl From<Bpp3dAxis> for Axis3 {
     fn from(axis: Bpp3dAxis) -> Self {
-        match axis { Bpp3dAxis::X => Self::X, Bpp3dAxis::Y => Self::Y, Bpp3dAxis::Z => Self::Z }
+        match axis {
+            Bpp3dAxis::X => Self::X,
+            Bpp3dAxis::Y => Self::Y,
+            Bpp3dAxis::Z => Self::Z,
+        }
     }
 }
 
@@ -357,7 +379,15 @@ pub enum Bpp3dGeneratorKind {
 
 impl Bpp3dGeneratorKind {
     /// 全部已注册策略，与原标准链顺序一致。 / Every registered strategy in original standard-chain order.
-    pub const ALL: [Self; 7] = [Self::Block, Self::BlLocal, Self::BlGlobal, Self::CirclePacking, Self::Pattern, Self::Pile, Self::Historical];
+    pub const ALL: [Self; 7] = [
+        Self::Block,
+        Self::BlLocal,
+        Self::BlGlobal,
+        Self::CirclePacking,
+        Self::Pattern,
+        Self::Pile,
+        Self::Historical,
+    ];
 
     /// 严格证据流程的缺省链：原标准链去掉历史层重放。 / Default chain of the strict-evidence flow: the original standard chain without history replay.
     ///
@@ -365,7 +395,14 @@ impl Bpp3dGeneratorKind {
     /// 只有调用方自带历史并确认可回放时才应显式启用。 / The history generator can emit duplicate columns without physical
     /// traces when it replays an initial layer identity, which the strict final must reject; enable it explicitly only with
     /// caller-supplied history that can be replayed.
-    pub const DEFAULT_CHAIN: [Self; 6] = [Self::Block, Self::BlLocal, Self::BlGlobal, Self::CirclePacking, Self::Pattern, Self::Pile];
+    pub const DEFAULT_CHAIN: [Self; 6] = [
+        Self::Block,
+        Self::BlLocal,
+        Self::BlGlobal,
+        Self::CirclePacking,
+        Self::Pattern,
+        Self::Pile,
+    ];
 }
 
 /// 单轮 BPP3D 原生执行配置，与源物理问题分开版本化；不接受任意生成器回调。
@@ -391,13 +428,20 @@ impl Bpp3dOptions {
     pub fn budgets(&self) -> Result<(usize, usize)> {
         let report_limit = self.report_limit.unwrap_or(1024) as usize;
         let max_placements = self.max_placements.unwrap_or(10_000) as usize;
-        if !(1..=1024).contains(&report_limit) || !(1..=execution::MAX_REPLAY_PLACEMENTS).contains(&max_placements) {
+        if !(1..=1024).contains(&report_limit)
+            || !(1..=execution::MAX_REPLAY_PLACEMENTS).contains(&max_placements)
+        {
             return Err(invalid("invalid BPP3D execution budgets"));
         }
         if let Some(generators) = &self.generators {
             let unique = generators.iter().collect::<BTreeSet<_>>();
-            if generators.is_empty() || generators.len() > Bpp3dGeneratorKind::ALL.len() || unique.len() != generators.len() {
-                return Err(invalid("BPP3D generator chain must contain 1..=7 unique registered strategies"));
+            if generators.is_empty()
+                || generators.len() > Bpp3dGeneratorKind::ALL.len()
+                || unique.len() != generators.len()
+            {
+                return Err(invalid(
+                    "BPP3D generator chain must contain 1..=7 unique registered strategies",
+                ));
             }
         }
         Ok((report_limit, max_placements))
@@ -406,11 +450,15 @@ impl Bpp3dOptions {
     /// 构造原层生成上下文，缺省使用严格证据流程的安全标准链。 / Build the original layer-generation context, defaulting to the strict-evidence-safe standard chain.
     pub fn layer_generation(&self) -> Result<LayerGenerationContext<f64, Meter>> {
         use ospf_rust_framework_bpp3d::domain::layer_generation::{
-            BLLocalLayerGenerator, BLGlobalLayerGenerator, BlockLayerGenerator, CirclePackingLayerGenerator,
-            HistoricalLayerGenerator, PatternLayerGenerator, PileLayerGenerator,
+            BLGlobalLayerGenerator, BLLocalLayerGenerator, BlockLayerGenerator,
+            CirclePackingLayerGenerator, HistoricalLayerGenerator, PatternLayerGenerator,
+            PileLayerGenerator,
         };
         self.budgets()?;
-        let kinds = self.generators.clone().unwrap_or_else(|| Bpp3dGeneratorKind::DEFAULT_CHAIN.to_vec());
+        let kinds = self
+            .generators
+            .clone()
+            .unwrap_or_else(|| Bpp3dGeneratorKind::DEFAULT_CHAIN.to_vec());
         let mut context = LayerGenerationContext::new();
         for kind in &kinds {
             context.add_generator(match kind {
@@ -449,27 +497,41 @@ pub struct Bpp3dProblem {
 }
 
 fn identifier(value: &str) -> Result<()> {
-    if value.trim().is_empty() || value.len() > 256 { return Err(invalid("BPP3D identifiers must contain 1..256 UTF-8 bytes")); }
+    if value.trim().is_empty() || value.len() > 256 {
+        return Err(invalid("BPP3D identifiers must contain 1..256 UTF-8 bytes"));
+    }
     Ok(())
 }
 
 fn count(value: &str) -> Result<u64> {
     let amount = value.parse::<u64>().map_err(invalid)?;
-    if amount == 0 || amount > MAX_DEMAND || amount.to_string() != value { return Err(invalid("BPP3D demand must be canonical and within 1..=100000")); }
+    if amount == 0 || amount > MAX_DEMAND || amount.to_string() != value {
+        return Err(invalid(
+            "BPP3D demand must be canonical and within 1..=100000",
+        ));
+    }
     Ok(amount)
 }
 
 fn mass(value: &PhysicalQuantity) -> Result<f64> {
-    let converted = value.quantity()?.to_unit(&Kilogram::INSTANT).map_err(invalid)?.value;
+    let converted = value
+        .quantity()?
+        .to_unit(&Kilogram::INSTANT)
+        .map_err(invalid)?
+        .value;
     if !converted.is_finite() || converted < 0.0 || (value.value != 0.0 && converted == 0.0) {
-        return Err(invalid("BPP3D mass must be finite, nonnegative and representable in kilograms"));
+        return Err(invalid(
+            "BPP3D mass must be finite, nonnegative and representable in kilograms",
+        ));
     }
     Ok(converted)
 }
 
 fn volume(width: f64, height: f64, depth: f64) -> Result<()> {
     let value = width * height * depth;
-    if !value.is_finite() || value <= 0.0 { return Err(invalid("BPP3D volume overflows or underflows")); }
+    if !value.is_finite() || value <= 0.0 {
+        return Err(invalid("BPP3D volume overflows or underflows"));
+    }
     Ok(())
 }
 
@@ -477,30 +539,83 @@ impl Bpp3dProblem {
     /// 由源声明派生连续半径组件；两条路径（materialize 与池解码）都用它，保证状态与源一致。
     /// Derive the continuous-radius component from the source declaration; both the materialize and pool-decode
     /// paths use it so state and source cannot drift apart.
-    pub fn radius_component(&self, item_indices: &HashMap<&str, usize>) -> Result<Option<ospf_rust_framework_bpp3d::domain::item::ContinuousRadiusModelComponent>> {
+    pub fn radius_component(
+        &self,
+        item_indices: &HashMap<&str, usize>,
+    ) -> Result<Option<ospf_rust_framework_bpp3d::domain::item::ContinuousRadiusModelComponent>>
+    {
         let geometry = Geometry2d::new(QuantityUnit::Meter)?;
-        let Some(component) = &self.radius_component else { return Ok(None) };
-        if component.prototypes.is_empty() || component.prototypes.len() > 64 { return Err(invalid("BPP3D radius component requires 1..=64 prototypes")); }
+        let Some(component) = &self.radius_component else {
+            return Ok(None);
+        };
+        if component.prototypes.is_empty() || component.prototypes.len() > 64 {
+            return Err(invalid("BPP3D radius component requires 1..=64 prototypes"));
+        }
         let mut seen = HashSet::new();
         let mut prototypes = Vec::with_capacity(component.prototypes.len());
         let mut variable_names = Vec::new();
         for prototype in &component.prototypes {
             identifier(&prototype.source)?;
-            if !item_indices.contains_key(prototype.item_id.as_str()) { return Err(invalid("unknown BPP3D radius prototype item")); }
-            if !seen.insert(prototype.item_id.as_str()) { return Err(invalid("BPP3D radius component allows one prototype per item")); }
-            let shape = self.items.iter().find(|item| item.id == prototype.item_id).and_then(|item| item.shape.as_ref());
+            if !item_indices.contains_key(prototype.item_id.as_str()) {
+                return Err(invalid("unknown BPP3D radius prototype item"));
+            }
+            if !seen.insert(prototype.item_id.as_str()) {
+                return Err(invalid(
+                    "BPP3D radius component allows one prototype per item",
+                ));
+            }
+            let shape = self
+                .items
+                .iter()
+                .find(|item| item.id == prototype.item_id)
+                .and_then(|item| item.shape.as_ref());
             match (shape, prototype.axis) {
-                (Some(Bpp3dShape::Cylinder { axis: Bpp3dAxis::X, .. }), Bpp3dAxis::X)
-                | (Some(Bpp3dShape::Cylinder { axis: Bpp3dAxis::Y, .. }), Bpp3dAxis::Y)
-                | (Some(Bpp3dShape::Cylinder { axis: Bpp3dAxis::Z, .. }), Bpp3dAxis::Z) => {}
-                _ => return Err(invalid("BPP3D radius prototype requires a cylinder item on the same axis")),
+                (
+                    Some(Bpp3dShape::Cylinder {
+                        axis: Bpp3dAxis::X, ..
+                    }),
+                    Bpp3dAxis::X,
+                )
+                | (
+                    Some(Bpp3dShape::Cylinder {
+                        axis: Bpp3dAxis::Y, ..
+                    }),
+                    Bpp3dAxis::Y,
+                )
+                | (
+                    Some(Bpp3dShape::Cylinder {
+                        axis: Bpp3dAxis::Z, ..
+                    }),
+                    Bpp3dAxis::Z,
+                ) => {}
+                _ => {
+                    return Err(invalid(
+                        "BPP3D radius prototype requires a cylinder item on the same axis",
+                    ));
+                }
             }
             let variable_name = format!("r_{}_{}", prototype.item_id, prototype.source);
-            let built = ospf_rust_framework_bpp3d::domain::item::ContinuousCylinderRadiusSolverPrototype {
-                item_id: prototype.item_id.clone().into(), source: prototype.source.clone(), axis: prototype.axis.into(),
-                variable_name: variable_name.clone(), radius_lower_bound: None, radius_upper_bound: None }
-                .with_runtime_quantity_bounds(prototype.lower_bound.quantity()?.to_unit(&ospf_rust_quantities::unit::derived::Meter::INSTANT).map_err(invalid)?,
-                    prototype.upper_bound.quantity()?.to_unit(&ospf_rust_quantities::unit::derived::Meter::INSTANT).map_err(invalid)?)
+            let built =
+                ospf_rust_framework_bpp3d::domain::item::ContinuousCylinderRadiusSolverPrototype {
+                    item_id: prototype.item_id.clone().into(),
+                    source: prototype.source.clone(),
+                    axis: prototype.axis.into(),
+                    variable_name: variable_name.clone(),
+                    radius_lower_bound: None,
+                    radius_upper_bound: None,
+                }
+                .with_runtime_quantity_bounds(
+                    prototype
+                        .lower_bound
+                        .quantity()?
+                        .to_unit(&ospf_rust_quantities::unit::derived::Meter::INSTANT)
+                        .map_err(invalid)?,
+                    prototype
+                        .upper_bound
+                        .quantity()?
+                        .to_unit(&ospf_rust_quantities::unit::derived::Meter::INSTANT)
+                        .map_err(invalid)?,
+                )
                 .map_err(|errors| invalid(errors))?;
             variable_names.push(variable_name);
             prototypes.push(built);
@@ -511,20 +626,39 @@ impl Bpp3dProblem {
         // rejects the whole model at the final stage. Fail at the boundary instead of surfacing an opaque message.
         let mut weight_functions = std::collections::HashMap::new();
         for function in &component.weight_functions {
-            if !function.intercept.is_finite() || !function.radius_squared_coefficient.is_finite() || !function.objective_weight.is_finite() {
-                return Err(invalid("BPP3D radius weight function coefficients must be finite"));
+            if !function.intercept.is_finite()
+                || !function.radius_squared_coefficient.is_finite()
+                || !function.objective_weight.is_finite()
+            {
+                return Err(invalid(
+                    "BPP3D radius weight function coefficients must be finite",
+                ));
             }
             if function.radius_squared_coefficient == 0.0 || function.objective_weight == 0.0 {
-                return Err(invalid("BPP3D radius weight function coefficients must be nonzero"));
+                return Err(invalid(
+                    "BPP3D radius weight function coefficients must be nonzero",
+                ));
             }
-            if weight_functions.insert(function.key.clone(), ospf_rust_framework_bpp3d::domain::item::ContinuousRadiusWeightFunction::new(
-                function.key.clone(), function.intercept, function.radius_squared_coefficient, function.objective_weight)).is_some() {
+            if weight_functions
+                .insert(
+                    function.key.clone(),
+                    ospf_rust_framework_bpp3d::domain::item::ContinuousRadiusWeightFunction::new(
+                        function.key.clone(),
+                        function.intercept,
+                        function.radius_squared_coefficient,
+                        function.objective_weight,
+                    ),
+                )
+                .is_some()
+            {
                 return Err(invalid("duplicate BPP3D radius weight function key"));
             }
         }
         for prototype in &component.prototypes {
             if !weight_functions.contains_key(&prototype.source) {
-                return Err(invalid("BPP3D radius prototype has no weight function for its source"));
+                return Err(invalid(
+                    "BPP3D radius prototype has no weight function for its source",
+                ));
             }
         }
         Ok(Some(ospf_rust_framework_bpp3d::domain::item::ContinuousRadiusModelComponent {
@@ -549,7 +683,12 @@ impl Bpp3dProblem {
     /// 物化为原 CSV application 输入并复用严格单层物理回放，不声称满足完整需求或已经求解。
     /// Materialize original CSV-application inputs and replay each layer strictly, without claiming complete demand satisfaction or a solve.
     pub fn domain(&self) -> Result<(CsvMaterializedApplicationRequest, Vec<LayerTracePair>)> {
-        if self.items.is_empty() || self.items.len() > 64 || self.bins.is_empty() || self.bins.len() > 64 || self.initial_layers.len() > 256 {
+        if self.items.is_empty()
+            || self.items.len() > 64
+            || self.bins.is_empty()
+            || self.bins.len() > 64
+            || self.initial_layers.len() > 256
+        {
             return Err(invalid("invalid BPP3D source shape or size"));
         }
         let geometry = Geometry2d::new(QuantityUnit::Meter)?;
@@ -559,19 +698,32 @@ impl Bpp3dProblem {
         let mut amounts = Vec::with_capacity(self.items.len());
         for item in &self.items {
             identifier(&item.id)?;
-            if item.name.len() > 256 || item_indices.insert(item.id.as_str(), items.len()).is_some() { return Err(invalid("invalid or duplicate BPP3D item")); }
+            if item.name.len() > 256 || item_indices.insert(item.id.as_str(), items.len()).is_some()
+            {
+                return Err(invalid("invalid or duplicate BPP3D item"));
+            }
             let amount = count(&item.amount)?;
-            total_demand = total_demand.checked_add(amount).ok_or_else(|| invalid("BPP3D demand overflows"))?;
-            if total_demand > MAX_DEMAND { return Err(invalid("BPP3D total demand exceeds strict replay limit")); }
+            total_demand = total_demand
+                .checked_add(amount)
+                .ok_or_else(|| invalid("BPP3D demand overflows"))?;
+            if total_demand > MAX_DEMAND {
+                return Err(invalid("BPP3D total demand exceeds strict replay limit"));
+            }
             let distinct: HashSet<_> = item.orientations.iter().copied().collect();
-            if distinct.is_empty() || distinct.len() != item.orientations.len() { return Err(invalid("BPP3D orientations must be nonempty and distinct")); }
+            if distinct.is_empty() || distinct.len() != item.orientations.len() {
+                return Err(invalid("BPP3D orientations must be nonempty and distinct"));
+            }
             let width = geometry.length(&item.width, true)?;
             let height = geometry.length(&item.height, true)?;
             let depth = geometry.length(&item.depth, true)?;
             volume(width.value, height.value, depth.value)?;
             let shape_spec = match item.shape.as_ref().unwrap_or(&Bpp3dShape::Cuboid) {
                 Bpp3dShape::Cuboid => PackageShapeSpec::Cuboid,
-                Bpp3dShape::Cylinder { axis, radius, radius_candidates: candidates } => {
+                Bpp3dShape::Cylinder {
+                    axis,
+                    radius,
+                    radius_candidates: candidates,
+                } => {
                     let radius = geometry.length(radius, true)?;
                     let cross_section = match axis {
                         Bpp3dAxis::X => height.value.min(depth.value),
@@ -590,43 +742,95 @@ impl Bpp3dProblem {
                             let min = geometry.length(&candidates.min, true)?;
                             let max = geometry.length(&candidates.max, true)?;
                             let step = geometry.length(&candidates.step, true)?;
-                            if min.value > max.value { return Err(invalid("BPP3D radius candidates require min <= max")); }
-                            if step.value <= 0.0 { return Err(invalid("BPP3D radius candidates require a positive step")); }
+                            if min.value > max.value {
+                                return Err(invalid("BPP3D radius candidates require min <= max"));
+                            }
+                            if step.value <= 0.0 {
+                                return Err(invalid(
+                                    "BPP3D radius candidates require a positive step",
+                                ));
+                            }
                             let mut values = Vec::new();
                             let mut value = min.value;
                             while value <= max.value + 1e-9 {
-                                if values.len() >= 1024 { return Err(invalid("BPP3D radius candidates exceed 1024 values")); }
+                                if values.len() >= 1024 {
+                                    return Err(invalid(
+                                        "BPP3D radius candidates exceed 1024 values",
+                                    ));
+                                }
                                 values.push(Quantity::new_ct(value));
                                 value += step.value;
                             }
-                            if values.iter().any(|candidate: &Quantity<f64, Meter>| candidate.value * 2.0 > cross_section) {
-                                return Err(invalid("BPP3D radius candidate exceeds its cross-section"));
+                            if values.iter().any(|candidate: &Quantity<f64, Meter>| {
+                                candidate.value * 2.0 > cross_section
+                            }) {
+                                return Err(invalid(
+                                    "BPP3D radius candidate exceeds its cross-section",
+                                ));
                             }
                             Some(values)
                         }
                     };
-                    PackageShapeSpec::Cylinder { axis: (*axis).into(), radius, radius_candidates, radius_lower_bound: None, radius_upper_bound: None }
+                    PackageShapeSpec::Cylinder {
+                        axis: (*axis).into(),
+                        radius,
+                        radius_candidates,
+                        radius_lower_bound: None,
+                        radius_upper_bound: None,
+                    }
                 }
             };
-            items.push(ActualItem { id: item.id.clone().into(), name: item.name.clone(), package_code: None, pack: None,
-                width, height, depth, weight: Quantity::new_ct(mass(&item.weight)?),
-                enabled_orientations: item.orientations.iter().copied().map(Into::into).collect(), shape_spec_override: Some(shape_spec) });
+            items.push(ActualItem {
+                id: item.id.clone().into(),
+                name: item.name.clone(),
+                package_code: None,
+                pack: None,
+                width,
+                height,
+                depth,
+                weight: Quantity::new_ct(mass(&item.weight)?),
+                enabled_orientations: item.orientations.iter().copied().map(Into::into).collect(),
+                shape_spec_override: Some(shape_spec),
+            });
             amounts.push((item.id.clone(), amount));
         }
         let mut bin_indices = HashMap::new();
         let mut types = HashMap::<&str, (f64, f64, f64, f64, bool)>::new();
         let mut bins = Vec::with_capacity(self.bins.len());
         for bin in &self.bins {
-            identifier(&bin.id)?; identifier(&bin.type_code)?;
-            if bin_indices.insert(bin.id.as_str(), bins.len()).is_some() { return Err(invalid("duplicate BPP3D bin id")); }
+            identifier(&bin.id)?;
+            identifier(&bin.type_code)?;
+            if bin_indices.insert(bin.id.as_str(), bins.len()).is_some() {
+                return Err(invalid("duplicate BPP3D bin id"));
+            }
             let width = geometry.length(&bin.width, true)?;
             let height = geometry.length(&bin.height, true)?;
             let depth = geometry.length(&bin.depth, true)?;
             let capacity = mass(&bin.capacity)?;
             volume(width.value, height.value, depth.value)?;
-            let signature = (width.value, height.value, depth.value, capacity, bin.is_main);
-            if types.insert(&bin.type_code, signature).is_some_and(|previous| previous != signature) { return Err(invalid("same BPP3D bin type has inconsistent dimensions, capacity or main flag")); }
-            bins.push(BinType { width, height, depth, capacity: Quantity::new_ct(capacity), type_code: bin.type_code.clone().into(), is_main: bin.is_main });
+            let signature = (
+                width.value,
+                height.value,
+                depth.value,
+                capacity,
+                bin.is_main,
+            );
+            if types
+                .insert(&bin.type_code, signature)
+                .is_some_and(|previous| previous != signature)
+            {
+                return Err(invalid(
+                    "same BPP3D bin type has inconsistent dimensions, capacity or main flag",
+                ));
+            }
+            bins.push(BinType {
+                width,
+                height,
+                depth,
+                capacity: Quantity::new_ct(capacity),
+                type_code: bin.type_code.clone().into(),
+                is_main: bin.is_main,
+            });
         }
         let mut layer_ids = HashSet::new();
         let mut identities = HashSet::new();
@@ -635,127 +839,332 @@ impl Bpp3dProblem {
         let mut total_placements = 0_usize;
         for (index, layer) in self.initial_layers.iter().enumerate() {
             identifier(&layer.id)?;
-            if !layer_ids.insert(layer.id.as_str()) { return Err(invalid("duplicate BPP3D layer id")); }
-            let bin_index = *bin_indices.get(layer.bin_id.as_str()).ok_or_else(|| invalid("BPP3D layer references a foreign bin"))?;
-            if layer.placements.is_empty() || layer.placements.len() > MAX_LAYER_PLACEMENTS { return Err(invalid("BPP3D layer requires 1..=256 explicit placements")); }
-            total_placements = total_placements.checked_add(layer.placements.len()).ok_or_else(|| invalid("BPP3D placements overflow"))?;
-            if total_placements > MAX_PLACEMENTS { return Err(invalid("BPP3D source exceeds 4096 placements")); }
+            if !layer_ids.insert(layer.id.as_str()) {
+                return Err(invalid("duplicate BPP3D layer id"));
+            }
+            let bin_index = *bin_indices
+                .get(layer.bin_id.as_str())
+                .ok_or_else(|| invalid("BPP3D layer references a foreign bin"))?;
+            if layer.placements.is_empty() || layer.placements.len() > MAX_LAYER_PLACEMENTS {
+                return Err(invalid("BPP3D layer requires 1..=256 explicit placements"));
+            }
+            total_placements = total_placements
+                .checked_add(layer.placements.len())
+                .ok_or_else(|| invalid("BPP3D placements overflow"))?;
+            if total_placements > MAX_PLACEMENTS {
+                return Err(invalid("BPP3D source exceeds 4096 placements"));
+            }
             let mut coverage = BTreeMap::<usize, u64>::new();
             let mut placement_traces = Vec::with_capacity(layer.placements.len());
             for placement in &layer.placements {
-                let item_index = *item_indices.get(placement.item_id.as_str()).ok_or_else(|| invalid("BPP3D placement references a foreign item"))?;
+                let item_index = *item_indices
+                    .get(placement.item_id.as_str())
+                    .ok_or_else(|| invalid("BPP3D placement references a foreign item"))?;
                 *coverage.entry(item_index).or_default() += 1;
                 let coordinate = |value: &PhysicalQuantity| -> Result<Quantity<f64, Meter>> {
                     let value = geometry.length(value, false)?;
-                    if value.value < 0.0 { return Err(invalid("BPP3D placement coordinates must be nonnegative")); }
+                    if value.value < 0.0 {
+                        return Err(invalid("BPP3D placement coordinates must be nonnegative"));
+                    }
                     Ok(value)
                 };
-                placement_traces.push(LayerPlacementTrace { item_index, item_id: placement.item_id.clone().into(),
-                    position: MetricPoint3 { x: coordinate(&placement.position.x)?, y: coordinate(&placement.position.y)?, z: coordinate(&placement.position.z)? },
-                    orientation: placement.orientation.into(), amount: 1 });
+                placement_traces.push(LayerPlacementTrace {
+                    item_index,
+                    item_id: placement.item_id.clone().into(),
+                    position: MetricPoint3 {
+                        x: coordinate(&placement.position.x)?,
+                        y: coordinate(&placement.position.y)?,
+                        z: coordinate(&placement.position.z)?,
+                    },
+                    orientation: placement.orientation.into(),
+                    amount: 1,
+                });
             }
-            let entry = BinLayer { iteration: 0, from: format!("bridge:{index}"), bin: Some(bins[bin_index].clone()), depth: geometry.length(&layer.depth, true)?,
-                demand_coverage: coverage.into_iter().map(|(item_index, amount)| Bpp3dLayerDemandCoverage::new(
-                    Bpp3dDemandMode::Item, Bpp3dDemandKey::Item { id: items[item_index].id.clone() }, amount as f64)).collect() };
-            if !identities.insert(entry.identity_key()) { return Err(invalid("ambiguous BPP3D initial-layer identity")); }
+            let entry = BinLayer {
+                iteration: 0,
+                from: format!("bridge:{index}"),
+                bin: Some(bins[bin_index].clone()),
+                depth: geometry.length(&layer.depth, true)?,
+                demand_coverage: coverage
+                    .into_iter()
+                    .map(|(item_index, amount)| {
+                        Bpp3dLayerDemandCoverage::new(
+                            Bpp3dDemandMode::Item,
+                            Bpp3dDemandKey::Item {
+                                id: items[item_index].id.clone(),
+                            },
+                            amount as f64,
+                        )
+                    })
+                    .collect(),
+            };
+            if !identities.insert(entry.identity_key()) {
+                return Err(invalid("ambiguous BPP3D initial-layer identity"));
+            }
             layers.push(entry);
             traces.push((Vec::new(), placement_traces));
-            let selection = PreciseAssignmentSelection { activated_bins: vec![bin_index], assignments: vec![LayerAssignment { bin_index, layer_index: index }] };
+            let selection = PreciseAssignmentSelection {
+                activated_bins: vec![bin_index],
+                assignments: vec![LayerAssignment {
+                    bin_index,
+                    layer_index: index,
+                }],
+            };
             let placement_map = HashMap::from([(index, traces[index].1.clone())]);
-            let packed = LayerTraceReplayAdapter::new().replay_assignments(LayerAssignmentTraceReplayRequest {
-                selection: &selection, layers: &layers, bins: &bins, items: &items, block_traces: &HashMap::new(), placement_traces: &placement_map,
-                max_placements: MAX_LAYER_PLACEMENTS, extra_geometry: None,
-            }).map_err(|errors| invalid(errors.join("; ")))?;
+            let packed = LayerTraceReplayAdapter::new()
+                .replay_assignments(LayerAssignmentTraceReplayRequest {
+                    selection: &selection,
+                    layers: &layers,
+                    bins: &bins,
+                    items: &items,
+                    block_traces: &HashMap::new(),
+                    placement_traces: &placement_map,
+                    max_placements: MAX_LAYER_PLACEMENTS,
+                    extra_geometry: None,
+                })
+                .map_err(|errors| invalid(errors.join("; ")))?;
             let weight = packed[0].total_weight().value;
-            if !weight.is_finite() || weight > bins[bin_index].capacity.value + 1e-7 { return Err(invalid("BPP3D layer exceeds bin weight capacity")); }
+            if !weight.is_finite() || weight > bins[bin_index].capacity.value + 1e-7 {
+                return Err(invalid("BPP3D layer exceeds bin weight capacity"));
+            }
         }
         let continuous_radius_component = self.radius_component(&item_indices)?;
         // 包属性只映射 CSV 路径实际物化的三项；未知物品、重复条目与非正层数在此直接拒绝。
         // Package attributes map only the three fields the CSV path materializes; unknown items, duplicate entries and
         // non-positive layer counts fail here.
-        if self.package_attributes.len() > 1024 { return Err(BridgeError::new("PayloadTooLarge", "BPP3D package attributes exceed the item budget")); }
+        if self.package_attributes.len() > 1024 {
+            return Err(BridgeError::new(
+                "PayloadTooLarge",
+                "BPP3D package attributes exceed the item budget",
+            ));
+        }
         let mut seen_attributes = HashSet::new();
         let mut attributes = Vec::with_capacity(self.package_attributes.len());
         for attribute in &self.package_attributes {
-            if !item_indices.contains_key(attribute.item_id.as_str()) { return Err(invalid("BPP3D package attribute references an unknown item")); }
-            if !seen_attributes.insert(attribute.item_id.as_str()) { return Err(invalid("BPP3D package attributes allow one entry per item")); }
-            if attribute.max_stack_layers == Some(0) { return Err(invalid("BPP3D package attribute max_stack_layers must be positive")); }
-            if attribute.tags.len() > 64 || attribute.tags.iter().any(|tag| tag.trim().is_empty() || tag.len() > 256) {
-                return Err(invalid("BPP3D package attribute tags must be 1..=256 nonempty bytes and at most 64 per item"));
+            if !item_indices.contains_key(attribute.item_id.as_str()) {
+                return Err(invalid(
+                    "BPP3D package attribute references an unknown item",
+                ));
             }
-            attributes.push((attribute.item_id.clone(), ospf_rust_framework_bpp3d::domain::item::PackageAttribute {
-                allow_mixed_loading: attribute.allow_mixed_loading, max_stack_layers: attribute.max_stack_layers,
-                tags: attribute.tags.clone(), ..Default::default() }));
+            if !seen_attributes.insert(attribute.item_id.as_str()) {
+                return Err(invalid("BPP3D package attributes allow one entry per item"));
+            }
+            if attribute.max_stack_layers == Some(0) {
+                return Err(invalid(
+                    "BPP3D package attribute max_stack_layers must be positive",
+                ));
+            }
+            if attribute.tags.len() > 64
+                || attribute
+                    .tags
+                    .iter()
+                    .any(|tag| tag.trim().is_empty() || tag.len() > 256)
+            {
+                return Err(invalid(
+                    "BPP3D package attribute tags must be 1..=256 nonempty bytes and at most 64 per item",
+                ));
+            }
+            attributes.push((
+                attribute.item_id.clone(),
+                ospf_rust_framework_bpp3d::domain::item::PackageAttribute {
+                    allow_mixed_loading: attribute.allow_mixed_loading,
+                    max_stack_layers: attribute.max_stack_layers,
+                    tags: attribute.tags.clone(),
+                    ..Default::default()
+                },
+            ));
         }
-        Ok((CsvMaterializedApplicationRequest { items, item_amounts: amounts, bins, initial_layers: layers, depth_boundary_policy: None,
-            patterned_items: Vec::new(), package_attributes: attributes, continuous_radius_component, diagnostics: Vec::new() }, traces))
+        Ok((
+            CsvMaterializedApplicationRequest {
+                items,
+                item_amounts: amounts,
+                bins,
+                initial_layers: layers,
+                depth_boundary_policy: None,
+                patterned_items: Vec::new(),
+                package_attributes: attributes,
+                continuous_radius_component,
+                diagnostics: Vec::new(),
+            },
+            traces,
+        ))
     }
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ProblemEnvelope { schema_version: String, problem: Bpp3dProblem }
+struct ProblemEnvelope {
+    schema_version: String,
+    problem: Bpp3dProblem,
+}
 
 /// 编码经过领域校验的无损源和独立领域指纹。 / Encode a domain-validated lossless source with a domain-separated fingerprint.
 pub fn encode_bpp3d_problem(problem: Bpp3dProblem) -> Result<ModelArtifact> {
     problem.domain()?;
-    let model_json = serde_json::to_string(&ProblemEnvelope { schema_version: "1.0".into(), problem }).map_err(invalid)?;
-    if model_json.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP3D source exceeds 8 MiB")); }
-    let fingerprint = ospf_rust_core::solver::sha256_fingerprint("ospf.bpp3d.problem.v1", model_json.as_bytes()).value;
-    Ok(ModelArtifact { model_json, fingerprint })
+    let model_json = serde_json::to_string(&ProblemEnvelope {
+        schema_version: "1.0".into(),
+        problem,
+    })
+    .map_err(invalid)?;
+    if model_json.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP3D source exceeds 8 MiB",
+        ));
+    }
+    let fingerprint =
+        ospf_rust_core::solver::sha256_fingerprint("ospf.bpp3d.problem.v1", model_json.as_bytes())
+            .value;
+    Ok(ModelArtifact {
+        model_json,
+        fingerprint,
+    })
 }
 
 /// 复验版本、canonical 文本、指纹和领域物理数据。 / Revalidate version, canonical text, fingerprint and domain physical data.
-pub fn decode_bpp3d_problem(artifact: &ModelArtifact) -> Result<(Bpp3dProblem, CsvMaterializedApplicationRequest, Vec<LayerTracePair>)> {
-    if artifact.model_json.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP3D source exceeds 8 MiB")); }
+pub fn decode_bpp3d_problem(
+    artifact: &ModelArtifact,
+) -> Result<(
+    Bpp3dProblem,
+    CsvMaterializedApplicationRequest,
+    Vec<LayerTracePair>,
+)> {
+    if artifact.model_json.len() > MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "BPP3D source exceeds 8 MiB",
+        ));
+    }
     let envelope: ProblemEnvelope = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
-    if envelope.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP3D source schema")); }
+    if envelope.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported BPP3D source schema",
+        ));
+    }
     let encoded = encode_bpp3d_problem(envelope.problem.clone())?;
-    if encoded.model_json != artifact.model_json || encoded.fingerprint != artifact.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "BPP3D canonical source or fingerprint mismatch")); }
+    if encoded.model_json != artifact.model_json || encoded.fingerprint != artifact.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "BPP3D canonical source or fingerprint mismatch",
+        ));
+    }
     let (request, traces) = envelope.problem.domain()?;
     Ok((envelope.problem, request, traces))
 }
 
 /// 回放源初始层的完整分配，复验多箱、多层、载重及精确分组需求，不生成列或调用求解器。
 /// Replay complete assignments of source initial layers, revalidating multiple bins, layers, loads and exact grouped demands without generating columns or invoking a solver.
-pub fn pack_bpp3d_layers(source: &ModelArtifact, assignments: &[Bpp3dAssignment]) -> Result<Bpp3dPacking> {
-    if assignments.len() > MAX_PLACEMENTS { return Err(invalid("BPP3D packing exceeds 4096 assignments")); }
+pub fn pack_bpp3d_layers(
+    source: &ModelArtifact,
+    assignments: &[Bpp3dAssignment],
+) -> Result<Bpp3dPacking> {
+    if assignments.len() > MAX_PLACEMENTS {
+        return Err(invalid("BPP3D packing exceeds 4096 assignments"));
+    }
     let (problem, request, traces) = decode_bpp3d_problem(source)?;
-    let bins = problem.bins.iter().enumerate().map(|(index, bin)| (bin.id.as_str(), index)).collect::<HashMap<_, _>>();
-    let layers = problem.initial_layers.iter().enumerate().map(|(index, layer)| (layer.id.as_str(), index)).collect::<HashMap<_, _>>();
+    let bins = problem
+        .bins
+        .iter()
+        .enumerate()
+        .map(|(index, bin)| (bin.id.as_str(), index))
+        .collect::<HashMap<_, _>>();
+    let layers = problem
+        .initial_layers
+        .iter()
+        .enumerate()
+        .map(|(index, layer)| (layer.id.as_str(), index))
+        .collect::<HashMap<_, _>>();
     let mut active = BTreeSet::new();
     let mut entries = Vec::with_capacity(assignments.len());
     for assignment in assignments {
-        let bin_index = *bins.get(assignment.bin_id.as_str()).ok_or_else(|| invalid("BPP3D assignment references a foreign bin"))?;
-        let layer_index = *layers.get(assignment.layer_id.as_str()).ok_or_else(|| invalid("BPP3D assignment references a foreign layer"))?;
+        let bin_index = *bins
+            .get(assignment.bin_id.as_str())
+            .ok_or_else(|| invalid("BPP3D assignment references a foreign bin"))?;
+        let layer_index = *layers
+            .get(assignment.layer_id.as_str())
+            .ok_or_else(|| invalid("BPP3D assignment references a foreign layer"))?;
         active.insert(bin_index);
-        entries.push(LayerAssignment { bin_index, layer_index });
+        entries.push(LayerAssignment {
+            bin_index,
+            layer_index,
+        });
     }
-    let selection = PreciseAssignmentSelection { activated_bins: active.into_iter().collect(), assignments: entries };
-    let amounts = request.item_amounts.iter().map(|(_, amount)| *amount).collect::<Vec<_>>();
-    let state = ColumnGenerationApplicationState {
-        items: request.items, bins: request.bins, initial_layers: request.initial_layers.clone(), layers: request.initial_layers,
-        iteration: 0, layer_block_traces: HashMap::new(),
-        layer_placement_traces: traces.into_iter().enumerate().map(|(index, (_, placements))| (index, placements)).collect(),
-        continuous_radius_component: None, additional_shadow_prices: HashMap::new(), info: HashMap::new(),
+    let selection = PreciseAssignmentSelection {
+        activated_bins: active.into_iter().collect(),
+        assignments: entries,
     };
-    let packed = replay_strict_grouped_packing(&state, &selection, &amounts, MAX_PLACEMENTS).map_err(invalid)?;
-    Ok(Bpp3dPacking { source_fingerprint: source.fingerprint.clone(), bins: packed_bins(&problem, &selection, packed)? })
+    let amounts = request
+        .item_amounts
+        .iter()
+        .map(|(_, amount)| *amount)
+        .collect::<Vec<_>>();
+    let state = ColumnGenerationApplicationState {
+        items: request.items,
+        bins: request.bins,
+        initial_layers: request.initial_layers.clone(),
+        layers: request.initial_layers,
+        iteration: 0,
+        layer_block_traces: HashMap::new(),
+        layer_placement_traces: traces
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, placements))| (index, placements))
+            .collect(),
+        continuous_radius_component: None,
+        additional_shadow_prices: HashMap::new(),
+        info: HashMap::new(),
+    };
+    let packed = replay_strict_grouped_packing(&state, &selection, &amounts, MAX_PLACEMENTS)
+        .map_err(invalid)?;
+    Ok(Bpp3dPacking {
+        source_fingerprint: source.fingerprint.clone(),
+        bins: packed_bins(&problem, &selection, packed)?,
+    })
 }
 
 /// 将严格回放结果与源候选箱绑定为协议装箱，拒绝遗漏或越界的候选箱。
 /// Bind strict-replay results to the source candidate bins, rejecting lost or foreign candidates.
-pub(super) fn packed_bins(problem: &Bpp3dProblem, selection: &PreciseAssignmentSelection, packed: Vec<PackedBin<f64, Meter>>) -> Result<Vec<Bpp3dPackedBin>> {
-    if packed.len() != selection.activated_bins.len() { return Err(invalid("BPP3D replay lost a candidate bin")); }
-    let meter = |value| PhysicalQuantity { value, unit: QuantityUnit::Meter };
-    selection.activated_bins.iter().zip(packed).map(|(index, bin)| Ok(Bpp3dPackedBin {
-        bin_id: problem.bins.get(*index).ok_or_else(|| invalid("BPP3D replay references a foreign candidate bin"))?.id.clone(),
-        placements: bin.items.into_iter().map(|item| Bpp3dPlacement {
-            item_id: item.item.id.as_str().into(),
-            position: Bpp3dPoint { x: meter(item.position.x.value), y: meter(item.position.y.value), z: meter(item.position.z.value) },
-            orientation: item.orientation.into(),
-        }).collect(),
-    })).collect()
+pub(super) fn packed_bins(
+    problem: &Bpp3dProblem,
+    selection: &PreciseAssignmentSelection,
+    packed: Vec<PackedBin<f64, Meter>>,
+) -> Result<Vec<Bpp3dPackedBin>> {
+    if packed.len() != selection.activated_bins.len() {
+        return Err(invalid("BPP3D replay lost a candidate bin"));
+    }
+    let meter = |value| PhysicalQuantity {
+        value,
+        unit: QuantityUnit::Meter,
+    };
+    selection
+        .activated_bins
+        .iter()
+        .zip(packed)
+        .map(|(index, bin)| {
+            Ok(Bpp3dPackedBin {
+                bin_id: problem
+                    .bins
+                    .get(*index)
+                    .ok_or_else(|| invalid("BPP3D replay references a foreign candidate bin"))?
+                    .id
+                    .clone(),
+                placements: bin
+                    .items
+                    .into_iter()
+                    .map(|item| Bpp3dPlacement {
+                        item_id: item.item.id.as_str().into(),
+                        position: Bpp3dPoint {
+                            x: meter(item.position.x.value),
+                            y: meter(item.position.y.value),
+                            z: meter(item.position.z.value),
+                        },
+                        orientation: item.orientation.into(),
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

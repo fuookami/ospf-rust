@@ -15,8 +15,8 @@
 
 use super::dummy_index::DummyIndex;
 use super::map_index::MapIndex;
-use ospf_rust_base::collection_traits::{Collection, Len};
 use ospf_rust_base::Indices;
+use ospf_rust_base::collection_traits::{Collection, Len};
 use std::alloc::Allocator;
 use std::fmt::Debug;
 use std::iter::FromIterator;

@@ -1,15 +1,19 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, Instant};
+use crate::domain::*;
+use num_traits::{FromPrimitive, One, ToPrimitive};
 use ospf_rust_core::error::{ModelError, Result};
 use ospf_rust_core::model::intermediate::LinearTriadModel;
-use ospf_rust_core::model::LinearObjectiveEvaluationFlt64;
+use ospf_rust_core::model::{LinearModelValue, LinearObjectiveEvaluationFlt64};
 use ospf_rust_core::solver::audit::linear_model_mapping;
 use ospf_rust_core::solver::cancellation::SolveHandle;
 use ospf_rust_core::solver::fingerprint::linear_model_fingerprint;
-use ospf_rust_core::solver::report::{require_infeasibility_certificate_for_model, require_optimal_lp_certificate_for_linear_model};
+use ospf_rust_core::solver::report::{
+    require_infeasibility_certificate_for_model, require_optimal_lp_certificate_for_linear_model,
+};
+use ospf_rust_core::solver::value::{SolveValue, SolveValueConversionPolicy};
 use ospf_rust_core::solver::{ProblemStatus, SolveReport, TerminationReason};
 use ospf_rust_quantities::unit::UnitTrait;
-use crate::domain::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 fn invalid(message: &str) -> ospf_rust_core::error::CoreError {
     ModelError::InvalidConstraint(format!("BPP1D solve contract: {message}")).into()
@@ -34,18 +38,24 @@ pub struct Bpp1dSolveConfig {
 
 impl Default for Bpp1dSolveConfig {
     fn default() -> Self {
-        Self { generation: Default::default(), iteration_limit: 32, columns_per_iteration: 32,
-            expansion_limit: 100_000, time_limit: Duration::from_secs(60), tolerance: 1e-7 }
+        Self {
+            generation: Default::default(),
+            iteration_limit: 32,
+            columns_per_iteration: 32,
+            expansion_limit: 100_000,
+            time_limit: Duration::from_secs(60),
+            tolerance: 1e-7,
+        }
     }
 }
 
 /// 领域结果与原始统一报告；报告仅证明其实际候选模型，不自动证明整个装箱问题。
 /// Domain result with the original unified report; the report certifies its actual candidate model, not automatically the entire packing problem.
-pub struct Bpp1dSolution<L: UnitTrait> {
+pub struct Bpp1dSolution<V: LinearModelValue, L: UnitTrait> {
     /// 原始最终模型报告；取消或无预算时为相应执行终态。 / Original final-model report, or cancellation/budget terminal.
     pub report: SolveReport<f64>,
     /// 独立验证后的物理结果；没有 incumbent 时为空。 / Independently validated physical result; absent without an incumbent.
-    pub packing: Option<PackingResult<f64, L>>,
+    pub packing: Option<PackingResult<V, L>>,
     /// 本次有界搜索是否穷尽候选。 / Whether this bounded search exhausted the candidates.
     pub candidate_complete: bool,
     /// final 使用的 seeds + generated 去重总列数。 / Total deduplicated seed/generated columns used by final.
@@ -62,8 +72,8 @@ pub struct Bpp1dSolution<L: UnitTrait> {
     pub indicators: BTreeMap<String, String>,
 }
 
-/// 普通一维装箱编排，f64 仅是明确的同域 solver 边界。
-/// Ordinary one-dimensional packing orchestration; f64 is an explicit same-domain solver boundary.
+/// 普通一维装箱编排，领域值保持到显式后端编译边界。
+/// Ordinary one-dimensional packing orchestration; the domain value is retained until the explicit backend compilation boundary.
 pub struct Bpp1dMilp;
 
 /// 有界有限池列激活编排，保留完整扩展矩阵与 final 总池。
@@ -75,37 +85,61 @@ macro_rules! entry {
         impl $entry {
             /// 使用默认领域规则求解，callback 必须报告实际接收模型的完整统一报告。
             /// Solve default domain rules; the callback must return a complete unified report for its actual input model.
-            pub fn solve<L, W, F>(
-                packing: PackingContext<f64, L, W>,
+            pub fn solve<V, L, W, F>(
+                packing: PackingContext<V, L, W>,
                 config: Bpp1dSolveConfig,
                 handle: &SolveHandle,
                 solve: F,
-            ) -> Result<Bpp1dSolution<L>>
+            ) -> Result<Bpp1dSolution<V, L>>
             where
+                V: LinearModelValue + One + FromPrimitive + ToPrimitive + SolveValue,
                 L: UnitTrait + Clone,
                 W: UnitTrait + Clone,
                 F: FnMut(&LinearTriadModel, Duration, &SolveHandle) -> Result<SolveReport<f64>>,
             {
-                run(packing, NoPatternExtension, &AcceptAllPatterns, config, handle, solve, RunScope { cg: $cg, default_rules: true })
+                run(
+                    packing,
+                    NoPatternExtension,
+                    &AcceptAllPatterns,
+                    config,
+                    handle,
+                    solve,
+                    RunScope {
+                        cg: $cg,
+                        default_rules: true,
+                    },
+                )
             }
 
             /// 注入统一建模与候选策略；默认仅返回已复核 Feasible，不擅自证明自定义扩展的跨阶段等价性。
             /// Inject shared modeling and candidate policies; conservatively return validated feasibility without claiming cross-stage equivalence of custom extensions.
-            pub fn solve_with_extension<L, W, E, F>(
-                packing: PackingContext<f64, L, W>,
+            pub fn solve_with_extension<V, L, W, E, F>(
+                packing: PackingContext<V, L, W>,
                 extension: E,
                 policy: &dyn PatternPolicy,
                 config: Bpp1dSolveConfig,
                 handle: &SolveHandle,
                 solve: F,
-            ) -> Result<Bpp1dSolution<L>>
+            ) -> Result<Bpp1dSolution<V, L>>
             where
+                V: LinearModelValue + One + FromPrimitive + ToPrimitive + SolveValue,
                 L: UnitTrait + Clone,
                 W: UnitTrait + Clone,
-                E: PatternModelingExtension<f64, L, W> + Clone,
+                E: PatternModelingExtension<V, L, W> + Clone,
                 F: FnMut(&LinearTriadModel, Duration, &SolveHandle) -> Result<SolveReport<f64>>,
             {
-                run(packing, extension, policy, config, handle, solve, RunScope { cg: $cg, default_rules: false })
+                run(
+                    packing,
+                    extension,
+                    policy,
+                    config,
+                    handle,
+                    solve,
+                    RunScope {
+                        cg: $cg,
+                        default_rules: false,
+                    },
+                )
             }
         }
     };
@@ -114,113 +148,256 @@ macro_rules! entry {
 entry!(Bpp1dMilp, false);
 entry!(Bpp1dColumnGeneration, true);
 
-struct RunScope { cg: bool, default_rules: bool }
+struct RunScope {
+    cg: bool,
+    default_rules: bool,
+}
 
-fn terminal<L: UnitTrait>(
+fn terminal<V: LinearModelValue, L: UnitTrait>(
     reason: TerminationReason,
     complete: bool,
     count: usize,
     iterations: usize,
-) -> Result<Bpp1dSolution<L>> {
-    Ok(Bpp1dSolution { report: SolveReport::builder(ProblemStatus::Unknown, reason).build()?, packing: None,
-        candidate_complete: complete, column_count: count, pricing_iterations: iterations, pricing_converged: false,
-        globally_optimal: false, globally_infeasible: false, indicators: BTreeMap::new() })
+) -> Result<Bpp1dSolution<V, L>> {
+    Ok(Bpp1dSolution {
+        report: SolveReport::builder(ProblemStatus::Unknown, reason).build()?,
+        packing: None,
+        candidate_complete: complete,
+        column_count: count,
+        pricing_iterations: iterations,
+        pricing_converged: false,
+        globally_optimal: false,
+        globally_infeasible: false,
+        indicators: BTreeMap::new(),
+    })
 }
 
 fn check_report(report: &SolveReport<f64>, model: &LinearTriadModel) -> Result<()> {
     report.validate()?;
     if report.model_mapping.as_ref() != Some(&linear_model_mapping(model)?)
         || report.fingerprints.model.as_ref() != Some(&linear_model_fingerprint(model)?)
-    { return Err(invalid("missing or mismatched model mapping/fingerprint")); }
+    {
+        return Err(invalid("missing or mismatched model mapping/fingerprint"));
+    }
     Ok(())
 }
 
-fn run<L, W, E, F>(
-    packing: PackingContext<f64, L, W>,
+fn run<V, L, W, E, F>(
+    packing: PackingContext<V, L, W>,
     extension: E,
     policy: &dyn PatternPolicy,
     config: Bpp1dSolveConfig,
     handle: &SolveHandle,
     mut solve: F,
     scope: RunScope,
-) -> Result<Bpp1dSolution<L>>
+) -> Result<Bpp1dSolution<V, L>>
 where
+    V: LinearModelValue + One + FromPrimitive + ToPrimitive + SolveValue,
     L: UnitTrait + Clone,
     W: UnitTrait + Clone,
-    E: PatternModelingExtension<f64, L, W> + Clone,
+    E: PatternModelingExtension<V, L, W> + Clone,
     F: FnMut(&LinearTriadModel, Duration, &SolveHandle) -> Result<SolveReport<f64>>,
 {
     let started = Instant::now();
-    if !config.tolerance.is_finite() || !(0.0..0.5).contains(&config.tolerance)
+    if !config.tolerance.is_finite()
+        || !(0.0..0.5).contains(&config.tolerance)
         || (scope.cg && (config.iteration_limit == 0 || config.columns_per_iteration == 0))
-    { return Err(invalid("invalid tolerance or iteration budget")); }
-    if handle.is_cancelled() { return terminal(TerminationReason::Cancelled, false, 0, 0); }
-    if config.time_limit.is_zero() { return terminal(TerminationReason::TimeLimit, false, 0, 0); }
+    {
+        return Err(invalid("invalid tolerance or iteration budget"));
+    }
+    if handle.is_cancelled() {
+        return terminal(TerminationReason::Cancelled, false, 0, 0);
+    }
+    if config.time_limit.is_zero() {
+        return terminal(TerminationReason::TimeLimit, false, 0, 0);
+    }
     let generated = packing.generate_patterns(config.generation, policy)?;
     let mut pool = generated.patterns.into_iter().collect::<BTreeSet<_>>();
     let mut active = BTreeSet::new();
     if scope.cg {
-        for best_fit in [false, true] { active.extend(packing.initial_patterns(best_fit, config.expansion_limit, policy)?); }
+        for best_fit in [false, true] {
+            active.extend(packing.initial_patterns(best_fit, config.expansion_limit, policy)?);
+        }
         pool.extend(active.iter().cloned());
     }
     let mut iterations = 0;
     let mut converged = false;
     if scope.cg {
-        let lp = PatternAssignmentContext::new(packing.clone(), pool.iter().cloned(), PackingModelStage::Lp, extension.clone())?;
+        let lp = PatternAssignmentContext::new(
+            packing.clone(),
+            pool.iter().cloned(),
+            PackingModelStage::Lp,
+            extension.clone(),
+        )?;
         for _ in 0..config.iteration_limit {
-            if handle.is_cancelled() { return terminal(TerminationReason::Cancelled, generated.complete, pool.len(), iterations); }
+            if handle.is_cancelled() {
+                return terminal(
+                    TerminationReason::Cancelled,
+                    generated.complete,
+                    pool.len(),
+                    iterations,
+                );
+            }
             let remaining = config.time_limit.saturating_sub(started.elapsed());
-            if remaining.is_zero() { return terminal(TerminationReason::TimeLimit, generated.complete, pool.len(), iterations); }
+            if remaining.is_zero() {
+                return terminal(
+                    TerminationReason::TimeLimit,
+                    generated.complete,
+                    pool.len(),
+                    iterations,
+                );
+            }
             let compilation = lp.screened_lp(&active)?;
             let report = solve(&compilation.model, remaining, handle)?;
             check_report(&report, &compilation.model)?;
             if handle.is_cancelled() || report.termination_reason == TerminationReason::Cancelled {
-                return terminal(TerminationReason::Cancelled, generated.complete, pool.len(), iterations);
+                return terminal(
+                    TerminationReason::Cancelled,
+                    generated.complete,
+                    pool.len(),
+                    iterations,
+                );
             }
             if report.termination_reason == TerminationReason::Interrupted {
-                return terminal(TerminationReason::Interrupted, generated.complete, pool.len(), iterations);
+                return terminal(
+                    TerminationReason::Interrupted,
+                    generated.complete,
+                    pool.len(),
+                    iterations,
+                );
             }
             if report.problem_status == ProblemStatus::Infeasible {
-                require_infeasibility_certificate_for_model(&report, &linear_model_fingerprint(&compilation.model)?)?;
+                require_infeasibility_certificate_for_model(
+                    &report,
+                    &linear_model_fingerprint(&compilation.model)?,
+                )?;
                 // 库存耦合可能令 seeds 不可行；转完整 final，不标记定价收敛。 / Stock coupling may invalidate seeds; use full final without claiming convergence.
                 break;
             }
-            if !report.is_optimal() { break; }
-            let certificate = require_optimal_lp_certificate_for_linear_model(&report, &compilation.model)?;
+            if !report.is_optimal() {
+                break;
+            }
+            let certificate =
+                require_optimal_lp_certificate_for_linear_model(&report, &compilation.model)?;
             iterations += 1;
             let mut costs = compilation.model.c.clone();
             for (row, dual) in compilation.model.basic.A.rows.iter().zip(certificate.dual) {
-                for (index, coefficient) in &row.entries { costs[*index] -= coefficient * dual; }
+                for (index, coefficient) in &row.entries {
+                    costs[*index] -= coefficient * dual;
+                }
             }
-            if costs.iter().any(|cost| !cost.is_finite()) { return Err(invalid("nonfinite reduced cost")); }
-            let indices = compilation.model.basic.variables.iter().enumerate().map(|(index, token)| (token.id(), index)).collect::<BTreeMap<_, _>>();
-            let mut candidates = lp.aggregation().variables.iter().filter(|(pattern, _)| !active.contains(*pattern))
+            if costs.iter().any(|cost| !cost.is_finite()) {
+                return Err(invalid("nonfinite reduced cost"));
+            }
+            let indices = compilation
+                .model
+                .basic
+                .variables
+                .iter()
+                .enumerate()
+                .map(|(index, token)| (token.id(), index))
+                .collect::<BTreeMap<_, _>>();
+            let mut candidates = lp
+                .aggregation()
+                .variables
+                .iter()
+                .filter(|(pattern, _)| !active.contains(*pattern))
                 .map(|(pattern, variable)| (pattern, costs[indices[variable]]))
-                .filter(|(_, cost)| *cost < -config.tolerance).collect::<Vec<_>>();
+                .filter(|(_, cost)| *cost < -config.tolerance)
+                .collect::<Vec<_>>();
             candidates.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(b.0)));
-            if candidates.is_empty() { converged = true; break; }
-            active.extend(candidates.into_iter().take(config.columns_per_iteration).map(|(pattern, _)| pattern.clone()));
+            if candidates.is_empty() {
+                converged = true;
+                break;
+            }
+            active.extend(
+                candidates
+                    .into_iter()
+                    .take(config.columns_per_iteration)
+                    .map(|(pattern, _)| pattern.clone()),
+            );
         }
     }
-    if handle.is_cancelled() { return terminal(TerminationReason::Cancelled, generated.complete, pool.len(), iterations); }
-    let final_master = PatternAssignmentContext::new(packing.clone(), pool.iter().cloned(),
-        if scope.cg { PackingModelStage::FinalMilp } else { PackingModelStage::Milp }, extension)?;
-    let compilation = final_master.model().linear_model_snapshot()?.compile_flt64()?;
+    if handle.is_cancelled() {
+        return terminal(
+            TerminationReason::Cancelled,
+            generated.complete,
+            pool.len(),
+            iterations,
+        );
+    }
+    let final_master = PatternAssignmentContext::new(
+        packing.clone(),
+        pool.iter().cloned(),
+        if scope.cg {
+            PackingModelStage::FinalMilp
+        } else {
+            PackingModelStage::Milp
+        },
+        extension,
+    )?;
+    let compilation = final_master
+        .model()
+        .linear_model_snapshot()?
+        .compile_strict_flt64()?;
     let remaining = config.time_limit.saturating_sub(started.elapsed());
-    if remaining.is_zero() { return terminal(TerminationReason::TimeLimit, generated.complete, pool.len(), iterations); }
+    if remaining.is_zero() {
+        return terminal(
+            TerminationReason::TimeLimit,
+            generated.complete,
+            pool.len(),
+            iterations,
+        );
+    }
     let report = solve(&compilation.model, remaining, handle)?;
     check_report(&report, &compilation.model)?;
     let mut indicators = BTreeMap::new();
     let physical = if let Some(solution) = &report.solution {
-        let usages = final_master.extract_solution(&solution.values, &config.tolerance)?;
-        let objective = LinearObjectiveEvaluationFlt64::new(compilation.model.c.iter().copied().zip(solution.values.iter().copied()), compilation.objective_constant)?;
-        objective.validate_reported(solution.objective_value.or(solution.objective), config.tolerance.max(1e-7))?;
+        let solution_values = solution
+            .values
+            .iter()
+            .map(|value| V::from_f64_with_policy(*value, SolveValueConversionPolicy::Strict))
+            .collect::<Result<Vec<_>>>()?;
+        let tolerance =
+            V::from_f64_with_policy(config.tolerance, SolveValueConversionPolicy::Strict)?;
+        let usages = final_master.extract_solution(&solution_values, &tolerance)?;
+        let objective = LinearObjectiveEvaluationFlt64::new(
+            compilation
+                .model
+                .c
+                .iter()
+                .copied()
+                .zip(solution.values.iter().copied()),
+            compilation.model.objective_constant,
+        )?;
+        objective.validate_total_reported(
+            solution.objective_value.or(solution.objective),
+            config.tolerance.max(1e-7),
+        )?;
         indicators = usages.indicators;
         Some(packing.pack(&usages.usages, config.expansion_limit)?)
-    } else { None };
-    let globally_optimal = physical.is_some() && scope.default_rules && generated.complete && report.is_optimal();
-    let globally_infeasible = scope.default_rules && generated.complete && report.problem_status == ProblemStatus::Infeasible
-        && require_infeasibility_certificate_for_model(&report, &linear_model_fingerprint(&compilation.model)?).is_ok();
-    Ok(Bpp1dSolution { report, packing: physical, candidate_complete: generated.complete, column_count: pool.len(),
-        pricing_iterations: iterations, pricing_converged: converged, globally_optimal, globally_infeasible, indicators })
+    } else {
+        None
+    };
+    let globally_optimal =
+        physical.is_some() && scope.default_rules && generated.complete && report.is_optimal();
+    let globally_infeasible = scope.default_rules
+        && generated.complete
+        && report.problem_status == ProblemStatus::Infeasible
+        && require_infeasibility_certificate_for_model(
+            &report,
+            &linear_model_fingerprint(&compilation.model)?,
+        )
+        .is_ok();
+    Ok(Bpp1dSolution {
+        report,
+        packing: physical,
+        candidate_complete: generated.complete,
+        column_count: pool.len(),
+        pricing_iterations: iterations,
+        pricing_converged: converged,
+        globally_optimal,
+        globally_infeasible,
+        indicators,
+    })
 }

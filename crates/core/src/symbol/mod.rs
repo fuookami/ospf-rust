@@ -8,6 +8,7 @@ pub mod function_symbol;
 #[doc(hidden)]
 pub mod functions;
 mod intermediate_symbol;
+pub mod model_symbols;
 pub mod monomial_cell;
 pub mod symbol_combination;
 pub mod symbol_combination_factory;
@@ -15,6 +16,7 @@ pub mod symbol_combination_factory;
 pub use expression_symbol::*;
 pub use function_symbol::*;
 pub use intermediate_symbol::*;
+pub use model_symbols::*;
 pub use monomial_cell::*;
 pub use symbol_combination::*;
 pub use symbol_combination_factory::*;

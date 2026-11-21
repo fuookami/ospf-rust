@@ -19,7 +19,9 @@ pub struct ShadowPriceMap {
 }
 
 impl Default for ShadowPriceMap {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ShadowPriceMap {

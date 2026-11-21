@@ -155,28 +155,42 @@ pub struct ActivationSetReport {
 fn source_of(spec: &ActivationSourceSpec) -> Result<DiagnosticSource> {
     let id = spec.id.trim();
     Ok(match spec.kind.as_str() {
-        "constraint" => DiagnosticSource::Constraint { id: StableConstraintId(spec.id.clone()) },
+        "constraint" => DiagnosticSource::Constraint {
+            id: StableConstraintId(spec.id.clone()),
+        },
         "lowerBound" => DiagnosticSource::VariableLowerBound {
-            variable_id: StableVariableId(spec.id.clone()) },
+            variable_id: StableVariableId(spec.id.clone()),
+        },
         "upperBound" => DiagnosticSource::VariableUpperBound {
-            variable_id: StableVariableId(spec.id.clone()) },
+            variable_id: StableVariableId(spec.id.clone()),
+        },
         "variableBound" => {
             let side = match spec.side.as_deref() {
                 Some("lower") | None => BoundSide::Lower,
                 Some("upper") => BoundSide::Upper,
-                Some(other) => return Err(BridgeError::new("InvalidInput", &format!(
-                    "activation set failed validation: unknown bound side `{other}`"))),
+                Some(other) => {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        &format!("activation set failed validation: unknown bound side `{other}`"),
+                    ));
+                }
             };
             DiagnosticSource::VariableBound {
-                bound: VariableBoundRef { variable_id: StableVariableId(spec.id.clone()),
-                    side } }
+                bound: VariableBoundRef {
+                    variable_id: StableVariableId(spec.id.clone()),
+                    side,
+                },
+            }
         }
         "sparseDomain" => DiagnosticSource::SparseDomain {
-            variable_id: StableVariableId(spec.id.clone()) },
+            variable_id: StableVariableId(spec.id.clone()),
+        },
         other => {
             let _ = id;
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "activation set failed validation: unknown source kind `{other}`")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("activation set failed validation: unknown source kind `{other}`"),
+            ));
         }
     })
 }
@@ -187,19 +201,31 @@ fn snapshot_of(request: &ActivationSetRequest) -> Result<ConstraintProgrammingSn
     let mut first = None;
     for spec in &request.variables {
         if spec.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "activation set failed validation: variable IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "activation set failed validation: variable IDs must not be blank",
+            ));
         }
         let domain = if spec.values.is_empty() {
             IntegerDomain::range(0, spec.upper.unwrap_or(10))
         } else {
             IntegerDomain::values(spec.values.iter().copied())
         }
-        .map_err(|error| BridgeError::new("InvalidInput", &format!(
-            "activation set failed validation: {error}")))?;
+        .map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("activation set failed validation: {error}"),
+            )
+        })?;
         let variable = IntegerVariable::new(spec.id.as_str());
-        model.register_variable(variable.clone(), domain).map_err(|error| BridgeError::new(
-            "InvalidInput", &format!("activation set failed validation: {error}")))?;
+        model
+            .register_variable(variable.clone(), domain)
+            .map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("activation set failed validation: {error}"),
+                )
+            })?;
         first.get_or_insert(variable);
     }
     if request.with_constraint.unwrap_or(true) {
@@ -207,22 +233,37 @@ fn snapshot_of(request: &ActivationSetRequest) -> Result<ConstraintProgrammingSn
             Some(variable) => IntegerExpression::variable(variable),
             None => IntegerExpression::constant(0),
         };
-        model.add_constraint(ConstraintDefinition::new("c0",
-            ConstraintProgrammingConstraint::integer(
-                expression,
-                ospf_rust_core::model::constraint_programming::IntegerRelation::LessOrEqual, 10)))
-            .map_err(|error| BridgeError::new("InvalidInput", &format!(
-                "activation set failed validation: {error}")))?;
+        model
+            .add_constraint(ConstraintDefinition::new(
+                "c0",
+                ConstraintProgrammingConstraint::integer(
+                    expression,
+                    ospf_rust_core::model::constraint_programming::IntegerRelation::LessOrEqual,
+                    10,
+                ),
+            ))
+            .map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("activation set failed validation: {error}"),
+                )
+            })?;
     }
-    model.freeze().map_err(|error| BridgeError::new("InvalidInput", &format!(
-        "activation set failed validation: {error}")))
+    model.freeze().map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("activation set failed validation: {error}"),
+        )
+    })
 }
 
 /// 走一遍激活集合探针。非法输入是**错误**。 / Walk the activation-set probe.
 pub fn verify_activation_set(request: &ActivationSetRequest) -> Result<ActivationSetReport> {
     if request.ops.len() > 32 {
-        return Err(BridgeError::new("InvalidInput",
-            "activation set failed validation: at most 32 operations are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "activation set failed validation: at most 32 operations are accepted",
+        ));
     }
     let findings = canonical_findings();
     let snapshot = snapshot_of(request)?;
@@ -235,35 +276,52 @@ pub fn verify_activation_set(request: &ActivationSetRequest) -> Result<Activatio
         let source = source_of(&op.source)?;
         match op.op.as_str() {
             "activate" => {
-                set.activate_source(source).map_err(|error| BridgeError::new("InvalidInput",
-                    &format!("activation set failed validation: {error}")))?;
+                set.activate_source(source).map_err(|error| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        &format!("activation set failed validation: {error}"),
+                    )
+                })?;
             }
             "deactivate" => {
-                set.deactivate_source(source).map_err(|error| BridgeError::new("InvalidInput",
-                    &format!("activation set failed validation: {error}")))?;
+                set.deactivate_source(source).map_err(|error| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        &format!("activation set failed validation: {error}"),
+                    )
+                })?;
             }
             // **不校验**的两个入口：空 ID 也能进集合。 / The two **unvalidated** entry points: a blank ID gets in.
             "insertActivate" => set.insert(DiagnosticActivation::activate(source)),
             "insertDeactivate" => set.insert(DiagnosticActivation::deactivate(source)),
-            other => return Err(BridgeError::new("InvalidInput", &format!(
-                "activation set failed validation: unknown operation `{other}`"))),
+            other => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    &format!("activation set failed validation: unknown operation `{other}`"),
+                ));
+            }
         }
     }
     let mut probes = Vec::with_capacity(request.probes.len());
     for probe in &request.probes {
         probes.push(set.is_active(&source_of(probe)?));
     }
-    let records = set.entries().iter().map(|entry| ActivationRecordView {
-        kind: entry.source.kind().to_owned(),
-        source_stable_id: entry.source.stable_id(),
-        state: match entry.state {
-            ActivationState::Activated => "ACTIVATED".to_owned(),
-            ActivationState::Deactivated => "DEACTIVATED".to_owned(),
-        },
-        stable_id: entry.stable_id(),
-    }).collect::<Vec<_>>();
+    let records = set
+        .entries()
+        .iter()
+        .map(|entry| ActivationRecordView {
+            kind: entry.source.kind().to_owned(),
+            source_stable_id: entry.source.stable_id(),
+            state: match entry.state {
+                ActivationState::Activated => "ACTIVATED".to_owned(),
+                ActivationState::Deactivated => "DEACTIVATED".to_owned(),
+            },
+            stable_id: entry.stable_id(),
+        })
+        .collect::<Vec<_>>();
     let mut seen = BTreeSet::new();
-    let duplicate_stable_ids = records.iter()
+    let duplicate_stable_ids = records
+        .iter()
         .filter(|record| !seen.insert(record.stable_id.clone()))
         .map(|record| record.stable_id.clone())
         .collect::<BTreeSet<_>>()
@@ -273,20 +331,27 @@ pub fn verify_activation_set(request: &ActivationSetRequest) -> Result<Activatio
         records,
         len: u32::try_from(set.len()).unwrap_or(u32::MAX),
         is_empty: set.is_empty(),
-        active_constraints: set.active_constraints().into_iter()
-            .map(|id| id.0).collect::<Vec<_>>(),
-        assumptions: set.to_assumptions(&snapshot).into_iter()
-            .map(|assumption| assumption.stable_id().0).collect::<Vec<_>>(),
+        active_constraints: set
+            .active_constraints()
+            .into_iter()
+            .map(|id| id.0)
+            .collect::<Vec<_>>(),
+        assumptions: set
+            .to_assumptions(&snapshot)
+            .into_iter()
+            .map(|assumption| assumption.stable_id().0)
+            .collect::<Vec<_>>(),
         probe_active: probes,
         duplicate_stable_ids,
         insert_overrides_and_reorders: findings.insert_overrides_and_reorders,
         absence_means_inactive: findings.absence_means_inactive,
-        the_typed_entry_points_validate_but_insert_does_not:
-            findings.the_typed_entry_points_validate_but_insert_does_not,
+        the_typed_entry_points_validate_but_insert_does_not: findings
+            .the_typed_entry_points_validate_but_insert_does_not,
         the_state_enters_the_stable_identity: findings.the_state_enters_the_stable_identity,
         two_variants_share_one_stable_identity: findings.two_variants_share_one_stable_identity,
         constraints_never_become_assumptions: findings.constraints_never_become_assumptions,
-        active_constraints_only_reads_constraints: findings.active_constraints_only_reads_constraints,
+        active_constraints_only_reads_constraints: findings
+            .active_constraints_only_reads_constraints,
         from_snapshot_activates_by_domain_shape: findings.from_snapshot_activates_by_domain_shape,
     })
 }
@@ -309,13 +374,21 @@ fn probe_snapshot() -> ConstraintProgrammingSnapshot {
     let mut model = ConstraintProgrammingModel::new("activation-probe");
     let x = IntegerVariable::new("x");
     let y = IntegerVariable::new("y");
-    model.register_variable(x.clone(), IntegerDomain::range(0, 5).expect("domain"))
+    model
+        .register_variable(x.clone(), IntegerDomain::range(0, 5).expect("domain"))
         .expect("register");
-    model.register_variable(y, IntegerDomain::values([1, 4, 9]).expect("domain"))
+    model
+        .register_variable(y, IntegerDomain::values([1, 4, 9]).expect("domain"))
         .expect("register");
-    model.add_constraint(ConstraintDefinition::new("c0",
-        ConstraintProgrammingConstraint::integer(IntegerExpression::variable(x),
-            ospf_rust_core::model::constraint_programming::IntegerRelation::LessOrEqual, 5)))
+    model
+        .add_constraint(ConstraintDefinition::new(
+            "c0",
+            ConstraintProgrammingConstraint::integer(
+                IntegerExpression::variable(x),
+                ospf_rust_core::model::constraint_programming::IntegerRelation::LessOrEqual,
+                5,
+            ),
+        ))
         .expect("constraint");
     model.freeze().expect("freeze")
 }
@@ -327,26 +400,41 @@ fn canonical_findings() -> Findings {
     // 1) `insert` 覆盖并移位。 / `insert` overrides and re-orders.
     let insert_overrides_and_reorders = {
         let mut set = DiagnosticActivationSet::new();
-        set.insert(DiagnosticActivation::activate(DiagnosticSource::VariableLowerBound {
-            variable_id: StableVariableId("a".to_owned()) }));
-        set.insert(DiagnosticActivation::activate(DiagnosticSource::VariableLowerBound {
-            variable_id: StableVariableId("b".to_owned()) }));
-        // 再次插入 `a` 的**停用**记录：条数不变、顺序变成 `b, a`、状态变停用。 
+        set.insert(DiagnosticActivation::activate(
+            DiagnosticSource::VariableLowerBound {
+                variable_id: StableVariableId("a".to_owned()),
+            },
+        ));
+        set.insert(DiagnosticActivation::activate(
+            DiagnosticSource::VariableLowerBound {
+                variable_id: StableVariableId("b".to_owned()),
+            },
+        ));
+        // 再次插入 `a` 的**停用**记录：条数不变、顺序变成 `b, a`、状态变停用。
         // Re-inserting `a` as deactivated: the count stays, the order becomes `b, a` and the state flips.
-        set.insert(DiagnosticActivation::deactivate(DiagnosticSource::VariableLowerBound {
-            variable_id: StableVariableId("a".to_owned()) }));
+        set.insert(DiagnosticActivation::deactivate(
+            DiagnosticSource::VariableLowerBound {
+                variable_id: StableVariableId("a".to_owned()),
+            },
+        ));
         let entries = set.entries();
         entries.len() == 2
-            && entries[0].source == DiagnosticSource::VariableLowerBound {
-                variable_id: StableVariableId("b".to_owned()) }
-            && entries[1].source == DiagnosticSource::VariableLowerBound {
-                variable_id: StableVariableId("a".to_owned()) }
+            && entries[0].source
+                == DiagnosticSource::VariableLowerBound {
+                    variable_id: StableVariableId("b".to_owned()),
+                }
+            && entries[1].source
+                == DiagnosticSource::VariableLowerBound {
+                    variable_id: StableVariableId("a".to_owned()),
+                }
             && entries[1].state == ActivationState::Deactivated
     };
     // 2) 缺席即未激活。 / Absence means inactive.
     let absence_means_inactive = {
         let mut set = DiagnosticActivationSet::new();
-        let source = DiagnosticSource::Constraint { id: StableConstraintId("c0".to_owned()) };
+        let source = DiagnosticSource::Constraint {
+            id: StableConstraintId("c0".to_owned()),
+        };
         // 从未出现 → 未激活。 / Never present → inactive.
         let absent = !set.is_active(&source);
         // 停用记录也算"出现过"，但仍然是未激活。 / A deactivated record counts as present yet is still inactive.
@@ -356,17 +444,20 @@ fn canonical_findings() -> Findings {
     // 3) 带类型的入口校验，`insert` 不校验。 / The typed entry points validate, `insert` does not.
     let the_typed_entry_points_validate_but_insert_does_not = {
         let mut set = DiagnosticActivationSet::new();
-        let blank = DiagnosticSource::Constraint { id: StableConstraintId("  ".to_owned()) };
+        let blank = DiagnosticSource::Constraint {
+            id: StableConstraintId("  ".to_owned()),
+        };
         let typed = set.activate_source(blank.clone()).is_err();
         set.insert(DiagnosticActivation::activate(blank));
-        // 经 `insert` 进来之后条数变了，`to_assumptions` 也不会替它伪造 assumption。 
+        // 经 `insert` 进来之后条数变了，`to_assumptions` 也不会替它伪造 assumption。
         // After entering through `insert` the count changes and `to_assumptions` still fabricates nothing for it.
         typed && set.len() == 1 && set.to_assumptions(&snapshot).is_empty()
     };
     // 4) 状态进身份。 / The state enters the identity.
     let the_state_enters_the_stable_identity = {
         let source = DiagnosticSource::VariableUpperBound {
-            variable_id: StableVariableId("x".to_owned()) };
+            variable_id: StableVariableId("x".to_owned()),
+        };
         let activated = DiagnosticActivation::activate(source.clone()).stable_id();
         let deactivated = DiagnosticActivation::deactivate(source).stable_id();
         activated == "activated:variable:x:upper"
@@ -376,50 +467,73 @@ fn canonical_findings() -> Findings {
     // 5) 两个变体共享一个稳定身份。 / Two variants share one stable identity.
     let two_variants_share_one_stable_identity = {
         let lower = DiagnosticSource::VariableLowerBound {
-            variable_id: StableVariableId("x".to_owned()) };
+            variable_id: StableVariableId("x".to_owned()),
+        };
         let bound = DiagnosticSource::VariableBound {
-            bound: VariableBoundRef { variable_id: StableVariableId("x".to_owned()),
-                side: BoundSide::Lower } };
-        // 身份相同、值不等、不可互相覆盖。 
+            bound: VariableBoundRef {
+                variable_id: StableVariableId("x".to_owned()),
+                side: BoundSide::Lower,
+            },
+        };
+        // 身份相同、值不等、不可互相覆盖。
         // Same identity, unequal values, no mutual override.
-        let same_identity = lower.stable_id() == bound.stable_id()
-            && lower.stable_id() == "variable:x:lower";
+        let same_identity =
+            lower.stable_id() == bound.stable_id() && lower.stable_id() == "variable:x:lower";
         let mut set = DiagnosticActivationSet::new();
         set.insert(DiagnosticActivation::activate(lower.clone()));
         set.insert(DiagnosticActivation::activate(bound.clone()));
-        same_identity && lower != bound && set.len() == 2
+        same_identity
+            && lower != bound
+            && set.len() == 2
             && set.entries()[0].stable_id() == set.entries()[1].stable_id()
     };
     // 6) 约束永不变成 assumption。 / Constraints never become assumptions.
     let constraints_never_become_assumptions = {
         let set = DiagnosticActivationSet::from_snapshot(&snapshot);
         let assumptions = set.to_assumptions(&snapshot);
-        // 快照里有一条约束、两个变量（其中一个稀疏域），assumption 只来自变量边界与稀疏域。 
+        // 快照里有一条约束、两个变量（其中一个稀疏域），assumption 只来自变量边界与稀疏域。
         // The snapshot has one constraint and two variables (one sparse); assumptions come only from bounds and the
         // sparse domain.
         !assumptions.is_empty()
             && assumptions.iter().all(|assumption| {
                 let id = assumption.stable_id().0;
-                id.starts_with("lower-bound/") || id.starts_with("upper-bound/")
+                id.starts_with("lower-bound/")
+                    || id.starts_with("upper-bound/")
                     || id.starts_with("sparse-domain/")
             })
     };
     // 7) `active_constraints` 只收约束。 / `active_constraints` only reads constraints.
     let active_constraints_only_reads_constraints = {
         let set = DiagnosticActivationSet::from_snapshot(&snapshot);
-        set.active_constraints().into_iter().map(|id| id.0).collect::<Vec<_>>()
+        set.active_constraints()
+            .into_iter()
+            .map(|id| id.0)
+            .collect::<Vec<_>>()
             == vec!["c0".to_owned()]
     };
     // 8) `from_snapshot` 的激活面由域形态决定。 / `from_snapshot`'s surface follows the domain shape.
     let from_snapshot_activates_by_domain_shape = {
         let set = DiagnosticActivationSet::from_snapshot(&snapshot);
-        let kinds = set.entries().iter().map(|entry| entry.source.kind())
+        let kinds = set
+            .entries()
+            .iter()
+            .map(|entry| entry.source.kind())
             .collect::<Vec<_>>();
-        // 一条约束 + 每个变量两条边界 + 稀疏域变量额外一条 = 1 + 4 + 1 = 6。 
+        // 一条约束 + 每个变量两条边界 + 稀疏域变量额外一条 = 1 + 4 + 1 = 6。
         // One constraint plus two bounds per variable plus one extra for the sparse variable: 1 + 4 + 1 = 6.
-        kinds == vec!["constraint", "variable-lower-bound", "variable-upper-bound",
-            "variable-lower-bound", "variable-upper-bound", "sparse-domain"]
-            && set.entries().iter().all(|entry| entry.state == ActivationState::Activated)
+        kinds
+            == vec![
+                "constraint",
+                "variable-lower-bound",
+                "variable-upper-bound",
+                "variable-lower-bound",
+                "variable-upper-bound",
+                "sparse-domain",
+            ]
+            && set
+                .entries()
+                .iter()
+                .all(|entry| entry.state == ActivationState::Activated)
     };
     Findings {
         insert_overrides_and_reorders,
@@ -438,20 +552,36 @@ mod tests {
     use super::*;
 
     fn source(kind: &str, id: &str) -> ActivationSourceSpec {
-        ActivationSourceSpec { kind: kind.to_owned(), id: id.to_owned(), side: None }
+        ActivationSourceSpec {
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+            side: None,
+        }
     }
 
     fn op(source: ActivationSourceSpec, op: &str) -> ActivationOpSpec {
-        ActivationOpSpec { source, op: op.to_owned() }
+        ActivationOpSpec {
+            source,
+            op: op.to_owned(),
+        }
     }
 
     fn variable(id: &str) -> ActivationVariableSpec {
-        ActivationVariableSpec { id: id.to_owned(), values: Vec::new(), upper: None }
+        ActivationVariableSpec {
+            id: id.to_owned(),
+            values: Vec::new(),
+            upper: None,
+        }
     }
 
     fn request() -> ActivationSetRequest {
-        ActivationSetRequest { variables: vec![variable("x")], with_constraint: Some(true),
-            from_snapshot: Some(false), ops: Vec::new(), probes: Vec::new() }
+        ActivationSetRequest {
+            variables: vec![variable("x")],
+            with_constraint: Some(true),
+            from_snapshot: Some(false),
+            ops: Vec::new(),
+            probes: Vec::new(),
+        }
     }
 
     #[test]
@@ -474,18 +604,45 @@ mod tests {
 
     #[test]
     fn from_snapshot_activates_by_domain_shape() {
-        // 两个变量（第二个是稀疏域）+ 一条约束 → 6 条记录。 
+        // 两个变量（第二个是稀疏域）+ 一条约束 → 6 条记录。
         // Two variables (the second sparse) plus one constraint give six records.
         let report = verify_activation_set(&ActivationSetRequest {
-            variables: vec![variable("x"), ActivationVariableSpec { id: "y".to_owned(),
-                values: vec![1, 4, 9], upper: None }],
-            with_constraint: Some(true), from_snapshot: Some(true), ops: Vec::new(),
-            probes: Vec::new() }).unwrap();
+            variables: vec![
+                variable("x"),
+                ActivationVariableSpec {
+                    id: "y".to_owned(),
+                    values: vec![1, 4, 9],
+                    upper: None,
+                },
+            ],
+            with_constraint: Some(true),
+            from_snapshot: Some(true),
+            ops: Vec::new(),
+            probes: Vec::new(),
+        })
+        .unwrap();
         assert_eq!(report.len, 6);
-        assert_eq!(report.records.iter().map(|record| record.kind.clone()).collect::<Vec<_>>(),
-            vec!["constraint", "variable-lower-bound", "variable-upper-bound",
-                "variable-lower-bound", "variable-upper-bound", "sparse-domain"]);
-        assert!(report.records.iter().all(|record| record.state == "ACTIVATED"));
+        assert_eq!(
+            report
+                .records
+                .iter()
+                .map(|record| record.kind.clone())
+                .collect::<Vec<_>>(),
+            vec![
+                "constraint",
+                "variable-lower-bound",
+                "variable-upper-bound",
+                "variable-lower-bound",
+                "variable-upper-bound",
+                "sparse-domain"
+            ]
+        );
+        assert!(
+            report
+                .records
+                .iter()
+                .all(|record| record.state == "ACTIVATED")
+        );
         assert_eq!(report.active_constraints, vec!["c0".to_owned()]);
         assert!(!report.assumptions.is_empty());
     }
@@ -493,9 +650,14 @@ mod tests {
     #[test]
     fn insert_overrides_the_state_and_moves_the_record() {
         let report = verify_activation_set(&ActivationSetRequest {
-            ops: vec![op(source("lowerBound", "a"), "insertActivate"),
+            ops: vec![
+                op(source("lowerBound", "a"), "insertActivate"),
                 op(source("lowerBound", "b"), "insertActivate"),
-                op(source("lowerBound", "a"), "insertDeactivate")], ..request() }).unwrap();
+                op(source("lowerBound", "a"), "insertDeactivate"),
+            ],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.len, 2);
         assert_eq!(report.records[0].source_stable_id, "variable:b:lower");
         assert_eq!(report.records[1].source_stable_id, "variable:a:lower");
@@ -508,8 +670,10 @@ mod tests {
         let report = verify_activation_set(&ActivationSetRequest {
             ops: vec![op(source("constraint", "c0"), "insertDeactivate")],
             probes: vec![source("constraint", "c0"), source("constraint", "c9")],
-            ..request() }).unwrap();
-        // 停用记录也算出现过，但两个探针都不是激活。 
+            ..request()
+        })
+        .unwrap();
+        // 停用记录也算出现过，但两个探针都不是激活。
         // The deactivated record counts as present while neither probe is active.
         assert_eq!(report.probe_active, vec![false, false]);
         assert_eq!(report.len, 1);
@@ -518,13 +682,22 @@ mod tests {
     #[test]
     fn the_typed_entry_points_validate_while_insert_does_not() {
         // 空白 ID 经 `activate` 被拒。 / A blank ID is refused through `activate`.
-        assert!(verify_activation_set(&ActivationSetRequest {
-            ops: vec![op(source("constraint", "  "), "activate")], ..request() }).unwrap_err()
-            .message.contains("constraint ID must not be blank"));
-        // 同一份空白 ID 经 `insertActivate` 进来了。 
+        assert!(
+            verify_activation_set(&ActivationSetRequest {
+                ops: vec![op(source("constraint", "  "), "activate")],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("constraint ID must not be blank")
+        );
+        // 同一份空白 ID 经 `insertActivate` 进来了。
         // The same blank ID gets in through `insertActivate`.
         let inserted = verify_activation_set(&ActivationSetRequest {
-            ops: vec![op(source("constraint", "  "), "insertActivate")], ..request() }).unwrap();
+            ops: vec![op(source("constraint", "  "), "insertActivate")],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(inserted.len, 1);
         assert!(inserted.assumptions.is_empty());
     }
@@ -532,40 +705,87 @@ mod tests {
     #[test]
     fn two_variants_share_one_stable_identity() {
         let report = verify_activation_set(&ActivationSetRequest {
-            ops: vec![op(source("lowerBound", "x"), "insertActivate"),
-                op(ActivationSourceSpec { kind: "variableBound".to_owned(), id: "x".to_owned(),
-                    side: Some("lower".to_owned()) }, "insertActivate")], ..request() }).unwrap();
-        // 两条记录、同一个稳定身份——`insert` 无法用身份去重。 
+            ops: vec![
+                op(source("lowerBound", "x"), "insertActivate"),
+                op(
+                    ActivationSourceSpec {
+                        kind: "variableBound".to_owned(),
+                        id: "x".to_owned(),
+                        side: Some("lower".to_owned()),
+                    },
+                    "insertActivate",
+                ),
+            ],
+            ..request()
+        })
+        .unwrap();
+        // 两条记录、同一个稳定身份——`insert` 无法用身份去重。
         // Two records with one stable identity: `insert` cannot dedup by identity.
         assert_eq!(report.len, 2);
         assert_eq!(report.records[0].stable_id, report.records[1].stable_id);
         assert_eq!(report.records[0].kind, "variable-lower-bound");
         assert_eq!(report.records[1].kind, "variable-bound");
-        assert_eq!(report.duplicate_stable_ids, vec!["activated:variable:x:lower".to_owned()]);
+        assert_eq!(
+            report.duplicate_stable_ids,
+            vec!["activated:variable:x:lower".to_owned()]
+        );
     }
 
     #[test]
     fn assumptions_never_come_from_constraints() {
         let report = verify_activation_set(&ActivationSetRequest {
-            variables: vec![variable("x"), ActivationVariableSpec { id: "y".to_owned(),
-                values: vec![2, 8], upper: None }],
-            with_constraint: Some(true), from_snapshot: Some(true),
+            variables: vec![
+                variable("x"),
+                ActivationVariableSpec {
+                    id: "y".to_owned(),
+                    values: vec![2, 8],
+                    upper: None,
+                },
+            ],
+            with_constraint: Some(true),
+            from_snapshot: Some(true),
             ops: vec![op(source("constraint", "c0"), "insertActivate")],
-            probes: Vec::new() }).unwrap();
-        // 约束被激活两次也只是约束，不进 assumption。 
+            probes: Vec::new(),
+        })
+        .unwrap();
+        // 约束被激活两次也只是约束，不进 assumption。
         // Activating the constraint twice keeps it a constraint and adds no assumption.
-        assert!(report.assumptions.iter().all(|id| !id.starts_with("constraint/")), "{:?}",
-            report.assumptions);
-        assert!(report.assumptions.iter().any(|id| id.starts_with("sparse-domain/")));
-        assert!(report.assumptions.iter().any(|id| id.starts_with("lower-bound/")));
-        assert!(report.assumptions.iter().any(|id| id.starts_with("upper-bound/")));
+        assert!(
+            report
+                .assumptions
+                .iter()
+                .all(|id| !id.starts_with("constraint/")),
+            "{:?}",
+            report.assumptions
+        );
+        assert!(
+            report
+                .assumptions
+                .iter()
+                .any(|id| id.starts_with("sparse-domain/"))
+        );
+        assert!(
+            report
+                .assumptions
+                .iter()
+                .any(|id| id.starts_with("lower-bound/"))
+        );
+        assert!(
+            report
+                .assumptions
+                .iter()
+                .any(|id| id.starts_with("upper-bound/"))
+        );
     }
 
     #[test]
     fn active_constraints_only_reads_constraint_sources() {
         let report = verify_activation_set(&ActivationSetRequest {
-            ops: vec![op(source("lowerBound", "x"), "activate")], ..request() }).unwrap();
-        // 没有激活任何约束 → 空集，尽管有一条下界记录。 
+            ops: vec![op(source("lowerBound", "x"), "activate")],
+            ..request()
+        })
+        .unwrap();
+        // 没有激活任何约束 → 空集，尽管有一条下界记录。
         // No constraint is active, so the set is empty even though a lower-bound record exists.
         assert!(report.active_constraints.is_empty());
         assert_eq!(report.len, 1);
@@ -573,22 +793,60 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_activation_set(&ActivationSetRequest {
-            ops: vec![op(source("nope", "x"), "activate")], ..request() }).unwrap_err()
-            .message.contains("unknown source kind"));
-        assert!(verify_activation_set(&ActivationSetRequest {
-            ops: vec![op(ActivationSourceSpec { kind: "variableBound".to_owned(),
-                id: "x".to_owned(), side: Some("middle".to_owned()) }, "activate")],
-            ..request() }).unwrap_err().message.contains("unknown bound side"));
-        assert!(verify_activation_set(&ActivationSetRequest {
-            ops: vec![op(source("constraint", "c0"), "nope")], ..request() }).unwrap_err()
-            .message.contains("unknown operation"));
-        assert!(verify_activation_set(&ActivationSetRequest {
-            variables: vec![variable("  ")], ..request() }).unwrap_err().message
-            .contains("variable IDs must not be blank"));
-        assert!(verify_activation_set(&ActivationSetRequest {
-            ops: (0..33).map(|index| op(source("constraint", &format!("c{index}")), "insertActivate"))
-                .collect(), ..request() }).unwrap_err().message.contains("at most 32 operations"));
+        assert!(
+            verify_activation_set(&ActivationSetRequest {
+                ops: vec![op(source("nope", "x"), "activate")],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown source kind")
+        );
+        assert!(
+            verify_activation_set(&ActivationSetRequest {
+                ops: vec![op(
+                    ActivationSourceSpec {
+                        kind: "variableBound".to_owned(),
+                        id: "x".to_owned(),
+                        side: Some("middle".to_owned())
+                    },
+                    "activate"
+                )],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown bound side")
+        );
+        assert!(
+            verify_activation_set(&ActivationSetRequest {
+                ops: vec![op(source("constraint", "c0"), "nope")],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown operation")
+        );
+        assert!(
+            verify_activation_set(&ActivationSetRequest {
+                variables: vec![variable("  ")],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("variable IDs must not be blank")
+        );
+        assert!(
+            verify_activation_set(&ActivationSetRequest {
+                ops: (0..33)
+                    .map(|index| op(source("constraint", &format!("c{index}")), "insertActivate"))
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 32 operations")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -598,7 +856,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"activeConstraints\""), "{json}");
         assert!(json.contains("\"duplicateStableIds\""), "{json}");
-        assert!(json.contains("\"twoVariantsShareOneStableIdentity\""), "{json}");
+        assert!(
+            json.contains("\"twoVariantsShareOneStableIdentity\""),
+            "{json}"
+        );
         assert!(!json.contains("active_constraints"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

@@ -8,11 +8,11 @@
 
 use std::cell::RefCell;
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, from_f64};
 use crate::heuristic::operator::evolution::ParameterSource;
+use ospf_rust_core::model::callback::Solution;
 
 pub mod advanced_crossovers;
 pub mod bio_updates;
@@ -47,7 +47,9 @@ pub use tier2_updates::{
     FireflyUpdate, GravitationalSearchUpdate, LearnerPhaseUpdate, SalpSwarmUpdate,
     TeachingLearningUpdate,
 };
-pub use tier2_updates2::{BatAlgorithmUpdate, CuckooSearchUpdate, GrasshopperUpdate, MothFlameUpdate};
+pub use tier2_updates2::{
+    BatAlgorithmUpdate, CuckooSearchUpdate, GrasshopperUpdate, MothFlameUpdate,
+};
 
 /// 解更新算子契约 / Solution update contract
 ///
@@ -205,11 +207,7 @@ pub(crate) mod test_support {
     }
 
     /// 断言每个子代维度正确且落在边界内 / Assert every offspring has the right dimension and stays within bounds
-    pub(crate) fn assert_dimension_and_bounds(
-        solutions: &[Solution<f64>],
-        lower: f64,
-        upper: f64,
-    ) {
+    pub(crate) fn assert_dimension_and_bounds(solutions: &[Solution<f64>], lower: f64, upper: f64) {
         for solution in solutions {
             assert_eq!(solution.len(), 2);
             for value in solution.values() {

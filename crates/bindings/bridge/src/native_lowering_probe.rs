@@ -99,13 +99,20 @@ pub struct NativeLoweringProbeReport {
 fn outcome_of(spec: &NativeOutcomeSpec) -> Result<NativeWriteOutcome> {
     let text = spec.text.clone().unwrap_or_default();
     match spec.kind.as_str() {
-        "Native" => Ok(NativeWriteOutcome::Native(
-            NativeWriteRecord::new(text.as_str(), "functions-probe-1"))),
+        "Native" => Ok(NativeWriteOutcome::Native(NativeWriteRecord::new(
+            text.as_str(),
+            "functions-probe-1",
+        ))),
         "NoWriter" => Ok(NativeWriteOutcome::Fallback(FallbackReason::NoWriter)),
         "Rejected" => Ok(NativeWriteOutcome::Fallback(FallbackReason::Rejected(text))),
-        "WriterFailed" => Ok(NativeWriteOutcome::Fallback(FallbackReason::WriterFailed(text))),
-        _ => Err(BridgeError::new("InvalidInput", "native lowering probe failed validation: \
-            kind reads Native/NoWriter/Rejected/WriterFailed")),
+        "WriterFailed" => Ok(NativeWriteOutcome::Fallback(FallbackReason::WriterFailed(
+            text,
+        ))),
+        _ => Err(BridgeError::new(
+            "InvalidInput",
+            "native lowering probe failed validation: \
+            kind reads Native/NoWriter/Rejected/WriterFailed",
+        )),
     }
 }
 
@@ -114,18 +121,34 @@ pub fn verify_native_lowering_probe(
     request: &NativeLoweringProbeRequest,
 ) -> Result<NativeLoweringProbeReport> {
     if request.outcomes.len() > 64 {
-        return Err(BridgeError::new("InvalidInput", "native lowering probe failed validation: \
-            at most sixty-four outcomes are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "native lowering probe failed validation: \
+            at most sixty-four outcomes are accepted",
+        ));
     }
     let findings = canonical_findings();
-    let outcomes: Vec<NativeWriteOutcome> = request.outcomes.iter()
-        .map(outcome_of).collect::<Result<Vec<_>>>()?;
-    let native_outcomes = outcomes.iter().filter(|outcome| outcome.is_native()).count();
-    let fallback_outcomes = outcomes.iter().filter(|outcome| outcome.requires_fallback()).count();
-    let materialized_fallbacks = request.materialized_fallbacks
-        .map(|count| count as usize).unwrap_or(fallback_outcomes);
-    let native_writes = request.native_writes
-        .map(|count| count as usize).unwrap_or(native_outcomes);
+    let outcomes: Vec<NativeWriteOutcome> = request
+        .outcomes
+        .iter()
+        .map(outcome_of)
+        .collect::<Result<Vec<_>>>()?;
+    let native_outcomes = outcomes
+        .iter()
+        .filter(|outcome| outcome.is_native())
+        .count();
+    let fallback_outcomes = outcomes
+        .iter()
+        .filter(|outcome| outcome.requires_fallback())
+        .count();
+    let materialized_fallbacks = request
+        .materialized_fallbacks
+        .map(|count| count as usize)
+        .unwrap_or(fallback_outcomes);
+    let native_writes = request
+        .native_writes
+        .map(|count| count as usize)
+        .unwrap_or(native_outcomes);
     let report = NativeLoweringReport {
         outcomes,
         materialized_fallbacks,
@@ -137,16 +160,15 @@ pub fn verify_native_lowering_probe(
         outcome_count: u32::try_from(report.outcomes.len()).unwrap_or(u32::MAX),
         native_outcomes: u32::try_from(native_outcomes).unwrap_or(u32::MAX),
         fallback_outcomes: u32::try_from(fallback_outcomes).unwrap_or(u32::MAX),
-        counts_agree: report.native_writes + report.materialized_fallbacks
-            == report.outcomes.len(),
+        counts_agree: report.native_writes + report.materialized_fallbacks == report.outcomes.len(),
         an_empty_report_is_not_fully_native: findings.an_empty_report_is_not_fully_native,
         an_empty_report_has_no_fallbacks: findings.an_empty_report_has_no_fallbacks,
         the_two_predicates_are_not_complementary: findings.the_two_predicates_are_not_complementary,
         fully_native_reads_only_the_counter: findings.fully_native_reads_only_the_counter,
         has_fallbacks_reads_only_the_counter: findings.has_fallbacks_reads_only_the_counter,
         the_counts_are_never_cross_checked: findings.the_counts_are_never_cross_checked,
-        the_two_outcome_predicates_are_complementary:
-            findings.the_two_outcome_predicates_are_complementary,
+        the_two_outcome_predicates_are_complementary: findings
+            .the_two_outcome_predicates_are_complementary,
         the_fallback_reason_equals_structurally: findings.the_fallback_reason_equals_structurally,
     })
 }
@@ -167,10 +189,16 @@ struct Findings {
 }
 
 /// 造一份报告。 / Build one report.
-fn report_of(outcomes: Vec<NativeWriteOutcome>, materialized_fallbacks: usize,
-    native_writes: usize) -> NativeLoweringReport
-{
-    NativeLoweringReport { outcomes, materialized_fallbacks, native_writes }
+fn report_of(
+    outcomes: Vec<NativeWriteOutcome>,
+    materialized_fallbacks: usize,
+    native_writes: usize,
+) -> NativeLoweringReport {
+    NativeLoweringReport {
+        outcomes,
+        materialized_fallbacks,
+        native_writes,
+    }
 }
 
 /// 一条原生写入结果。 / One native write outcome.
@@ -203,28 +231,29 @@ fn canonical_findings() -> &'static Findings {
         // 3) 两个判定不互补。 / The two predicates are not complementary.
         let the_two_predicates_are_not_complementary = {
             let empty = report_of(Vec::new(), 0, 0);
-            // 空报告两者皆假 → 不满足 `a == !b`。 
+            // 空报告两者皆假 → 不满足 `a == !b`。
             // On an empty report both are false, so `a == !b` fails.
-            !empty.is_fully_native() && !empty.has_fallbacks()
+            !empty.is_fully_native()
+                && !empty.has_fallbacks()
                 && empty.is_fully_native() != !empty.has_fallbacks()
         };
         // 4) 全原生只读计数。 / "Fully native" reads only the counter.
         let fully_native_reads_only_the_counter = {
-            // 结果全是退化，但计数写着 0 个 fallback、1 个原生写入。 
+            // 结果全是退化，但计数写着 0 个 fallback、1 个原生写入。
             // Every outcome fell back while the counters claim zero fallbacks and one native write.
             let lying = report_of(vec![fallback(), fallback()], 0, 1);
             lying.is_fully_native() && !lying.has_fallbacks()
         };
         // 5) 有退化也只读计数。 / "Has fallbacks" reads only the counter too.
         let has_fallbacks_reads_only_the_counter = {
-            // 结果全是原生，但计数写着 1 个已物化 fallback。 
+            // 结果全是原生，但计数写着 1 个已物化 fallback。
             // Every outcome is native while the counter claims one materialized fallback.
             let lying = report_of(vec![native(), native()], 1, 0);
             lying.has_fallbacks() && !lying.is_fully_native()
         };
         // 6) 计数从不交叉核对。 / The counts are never cross-checked.
         let the_counts_are_never_cross_checked = {
-            // `native_writes + materialized_fallbacks` 与 `outcomes.len()` 完全不符，构造照样成立。 
+            // `native_writes + materialized_fallbacks` 与 `outcomes.len()` 完全不符，构造照样成立。
             // The counters disagree with `outcomes.len()` and the struct still builds.
             let contradictory = report_of(vec![native()], 9, 9);
             contradictory.native_writes + contradictory.materialized_fallbacks
@@ -233,11 +262,17 @@ fn canonical_findings() -> &'static Findings {
         };
         // 7) 每个结果的两个判定互补。 / Each outcome's two predicates are complementary.
         let the_two_outcome_predicates_are_complementary = {
-            let outcomes = [native(), fallback(),
+            let outcomes = [
+                native(),
+                fallback(),
                 NativeWriteOutcome::Fallback(FallbackReason::Rejected("x".to_owned())),
-                NativeWriteOutcome::Fallback(FallbackReason::WriterFailed("x".to_owned()))];
-            outcomes.iter().all(|outcome| outcome.is_native() != outcome.requires_fallback())
-                && native().is_native() && fallback().requires_fallback()
+                NativeWriteOutcome::Fallback(FallbackReason::WriterFailed("x".to_owned())),
+            ];
+            outcomes
+                .iter()
+                .all(|outcome| outcome.is_native() != outcome.requires_fallback())
+                && native().is_native()
+                && fallback().requires_fallback()
         };
         // 8) FallbackReason 的结构相等。 / `FallbackReason` equals structurally.
         let the_fallback_reason_equals_structurally = {
@@ -271,19 +306,24 @@ mod tests {
     }
 
     fn spec(kind: &str, text: Option<&str>) -> NativeOutcomeSpec {
-        NativeOutcomeSpec { kind: kind.to_owned(), text: text.map(str::to_owned) }
+        NativeOutcomeSpec {
+            kind: kind.to_owned(),
+            text: text.map(str::to_owned),
+        }
     }
 
     fn request() -> NativeLoweringProbeRequest {
         NativeLoweringProbeRequest {
             outcomes: vec![spec("Native", Some("probe")), spec("NoWriter", None)],
-            materialized_fallbacks: None, native_writes: None }
+            materialized_fallbacks: None,
+            native_writes: None,
+        }
     }
 
     #[test]
     fn the_eight_rules_hold_on_a_plain_run() {
         let report = ask(request());
-        // 一条原生一条退化：既不全原生也不算自相矛盾。 
+        // 一条原生一条退化：既不全原生也不算自相矛盾。
         // One native and one fallback: neither fully native nor contradictory.
         assert!(!report.fully_native);
         assert!(report.has_fallbacks);
@@ -303,8 +343,11 @@ mod tests {
 
     #[test]
     fn an_empty_report_says_nothing_either_way() {
-        let report = ask(NativeLoweringProbeRequest { outcomes: Vec::new(),
-            materialized_fallbacks: None, native_writes: None });
+        let report = ask(NativeLoweringProbeRequest {
+            outcomes: Vec::new(),
+            materialized_fallbacks: None,
+            native_writes: None,
+        });
         assert!(!report.fully_native);
         assert!(!report.has_fallbacks);
         assert_eq!(report.outcome_count, 0);
@@ -313,11 +356,13 @@ mod tests {
 
     #[test]
     fn the_counters_alone_decide_the_two_predicates() {
-        // 结果全退化，但计数说"0 个 fallback、1 个原生"。 
+        // 结果全退化，但计数说"0 个 fallback、1 个原生"。
         // Every outcome fell back while the counters claim zero fallbacks and one native write.
         let lying = ask(NativeLoweringProbeRequest {
             outcomes: vec![spec("NoWriter", None), spec("Rejected", Some("x"))],
-            materialized_fallbacks: Some(0), native_writes: Some(1) });
+            materialized_fallbacks: Some(0),
+            native_writes: Some(1),
+        });
         assert!(lying.fully_native);
         assert!(!lying.has_fallbacks);
         // 自相矛盾的计数不会被拒。 / Contradictory counters are not refused.
@@ -329,7 +374,9 @@ mod tests {
     fn everything_native_is_fully_native() {
         let report = ask(NativeLoweringProbeRequest {
             outcomes: vec![spec("Native", Some("a")), spec("Native", Some("b"))],
-            materialized_fallbacks: None, native_writes: None });
+            materialized_fallbacks: None,
+            native_writes: None,
+        });
         assert!(report.fully_native);
         assert!(!report.has_fallbacks);
         assert_eq!(report.native_outcomes, 2);
@@ -338,7 +385,7 @@ mod tests {
 
     #[test]
     fn the_two_fallback_texts_are_distinct_variants() {
-        // 文本相同、变体不同：两个结果不相等，但都要求 fallback。 
+        // 文本相同、变体不同：两个结果不相等，但都要求 fallback。
         // Same text, different variants: unequal outcomes that both demand the fallback.
         let rejected = outcome_of(&spec("Rejected", Some("x"))).unwrap();
         let failed = outcome_of(&spec("WriterFailed", Some("x"))).unwrap();
@@ -350,13 +397,26 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_native_lowering_probe(&NativeLoweringProbeRequest {
-            outcomes: vec![spec("Nearly", None)], materialized_fallbacks: None,
-            native_writes: None }).unwrap_err().message.contains("kind reads"));
-        assert!(verify_native_lowering_probe(&NativeLoweringProbeRequest {
-            outcomes: (0..65).map(|_| spec("NoWriter", None)).collect(),
-            materialized_fallbacks: None, native_writes: None }).unwrap_err()
-            .message.contains("at most sixty-four"));
+        assert!(
+            verify_native_lowering_probe(&NativeLoweringProbeRequest {
+                outcomes: vec![spec("Nearly", None)],
+                materialized_fallbacks: None,
+                native_writes: None
+            })
+            .unwrap_err()
+            .message
+            .contains("kind reads")
+        );
+        assert!(
+            verify_native_lowering_probe(&NativeLoweringProbeRequest {
+                outcomes: (0..65).map(|_| spec("NoWriter", None)).collect(),
+                materialized_fallbacks: None,
+                native_writes: None
+            })
+            .unwrap_err()
+            .message
+            .contains("at most sixty-four")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -370,7 +430,10 @@ mod tests {
         assert!(!json.contains("fully_native"), "{json}");
         // 请求侧同样是 camelCase。 / The request side is camelCase too.
         let request_json = serde_json::to_string(&request()).unwrap();
-        assert!(request_json.contains("\"materializedFallbacks\""), "{request_json}");
+        assert!(
+            request_json.contains("\"materializedFallbacks\""),
+            "{request_json}"
+        );
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_str::<NativeLoweringProbeReport>(&copy.to_string()).is_err());

@@ -425,14 +425,20 @@ fn sort_by_from_query_orders(orders: &[OrderSpec]) -> SortBy {
                 SortItem::new(
                     order.column.path.clone(),
                     match order.direction {
-                        ospf_rust_framework::persistence::query::SortDirection::Ascending => SortDirection::Asc,
-                        ospf_rust_framework::persistence::query::SortDirection::Descending => SortDirection::Desc,
+                        ospf_rust_framework::persistence::query::SortDirection::Ascending => {
+                            SortDirection::Asc
+                        }
+                        ospf_rust_framework::persistence::query::SortDirection::Descending => {
+                            SortDirection::Desc
+                        }
                     },
                     match order.nulls {
                         ospf_rust_framework::persistence::query::NullsOrder::First => {
                             Some(NullsOrder::NullsFirst)
                         }
-                        ospf_rust_framework::persistence::query::NullsOrder::Last => Some(NullsOrder::NullsLast),
+                        ospf_rust_framework::persistence::query::NullsOrder::Last => {
+                            Some(NullsOrder::NullsLast)
+                        }
                         ospf_rust_framework::persistence::query::NullsOrder::Unspecified => None,
                     },
                 )

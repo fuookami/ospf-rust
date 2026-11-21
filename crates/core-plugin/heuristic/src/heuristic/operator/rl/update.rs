@@ -82,12 +82,7 @@ impl<V> IterationObserver<V, V> for QlearningObserver<V>
 where
     V: HeuristicValue,
 {
-    fn observe(
-        &mut self,
-        iteration: &Iteration,
-        members: &[Individual<V, V>],
-        improved: bool,
-    ) {
+    fn observe(&mut self, iteration: &Iteration, members: &[Individual<V, V>], improved: bool) {
         let solutions: Vec<Solution<V>> = members
             .iter()
             .map(|individual| individual.solution.clone())

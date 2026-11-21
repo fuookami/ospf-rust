@@ -184,7 +184,9 @@ impl<N, A> NetworkGraph<N, A> {
     /// 创建只读拓扑视图 / Create a read-only topology view.
     pub fn view(&self) -> NetworkGraphView<'_, N, A> {
         NetworkGraphView {
-            nodes: self.nodes.iter().collect(), arcs: self.arcs.iter().collect(), reversed: false,
+            nodes: self.nodes.iter().collect(),
+            arcs: self.arcs.iter().collect(),
+            reversed: false,
         }
     }
 
@@ -220,10 +222,14 @@ impl<N, A> NetworkGraph<N, A> {
 /// 拓扑访问合同；算法必须使用访问器端点，而不是载荷端点。 / Topology access; algorithms must use accessor endpoints rather than payload endpoints.
 pub trait NetworkGraphAccess<N, A> {
     /// 当前视图中的节点 / Nodes in the current view.
-    fn nodes<'a>(&'a self) -> impl Iterator<Item = &'a NetworkNode<N>> where N: 'a;
+    fn nodes<'a>(&'a self) -> impl Iterator<Item = &'a NetworkNode<N>>
+    where
+        N: 'a;
 
     /// 当前视图中的弧 / Arcs in the current view.
-    fn arcs<'a>(&'a self) -> impl Iterator<Item = &'a NetworkArc<A>> where A: 'a;
+    fn arcs<'a>(&'a self) -> impl Iterator<Item = &'a NetworkArc<A>>
+    where
+        A: 'a;
 
     /// 视图中的起点 / Origin in the view.
     fn from<'a>(&'a self, arc: &'a NetworkArc<A>) -> &'a NetworkNodeId;
@@ -243,17 +249,35 @@ pub trait NetworkGraphAccess<N, A> {
 }
 
 impl<N, A> NetworkGraphAccess<N, A> for NetworkGraph<N, A> {
-    fn nodes<'a>(&'a self) -> impl Iterator<Item = &'a NetworkNode<N>> where N: 'a { self.nodes.iter() }
+    fn nodes<'a>(&'a self) -> impl Iterator<Item = &'a NetworkNode<N>>
+    where
+        N: 'a,
+    {
+        self.nodes.iter()
+    }
 
-    fn arcs<'a>(&'a self) -> impl Iterator<Item = &'a NetworkArc<A>> where A: 'a { self.arcs.iter() }
+    fn arcs<'a>(&'a self) -> impl Iterator<Item = &'a NetworkArc<A>>
+    where
+        A: 'a,
+    {
+        self.arcs.iter()
+    }
 
-    fn from<'a>(&'a self, arc: &'a NetworkArc<A>) -> &'a NetworkNodeId { &arc.from }
+    fn from<'a>(&'a self, arc: &'a NetworkArc<A>) -> &'a NetworkNodeId {
+        &arc.from
+    }
 
-    fn to<'a>(&'a self, arc: &'a NetworkArc<A>) -> &'a NetworkNodeId { &arc.to }
+    fn to<'a>(&'a self, arc: &'a NetworkArc<A>) -> &'a NetworkNodeId {
+        &arc.to
+    }
 
-    fn node(&self, id: &NetworkNodeId) -> Option<&NetworkNode<N>> { NetworkGraph::node(self, id) }
+    fn node(&self, id: &NetworkNodeId) -> Option<&NetworkNode<N>> {
+        NetworkGraph::node(self, id)
+    }
 
-    fn arc(&self, id: &NetworkArcId) -> Option<&NetworkArc<A>> { NetworkGraph::arc(self, id) }
+    fn arc(&self, id: &NetworkArcId) -> Option<&NetworkArc<A>> {
+        NetworkGraph::arc(self, id)
+    }
 }
 
 /// 无克隆载荷的不可变视图 / Immutable view without cloning payloads.
@@ -287,15 +311,26 @@ impl<'a, N, A> NetworkGraphView<'a, N, A> {
     {
         self.nodes.retain(|node| predicate(node));
         let ids: std::collections::HashSet<_> = self.nodes.iter().map(|node| &node.id).collect();
-        self.arcs.retain(|arc| ids.contains(&arc.from) && ids.contains(&arc.to));
+        self.arcs
+            .retain(|arc| ids.contains(&arc.from) && ids.contains(&arc.to));
         self
     }
 }
 
 impl<N, A> NetworkGraphAccess<N, A> for NetworkGraphView<'_, N, A> {
-    fn nodes<'a>(&'a self) -> impl Iterator<Item = &'a NetworkNode<N>> where N: 'a { self.nodes.iter().copied() }
+    fn nodes<'a>(&'a self) -> impl Iterator<Item = &'a NetworkNode<N>>
+    where
+        N: 'a,
+    {
+        self.nodes.iter().copied()
+    }
 
-    fn arcs<'a>(&'a self) -> impl Iterator<Item = &'a NetworkArc<A>> where A: 'a { self.arcs.iter().copied() }
+    fn arcs<'a>(&'a self) -> impl Iterator<Item = &'a NetworkArc<A>>
+    where
+        A: 'a,
+    {
+        self.arcs.iter().copied()
+    }
 
     fn from<'a>(&'a self, arc: &'a NetworkArc<A>) -> &'a NetworkNodeId {
         if self.reversed { &arc.to } else { &arc.from }

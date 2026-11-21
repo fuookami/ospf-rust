@@ -1,10 +1,12 @@
 //! 有限域资源路径搜索，不假设资源单调或费用可加。 / Finite-domain resource paths without monotonicity or additive-cost assumptions.
 
+use crate::error::{NetworkSchedulingError, Result};
+use crate::infrastructure::{
+    NetworkArc, NetworkArcId, NetworkGraphAccess, NetworkNode, NetworkNodeId, NetworkTopology,
+};
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeSet, BinaryHeap, HashMap};
 use std::marker::PhantomData;
-use crate::error::{NetworkSchedulingError, Result};
-use crate::infrastructure::{NetworkArc, NetworkArcId, NetworkGraphAccess, NetworkNode, NetworkNodeId, NetworkTopology};
 
 /// 完整路径回溯，端点按当前视图解释 / Full path trace with endpoints interpreted through the current view.
 pub struct PathTrace<'a, N, A, S> {
@@ -36,25 +38,37 @@ pub trait PathPolicy<N, A, S> {
         label: &PathLabel<S>,
         arc: &NetworkArc<A>,
         destination: &NetworkNode<N>,
-    ) -> Result<Option<S>> { self.extend(&label.state, arc, destination) }
+    ) -> Result<Option<S>> {
+        self.extend(&label.state, arc, destination)
+    }
 
     /// 完整终点贡献或业务筛选，可包含非可加成本 / Terminal contribution or business filter, including non-additive costs.
     fn finish(&self, trace: &PathTrace<'_, N, A, S>) -> Result<Option<S>>;
 
     /// 独立完整路径校验，拒绝使穷尽声明失效 / Independent validation; rejection invalidates exhaustiveness.
-    fn validate(&self, _trace: &PathTrace<'_, N, A, S>, _finished: &S) -> Result<bool> { Ok(true) }
+    fn validate(&self, _trace: &PathTrace<'_, N, A, S>, _finished: &S) -> Result<bool> {
+        Ok(true)
+    }
 
     /// 可选支配，默认不剪枝 / Optional dominance, disabled by default.
-    fn dominates(&self, _left: &S, _right: &S) -> bool { false }
+    fn dominates(&self, _left: &S, _right: &S) -> bool {
+        false
+    }
 
     /// 是否启用支配，默认避免无意义的二次扫描 / Enable dominance; disabled by default to avoid quadratic scans.
-    fn has_dominance(&self) -> bool { false }
+    fn has_dominance(&self) -> bool {
+        false
+    }
 
     /// 业务认证支配保留可行性、费用及主问题系数 / Business certification of feasibility, cost and master-coefficient preservation.
-    fn dominance_is_exact(&self) -> bool { false }
+    fn dominance_is_exact(&self) -> bool {
+        false
+    }
 
     /// 返回路径排序，不影响搜索是否继续 / Output ordering, without affecting traversal completion.
-    fn compare(&self, _left: &S, _right: &S) -> Ordering { Ordering::Equal }
+    fn compare(&self, _left: &S, _right: &S) -> Ordering {
+        Ordering::Equal
+    }
 }
 
 /// 业务路径域与输出选项 / Business path domain and output options.
@@ -69,7 +83,13 @@ pub struct PathSearchOptions {
 }
 
 impl Default for PathSearchOptions {
-    fn default() -> Self { Self { elementary: true, maximum_steps: None, maximum_results: None } }
+    fn default() -> Self {
+        Self {
+            elementary: true,
+            maximum_steps: None,
+            maximum_results: None,
+        }
+    }
 }
 
 /// 计算预算，不是业务路径约束 / Computational budget, not a business path constraint.
@@ -101,8 +121,14 @@ pub struct PathProblem<'a, N, A, S, G, P> {
 impl<'a, N, A, S, G, P> PathProblem<'a, N, A, S, G, P> {
     /// 创建问题；调用方设置起点、终点及业务选项 / Create a problem; the caller supplies sources, terminals and options.
     pub fn new(graph: &'a G, policy: P) -> Self {
-        Self { graph, starts: Vec::new(), terminals: BTreeSet::new(), policy,
-            options: PathSearchOptions::default(), marker: PhantomData }
+        Self {
+            graph,
+            starts: Vec::new(),
+            terminals: BTreeSet::new(),
+            policy,
+            options: PathSearchOptions::default(),
+            marker: PhantomData,
+        }
     }
 }
 
@@ -179,18 +205,25 @@ pub struct PathSearchResult<S> {
 
 impl<S> PathSearchResult<S> {
     /// 是否完整搜索当前业务域，不等价于无改进或整数最优证明 / Exhaustiveness, not a no-improvement or integer-optimality certificate.
-    pub fn complete(&self) -> bool { self.completion == PathSearchCompletion::Exhausted }
+    pub fn complete(&self) -> bool {
+        self.completion == PathSearchCompletion::Exhausted
+    }
 
     /// 按标签索引回溯稳定弧序列 / Trace stable arc identities from a label index.
     pub fn trace(&self, label: usize) -> Result<Vec<NetworkArcId>> {
         let mut result = Vec::new();
         let mut current = Some(label);
         while let Some(index) = current {
-            let item = self.labels.get(index).ok_or_else(|| NetworkSchedulingError::contract(
-                "路径标签索引无效 / invalid path label index"))?;
-            if let Some(arc) = &item.arc { result.push(arc.clone()); }
+            let item = self.labels.get(index).ok_or_else(|| {
+                NetworkSchedulingError::contract("路径标签索引无效 / invalid path label index")
+            })?;
+            if let Some(arc) = &item.arc {
+                result.push(arc.clone());
+            }
             if item.predecessor.is_some_and(|parent| parent >= index) {
-                return Err(NetworkSchedulingError::contract("路径前驱无效 / invalid path predecessor"));
+                return Err(NetworkSchedulingError::contract(
+                    "路径前驱无效 / invalid path predecessor",
+                ));
             }
             current = item.predecessor;
         }
@@ -219,11 +252,28 @@ where
         current = label.predecessor;
     }
     chain.reverse();
-    let nodes = chain.iter().map(|label| graph.node(&label.node).ok_or_else(||
-        NetworkSchedulingError::contract("回溯节点缺失 / missing trace node"))).collect::<Result<_>>()?;
-    let arcs = chain.iter().filter_map(|label| label.arc.as_ref()).map(|id| graph.arc(id)
-        .ok_or_else(|| NetworkSchedulingError::contract("回溯弧缺失 / missing trace arc"))).collect::<Result<_>>()?;
-    Ok(PathTrace { nodes, arcs, states: chain.iter().map(|label| &label.state).collect() })
+    let nodes = chain
+        .iter()
+        .map(|label| {
+            graph.node(&label.node).ok_or_else(|| {
+                NetworkSchedulingError::contract("回溯节点缺失 / missing trace node")
+            })
+        })
+        .collect::<Result<_>>()?;
+    let arcs = chain
+        .iter()
+        .filter_map(|label| label.arc.as_ref())
+        .map(|id| {
+            graph
+                .arc(id)
+                .ok_or_else(|| NetworkSchedulingError::contract("回溯弧缺失 / missing trace arc"))
+        })
+        .collect::<Result<_>>()?;
+    Ok(PathTrace {
+        nodes,
+        arcs,
+        states: chain.iter().map(|label| &label.state).collect(),
+    })
 }
 
 fn admit_terminal<N, A, S, G, P>(
@@ -239,7 +289,10 @@ where
         let trace = make_trace(problem.graph, &result.labels, index)?;
         if let Some(state) = problem.policy.finish(&trace)? {
             if problem.policy.validate(&trace, &state)? {
-                result.paths.push(PathCandidate { label: index, state });
+                result.paths.push(PathCandidate {
+                    label: index,
+                    state,
+                });
             } else {
                 result.diagnostics.validation_rejections += 1;
                 if result.completion == PathSearchCompletion::Exhausted {
@@ -264,37 +317,70 @@ impl PathSearchContext {
         P: PathPolicy<N, A, S>,
     {
         let order = NetworkTopology::new(problem.graph).topological_order()?;
-        if !problem.options.elementary && problem.options.maximum_steps.is_none() && order.is_none() {
-            return Err(NetworkSchedulingError::validation("循环游走必须声明步数上限 / cyclic walks require a step bound"));
+        if !problem.options.elementary && problem.options.maximum_steps.is_none() && order.is_none()
+        {
+            return Err(NetworkSchedulingError::validation(
+                "循环游走必须声明步数上限 / cyclic walks require a step bound",
+            ));
         }
         let mut starts = BTreeSet::new();
         for id in &problem.starts {
             if !starts.insert(id) || problem.graph.node(id).is_none() {
-                return Err(NetworkSchedulingError::validation("起点重复或缺失 / duplicate or missing source"));
+                return Err(NetworkSchedulingError::validation(
+                    "起点重复或缺失 / duplicate or missing source",
+                ));
             }
         }
-        if problem.terminals.iter().any(|id| problem.graph.node(id).is_none()) {
-            return Err(NetworkSchedulingError::validation("终点不存在 / missing terminal"));
+        if problem
+            .terminals
+            .iter()
+            .any(|id| problem.graph.node(id).is_none())
+        {
+            return Err(NetworkSchedulingError::validation(
+                "终点不存在 / missing terminal",
+            ));
         }
-        let ranks: HashMap<_, _> = order.unwrap_or_default().into_iter().enumerate().map(|(i, id)| (id, i)).collect();
-        let nodes: HashMap<_, _> = problem.graph.nodes().map(|node| (node.id.clone(), node)).collect();
+        let ranks: HashMap<_, _> = order
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| (id, i))
+            .collect();
+        let nodes: HashMap<_, _> = problem
+            .graph
+            .nodes()
+            .map(|node| (node.id.clone(), node))
+            .collect();
         let mut outgoing: HashMap<NetworkNodeId, Vec<&NetworkArc<A>>> = HashMap::new();
         for arc in problem.graph.arcs() {
-            outgoing.entry(problem.graph.from(arc).clone()).or_default().push(arc);
+            outgoing
+                .entry(problem.graph.from(arc).clone())
+                .or_default()
+                .push(arc);
         }
-        let mut result = PathSearchResult { paths: Vec::new(), labels: Vec::new(),
-            completion: PathSearchCompletion::Exhausted, diagnostics: PathSearchDiagnostics::default() };
+        let mut result = PathSearchResult {
+            paths: Vec::new(),
+            labels: Vec::new(),
+            completion: PathSearchCompletion::Exhausted,
+            diagnostics: PathSearchDiagnostics::default(),
+        };
         let mut at_node: HashMap<NetworkNodeId, Vec<usize>> = HashMap::new();
         let mut active_at_node: HashMap<NetworkNodeId, Vec<usize>> = HashMap::new();
         let mut queue = BinaryHeap::new();
-        let stopped = |result: &mut PathSearchResult<S>, node: &NetworkNodeId,
-            at_node: &HashMap<NetworkNodeId, Vec<usize>>| -> bool {
+        let stopped = |result: &mut PathSearchResult<S>,
+                       node: &NetworkNodeId,
+                       at_node: &HashMap<NetworkNodeId, Vec<usize>>|
+         -> bool {
             if budget.interrupted.is_some_and(|interrupt| interrupt()) {
                 result.completion = PathSearchCompletion::Interrupted;
                 return true;
             }
-            if budget.maximum_labels.is_some_and(|limit| result.labels.len() >= limit)
-                || budget.maximum_labels_per_node.is_some_and(|limit| at_node.get(node).map_or(0, Vec::len) >= limit)
+            if budget
+                .maximum_labels
+                .is_some_and(|limit| result.labels.len() >= limit)
+                || budget
+                    .maximum_labels_per_node
+                    .is_some_and(|limit| at_node.get(node).map_or(0, Vec::len) >= limit)
             {
                 result.completion = PathSearchCompletion::BudgetLimit;
                 return true;
@@ -303,14 +389,28 @@ impl PathSearchContext {
         };
         'search: {
             for start in &problem.starts {
-                if stopped(&mut result, start, &at_node) { break 'search; }
-                let node = nodes.get(start).copied().ok_or_else(|| NetworkSchedulingError::contract("起点缺失 / missing source"))?;
+                if stopped(&mut result, start, &at_node) {
+                    break 'search;
+                }
+                let node = nodes
+                    .get(start)
+                    .copied()
+                    .ok_or_else(|| NetworkSchedulingError::contract("起点缺失 / missing source"))?;
                 if let Some(state) = problem.policy.start(node)? {
                     let index = result.labels.len();
-                    result.labels.push(PathLabel { state, node: start.clone(), predecessor: None, arc: None,
-                        steps: 0, visited: [start.clone()].into(), active: true });
+                    result.labels.push(PathLabel {
+                        state,
+                        node: start.clone(),
+                        predecessor: None,
+                        arc: None,
+                        steps: 0,
+                        visited: [start.clone()].into(),
+                        active: true,
+                    });
                     at_node.entry(start.clone()).or_default().push(index);
-                    if problem.policy.has_dominance() { active_at_node.entry(start.clone()).or_default().push(index); }
+                    if problem.policy.has_dominance() {
+                        active_at_node.entry(start.clone()).or_default().push(index);
+                    }
                     queue.push(Reverse((*ranks.get(start).unwrap_or(&0), index)));
                     result.diagnostics.generated_labels += 1;
                     admit_terminal(problem, &mut result, index)?;
@@ -321,8 +421,16 @@ impl PathSearchContext {
                     result.completion = PathSearchCompletion::Interrupted;
                     break;
                 }
-                if !result.labels[index].active { continue; }
-                if problem.options.maximum_steps.is_some_and(|limit| result.labels[index].steps >= limit) { continue; }
+                if !result.labels[index].active {
+                    continue;
+                }
+                if problem
+                    .options
+                    .maximum_steps
+                    .is_some_and(|limit| result.labels[index].steps >= limit)
+                {
+                    continue;
+                }
                 let current_node = result.labels[index].node.clone();
                 for arc in outgoing.get(&current_node).into_iter().flatten().copied() {
                     if budget.interrupted.is_some_and(|interrupt| interrupt()) {
@@ -330,36 +438,76 @@ impl PathSearchContext {
                         break 'search;
                     }
                     let next = problem.graph.to(arc);
-                    if problem.options.elementary && result.labels[index].visited.contains(next) { continue; }
-                    let destination = nodes.get(next).copied().ok_or_else(|| NetworkSchedulingError::contract("弧终点缺失 / missing arc destination"))?;
-                    let Some(state) = problem.policy.extend_from_label(index, &result.labels[index], arc, destination)? else { continue; };
+                    if problem.options.elementary && result.labels[index].visited.contains(next) {
+                        continue;
+                    }
+                    let destination = nodes.get(next).copied().ok_or_else(|| {
+                        NetworkSchedulingError::contract("弧终点缺失 / missing arc destination")
+                    })?;
+                    let Some(state) = problem.policy.extend_from_label(
+                        index,
+                        &result.labels[index],
+                        arc,
+                        destination,
+                    )?
+                    else {
+                        continue;
+                    };
                     result.diagnostics.extensions += 1;
                     let mut visited = result.labels[index].visited.clone();
                     visited.insert(next.clone());
                     let steps = result.labels[index].steps + 1;
-                    let can_dominate = |left: &PathLabel<S>, right_state: &S,
-                        right_visited: &BTreeSet<NetworkNodeId>, right_steps: usize| {
-                        left.active && (!problem.options.elementary || left.visited.is_subset(right_visited))
-                            && (problem.options.maximum_steps.is_none() || left.steps <= right_steps)
+                    let can_dominate = |left: &PathLabel<S>,
+                                        right_state: &S,
+                                        right_visited: &BTreeSet<NetworkNodeId>,
+                                        right_steps: usize| {
+                        left.active
+                            && (!problem.options.elementary
+                                || left.visited.is_subset(right_visited))
+                            && (problem.options.maximum_steps.is_none()
+                                || left.steps <= right_steps)
                             && problem.policy.dominates(&left.state, right_state)
                     };
                     let existing = if problem.policy.has_dominance() {
                         active_at_node.get(next).cloned().unwrap_or_default()
-                    } else { Vec::new() };
+                    } else {
+                        Vec::new()
+                    };
                     result.diagnostics.dominance_checks += existing.len();
-                    if existing.iter().any(|&old| can_dominate(&result.labels[old], &state, &visited, steps)) {
+                    if existing
+                        .iter()
+                        .any(|&old| can_dominate(&result.labels[old], &state, &visited, steps))
+                    {
                         result.diagnostics.dominated_labels += 1;
-                        if !problem.policy.dominance_is_exact() { result.completion = PathSearchCompletion::UncertifiedDominance; }
+                        if !problem.policy.dominance_is_exact() {
+                            result.completion = PathSearchCompletion::UncertifiedDominance;
+                        }
                         continue;
                     }
-                    if stopped(&mut result, next, &at_node) { break 'search; }
-                    let candidate = PathLabel { state, node: next.clone(), predecessor: Some(index),
-                        arc: Some(arc.id.clone()), steps, visited, active: true };
+                    if stopped(&mut result, next, &at_node) {
+                        break 'search;
+                    }
+                    let candidate = PathLabel {
+                        state,
+                        node: next.clone(),
+                        predecessor: Some(index),
+                        arc: Some(arc.id.clone()),
+                        steps,
+                        visited,
+                        active: true,
+                    };
                     for old in existing {
-                        if can_dominate(&candidate, &result.labels[old].state, &result.labels[old].visited, result.labels[old].steps) {
+                        if can_dominate(
+                            &candidate,
+                            &result.labels[old].state,
+                            &result.labels[old].visited,
+                            result.labels[old].steps,
+                        ) {
                             result.labels[old].active = false;
                             result.diagnostics.dominated_labels += 1;
-                            if !problem.policy.dominance_is_exact() { result.completion = PathSearchCompletion::UncertifiedDominance; }
+                            if !problem.policy.dominance_is_exact() {
+                                result.completion = PathSearchCompletion::UncertifiedDominance;
+                            }
                         }
                     }
                     let label = result.labels.len();
@@ -377,9 +525,13 @@ impl PathSearchContext {
                 }
             }
         }
-        result.paths.sort_by(|left, right| problem.policy.compare(&left.state, &right.state));
+        result
+            .paths
+            .sort_by(|left, right| problem.policy.compare(&left.state, &right.state));
         result.diagnostics.total_results = result.paths.len();
-        if let Some(limit) = problem.options.maximum_results { result.paths.truncate(limit); }
+        if let Some(limit) = problem.options.maximum_results {
+            result.paths.truncate(limit);
+        }
         Ok(result)
     }
 }
@@ -391,16 +543,36 @@ mod tests {
 
     struct Costs;
     impl PathPolicy<(), i32, i32> for Costs {
-        fn start(&self, _: &NetworkNode<()>) -> Result<Option<i32>> { Ok(Some(0)) }
-        fn extend(&self, state: &i32, arc: &NetworkArc<i32>, _: &NetworkNode<()>) -> Result<Option<i32>> { Ok(Some(state + arc.payload)) }
-        fn finish(&self, trace: &PathTrace<'_, (), i32, i32>) -> Result<Option<i32>> { Ok(trace.states.last().map(|value| **value + 7)) }
-        fn compare(&self, left: &i32, right: &i32) -> Ordering { left.cmp(right) }
+        fn start(&self, _: &NetworkNode<()>) -> Result<Option<i32>> {
+            Ok(Some(0))
+        }
+        fn extend(
+            &self,
+            state: &i32,
+            arc: &NetworkArc<i32>,
+            _: &NetworkNode<()>,
+        ) -> Result<Option<i32>> {
+            Ok(Some(state + arc.payload))
+        }
+        fn finish(&self, trace: &PathTrace<'_, (), i32, i32>) -> Result<Option<i32>> {
+            Ok(trace.states.last().map(|value| **value + 7))
+        }
+        fn compare(&self, left: &i32, right: &i32) -> Ordering {
+            left.cmp(right)
+        }
     }
 
     fn graph() -> NetworkGraph<(), i32> {
-        NetworkGraph::new(["s", "a", "t"].map(|id| NetworkNode::new(id, ())).to_vec(),
-            vec![NetworkArc::new("direct", "s", "t", 4), NetworkArc::new("first", "s", "a", 10),
-                NetworkArc::new("credit", "a", "t", -12), NetworkArc::new("parallel", "s", "a", 1)]).unwrap()
+        NetworkGraph::new(
+            ["s", "a", "t"].map(|id| NetworkNode::new(id, ())).to_vec(),
+            vec![
+                NetworkArc::new("direct", "s", "t", 4),
+                NetworkArc::new("first", "s", "a", 10),
+                NetworkArc::new("credit", "a", "t", -12),
+                NetworkArc::new("parallel", "s", "a", 1),
+            ],
+        )
+        .unwrap()
     }
 
     #[test]
@@ -410,13 +582,20 @@ mod tests {
         problem.starts = vec!["s".into()];
         problem.terminals = ["t".into()].into();
         problem.options.maximum_results = Some(1);
-        let result = PathSearchContext.search(&problem, &PathSearchBudget::default()).unwrap();
+        let result = PathSearchContext
+            .search(&problem, &PathSearchBudget::default())
+            .unwrap();
         assert!(result.complete());
         assert_eq!(result.diagnostics.total_results, 3);
         assert_eq!(result.paths[0].state, -4);
-        assert_eq!(result.trace(result.paths[0].label).unwrap(), vec!["parallel".into(), "credit".into()]);
+        assert_eq!(
+            result.trace(result.paths[0].label).unwrap(),
+            vec!["parallel".into(), "credit".into()]
+        );
         problem.options.maximum_results = Some(0);
-        let result = PathSearchContext.search(&problem, &PathSearchBudget::default()).unwrap();
+        let result = PathSearchContext
+            .search(&problem, &PathSearchBudget::default())
+            .unwrap();
         assert!(result.complete());
         assert!(result.paths.is_empty());
         assert_eq!(result.diagnostics.total_results, 3);
@@ -428,22 +607,34 @@ mod tests {
         let mut problem = PathProblem::new(&graph, Costs);
         problem.starts = vec!["s".into()];
         problem.terminals = ["t".into()].into();
-        let budget = PathSearchBudget { maximum_labels: Some(2), ..Default::default() };
+        let budget = PathSearchBudget {
+            maximum_labels: Some(2),
+            ..Default::default()
+        };
         let result = PathSearchContext.search(&problem, &budget).unwrap();
         assert_eq!(result.completion, PathSearchCompletion::BudgetLimit);
         assert_eq!(result.paths.len(), 1);
         assert_eq!(result.paths[0].state, 11);
-        assert_eq!(result.trace(result.paths[0].label).unwrap(), vec!["direct".into()]);
+        assert_eq!(
+            result.trace(result.paths[0].label).unwrap(),
+            vec!["direct".into()]
+        );
 
         problem.starts = vec!["s".into(), "a".into()];
         problem.terminals = ["s".into(), "a".into()].into();
         problem.options.maximum_results = Some(0);
-        let budget = PathSearchBudget { maximum_labels: Some(1), ..Default::default() };
+        let budget = PathSearchBudget {
+            maximum_labels: Some(1),
+            ..Default::default()
+        };
         let result = PathSearchContext.search(&problem, &budget).unwrap();
         assert_eq!(result.completion, PathSearchCompletion::BudgetLimit);
         assert!(result.paths.is_empty());
         assert_eq!(result.diagnostics.total_results, 1);
-        let budget = PathSearchBudget { maximum_labels: Some(0), ..Default::default() };
+        let budget = PathSearchBudget {
+            maximum_labels: Some(0),
+            ..Default::default()
+        };
         let result = PathSearchContext.search(&problem, &budget).unwrap();
         assert!(result.labels.is_empty());
         assert_eq!(result.completion, PathSearchCompletion::BudgetLimit);
@@ -453,20 +644,35 @@ mod tests {
     fn interruption_is_checked_between_rejected_transitions() {
         struct Reject(std::cell::Cell<usize>);
         impl PathPolicy<(), i32, i32> for Reject {
-            fn start(&self, _: &NetworkNode<()>) -> Result<Option<i32>> { Ok(Some(0)) }
-            fn extend(&self, _: &i32, _: &NetworkArc<i32>, _: &NetworkNode<()>) -> Result<Option<i32>> {
+            fn start(&self, _: &NetworkNode<()>) -> Result<Option<i32>> {
+                Ok(Some(0))
+            }
+            fn extend(
+                &self,
+                _: &i32,
+                _: &NetworkArc<i32>,
+                _: &NetworkNode<()>,
+            ) -> Result<Option<i32>> {
                 self.0.set(self.0.get() + 1);
                 Ok(None)
             }
-            fn finish(&self, _: &PathTrace<'_, (), i32, i32>) -> Result<Option<i32>> { Ok(None) }
+            fn finish(&self, _: &PathTrace<'_, (), i32, i32>) -> Result<Option<i32>> {
+                Ok(None)
+            }
         }
         let graph = graph();
         let mut problem = PathProblem::new(&graph, Reject(std::cell::Cell::new(0)));
         problem.starts = vec!["s".into()];
         let interrupt = || problem.policy.0.get() > 0;
-        let result = PathSearchContext.search(&problem, &PathSearchBudget {
-            interrupted: Some(&interrupt), ..Default::default()
-        }).unwrap();
+        let result = PathSearchContext
+            .search(
+                &problem,
+                &PathSearchBudget {
+                    interrupted: Some(&interrupt),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         assert_eq!(problem.policy.0.get(), 1);
         assert_eq!(result.completion, PathSearchCompletion::Interrupted);
         assert_eq!(result.diagnostics.extensions, 0);
@@ -478,33 +684,65 @@ mod tests {
         let mut problem = PathProblem::new(&graph, Costs);
         problem.starts = vec!["s".into()];
         problem.terminals = ["t".into()].into();
-        for budget in [PathSearchBudget { maximum_labels: Some(1), ..Default::default() },
-            PathSearchBudget { maximum_labels_per_node: Some(1), ..Default::default() }]
-        {
+        for budget in [
+            PathSearchBudget {
+                maximum_labels: Some(1),
+                ..Default::default()
+            },
+            PathSearchBudget {
+                maximum_labels_per_node: Some(1),
+                ..Default::default()
+            },
+        ] {
             let result = PathSearchContext.search(&problem, &budget).unwrap();
             assert_eq!(result.completion, PathSearchCompletion::BudgetLimit);
         }
         let interrupt = || true;
-        let budget = PathSearchBudget { interrupted: Some(&interrupt), ..Default::default() };
-        assert_eq!(PathSearchContext.search(&problem, &budget).unwrap().completion, PathSearchCompletion::Interrupted);
-        let cyclic = NetworkGraph::new(vec![NetworkNode::new("s", ())], vec![NetworkArc::new("loop", "s", "s", -1)]).unwrap();
+        let budget = PathSearchBudget {
+            interrupted: Some(&interrupt),
+            ..Default::default()
+        };
+        assert_eq!(
+            PathSearchContext
+                .search(&problem, &budget)
+                .unwrap()
+                .completion,
+            PathSearchCompletion::Interrupted
+        );
+        let cyclic = NetworkGraph::new(
+            vec![NetworkNode::new("s", ())],
+            vec![NetworkArc::new("loop", "s", "s", -1)],
+        )
+        .unwrap();
         let mut problem = PathProblem::new(&cyclic, Costs);
         problem.starts = vec!["s".into()];
         problem.terminals = ["s".into()].into();
         problem.options.elementary = false;
-        assert!(PathSearchContext.search(&problem, &PathSearchBudget::default()).is_err());
+        assert!(
+            PathSearchContext
+                .search(&problem, &PathSearchBudget::default())
+                .is_err()
+        );
         problem.options.maximum_steps = Some(3);
-        let result = PathSearchContext.search(&problem, &PathSearchBudget::default()).unwrap();
+        let result = PathSearchContext
+            .search(&problem, &PathSearchBudget::default())
+            .unwrap();
         assert!(result.complete());
         assert_eq!(result.paths.len(), 4);
     }
 
     #[test]
     fn all_small_dags_match_an_independent_recursive_oracle() {
-        fn enumerate(graph: &NetworkGraph<(), i32>, node: &NetworkNodeId, cost: i32,
-            path: Vec<NetworkArcId>, paths: &mut Vec<(i32, Vec<NetworkArcId>)>)
-        {
-            if node.as_str() == "t" { paths.push((cost + 7, path.clone())); }
+        fn enumerate(
+            graph: &NetworkGraph<(), i32>,
+            node: &NetworkNodeId,
+            cost: i32,
+            path: Vec<NetworkArcId>,
+            paths: &mut Vec<(i32, Vec<NetworkArcId>)>,
+        ) {
+            if node.as_str() == "t" {
+                paths.push((cost + 7, path.clone()));
+            }
             for arc in graph.outgoing(node) {
                 let mut next = path.clone();
                 next.push(arc.id.clone());
@@ -514,15 +752,30 @@ mod tests {
         let nodes = ["s", "a", "b", "t"];
         let edges = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
         for mask in 0_u32..64 {
-            let graph = NetworkGraph::new(nodes.map(|id| NetworkNode::new(id, ())).to_vec(),
-                edges.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0)
-                    .map(|(i, &(from, to))| NetworkArc::new(format!("e{i}"), nodes[from], nodes[to], i as i32 - 3)).collect()).unwrap();
+            let graph = NetworkGraph::new(
+                nodes.map(|id| NetworkNode::new(id, ())).to_vec(),
+                edges
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| mask & (1 << i) != 0)
+                    .map(|(i, &(from, to))| {
+                        NetworkArc::new(format!("e{i}"), nodes[from], nodes[to], i as i32 - 3)
+                    })
+                    .collect(),
+            )
+            .unwrap();
             let mut problem = PathProblem::new(&graph, Costs);
             problem.starts = vec!["s".into()];
             problem.terminals = ["t".into()].into();
-            let result = PathSearchContext.search(&problem, &PathSearchBudget::default()).unwrap();
+            let result = PathSearchContext
+                .search(&problem, &PathSearchBudget::default())
+                .unwrap();
             assert!(result.complete());
-            let mut actual: Vec<_> = result.paths.iter().map(|path| (path.state, result.trace(path.label).unwrap())).collect();
+            let mut actual: Vec<_> = result
+                .paths
+                .iter()
+                .map(|path| (path.state, result.trace(path.label).unwrap()))
+                .collect();
             let mut expected = Vec::new();
             enumerate(&graph, &"s".into(), 0, Vec::new(), &mut expected);
             actual.sort();
@@ -531,29 +784,70 @@ mod tests {
         }
     }
 
-    struct Dominance { exact: bool, valid: bool }
+    struct Dominance {
+        exact: bool,
+        valid: bool,
+    }
 
     impl PathPolicy<(), i32, i32> for Dominance {
-        fn start(&self, node: &NetworkNode<()>) -> Result<Option<i32>> { Costs.start(node) }
-        fn extend(&self, state: &i32, arc: &NetworkArc<i32>, node: &NetworkNode<()>) -> Result<Option<i32>> { Costs.extend(state, arc, node) }
-        fn finish(&self, trace: &PathTrace<'_, (), i32, i32>) -> Result<Option<i32>> { Costs.finish(trace) }
-        fn dominates(&self, left: &i32, right: &i32) -> bool { left <= right }
-        fn has_dominance(&self) -> bool { true }
-        fn dominance_is_exact(&self) -> bool { self.exact }
-        fn validate(&self, _: &PathTrace<'_, (), i32, i32>, _: &i32) -> Result<bool> { Ok(self.valid) }
+        fn start(&self, node: &NetworkNode<()>) -> Result<Option<i32>> {
+            Costs.start(node)
+        }
+        fn extend(
+            &self,
+            state: &i32,
+            arc: &NetworkArc<i32>,
+            node: &NetworkNode<()>,
+        ) -> Result<Option<i32>> {
+            Costs.extend(state, arc, node)
+        }
+        fn finish(&self, trace: &PathTrace<'_, (), i32, i32>) -> Result<Option<i32>> {
+            Costs.finish(trace)
+        }
+        fn dominates(&self, left: &i32, right: &i32) -> bool {
+            left <= right
+        }
+        fn has_dominance(&self) -> bool {
+            true
+        }
+        fn dominance_is_exact(&self) -> bool {
+            self.exact
+        }
+        fn validate(&self, _: &PathTrace<'_, (), i32, i32>, _: &i32) -> Result<bool> {
+            Ok(self.valid)
+        }
     }
 
     #[test]
     fn per_node_budget_counts_retired_labels_not_only_the_active_dominance_pool() {
-        let graph = NetworkGraph::new(["s", "a", "t"].map(|id| NetworkNode::new(id, ())).to_vec(),
-            vec![NetworkArc::new("high", "s", "a", 10), NetworkArc::new("low", "s", "a", 1),
-                NetworkArc::new("lowest", "s", "a", 0), NetworkArc::new("end", "a", "t", 0)]).unwrap();
-        let mut problem = PathProblem::new(&graph, Dominance { exact: true, valid: true });
+        let graph = NetworkGraph::new(
+            ["s", "a", "t"].map(|id| NetworkNode::new(id, ())).to_vec(),
+            vec![
+                NetworkArc::new("high", "s", "a", 10),
+                NetworkArc::new("low", "s", "a", 1),
+                NetworkArc::new("lowest", "s", "a", 0),
+                NetworkArc::new("end", "a", "t", 0),
+            ],
+        )
+        .unwrap();
+        let mut problem = PathProblem::new(
+            &graph,
+            Dominance {
+                exact: true,
+                valid: true,
+            },
+        );
         problem.starts = vec!["s".into()];
         problem.terminals = ["t".into()].into();
-        let result = PathSearchContext.search(&problem, &PathSearchBudget {
-            maximum_labels_per_node: Some(2), ..Default::default()
-        }).unwrap();
+        let result = PathSearchContext
+            .search(
+                &problem,
+                &PathSearchBudget {
+                    maximum_labels_per_node: Some(2),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         assert_eq!(result.completion, PathSearchCompletion::BudgetLimit);
         assert_eq!(result.diagnostics.generated_labels, 3);
         assert_eq!(result.diagnostics.dominated_labels, 1);
@@ -564,25 +858,58 @@ mod tests {
     #[test]
     fn uncertified_pruning_validation_and_remaining_steps_are_honest() {
         let graph = graph();
-        let mut problem = PathProblem::new(&graph, Dominance { exact: false, valid: true });
+        let mut problem = PathProblem::new(
+            &graph,
+            Dominance {
+                exact: false,
+                valid: true,
+            },
+        );
         problem.starts = vec!["s".into()];
         problem.terminals = ["t".into()].into();
-        let result = PathSearchContext.search(&problem, &PathSearchBudget::default()).unwrap();
-        assert_eq!(result.completion, PathSearchCompletion::UncertifiedDominance);
-        problem.policy = Dominance { exact: true, valid: false };
-        let result = PathSearchContext.search(&problem, &PathSearchBudget::default()).unwrap();
+        let result = PathSearchContext
+            .search(&problem, &PathSearchBudget::default())
+            .unwrap();
+        assert_eq!(
+            result.completion,
+            PathSearchCompletion::UncertifiedDominance
+        );
+        problem.policy = Dominance {
+            exact: true,
+            valid: false,
+        };
+        let result = PathSearchContext
+            .search(&problem, &PathSearchBudget::default())
+            .unwrap();
         assert_eq!(result.completion, PathSearchCompletion::ValidationRejected);
         assert!(result.paths.is_empty());
 
-        let graph = NetworkGraph::new(["s", "a", "b", "t"].map(|id| NetworkNode::new(id, ())).to_vec(),
-            vec![NetworkArc::new("short", "s", "a", 10), NetworkArc::new("detour", "s", "b", 0),
-                NetworkArc::new("cheap", "b", "a", 0), NetworkArc::new("end", "a", "t", 0)]).unwrap();
-        let mut problem = PathProblem::new(&graph, Dominance { exact: true, valid: true });
+        let graph = NetworkGraph::new(
+            ["s", "a", "b", "t"]
+                .map(|id| NetworkNode::new(id, ()))
+                .to_vec(),
+            vec![
+                NetworkArc::new("short", "s", "a", 10),
+                NetworkArc::new("detour", "s", "b", 0),
+                NetworkArc::new("cheap", "b", "a", 0),
+                NetworkArc::new("end", "a", "t", 0),
+            ],
+        )
+        .unwrap();
+        let mut problem = PathProblem::new(
+            &graph,
+            Dominance {
+                exact: true,
+                valid: true,
+            },
+        );
         problem.starts = vec!["s".into()];
         problem.terminals = ["t".into()].into();
         problem.options.elementary = false;
         problem.options.maximum_steps = Some(2);
-        let result = PathSearchContext.search(&problem, &PathSearchBudget::default()).unwrap();
+        let result = PathSearchContext
+            .search(&problem, &PathSearchBudget::default())
+            .unwrap();
         assert!(result.complete());
         assert_eq!(result.paths.len(), 1);
         assert_eq!(result.paths[0].state, 17);

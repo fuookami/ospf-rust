@@ -109,7 +109,11 @@ mod tests {
     #[test]
     fn test_milliradian_is_one_thousandth_radian() {
         // 1 毫弧度等于 0.001 弧度 / One milliradian equals 0.001 radian
-        assert_factor_relative::<Milliradian, Radian>("0.001", PI_FUZZ, "毫弧度到弧度 / milliradian to radian");
+        assert_factor_relative::<Milliradian, Radian>(
+            "0.001",
+            PI_FUZZ,
+            "毫弧度到弧度 / milliradian to radian",
+        );
     }
 
     #[test]
@@ -125,17 +129,41 @@ mod tests {
     #[test]
     fn test_seconds_sexagesimal_subdivision() {
         // 角分、角秒为 60 进制细分 / Arc minute and arc second subdivide in base 60
-        assert_factor_relative::<Degree, ArcMinute>("60", PI_FUZZ, "度到角分 / degree to arc minute");
-        assert_factor_relative::<ArcMinute, ArcSecond>("60", PI_FUZZ, "角分到角秒 / arc minute to arc second");
-        assert_factor_relative::<Degree, ArcSecond>("3600", PI_FUZZ, "度到角秒 / degree to arc second");
+        assert_factor_relative::<Degree, ArcMinute>(
+            "60",
+            PI_FUZZ,
+            "度到角分 / degree to arc minute",
+        );
+        assert_factor_relative::<ArcMinute, ArcSecond>(
+            "60",
+            PI_FUZZ,
+            "角分到角秒 / arc minute to arc second",
+        );
+        assert_factor_relative::<Degree, ArcSecond>(
+            "3600",
+            PI_FUZZ,
+            "度到角秒 / degree to arc second",
+        );
     }
 
     #[test]
     fn test_full_turn_and_right_angle() {
         // 周角为 360 度，直角为 90 度 / A full turn is 360 degrees and a right angle is 90 degrees
-        assert_factor_relative::<RoundAngle, Degree>("360", PI_FUZZ, "周角到度 / round angle to degree");
-        assert_factor_relative::<RightAngle, Degree>("90", PI_FUZZ, "直角到度 / right angle to degree");
-        assert_factor_relative::<RoundAngle, RightAngle>("4", PI_FUZZ, "周角到直角 / round angle to right angle");
+        assert_factor_relative::<RoundAngle, Degree>(
+            "360",
+            PI_FUZZ,
+            "周角到度 / round angle to degree",
+        );
+        assert_factor_relative::<RightAngle, Degree>(
+            "90",
+            PI_FUZZ,
+            "直角到度 / right angle to degree",
+        );
+        assert_factor_relative::<RoundAngle, RightAngle>(
+            "4",
+            PI_FUZZ,
+            "周角到直角 / round angle to right angle",
+        );
     }
 
     #[test]
@@ -152,7 +180,11 @@ mod tests {
     fn test_gradian_is_nine_tenths_degree() {
         // 1 梯度等于 0.9 度 / One gradian equals 0.9 degree
         assert_factor_relative::<Gradian, Degree>("0.9", PI_FUZZ, "梯度到度 / gradian to degree");
-        assert_factor_relative::<RoundAngle, Gradian>("400", PI_FUZZ, "周角到梯度 / round angle to gradian");
+        assert_factor_relative::<RoundAngle, Gradian>(
+            "400",
+            PI_FUZZ,
+            "周角到梯度 / round angle to gradian",
+        );
     }
 
     #[test]
@@ -175,6 +207,10 @@ mod tests {
     fn test_plane_angle_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
         assert_instance_symbol_and_name::<Degree>("°", "degree", "度实例 / degree instance");
-        assert_instance_symbol_and_name::<ArcSecond>("\"", "arc second", "角秒实例 / arc second instance");
+        assert_instance_symbol_and_name::<ArcSecond>(
+            "\"",
+            "arc second",
+            "角秒实例 / arc second instance",
+        );
     }
 }

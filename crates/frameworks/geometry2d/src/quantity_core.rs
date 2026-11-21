@@ -68,10 +68,7 @@ where
 }
 
 /// 同量纲减法（失败可传播）/ Dimension-safe subtraction
-pub fn quantity_minus_safe<V, U>(
-    lhs: &Quantity<V, U>,
-    rhs: &Quantity<V, U>,
-) -> Ret<Quantity<V, U>>
+pub fn quantity_minus_safe<V, U>(lhs: &Quantity<V, U>, rhs: &Quantity<V, U>) -> Ret<Quantity<V, U>>
 where
     V: Field + Clone,
     U: UnitTrait + Clone,
@@ -277,7 +274,9 @@ where
 // ============================================================================
 
 /// 求和；空序列或量纲不一致返回 `None` / Sum; `None` on an empty sequence or dimension mismatch
-pub fn quantity_sum<V, U>(values: impl IntoIterator<Item = Quantity<V, U>>) -> Option<Quantity<V, U>>
+pub fn quantity_sum<V, U>(
+    values: impl IntoIterator<Item = Quantity<V, U>>,
+) -> Option<Quantity<V, U>>
 where
     V: Field + Clone,
     U: UnitTrait + Clone,
@@ -434,7 +433,11 @@ pub struct DimensionMismatch {
 
 impl DimensionMismatch {
     /// 创建量纲不匹配错误 / Create a dimension mismatch error
-    pub fn new(expected: impl Into<String>, actual: impl Into<String>, operation: impl Into<String>) -> Self {
+    pub fn new(
+        expected: impl Into<String>,
+        actual: impl Into<String>,
+        operation: impl Into<String>,
+    ) -> Self {
         Self {
             expected: expected.into(),
             actual: actual.into(),

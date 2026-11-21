@@ -195,8 +195,12 @@ impl<V: Clone + std::fmt::Debug + Send + Sync + 'static> VecTokenTable<V> {
         self.name_index.clear();
         self.solver_index.clear();
         for (position, token) in self.inner.tokens().iter().enumerate() {
-            self.name_index.entry(token.name().to_owned()).or_insert(position);
-            self.solver_index.entry(token.solver_index).or_insert(position);
+            self.name_index
+                .entry(token.name().to_owned())
+                .or_insert(position);
+            self.solver_index
+                .entry(token.solver_index)
+                .or_insert(position);
         }
     }
 }
@@ -217,11 +221,15 @@ impl<V: Clone + std::fmt::Debug + Send + Sync + 'static> TokenList<V> for VecTok
     }
 
     fn find_by_index(&self, index: usize) -> Option<&Token<V>> {
-        self.solver_index.get(&index).map(|position| &self.inner.tokens()[*position])
+        self.solver_index
+            .get(&index)
+            .map(|position| &self.inner.tokens()[*position])
     }
 
     fn find_by_name(&self, name: &str) -> Option<&Token<V>> {
-        self.name_index.get(name).map(|position| &self.inner.tokens()[*position])
+        self.name_index
+            .get(name)
+            .map(|position| &self.inner.tokens()[*position])
     }
 }
 
@@ -229,7 +237,9 @@ impl<V: Clone + std::fmt::Debug + Send + Sync + 'static> MutableTokenList<V> for
     fn add_token(&mut self, token: Token<V>) {
         let solver_index = token.solver_index;
         let position = self.inner.len();
-        self.name_index.entry(token.name().to_owned()).or_insert(position);
+        self.name_index
+            .entry(token.name().to_owned())
+            .or_insert(position);
         self.solver_index.entry(solver_index).or_insert(position);
         self.inner.add_token(token);
         self.advance_solver_index(solver_index);
@@ -248,11 +258,14 @@ impl<V: Clone + std::fmt::Debug + Send + Sync + 'static> MutableTokenList<V> for
                 return Err(VariableError::NameConflict(token.name().to_owned()).into());
             }
             if token.solver_index != usize::MAX
-                && (self.find_by_index(token.solver_index).is_some() || !indices.insert(token.solver_index))
+                && (self.find_by_index(token.solver_index).is_some()
+                    || !indices.insert(token.solver_index))
             {
                 return Err(ModelError::InvalidConstraint(format!(
-                    "solver index {} is already assigned to another token", token.solver_index,
-                )).into());
+                    "solver index {} is already assigned to another token",
+                    token.solver_index,
+                ))
+                .into());
             }
         }
         for token in staged {
@@ -503,10 +516,24 @@ mod tests {
 
     fn assert_lookup_indexes(table: &VecTokenTable<f64>) {
         for token in table.tokens() {
-            let by_name = table.tokens().iter().find(|entry| entry.name() == token.name()).unwrap();
-            let by_index = table.tokens().iter().find(|entry| entry.solver_index == token.solver_index).unwrap();
-            assert!(std::ptr::eq(table.find_by_name(token.name()).unwrap(), by_name));
-            assert!(std::ptr::eq(table.find_by_index(token.solver_index).unwrap(), by_index));
+            let by_name = table
+                .tokens()
+                .iter()
+                .find(|entry| entry.name() == token.name())
+                .unwrap();
+            let by_index = table
+                .tokens()
+                .iter()
+                .find(|entry| entry.solver_index == token.solver_index)
+                .unwrap();
+            assert!(std::ptr::eq(
+                table.find_by_name(token.name()).unwrap(),
+                by_name
+            ));
+            assert!(std::ptr::eq(
+                table.find_by_index(token.solver_index).unwrap(),
+                by_index
+            ));
         }
         assert!(table.find_by_name("unknown-name").is_none());
         assert!(table.find_by_index(999_999).is_none());
@@ -516,14 +543,19 @@ mod tests {
     fn lookup_indexes_preserve_raw_first_matches_removal_snapshots_and_clear() {
         let mut table = VecTokenTableF64::with_capacity(64);
         for i in 0..64 {
-            table.add_token(test_token(100_000 + i, &format!("name-{}", i % 11),
-                if i % 7 == 0 { usize::MAX } else { i % 13 }));
+            table.add_token(test_token(
+                100_000 + i,
+                &format!("name-{}", i % 11),
+                if i % 7 == 0 { usize::MAX } else { i % 13 },
+            ));
         }
         assert_lookup_indexes(&table);
         let snapshot = table.snapshot();
         let list_snapshot = table.snapshot_state();
         for i in 0..32 {
-            table.unregister(VariableId::standalone(100_000 + i)).unwrap();
+            table
+                .unregister(VariableId::standalone(100_000 + i))
+                .unwrap();
             assert_lookup_indexes(&table);
         }
         assert_lookup_indexes(&table.clone());
@@ -536,7 +568,14 @@ mod tests {
         table.restore_state(list_snapshot);
         assert_lookup_indexes(&table);
         let before = table.snapshot();
-        assert!(table.try_add_tokens(vec![test_token(200_000, "fresh", 100), test_token(200_001, "name-0", 101)]).is_err());
+        assert!(
+            table
+                .try_add_tokens(vec![
+                    test_token(200_000, "fresh", 100),
+                    test_token(200_001, "name-0", 101)
+                ])
+                .is_err()
+        );
         assert!(table.find_by_name("fresh").is_none());
         assert_eq!(table.len(), before.len());
         assert_eq!(table.next_solver_index, before.next_solver_index());
@@ -545,8 +584,11 @@ mod tests {
 
     #[test]
     fn raw_batch_consumes_value_payloads_without_cloning() {
-        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
         use crate::token::{AnyVariable, TokenVariableData};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
 
         #[derive(Debug)]
         struct CountedValue(Arc<AtomicUsize>);
@@ -557,10 +599,22 @@ mod tests {
             }
         }
         let clones = Arc::new(AtomicUsize::new(0));
-        let input = (0..4).map(|i| Token::new(AnyVariable::new(TokenVariableData {
-            id: VariableId::standalone(300_000 + i), index: i, name: format!("counted-{i}"), display_name: None,
-            var_type: VariableType::Continuous, lower_bound: Some(CountedValue(clones.clone())), upper_bound: None,
-        }), i)).collect::<Vec<_>>();
+        let input = (0..4)
+            .map(|i| {
+                Token::new(
+                    AnyVariable::new(TokenVariableData {
+                        id: VariableId::standalone(300_000 + i),
+                        index: i,
+                        name: format!("counted-{i}"),
+                        display_name: None,
+                        var_type: VariableType::Continuous,
+                        lower_bound: Some(CountedValue(clones.clone())),
+                        upper_bound: None,
+                    }),
+                    i,
+                )
+            })
+            .collect::<Vec<_>>();
         clones.store(0, Ordering::Relaxed);
         let mut table = VecTokenTable::new();
         table.try_add_tokens(input).unwrap();
@@ -577,24 +631,48 @@ mod tests {
 
         for amount in [32, 256, 2048] {
             let mut table = VecTokenTableF64::with_capacity(amount);
-            for i in 0..amount { table.add_token(test_token(400_000 + i, &format!("name-{i}"), i * 2)); }
-            let queries = (0..256).map(|i| { let index = i * 17 % amount; (format!("name-{index}"), index * 2) }).collect::<Vec<_>>();
+            for i in 0..amount {
+                table.add_token(test_token(400_000 + i, &format!("name-{i}"), i * 2));
+            }
+            let queries = (0..256)
+                .map(|i| {
+                    let index = i * 17 % amount;
+                    (format!("name-{index}"), index * 2)
+                })
+                .collect::<Vec<_>>();
             for indexed in [false, true] {
                 let mut samples = Vec::new();
                 for _ in 0..5 {
                     let start = Instant::now();
                     for _ in 0..20 {
                         for (name, index) in black_box(&queries) {
-                            let (named, numbered) = if indexed { (black_box(&table).find_by_name(name), table.find_by_index(*index)) }
-                                else { (black_box(&table).tokens().iter().find(|token| token.name() == name),
-                                    table.tokens().iter().find(|token| token.solver_index == *index)) };
+                            let (named, numbered) = if indexed {
+                                (
+                                    black_box(&table).find_by_name(name),
+                                    table.find_by_index(*index),
+                                )
+                            } else {
+                                (
+                                    black_box(&table)
+                                        .tokens()
+                                        .iter()
+                                        .find(|token| token.name() == name),
+                                    table
+                                        .tokens()
+                                        .iter()
+                                        .find(|token| token.solver_index == *index),
+                                )
+                            };
                             black_box((named.unwrap(), numbered.unwrap()));
                         }
                     }
                     samples.push(start.elapsed().as_nanos() / 20);
                 }
                 samples.sort_unstable();
-                println!("P15 tokens={amount}, queries=256(name+index), indexed={indexed}: median={} ns; samples={samples:?}", samples[2]);
+                println!(
+                    "P15 tokens={amount}, queries=256(name+index), indexed={indexed}: median={} ns; samples={samples:?}",
+                    samples[2]
+                );
             }
         }
     }

@@ -70,6 +70,7 @@ pub mod same_as;
 pub mod satisfied_amount;
 #[path = "../functions/satisfied_amount_inequality.rs"]
 pub mod satisfied_amount_inequality;
+pub mod scalar;
 #[path = "../functions/semantic.rs"]
 pub mod semantic;
 #[path = "../functions/semi.rs"]
@@ -153,6 +154,7 @@ pub use rounding::*;
 pub use same_as::*;
 pub use satisfied_amount::*;
 pub use satisfied_amount_inequality::*;
+pub use scalar::*;
 pub use select::*;
 pub use semantic::*;
 pub use semi::*;

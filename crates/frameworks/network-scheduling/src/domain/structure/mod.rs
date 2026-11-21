@@ -7,9 +7,14 @@ mod model;
 mod tree;
 
 pub use aggregation::NetworkStructureAggregation;
-pub use context::{NetworkStructureContext, NetworkStructurePipeline, NetworkStructureRegistration};
+pub use context::{
+    NetworkStructureContext, NetworkStructurePipeline, NetworkStructureRegistration,
+};
 pub use coverage::FacilityCoverageComponent;
-pub use model::{FacilityAssignmentQuota, FacilityPartitionRequest, NetworkStructureProblem, NetworkStructureSolution};
+pub use model::{
+    FacilityAssignmentQuota, FacilityPartitionRequest, NetworkStructureProblem,
+    NetworkStructureSolution,
+};
 pub use tree::RootedTreeComponent;
 
 #[cfg(test)]

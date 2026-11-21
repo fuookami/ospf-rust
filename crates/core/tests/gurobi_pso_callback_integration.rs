@@ -16,15 +16,15 @@ use std::sync::Arc;
 use ospf_rust_core::model::ObjectiveCategory;
 use ospf_rust_core::model::callback::AbstractCallBackModel;
 use ospf_rust_core::model::intermediate::{BasicLinearTriadModel, LinearTriadModel, SparseVector};
+use ospf_rust_core::solver::LinearSolver;
+use ospf_rust_core::token::Token;
+use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
+use ospf_rust_core_plugin_gurobi::GurobiSolver;
 use ospf_rust_core_plugin_heuristic::heuristic::composition::SearchConfig;
 use ospf_rust_core_plugin_heuristic::heuristic::facade::particle_swarm;
 use ospf_rust_core_plugin_heuristic::heuristic::{
     HeuristicSolutionStatus, HeuristicSolver, Iteration, SeededEntropy,
 };
-use ospf_rust_core_plugin_gurobi::GurobiSolver;
-use ospf_rust_core::solver::LinearSolver;
-use ospf_rust_core::token::Token;
-use ospf_rust_core::variable::{ContinuousVariableItem, VariableId, VariableType};
 
 fn assert_close(actual: f64, expected: f64) {
     assert!(
@@ -97,11 +97,8 @@ fn gurobi_pso_callback_chain_smoke() {
     }));
 
     let config = SearchConfig::new(40);
-    let mut solver = particle_swarm::<f64>(
-        16,
-        config.stopping(),
-        Box::new(SeededEntropy::new(9601)),
-    );
+    let mut solver =
+        particle_swarm::<f64>(16, config.stopping(), Box::new(SeededEntropy::new(9601)));
 
     let result = solver
         .solve(&mut callback_model, &mut Iteration::new())

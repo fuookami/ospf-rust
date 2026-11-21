@@ -64,32 +64,58 @@ impl LinearColumnScope {
         // 空标识必须在这里拒绝：领域校验器要求每个身份非空，但这里先给出明确的桥接错误。
         // Blank identities are rejected here: the domain validator requires every identity to be non-empty, but this
         // surface reports it as an explicit bridge error.
-        for (label, value) in [("request", &self.request), ("model", &self.model), ("dual", &self.dual),
-            ("branch", &self.branch)] {
+        for (label, value) in [
+            ("request", &self.request),
+            ("model", &self.model),
+            ("dual", &self.dual),
+            ("branch", &self.branch),
+        ] {
             if value.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", &format!("column scope {label} must not be blank")));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    &format!("column scope {label} must not be blank"),
+                ));
             }
         }
         let mut groups = BTreeSet::new();
         for group in &self.groups {
             if group.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "column scope group identities must not be blank"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "column scope group identities must not be blank",
+                ));
             }
             if !groups.insert(group.clone()) {
-                return Err(BridgeError::new("InvalidInput", "column scope repeats a group identity"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "column scope repeats a group identity",
+                ));
             }
         }
         let mut slots = BTreeSet::new();
         for slot in &self.executor_slots {
             if slot.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "column scope executor-slot identities must not be blank"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "column scope executor-slot identities must not be blank",
+                ));
             }
             if !slots.insert(slot.clone()) {
-                return Err(BridgeError::new("InvalidInput", "column scope repeats an executor-slot identity"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "column scope repeats an executor-slot identity",
+                ));
             }
         }
-        Ok(ColumnGenerationScope { request: self.request.clone(), groups, model: self.model.clone(),
-            dual: self.dual.clone(), branch: self.branch.clone(), global: self.global, executor_slots: slots })
+        Ok(ColumnGenerationScope {
+            request: self.request.clone(),
+            groups,
+            model: self.model.clone(),
+            dual: self.dual.clone(),
+            branch: self.branch.clone(),
+            global: self.global,
+            executor_slots: slots,
+        })
     }
 }
 
@@ -120,17 +146,32 @@ pub struct LinearColumnBatch {
 /// evidence.
 fn to_domain(batch: &LinearColumnBatch, depth: usize) -> Result<ColumnGenerationBatch<()>> {
     if depth > MAX_DEPTH {
-        return Err(BridgeError::new("InvalidInput", "column batch nesting exceeds the supported depth"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "column batch nesting exceeds the supported depth",
+        ));
     }
-    let scope = batch.scope.as_ref().map(LinearColumnScope::to_domain).transpose()?;
-    let columns = vec![(); usize::try_from(batch.column_count)
-        .map_err(|_| BridgeError::new("InvalidInput", "column count overflow"))?];
+    let scope = batch
+        .scope
+        .as_ref()
+        .map(LinearColumnScope::to_domain)
+        .transpose()?;
+    let columns = vec![
+        ();
+        usize::try_from(batch.column_count)
+            .map_err(|_| BridgeError::new("InvalidInput", "column count overflow"))?
+    ];
     let mut children = Vec::with_capacity(batch.children.len());
     for child in &batch.children {
         children.push(to_domain(child, depth + 1)?);
     }
-    Ok(ColumnGenerationBatch { columns, completion: batch.completion.to_domain(), scope,
-        no_improving_columns: batch.no_improving_columns, children })
+    Ok(ColumnGenerationBatch {
+        columns,
+        completion: batch.completion.to_domain(),
+        scope,
+        no_improving_columns: batch.no_improving_columns,
+        children,
+    })
 }
 
 /// 嵌套深度上限：防止恶意输入把校验拖成栈溢出。
@@ -151,7 +192,10 @@ pub struct LinearColumnCertificate {
 }
 
 /// 对照声明作用域复核一个批次。 / Recheck one batch against a declared scope.
-pub fn verify_column_batch(batch: &LinearColumnBatch, expected: &LinearColumnScope) -> Result<LinearColumnCertificate> {
+pub fn verify_column_batch(
+    batch: &LinearColumnBatch,
+    expected: &LinearColumnScope,
+) -> Result<LinearColumnCertificate> {
     let domain = to_domain(batch, 0)?;
     let expected_domain = expected.to_domain()?;
     // 领域判定自带全部不变量（完成状态、global、标识非空、子请求覆盖笛卡尔域），这里只如实转述。
@@ -162,10 +206,16 @@ pub fn verify_column_batch(batch: &LinearColumnBatch, expected: &LinearColumnSco
     // 无改进证据成立时必须同时完整搜索，否则就是自相矛盾的声明。
     // No-improvement evidence implies exhaustive search; the opposite would be a self-contradictory claim.
     if certifies_no_improving_columns && !certifies_exhaustive {
-        return Err(BridgeError::new("InvalidReport",
-            "a no-improvement certificate cannot hold without an exhaustive certificate"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "a no-improvement certificate cannot hold without an exhaustive certificate",
+        ));
     }
-    Ok(LinearColumnCertificate { certifies_exhaustive, certifies_no_improving_columns, scope: expected.clone() })
+    Ok(LinearColumnCertificate {
+        certifies_exhaustive,
+        certifies_no_improving_columns,
+        scope: expected.clone(),
+    })
 }
 
 #[cfg(test)]
@@ -173,27 +223,45 @@ mod tests {
     use super::*;
 
     fn scope() -> LinearColumnScope {
-        LinearColumnScope { request: "round-1".into(), groups: vec!["a".into(), "b".into()], model: "model-1".into(),
-            dual: "dual-1".into(), branch: "root".into(), global: true,
-            executor_slots: vec!["a:0".into(), "b:0".into()] }
+        LinearColumnScope {
+            request: "round-1".into(),
+            groups: vec!["a".into(), "b".into()],
+            model: "model-1".into(),
+            dual: "dual-1".into(),
+            branch: "root".into(),
+            global: true,
+            executor_slots: vec!["a:0".into(), "b:0".into()],
+        }
     }
 
     fn exhausted() -> LinearColumnBatch {
-        LinearColumnBatch { column_count: 0, completion: LinearColumnCompletion::Exhausted, scope: Some(scope()),
-            no_improving_columns: Some(true), children: Vec::new() }
+        LinearColumnBatch {
+            column_count: 0,
+            completion: LinearColumnCompletion::Exhausted,
+            scope: Some(scope()),
+            no_improving_columns: Some(true),
+            children: Vec::new(),
+        }
     }
 
     #[test]
     fn empty_heuristic_batches_never_certify_and_blank_scopes_are_refused() {
         // 启发式空列不是证明。 / An empty heuristic pool is not a proof.
-        let heuristic = LinearColumnBatch { completion: LinearColumnCompletion::Heuristic, scope: None,
-            no_improving_columns: None, ..exhausted() };
+        let heuristic = LinearColumnBatch {
+            completion: LinearColumnCompletion::Heuristic,
+            scope: None,
+            no_improving_columns: None,
+            ..exhausted()
+        };
         let certificate = verify_column_batch(&heuristic, &scope()).unwrap();
         assert!(!certificate.certifies_exhaustive);
         assert!(!certificate.certifies_no_improving_columns);
         // 完整搜索但缺无改进证据：完整搜索成立，无改进不成立。
         // Exhaustive but without no-improvement evidence: the first holds, the second does not.
-        let no_evidence = LinearColumnBatch { no_improving_columns: None, ..exhausted() };
+        let no_evidence = LinearColumnBatch {
+            no_improving_columns: None,
+            ..exhausted()
+        };
         let certificate = verify_column_batch(&no_evidence, &scope()).unwrap();
         assert!(certificate.certifies_exhaustive);
         assert!(!certificate.certifies_no_improving_columns);
@@ -215,37 +283,63 @@ mod tests {
     fn child_coverage_is_checked_on_the_cartesian_domain() {
         // 子请求分别覆盖两轴，但没有覆盖组合：不能成立。
         // Children cover each axis separately without covering the combinations: this cannot hold.
-        let mut parent = LinearColumnBatch { children: Vec::new(), ..exhausted() };
+        let mut parent = LinearColumnBatch {
+            children: Vec::new(),
+            ..exhausted()
+        };
         for group in ["a", "b"] {
             let mut child_scope = scope();
             child_scope.request = format!("round-1:{group}");
             child_scope.groups = vec![group.to_owned()];
             child_scope.executor_slots = vec![format!("{group}:0")];
-            parent.children.push(LinearColumnBatch { scope: Some(child_scope), ..exhausted() });
+            parent.children.push(LinearColumnBatch {
+                scope: Some(child_scope),
+                ..exhausted()
+            });
         }
-        assert!(!verify_column_batch(&parent, &scope()).unwrap().certifies_no_improving_columns);
+        assert!(
+            !verify_column_batch(&parent, &scope())
+                .unwrap()
+                .certifies_no_improving_columns
+        );
         // 每个子请求覆盖全部时隙后成立。 / It holds once each child covers every slot.
         for child in &mut parent.children {
             if let Some(child_scope) = child.scope.as_mut() {
                 child_scope.executor_slots = scope().executor_slots;
             }
         }
-        assert!(verify_column_batch(&parent, &scope()).unwrap().certifies_no_improving_columns);
+        assert!(
+            verify_column_batch(&parent, &scope())
+                .unwrap()
+                .certifies_no_improving_columns
+        );
         // 一个子请求对偶过期后整批不再成立。 / One stale child dual breaks the whole batch.
         if let Some(child_scope) = parent.children[1].scope.as_mut() {
             child_scope.dual = "stale".into();
         }
-        assert!(!verify_column_batch(&parent, &scope()).unwrap().certifies_exhaustive);
+        assert!(
+            !verify_column_batch(&parent, &scope())
+                .unwrap()
+                .certifies_exhaustive
+        );
     }
 
     #[test]
     fn nesting_is_bounded() {
         fn nest(depth: usize) -> LinearColumnBatch {
-            let mut batch = LinearColumnBatch { column_count: 0, completion: LinearColumnCompletion::Heuristic,
-                scope: None, no_improving_columns: None, children: Vec::new() };
+            let mut batch = LinearColumnBatch {
+                column_count: 0,
+                completion: LinearColumnCompletion::Heuristic,
+                scope: None,
+                no_improving_columns: None,
+                children: Vec::new(),
+            };
             for _ in 0..depth {
                 let inner = batch.clone();
-                batch = LinearColumnBatch { children: vec![inner], ..batch };
+                batch = LinearColumnBatch {
+                    children: vec![inner],
+                    ..batch
+                };
             }
             batch
         }

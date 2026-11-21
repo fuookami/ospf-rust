@@ -48,7 +48,10 @@ where
     V: HeuristicValue,
 {
     let mut state = runner.initialize_native(model, entropy)?;
-    runner.core_native().archive.update(model, R::members_native(&state));
+    runner
+        .core_native()
+        .archive
+        .update(model, R::members_native(&state));
     iteration.next(true);
     while !runner.core_native().stopping.should_stop(iteration) {
         state = runner.advance_native(model, iteration, state, entropy)?;

@@ -174,20 +174,27 @@ fn spec_of(request: &NonStationaryProbeRequest) -> ComponentSpec {
 
 /// 造一个选择器。 / Build one selector.
 fn selector_of(request: &NonStationaryProbeRequest) -> Result<NonStationarySelector> {
-    NonStationarySelector::new(&spec_of(request), request.actions.clone(),
-        request.learning.unwrap_or(false))
-        .map_err(|error| BridgeError::new("InvalidInput", error))
+    NonStationarySelector::new(
+        &spec_of(request),
+        request.actions.clone(),
+        request.learning.unwrap_or(false),
+    )
+    .map_err(|error| BridgeError::new("InvalidInput", error))
 }
 
 /// 造一次反馈。 / Build one feedback.
-fn transition_of(request: &NonStationaryProbeRequest, spec: &NonStationaryObservationSpec)
-    -> SelectionTransition
-{
+fn transition_of(
+    request: &NonStationaryProbeRequest,
+    spec: &NonStationaryObservationSpec,
+) -> SelectionTransition {
     SelectionTransition {
         episode: "non-stationary-probe".to_owned(),
         decision: spec.decision,
         action: spec.action.clone(),
-        before: SelectionContext { decision: spec.decision, ..Default::default() },
+        before: SelectionContext {
+            decision: spec.decision,
+            ..Default::default()
+        },
         after: SelectionContext::default(),
         available: request.actions.clone(),
         next_available: request.actions.clone(),
@@ -207,68 +214,99 @@ fn transition_of(request: &NonStationaryProbeRequest, spec: &NonStationaryObserv
 
 /// 从快照里读一个数。 / Read one number from the snapshot.
 fn number(snapshot: &PolicySnapshot, pointer: &str) -> f64 {
-    snapshot.extension.pointer(pointer).and_then(serde_json::Value::as_f64).unwrap_or(f64::NAN)
+    snapshot
+        .extension
+        .pointer(pointer)
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(f64::NAN)
 }
 
 /// 走一遍非平稳选择器探针。非法定义是**错误**。 / Walk the probe. An illegal definition is an error.
 pub fn verify_non_stationary_probe(
     request: &NonStationaryProbeRequest,
 ) -> Result<NonStationaryProbeReport> {
-    if request.actions.len() > 32 || request.selects.len() > 64
-        || request.observations.len() > 64
-    {
-        return Err(BridgeError::new("InvalidInput", "non-stationary probe failed validation: \
-            at most thirty-two actions and sixty-four steps are accepted"));
+    if request.actions.len() > 32 || request.selects.len() > 64 || request.observations.len() > 64 {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "non-stationary probe failed validation: \
+            at most thirty-two actions and sixty-four steps are accepted",
+        ));
     }
     let findings = canonical_findings();
     let mut selector = selector_of(request)?;
     let mut random = SearchRandom::new(request.seed.unwrap_or(0x5eed));
-    // 先归因、再派发：这样"派发时前驱"来自上一条反馈，语义就是"先学再决"。 
+    // 先归因、再派发：这样"派发时前驱"来自上一条反馈，语义就是"先学再决"。
     // Feedback first, dispatch second: the dispatch-time predecessor then comes from the previous feedback.
     for spec in &request.observations {
-        selector.observe(&transition_of(request, spec))
+        selector
+            .observe(&transition_of(request, spec))
             .map_err(|error| BridgeError::new("InvalidInput", error))?;
     }
     let mut selected = Vec::with_capacity(request.selects.len());
     for step in &request.selects {
-        let available = step.available.clone().unwrap_or_else(|| request.actions.clone());
-        let context = SelectionContext { decision: step.decision, ..Default::default() };
-        let picked = selector.select(&context, &available, &mut random)
+        let available = step
+            .available
+            .clone()
+            .unwrap_or_else(|| request.actions.clone());
+        let context = SelectionContext {
+            decision: step.decision,
+            ..Default::default()
+        };
+        let picked = selector
+            .select(&context, &available, &mut random)
             .map_err(|error| BridgeError::new("InvalidInput", error))?;
         selected.push(picked);
     }
     for decision in &request.discards {
         selector.discard(*decision);
     }
-    let snapshot = selector.snapshot()
+    let snapshot = selector
+        .snapshot()
         .map_err(|error| BridgeError::new("InvalidInput", error))?;
     Ok(NonStationaryProbeReport {
         selected,
         revision: selector.revision() as f64,
-        window_len: u32::try_from(snapshot.extension.pointer("/window")
-            .and_then(serde_json::Value::as_array).map(Vec::len).unwrap_or(0))
-            .unwrap_or(u32::MAX),
+        window_len: u32::try_from(
+            snapshot
+                .extension
+                .pointer("/window")
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(0),
+        )
+        .unwrap_or(u32::MAX),
         clock: number(&snapshot, "/clock"),
-        pending: u32::try_from(snapshot.extension.pointer("/pending")
-            .and_then(serde_json::Value::as_object).map(serde_json::Map::len).unwrap_or(0))
-            .unwrap_or(u32::MAX),
-        probabilities: request.actions.iter()
-            .map(|action| number(&snapshot, &format!("/probabilities/{action}"))).collect(),
-        predecessors: request.predecessor_of.iter()
-            .map(|decision| selector.predecessor(*decision)).collect(),
-        the_bootstrap_follows_the_canonical_order:
-            findings.the_bootstrap_follows_the_canonical_order,
+        pending: u32::try_from(
+            snapshot
+                .extension
+                .pointer("/pending")
+                .and_then(serde_json::Value::as_object)
+                .map(serde_json::Map::len)
+                .unwrap_or(0),
+        )
+        .unwrap_or(u32::MAX),
+        probabilities: request
+            .actions
+            .iter()
+            .map(|action| number(&snapshot, &format!("/probabilities/{action}")))
+            .collect(),
+        predecessors: request
+            .predecessor_of
+            .iter()
+            .map(|decision| selector.predecessor(*decision))
+            .collect(),
+        the_bootstrap_follows_the_canonical_order: findings
+            .the_bootstrap_follows_the_canonical_order,
         the_window_forgets_the_oldest: findings.the_window_forgets_the_oldest,
-        the_scale_makes_rewards_scale_invariant:
-            findings.the_scale_makes_rewards_scale_invariant,
+        the_scale_makes_rewards_scale_invariant: findings.the_scale_makes_rewards_scale_invariant,
         the_predecessor_is_frozen_at_dispatch: findings.the_predecessor_is_frozen_at_dispatch,
-        a_pending_decision_cannot_be_dispatched_twice:
-            findings.a_pending_decision_cannot_be_dispatched_twice,
+        a_pending_decision_cannot_be_dispatched_twice: findings
+            .a_pending_decision_cannot_be_dispatched_twice,
         a_full_rate_pursuit_lands_on_the_floor: findings.a_full_rate_pursuit_lands_on_the_floor,
-        a_terminal_completion_clears_the_predecessor:
-            findings.a_terminal_completion_clears_the_predecessor,
-        a_non_learning_selector_validates_without_writing:
-            findings.a_non_learning_selector_validates_without_writing,
+        a_terminal_completion_clears_the_predecessor: findings
+            .a_terminal_completion_clears_the_predecessor,
+        a_non_learning_selector_validates_without_writing: findings
+            .a_non_learning_selector_validates_without_writing,
     })
 }
 
@@ -293,11 +331,14 @@ fn actions() -> Vec<String> {
 }
 
 /// 造一个选择器（内部用）。 / Build a selector (internal).
-fn selector(kind: &str, learning: bool, window: Option<u64>,
-    parameters: &[(&str, f64)]) -> NonStationarySelector
-{
+fn selector(
+    kind: &str,
+    learning: bool,
+    window: Option<u64>,
+    parameters: &[(&str, f64)],
+) -> NonStationarySelector {
     let mut spec = ComponentSpec::new(kind);
-    // `window` 是整型参数：传 f64 会被 `integer()` 拒掉（实测打回）。 
+    // `window` 是整型参数：传 f64 会被 `integer()` 拒掉（实测打回）。
     // `window` is an integer parameter; an f64 is refused by `integer()` (measured).
     if let Some(window) = window {
         spec = spec.parameter("window", window);
@@ -305,19 +346,33 @@ fn selector(kind: &str, learning: bool, window: Option<u64>,
     for (key, value) in parameters {
         spec = spec.parameter(*key, *value);
     }
-    NonStationarySelector::new(&spec, actions(), learning)
-        .expect("the fixed definition is valid")
+    NonStationarySelector::new(&spec, actions(), learning).expect("the fixed definition is valid")
 }
 
 /// 造一次反馈（内部用）。 / Build one feedback (internal).
 fn event(action: &str, decision: u64, reward: f64, terminal: bool) -> SelectionTransition {
     SelectionTransition {
-        episode: "probe".to_owned(), decision, action: action.to_owned(),
-        before: SelectionContext { decision, ..Default::default() },
-        after: SelectionContext::default(), available: actions(), next_available: actions(),
-        reward, evaluations: 1, terminal, policy_version: 0,
-        feature_version: "progress:1".to_owned(), scope: "algorithm".to_owned(), steps: 1,
-        failed: false, merged_improvement: false, elapsed_nanos: 0, previous_action: None,
+        episode: "probe".to_owned(),
+        decision,
+        action: action.to_owned(),
+        before: SelectionContext {
+            decision,
+            ..Default::default()
+        },
+        after: SelectionContext::default(),
+        available: actions(),
+        next_available: actions(),
+        reward,
+        evaluations: 1,
+        terminal,
+        policy_version: 0,
+        feature_version: "progress:1".to_owned(),
+        scope: "algorithm".to_owned(),
+        steps: 1,
+        failed: false,
+        merged_improvement: false,
+        elapsed_nanos: 0,
+        previous_action: None,
     }
 }
 
@@ -326,7 +381,7 @@ fn event(action: &str, decision: u64, reward: f64, terminal: bool) -> SelectionT
 fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         let all = actions();
-        // 1) 引导按动作规范顺序，而不是掩码顺序。 
+        // 1) 引导按动作规范顺序，而不是掩码顺序。
         // The bootstrap follows the canonical action order, not the mask order.
         let the_bootstrap_follows_the_canonical_order = {
             let mut policy = selector("frr-mab", true, None, &[]);
@@ -335,7 +390,9 @@ fn canonical_findings() -> &'static Findings {
             let mask = vec!["c".to_owned(), "b".to_owned()];
             let first = policy.select(&SelectionContext::default(), &mask, &mut random);
             if let Ok(picked) = &first {
-                policy.observe(&event(picked.as_str(), 0, 10.0, false)).unwrap_or_default();
+                policy
+                    .observe(&event(picked.as_str(), 0, 10.0, false))
+                    .unwrap_or_default();
             }
             let second = policy.select(&SelectionContext::default(), &mask, &mut random);
             first.ok() == Some("b".to_owned()) && second.ok() == Some("c".to_owned())
@@ -344,25 +401,34 @@ fn canonical_findings() -> &'static Findings {
         let the_window_forgets_the_oldest = {
             let mut policy = selector("frr-mab", true, Some(3), &[]);
             for (decision, action) in ["a", "b", "c", "a"].iter().enumerate() {
-                policy.observe(&event(action, decision as u64, 1.0, false)).expect("valid");
+                policy
+                    .observe(&event(action, decision as u64, 1.0, false))
+                    .expect("valid");
             }
             let snapshot = policy.snapshot().expect("valid");
-            snapshot.extension.pointer("/window").and_then(serde_json::Value::as_array)
-                .map(Vec::len) == Some(3)
+            snapshot
+                .extension
+                .pointer("/window")
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len)
+                == Some(3)
         };
-        // 3) 归一让奖励尺度无关：整体放大 100 倍选同一个动作。 
+        // 3) 归一让奖励尺度无关：整体放大 100 倍选同一个动作。
         // The normalisation makes rewards scale-invariant: scaling them all by a hundred picks the same action.
         let the_scale_makes_rewards_scale_invariant = {
             let pick = |rewards: [(f64, &str); 2]| {
                 let mut policy = selector("frr-mab", true, Some(3), &[("exploration", 0.0)]);
                 for (decision, (reward, action)) in rewards.into_iter().enumerate() {
-                    policy.observe(&event(action, decision as u64, reward, false))
+                    policy
+                        .observe(&event(action, decision as u64, reward, false))
                         .expect("valid");
                 }
                 let mut random = SearchRandom::new(42);
-                policy.select(&SelectionContext::default(), &actions(), &mut random).ok()
+                policy
+                    .select(&SelectionContext::default(), &actions(), &mut random)
+                    .ok()
             };
-            // 负奖励照进窗口，只是权重按 0 计——所以 (a:2, b:1) 与 (a:200, b:100) 必须同解。 
+            // 负奖励照进窗口，只是权重按 0 计——所以 (a:2, b:1) 与 (a:200, b:100) 必须同解。
             // Negatives still enter the window and simply weigh zero, so (a:2, b:1) and (a:200, b:100) must agree.
             let small = pick([(2.0, "a"), (1.0, "b")]);
             let large = pick([(200.0, "a"), (100.0, "b")]);
@@ -374,51 +440,75 @@ fn canonical_findings() -> &'static Findings {
             policy.observe(&event("a", 0, 2.0, false)).expect("valid");
             let mut random = SearchRandom::new(42);
             let only_b = vec!["b".to_owned()];
-            policy.select(&SelectionContext { decision: 1, ..Default::default() }, &only_b,
-                &mut random).expect("valid");
+            policy
+                .select(
+                    &SelectionContext {
+                        decision: 1,
+                        ..Default::default()
+                    },
+                    &only_b,
+                    &mut random,
+                )
+                .expect("valid");
             let frozen = policy.predecessor(1);
-            // 派发之后又完成了一次 c：待反馈表里的前驱不受影响。 
+            // 派发之后又完成了一次 c：待反馈表里的前驱不受影响。
             // Another completion lands afterwards and the frozen predecessor stays untouched.
             policy.observe(&event("a", 9, 5.0, false)).expect("valid");
             frozen == Some("a".to_owned()) && policy.predecessor(1) == Some("a".to_owned())
         };
-        // 5) 同一决策重复派发报错，discard 才放开。 
+        // 5) 同一决策重复派发报错，discard 才放开。
         // A pending decision cannot be dispatched twice; only `discard` releases it.
         let a_pending_decision_cannot_be_dispatched_twice = {
             let mut policy = selector("choice-function", true, None, &[]);
             let mut random = SearchRandom::new(42);
-            let context = SelectionContext { decision: 7, ..Default::default() };
+            let context = SelectionContext {
+                decision: 7,
+                ..Default::default()
+            };
             let first = policy.select(&context, &all, &mut random).is_ok();
             let second = policy.select(&context, &all, &mut random).is_err();
             policy.discard(7);
             let third = policy.select(&context, &all, &mut random).is_ok();
             first && second && third
         };
-        // 6) rate == 1 的追逐直接落到目标（赢家 1 - floor*(n-1)，其余 floor）。 
+        // 6) rate == 1 的追逐直接落到目标（赢家 1 - floor*(n-1)，其余 floor）。
         // A full-rate pursuit lands straight on the target.
         let a_full_rate_pursuit_lands_on_the_floor = {
-            let mut policy = selector("adaptive-pursuit", true, None,
-                &[("rate", 1.0), ("minimumProbability", 0.1)]);
+            let mut policy = selector(
+                "adaptive-pursuit",
+                true,
+                None,
+                &[("rate", 1.0), ("minimumProbability", 0.1)],
+            );
             policy.observe(&event("a", 0, 2.0, false)).expect("valid");
             let snapshot = policy.snapshot().expect("valid");
             let winner = number(&snapshot, "/probabilities/a");
             let loser = number(&snapshot, "/probabilities/b");
-            (winner - (1.0 - 0.1 * 2.0)).abs() < 1e-12 && (loser - 0.1).abs() < 1e-12
+            (winner - (1.0 - 0.1 * 2.0)).abs() < 1e-12
+                && (loser - 0.1).abs() < 1e-12
                 && (number(&snapshot, "/probabilities/c") - 0.1).abs() < 1e-12
         };
         // 7) terminal 完成清空前驱。 / A terminal completion clears the predecessor.
         let a_terminal_completion_clears_the_predecessor = {
             let mut policy = selector("choice-function", true, None, &[]);
-            // 先完成一次 a，让"当前前驱"变成 a，再派发决策 1。 
+            // 先完成一次 a，让"当前前驱"变成 a，再派发决策 1。
             // First complete `a` so the current predecessor is `a`, then dispatch decision one.
             policy.observe(&event("a", 0, 2.0, false)).expect("valid");
             let mut random = SearchRandom::new(42);
             let only_b = vec!["b".to_owned()];
-            policy.select(&SelectionContext { decision: 1, ..Default::default() }, &only_b,
-                &mut random).expect("valid");
+            policy
+                .select(
+                    &SelectionContext {
+                        decision: 1,
+                        ..Default::default()
+                    },
+                    &only_b,
+                    &mut random,
+                )
+                .expect("valid");
             let before = policy.predecessor(1);
             policy.observe(&event("b", 1, 1.0, true)).expect("valid");
-            // 终止后前驱被清空，且时钟照常推进。 
+            // 终止后前驱被清空，且时钟照常推进。
             // After a terminal completion the predecessor is gone and the clock moved.
             let after = policy.predecessor(1);
             let clock = number(&policy.snapshot().expect("valid"), "/clock");
@@ -428,8 +518,8 @@ fn canonical_findings() -> &'static Findings {
         let a_non_learning_selector_validates_without_writing = {
             let mut policy = selector("choice-function", false, None, &[]);
             let before = policy.snapshot().expect("valid");
-            let written = policy.observe(&event("a", 0, 1.0, false)).is_ok()
-                && policy.revision() == 0;
+            let written =
+                policy.observe(&event("a", 0, 1.0, false)).is_ok() && policy.revision() == 0;
             // 非法反馈照样被拒。 / Illegal feedback is still refused.
             let mut illegal = event("a", 0, 1.0, false);
             illegal.available = vec!["zzz".to_owned()];
@@ -458,15 +548,31 @@ mod tests {
     }
 
     fn request(policy: &str) -> NonStationaryProbeRequest {
-        NonStationaryProbeRequest { policy: policy.to_owned(), actions: actions(),
-            learning: None, window: None, exploration: None, decay: None, rate: None,
-            minimum_probability: None, recency_weight: None, seed: None, selects: Vec::new(),
-            observations: Vec::new(), predecessor_of: Vec::new(), discards: Vec::new() }
+        NonStationaryProbeRequest {
+            policy: policy.to_owned(),
+            actions: actions(),
+            learning: None,
+            window: None,
+            exploration: None,
+            decay: None,
+            rate: None,
+            minimum_probability: None,
+            recency_weight: None,
+            seed: None,
+            selects: Vec::new(),
+            observations: Vec::new(),
+            predecessor_of: Vec::new(),
+            discards: Vec::new(),
+        }
     }
 
     fn observation(action: &str, decision: u64, reward: f64) -> NonStationaryObservationSpec {
-        NonStationaryObservationSpec { action: action.to_owned(), decision, reward,
-            terminal: false }
+        NonStationaryObservationSpec {
+            action: action.to_owned(),
+            decision,
+            reward,
+            terminal: false,
+        }
     }
 
     #[test]
@@ -484,21 +590,28 @@ mod tests {
 
     #[test]
     fn the_bootstrap_walks_the_canonical_order() {
-        // 掩码 [c, b]：引导仍先给 b，再给 c。 
+        // 掩码 [c, b]：引导仍先给 b，再给 c。
         // The mask reads `[c, b]` and the bootstrap still picks `b` first, then `c`.
         let first = ask(NonStationaryProbeRequest {
             learning: Some(true),
-            selects: vec![NonStationarySelectSpec { decision: 0,
-                available: Some(vec!["c".to_owned(), "b".to_owned()]) }],
-            ..request("frr-mab") });
+            selects: vec![NonStationarySelectSpec {
+                decision: 0,
+                available: Some(vec!["c".to_owned(), "b".to_owned()]),
+            }],
+            ..request("frr-mab")
+        });
         assert_eq!(first.selected, vec!["b".to_owned()]);
-        // 反馈先于派发：b 已被观察过，于是这次引导给 c。 
+        // 反馈先于派发：b 已被观察过，于是这次引导给 c。
         // Feedback precedes dispatch: `b` has been observed, so the bootstrap yields `c`.
         let second = ask(NonStationaryProbeRequest {
             learning: Some(true),
-            selects: vec![NonStationarySelectSpec { decision: 0,
-                available: Some(vec!["c".to_owned(), "b".to_owned()]) }],
-            observations: vec![observation("b", 0, 10.0)], ..request("frr-mab") });
+            selects: vec![NonStationarySelectSpec {
+                decision: 0,
+                available: Some(vec!["c".to_owned(), "b".to_owned()]),
+            }],
+            observations: vec![observation("b", 0, 10.0)],
+            ..request("frr-mab")
+        });
         assert_eq!(second.selected, vec!["c".to_owned()]);
         assert_eq!(second.revision, 1.0);
     }
@@ -506,9 +619,16 @@ mod tests {
     #[test]
     fn the_window_and_the_clock_follow_the_observations() {
         let report = ask(NonStationaryProbeRequest {
-            learning: Some(true), window: Some(3),
-            observations: vec![observation("a", 0, 1.0), observation("b", 1, 2.0),
-                observation("c", 2, 3.0), observation("a", 3, 4.0)], ..request("frr-mab") });
+            learning: Some(true),
+            window: Some(3),
+            observations: vec![
+                observation("a", 0, 1.0),
+                observation("b", 1, 2.0),
+                observation("c", 2, 3.0),
+                observation("a", 3, 4.0),
+            ],
+            ..request("frr-mab")
+        });
         assert_eq!(report.revision, 4.0);
         assert_eq!(report.clock, 4.0);
         assert_eq!(report.window_len, 3);
@@ -517,55 +637,97 @@ mod tests {
     #[test]
     fn the_pursuit_probabilities_land_on_the_target() {
         let report = ask(NonStationaryProbeRequest {
-            learning: Some(true), rate: Some(1.0), minimum_probability: Some(0.1),
-            observations: vec![observation("a", 0, 2.0)], ..request("adaptive-pursuit") });
-        assert!((report.probabilities[0] - 0.8).abs() < 1e-12, "{:?}", report.probabilities);
-        assert!((report.probabilities[1] - 0.1).abs() < 1e-12, "{:?}", report.probabilities);
-        assert!((report.probabilities[2] - 0.1).abs() < 1e-12, "{:?}", report.probabilities);
+            learning: Some(true),
+            rate: Some(1.0),
+            minimum_probability: Some(0.1),
+            observations: vec![observation("a", 0, 2.0)],
+            ..request("adaptive-pursuit")
+        });
+        assert!(
+            (report.probabilities[0] - 0.8).abs() < 1e-12,
+            "{:?}",
+            report.probabilities
+        );
+        assert!(
+            (report.probabilities[1] - 0.1).abs() < 1e-12,
+            "{:?}",
+            report.probabilities
+        );
+        assert!(
+            (report.probabilities[2] - 0.1).abs() < 1e-12,
+            "{:?}",
+            report.probabilities
+        );
     }
 
     #[test]
     fn the_predecessor_is_frozen_and_discard_clears_it() {
         let frozen = ask(NonStationaryProbeRequest {
-            learning: Some(true), predecessor_of: vec![1],
-            selects: vec![NonStationarySelectSpec { decision: 1,
-                available: Some(vec!["b".to_owned()]) }],
-            observations: vec![observation("a", 0, 2.0)], ..request("choice-function") });
-        // 上一条反馈是 a，所以派发时冻结的前驱就是 a。 
+            learning: Some(true),
+            predecessor_of: vec![1],
+            selects: vec![NonStationarySelectSpec {
+                decision: 1,
+                available: Some(vec!["b".to_owned()]),
+            }],
+            observations: vec![observation("a", 0, 2.0)],
+            ..request("choice-function")
+        });
+        // 上一条反馈是 a，所以派发时冻结的前驱就是 a。
         // The previous feedback is `a`, so the dispatch freezes `a` as its predecessor.
         assert_eq!(frozen.predecessors, vec![Some("a".to_owned())]);
         assert_eq!(frozen.pending, 1);
         // discard 之后待反馈表清空。 / After `discard` the pending table is empty.
         let discarded = ask(NonStationaryProbeRequest {
-            learning: Some(true), discards: vec![1],
-            selects: vec![NonStationarySelectSpec { decision: 1,
-                available: Some(vec!["b".to_owned()]) }], ..request("choice-function") });
+            learning: Some(true),
+            discards: vec![1],
+            selects: vec![NonStationarySelectSpec {
+                decision: 1,
+                available: Some(vec!["b".to_owned()]),
+            }],
+            ..request("choice-function")
+        });
         assert_eq!(discarded.pending, 0);
     }
 
     #[test]
     fn bad_definitions_and_masks_are_refused() {
-        let refused = |policy: &str, window: Option<u64>, rate: Option<f64>,
-            minimum: Option<f64>| {
-            verify_non_stationary_probe(&NonStationaryProbeRequest { policy: policy.to_owned(),
-                window, rate, minimum_probability: minimum,
-                ..request("frr-mab") }).unwrap_err().message.clone()
-        };
+        let refused =
+            |policy: &str, window: Option<u64>, rate: Option<f64>, minimum: Option<f64>| {
+                verify_non_stationary_probe(&NonStationaryProbeRequest {
+                    policy: policy.to_owned(),
+                    window,
+                    rate,
+                    minimum_probability: minimum,
+                    ..request("frr-mab")
+                })
+                .unwrap_err()
+                .message
+                .clone()
+            };
         assert!(refused("nearly", None, None, None).contains("invalid non-stationary"));
         // frr-mab 要求 window >= 动作数。 / `frr-mab` needs a window at least as wide as the action count.
         assert!(refused("frr-mab", Some(2), None, None).contains("invalid non-stationary"));
-        assert!(refused("frr-mab", Some(1_000_001), None, None)
-            .contains("invalid non-stationary"));
-        assert!(refused("choice-function", None, Some(0.0), None)
-            .contains("invalid non-stationary"));
+        assert!(refused("frr-mab", Some(1_000_001), None, None).contains("invalid non-stationary"));
+        assert!(
+            refused("choice-function", None, Some(0.0), None).contains("invalid non-stationary")
+        );
         // 保底概率乘动作数超过 1 被拒。 / A floor times the action count above one is refused.
-        assert!(refused("adaptive-pursuit", None, None, Some(0.4))
-            .contains("invalid non-stationary"));
-        assert!(verify_non_stationary_probe(&NonStationaryProbeRequest {
-            learning: Some(true),
-            selects: vec![NonStationarySelectSpec { decision: 0,
-                available: Some(vec!["zzz".to_owned()]) }], ..request("frr-mab") })
-            .unwrap_err().message.contains("mask"));
+        assert!(
+            refused("adaptive-pursuit", None, None, Some(0.4)).contains("invalid non-stationary")
+        );
+        assert!(
+            verify_non_stationary_probe(&NonStationaryProbeRequest {
+                learning: Some(true),
+                selects: vec![NonStationarySelectSpec {
+                    decision: 0,
+                    available: Some(vec!["zzz".to_owned()])
+                }],
+                ..request("frr-mab")
+            })
+            .unwrap_err()
+            .message
+            .contains("mask")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -574,7 +736,10 @@ mod tests {
         let report = ask(request("frr-mab"));
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"windowLen\""), "{json}");
-        assert!(json.contains("\"aPendingDecisionCannotBeDispatchedTwice\""), "{json}");
+        assert!(
+            json.contains("\"aPendingDecisionCannotBeDispatchedTwice\""),
+            "{json}"
+        );
         assert!(!json.contains("window_len"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

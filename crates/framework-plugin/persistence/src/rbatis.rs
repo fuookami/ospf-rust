@@ -5,7 +5,9 @@ use crate::sqlx::{
     SqlxDialect, SqlxRepositoryStatementBuilder, SqlxSql, SqlxTranslationError,
     SqlxTranslatorConfig,
 };
-use ospf_rust_framework::persistence::{PersistenceFieldResolver, RepositoryQuery, UpdateAssignments};
+use ospf_rust_framework::persistence::{
+    PersistenceFieldResolver, RepositoryQuery, UpdateAssignments,
+};
 use ospf_rust_math::symbol::{BooleanExpression, ExpressionValue};
 
 /// Rbatis 后端标记类型。

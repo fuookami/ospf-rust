@@ -1,9 +1,7 @@
 //! 删除过滤算法
 //! Deletion Filtering Algorithm
 
-use super::{
-    ConstraintSource, IISAnalysis, IISConfig, LinearIISModel, LinearTriadModelIISSource,
-};
+use super::{ConstraintSource, IISAnalysis, IISConfig, LinearIISModel, LinearTriadModelIISSource};
 use crate::error::Result;
 use crate::model::intermediate::{BasicLinearTriadModel, LinearTriadModel};
 use crate::solver::{LinearSolver, SolverOutput};
@@ -120,7 +118,10 @@ impl ActiveSources {
     }
 }
 
-pub(crate) fn solve_linear_model(solver: &dyn LinearSolver, model: &LinearTriadModel) -> Result<SolverOutput> {
+pub(crate) fn solve_linear_model(
+    solver: &dyn LinearSolver,
+    model: &LinearTriadModel,
+) -> Result<SolverOutput> {
     solver.solve_linear(model)
 }
 

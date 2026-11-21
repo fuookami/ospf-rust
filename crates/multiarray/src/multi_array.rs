@@ -30,7 +30,9 @@ use super::multi_array_view::MultiArrayView;
 use super::shape::{
     AbstractShape, DynShape, Shape1, Shape2, Shape3, Shape4, ShapeAccessOrderExt, ShapeIndicesIter,
 };
-use ospf_rust_base::collection_traits::{Collection, CollectionMut, CollectionRef, Iter, IterMut, Len};
+use ospf_rust_base::collection_traits::{
+    Collection, CollectionMut, CollectionRef, Iter, IterMut, Len,
+};
 use std::fmt::Debug;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut, Index, IndexMut};
@@ -1778,8 +1780,11 @@ mod tests {
             for access_order in [AccessOrder::RowMajor, AccessOrder::ColumnMajor] {
                 for sizes in [vec![2, 3], vec![2, 1, 3], vec![0, 3], vec![]] {
                     let shape: DynShape = DynShape::new_with_order(sizes, storage_order);
-                    let values = (0..shape.len()).map(|index| format!("value_{index}")).collect::<Vec<_>>();
-                    let array = MultiArrayBuilder::from_list_with_order(shape, values, access_order);
+                    let values = (0..shape.len())
+                        .map(|index| format!("value_{index}"))
+                        .collect::<Vec<_>>();
+                    let array =
+                        MultiArrayBuilder::from_list_with_order(shape, values, access_order);
                     for (index, value) in array.iter_with_order(access_order).enumerate() {
                         assert_eq!(value, &format!("value_{index}"));
                     }

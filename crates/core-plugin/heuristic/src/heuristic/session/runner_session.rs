@@ -49,8 +49,13 @@ where
     fn initialize(&mut self, problem: &P, slice: &SearchSlice) -> Result<S>;
 
     /// 推进一步 / Advance one step
-    fn advance(&mut self, problem: &mut P, iteration: &Iteration, state: &S, slice: &SearchSlice)
-        -> Result<S>;
+    fn advance(
+        &mut self,
+        problem: &mut P,
+        iteration: &Iteration,
+        state: &S,
+        slice: &SearchSlice,
+    ) -> Result<S>;
 
     /// 把状态摊平为个体 / Flatten the state into individuals
     fn members(&self, state: &S) -> Vec<Individual<O, V>>;
@@ -61,7 +66,9 @@ where
     }
 
     /// 收集适配器中无法通过 Option 传播的评估错误 / Collect evaluation errors that Option-based adapters cannot propagate
-    fn drain_errors(&mut self) -> Vec<String> { Vec::new() }
+    fn drain_errors(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// 会话钩子包装的骨架 / A skeleton wrapped by the session hooks
@@ -223,7 +230,11 @@ where
             codecs,
             importer: None,
             observers: Vec::new(),
-            iteration: { let mut iteration = Iteration::new(); iteration.restore_time(std::time::Duration::ZERO); iteration },
+            iteration: {
+                let mut iteration = Iteration::new();
+                iteration.restore_time(std::time::Duration::ZERO);
+                iteration
+            },
             state: None,
             archive: SessionArchive::new(capacity),
             archive_evaluations: true,
@@ -278,8 +289,7 @@ where
 
     /// 把本轮成员并入归档 / Merge this round's members into the archive
     fn refresh_archive(&mut self, members: &[Individual<O, V>]) -> bool {
-        self.archive
-            .update(&self.problem, members.to_vec())
+        self.archive.update(&self.problem, members.to_vec())
     }
 
     fn encode_archive(&self) -> Result<JsonValue> {
@@ -334,28 +344,45 @@ where
         let execution = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             while report.steps < slice.steps() && !slice.expired() {
                 if self.problem.has_constraints() {
-                    constraint_transaction = Some((self.problem.save_constraints()?, self.archive.items().to_vec()));
+                    constraint_transaction = Some((
+                        self.problem.save_constraints()?,
+                        self.archive.items().to_vec(),
+                    ));
                     self.problem.begin_constraints();
                 }
                 let result = match &self.state {
                     None => self.hooks.initialize(&self.problem, slice),
-                    Some(state) => self.hooks.advance(&mut self.problem, &self.iteration, state, slice),
+                    Some(state) => {
+                        self.hooks
+                            .advance(&mut self.problem, &self.iteration, state, slice)
+                    }
                 };
                 let evaluated = self.hooks.drain_candidates();
                 let no_evaluations = evaluated.is_empty();
-                let evaluated_improved = self.archive_evaluations && self.refresh_archive(&evaluated);
+                let evaluated_improved =
+                    self.archive_evaluations && self.refresh_archive(&evaluated);
                 report.candidates.extend(evaluated);
                 let errors = self.hooks.drain_errors();
-                if !errors.is_empty() { return Err(HeuristicError::Model(errors.join("; "))); }
-                if let Some(error) = self.problem.constraint_failure() { return Err(HeuristicError::Model(error)); }
+                if !errors.is_empty() {
+                    return Err(HeuristicError::Model(errors.join("; ")));
+                }
+                if let Some(error) = self.problem.constraint_failure() {
+                    return Err(HeuristicError::Model(error));
+                }
                 if slice.denied() {
-                    report.termination = if slice.expired() { SearchTermination::TimeLimit }
-                        else { SearchTermination::EvaluationLimit };
+                    report.termination = if slice.expired() {
+                        SearchTermination::TimeLimit
+                    } else {
+                        SearchTermination::EvaluationLimit
+                    };
                     break;
                 }
                 let advanced = match result {
                     Ok(state) => state,
-                    Err(HeuristicError::NoIndividual) => { report.termination = SearchTermination::NoCandidate; break; }
+                    Err(HeuristicError::NoIndividual) => {
+                        report.termination = SearchTermination::NoCandidate;
+                        break;
+                    }
                     Err(error) => return Err(error),
                 };
                 let members = self.hooks.members(&advanced);
@@ -393,10 +420,15 @@ where
         }
         self.active_nanos = self.iteration.time().as_nanos().min(u64::MAX as u128) as u64;
         let evaluated = self.hooks.drain_candidates();
-        if self.archive_evaluations && !self.problem.has_constraints() { self.refresh_archive(&evaluated); }
+        if self.archive_evaluations && !self.problem.has_constraints() {
+            self.refresh_archive(&evaluated);
+        }
         report.candidates.extend(evaluated);
         let errors = self.hooks.drain_errors();
-        if !errors.is_empty() { report.diagnostics.extend(errors); report.termination = SearchTermination::Failed; }
+        if !errors.is_empty() {
+            report.diagnostics.extend(errors);
+            report.termination = SearchTermination::Failed;
+        }
         report.evaluations = slice.used().saturating_sub(start_used);
         match execution {
             Ok(Ok(())) => {
@@ -439,35 +471,60 @@ where
         let execution = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             for solution in solutions {
                 let evaluated = self.problem.evaluate(solution, slice)?;
-                if !evaluated.admitted { exhausted = true; break; }
-                if let Some(individual) = evaluated.candidate { candidates.push(individual); }
+                if !evaluated.admitted {
+                    exhausted = true;
+                    break;
+                }
+                if let Some(individual) = evaluated.candidate {
+                    candidates.push(individual);
+                }
             }
             let imported = importer(&state, &candidates)?;
-            for member in self.hooks.members(&imported).iter().chain(self.archive.items()) {
+            for member in self
+                .hooks
+                .members(&imported)
+                .iter()
+                .chain(self.archive.items())
+            {
                 self.problem.observe_constraints(&member.solution)?;
             }
-            if let Some(error) = self.problem.constraint_failure() { return Err(HeuristicError::Model(error)); }
+            if let Some(error) = self.problem.constraint_failure() {
+                return Err(HeuristicError::Model(error));
+            }
             Ok(imported)
         }));
         let mut diagnostics = Vec::new();
         match execution {
             Ok(Ok(imported)) => {
                 let members = self.hooks.members(&imported);
-                if self.archive_evaluations { self.refresh_archive(&members); }
+                if self.archive_evaluations {
+                    self.refresh_archive(&members);
+                }
                 self.state = Some(imported);
             }
             Ok(Err(error)) => diagnostics.push(error.to_string()),
             Err(_) => diagnostics.push("import callback panicked / 导入回调异常".into()),
         }
-        if diagnostics.is_empty() || !self.problem.has_constraints() { self.refresh_archive(&candidates); }
+        if diagnostics.is_empty() || !self.problem.has_constraints() {
+            self.refresh_archive(&candidates);
+        }
         // 导入不推进 epsilon；只有失败才回滚随机流，成功后丢弃临时读数。 / Imports never advance epsilon; only failures roll back the stream, success drops temporary readings.
         if !diagnostics.is_empty() {
-            if let Err(error) = self.problem.load_constraints(&constraint_state) { diagnostics.push(error.to_string()); }
-        } else { self.problem.begin_constraints(); }
-        let termination = if !diagnostics.is_empty() { SearchTermination::Failed }
-            else if slice.expired() { SearchTermination::TimeLimit }
-            else if exhausted { SearchTermination::EvaluationLimit }
-            else { SearchTermination::SliceComplete };
+            if let Err(error) = self.problem.load_constraints(&constraint_state) {
+                diagnostics.push(error.to_string());
+            }
+        } else {
+            self.problem.begin_constraints();
+        }
+        let termination = if !diagnostics.is_empty() {
+            SearchTermination::Failed
+        } else if slice.expired() {
+            SearchTermination::TimeLimit
+        } else if exhausted {
+            SearchTermination::EvaluationLimit
+        } else {
+            SearchTermination::SliceComplete
+        };
         Ok(SearchStepResult {
             candidates,
             evaluations: slice.used().saturating_sub(start_used),
@@ -484,7 +541,7 @@ where
             (None, _) => {
                 return Err(HeuristicError::InvalidArgument(
                     "missing native state codec / 缺少原生状态编解码器".to_string(),
-                ))
+                ));
             }
         };
 
@@ -515,7 +572,7 @@ where
                 None => {
                     return Err(HeuristicError::InvalidArgument(
                         "missing native state codec / 缺少原生状态编解码器".to_string(),
-                    ))
+                    ));
                 }
             }
         } else {
@@ -523,15 +580,17 @@ where
         };
 
         if self.problem.has_constraints() == snapshot.constraints.is_null() {
-            return Err(HeuristicError::InvalidArgument("约束检查点能力不匹配 / Constraint checkpoint capability mismatch".into()));
+            return Err(HeuristicError::InvalidArgument(
+                "约束检查点能力不匹配 / Constraint checkpoint capability mismatch".into(),
+            ));
         }
         self.problem.load_constraints(&snapshot.constraints)?;
         self.state = state;
         self.archive.replace(archive);
-        self.iteration =
-            Iteration::with_counts(snapshot.iteration, snapshot.stagnation);
+        self.iteration = Iteration::with_counts(snapshot.iteration, snapshot.stagnation);
         self.active_nanos = snapshot.active_nanos;
-        self.iteration.restore_time(std::time::Duration::from_nanos(snapshot.active_nanos));
+        self.iteration
+            .restore_time(std::time::Duration::from_nanos(snapshot.active_nanos));
         Ok(())
     }
 

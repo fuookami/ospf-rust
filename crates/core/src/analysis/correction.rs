@@ -517,12 +517,16 @@ mod tests {
             plans[1].correction_set.members[0].source.stable_id(),
             "constraint:a"
         );
-        assert!(plans
-            .iter()
-            .all(AlternativeImprovementPlan::requires_revalidation));
-        assert!(plans
-            .iter()
-            .all(|plan| !plan.correction_set.members.is_empty()));
+        assert!(
+            plans
+                .iter()
+                .all(AlternativeImprovementPlan::requires_revalidation)
+        );
+        assert!(
+            plans
+                .iter()
+                .all(|plan| !plan.correction_set.members.is_empty())
+        );
         assert!(plans.iter().all(|plan| !plan.is_complete_mcs()));
     }
 
@@ -561,13 +565,15 @@ mod tests {
             super::super::AnalysisStatus::Unreachable,
         );
         assert!(correction_sets_from_conflict(&partial).is_empty());
-        assert!(weighted_correction_sets_from_conflict(
-            &partial,
-            &BTreeMap::new(),
-            &RelaxabilityPolicy::default(),
-        )
-        .unwrap()
-        .is_empty());
+        assert!(
+            weighted_correction_sets_from_conflict(
+                &partial,
+                &BTreeMap::new(),
+                &RelaxabilityPolicy::default(),
+            )
+            .unwrap()
+            .is_empty()
+        );
 
         let wrong_status = conflict_with(
             super::super::ConflictMinimality::Irreducible,
@@ -575,13 +581,15 @@ mod tests {
             super::super::AnalysisStatus::Reachable,
         );
         assert!(correction_sets_from_conflict(&wrong_status).is_empty());
-        assert!(alternative_improvement_plans_from_conflict(
-            &wrong_status,
-            &BTreeMap::new(),
-            &RelaxabilityPolicy::default(),
-        )
-        .unwrap()
-        .is_empty());
+        assert!(
+            alternative_improvement_plans_from_conflict(
+                &wrong_status,
+                &BTreeMap::new(),
+                &RelaxabilityPolicy::default(),
+            )
+            .unwrap()
+            .is_empty()
+        );
     }
 
     fn unreachable_target_report(

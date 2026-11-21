@@ -29,9 +29,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 
 use ospf_rust_core::model::range_cache::{RangeCacheContextTrait, RangeCacheKey};
-use ospf_rust_core::model::value_cache::{
-    ValueCacheContextTrait, ValueCacheKey, ValueCacheKind,
-};
+use ospf_rust_core::model::value_cache::{ValueCacheContextTrait, ValueCacheKey, ValueCacheKind};
 use ospf_rust_core::token::VecTokenList;
 use ospf_rust_core::variable::VariableRange;
 use serde::{Deserialize, Serialize};
@@ -161,9 +159,15 @@ struct ValueContext {
 }
 
 impl ValueCacheContextTrait<f64> for ValueContext {
-    fn token_list(&self) -> &dyn ospf_rust_core::token::TokenList<f64> { &self.tokens }
-    fn cache(&self) -> &HashMap<ValueCacheKey, f64> { &self.cache }
-    fn cache_mut(&mut self) -> &mut HashMap<ValueCacheKey, f64> { &mut self.cache }
+    fn token_list(&self) -> &dyn ospf_rust_core::token::TokenList<f64> {
+        &self.tokens
+    }
+    fn cache(&self) -> &HashMap<ValueCacheKey, f64> {
+        &self.cache
+    }
+    fn cache_mut(&mut self) -> &mut HashMap<ValueCacheKey, f64> {
+        &mut self.cache
+    }
 }
 
 /// 范围缓存上下文。 / The range-cache context.
@@ -173,9 +177,15 @@ struct RangeContext {
 }
 
 impl RangeCacheContextTrait<f64> for RangeContext {
-    fn token_list(&self) -> &dyn ospf_rust_core::token::TokenList<f64> { &self.tokens }
-    fn cache(&self) -> &HashMap<RangeCacheKey, VariableRange<f64>> { &self.cache }
-    fn cache_mut(&mut self) -> &mut HashMap<RangeCacheKey, VariableRange<f64>> { &mut self.cache }
+    fn token_list(&self) -> &dyn ospf_rust_core::token::TokenList<f64> {
+        &self.tokens
+    }
+    fn cache(&self) -> &HashMap<RangeCacheKey, VariableRange<f64>> {
+        &self.cache
+    }
+    fn cache_mut(&mut self) -> &mut HashMap<RangeCacheKey, VariableRange<f64>> {
+        &mut self.cache
+    }
 }
 
 /// 解析求值缓存种类。 / Parse the value-cache kind.
@@ -184,56 +194,100 @@ fn parse_kind(text: &str) -> Result<ValueCacheKind> {
         "polynomial" => Ok(ValueCacheKind::Polynomial),
         "intermediateSymbol" => Ok(ValueCacheKind::IntermediateSymbol),
         "objective" => Ok(ValueCacheKind::Objective),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "cache key identity failed validation: unknown cache kind `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("cache key identity failed validation: unknown cache kind `{other}`"),
+        )),
     }
 }
 
 /// 复核两个缓存的键身份并回放操作序列。非法输入是**错误**。
 /// Re-check both caches' key identity and replay the operation log. Illegal input is an **error**.
-pub fn verify_cache_key_identity(request: &CacheKeyIdentityRequest) -> Result<CacheKeyIdentityReport> {
+pub fn verify_cache_key_identity(
+    request: &CacheKeyIdentityRequest,
+) -> Result<CacheKeyIdentityReport> {
     if request.operations.len() > MAX_OPERATIONS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "cache key identity failed validation: at most {MAX_OPERATIONS} operations are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "cache key identity failed validation: at most {MAX_OPERATIONS} operations are accepted"
+            ),
+        ));
     }
-    let value_keys = request.value_keys.iter()
-        .map(|spec| Ok(ValueCacheKey { kind: parse_kind(&spec.kind)?, object_id: spec.object_id }))
+    let value_keys = request
+        .value_keys
+        .iter()
+        .map(|spec| {
+            Ok(ValueCacheKey {
+                kind: parse_kind(&spec.kind)?,
+                object_id: spec.object_id,
+            })
+        })
         .collect::<Result<Vec<_>>>()?;
-    let range_keys = request.range_keys.iter()
-        .map(|spec| RangeCacheKey { object_id: spec.object_id })
+    let range_keys = request
+        .range_keys
+        .iter()
+        .map(|spec| RangeCacheKey {
+            object_id: spec.object_id,
+        })
         .collect::<Vec<_>>();
     let mut value_equal_pairs = Vec::new();
     for (index, left) in value_keys.iter().enumerate() {
         let mut row = Vec::new();
-        for right in &value_keys[index + 1..] { row.push(left == right); }
+        for right in &value_keys[index + 1..] {
+            row.push(left == right);
+        }
         value_equal_pairs.push(row);
     }
     let mut range_equal_pairs = Vec::new();
     for (index, left) in range_keys.iter().enumerate() {
         let mut row = Vec::new();
-        for right in &range_keys[index + 1..] { row.push(left == right); }
+        for right in &range_keys[index + 1..] {
+            row.push(left == right);
+        }
         range_equal_pairs.push(row);
     }
     // `ValueCacheKey` 不是 `Ord`，所以去重走 `HashSet`。 / `ValueCacheKey` is not `Ord`, so dedupe through a `HashSet`.
-    let value_distinct_count = value_keys.iter().cloned()
-        .collect::<std::collections::HashSet<_>>().len();
-    let range_distinct_count = range_keys.iter().cloned()
-        .collect::<std::collections::HashSet<_>>().len();
+    let value_distinct_count = value_keys
+        .iter()
+        .cloned()
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    let range_distinct_count = range_keys
+        .iter()
+        .cloned()
+        .collect::<std::collections::HashSet<_>>()
+        .len();
     // 同一 objectId 在三种 kind 下的键是否互不相等——这是"身份包含 kind"的直接后果。
     // Whether one ID under three kinds yields three distinct keys, the direct consequence of "identity includes the kind".
     let mut kinds_separate = true;
-    let ids = value_keys.iter().map(|key| key.object_id)
+    let ids = value_keys
+        .iter()
+        .map(|key| key.object_id)
         .collect::<std::collections::BTreeSet<_>>();
     for id in ids {
-        let distinct = value_keys.iter().filter(|key| key.object_id == id).cloned()
-            .collect::<std::collections::HashSet<_>>().len();
+        let distinct = value_keys
+            .iter()
+            .filter(|key| key.object_id == id)
+            .cloned()
+            .collect::<std::collections::HashSet<_>>()
+            .len();
         let same_id = value_keys.iter().filter(|key| key.object_id == id).count();
-        if distinct != same_id { kinds_separate = false; }
+        if distinct != same_id {
+            kinds_separate = false;
+        }
     }
     let (mut value_context, mut range_context) = (
-        ValueContext { tokens: VecTokenList::new(), cache: HashMap::new(),
-            computed: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)) },
-        RangeContext { tokens: VecTokenList::new(), cache: HashMap::new() });
+        ValueContext {
+            tokens: VecTokenList::new(),
+            cache: HashMap::new(),
+            computed: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        },
+        RangeContext {
+            tokens: VecTokenList::new(),
+            cache: HashMap::new(),
+        },
+    );
     let mut operations = Vec::with_capacity(request.operations.len());
     for spec in &request.operations {
         operations.push(replay(spec, &mut value_context, &mut range_context)?);
@@ -247,42 +301,64 @@ pub fn verify_cache_key_identity(request: &CacheKeyIdentityRequest) -> Result<Ca
         range_key_includes_kind: false,
         kinds_separate_value_keys: kinds_separate,
         // 范围键只由 ID 构成，所以同一个 ID 必然同键。 / A range key is the ID alone, so one ID is always one key.
-        same_id_collides_in_range_cache: range_keys.windows(2)
+        same_id_collides_in_range_cache: range_keys
+            .windows(2)
             .any(|pair| pair[0].object_id == pair[1].object_id),
         operations,
-        kind_vocabulary: vec!["polynomial".to_owned(), "intermediateSymbol".to_owned(),
-            "objective".to_owned()],
+        kind_vocabulary: vec![
+            "polynomial".to_owned(),
+            "intermediateSymbol".to_owned(),
+            "objective".to_owned(),
+        ],
     })
 }
 
 /// 回放一条操作。 / Replay one operation.
-fn replay(spec: &CacheOperationSpec, value: &mut ValueContext, range: &mut RangeContext)
-    -> Result<CacheOperationRow>
-{
+fn replay(
+    spec: &CacheOperationSpec,
+    value: &mut ValueContext,
+    range: &mut RangeContext,
+) -> Result<CacheOperationRow> {
     let name = spec.operation.as_str();
     let cache = if spec.range { "range" } else { "value" };
     // 每个操作都要对应的键；缺了就是调用方搞错了缓存。 / Every operation needs its key; a mismatch is a caller error.
     if spec.range && spec.range_key.is_none() {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "cache key identity failed validation: operation `{name}` on the range cache needs a range key")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "cache key identity failed validation: operation `{name}` on the range cache needs a range key"
+            ),
+        ));
     }
     if !spec.range && spec.value_key.is_none() {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "cache key identity failed validation: operation `{name}` on the value cache needs a value key")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "cache key identity failed validation: operation `{name}` on the value cache needs a value key"
+            ),
+        ));
     }
     let (result, removed, computed) = match (name, spec.range) {
         ("set", false) => {
             let key = value_key(spec)?;
-            let written = spec.value.ok_or_else(|| BridgeError::new("InvalidInput",
-                "cache key identity failed validation: `set` needs a value"))?;
+            let written = spec.value.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "cache key identity failed validation: `set` needs a value",
+                )
+            })?;
             value.set(key, written);
             (None, None, None)
         }
         ("get", false) => (value.get(value_key(spec)?).copied(), None, None),
         ("getOrCompute", false) => {
             let key = value_key(spec)?;
-            let produced = spec.value.ok_or_else(|| BridgeError::new("InvalidInput",
-                "cache key identity failed validation: `getOrCompute` needs a value"))?;
+            let produced = spec.value.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "cache key identity failed validation: `getOrCompute` needs a value",
+                )
+            })?;
             // 计算器只在**未命中**时被调用：计数器增减就是证据。计数器先克隆出来，避免与 `&mut self` 冲突。
             // The computer only runs on a miss, and the counter is cloned out first to avoid fighting `&mut self`.
             let counter = std::sync::Arc::clone(&value.computed);
@@ -294,47 +370,87 @@ fn replay(spec: &CacheOperationSpec, value: &mut ValueContext, range: &mut Range
             let after = counter.load(std::sync::atomic::Ordering::Relaxed);
             (Some(got), None, Some(after != before))
         }
-        ("clear", false) => { value.clear(); (None, None, None) }
+        ("clear", false) => {
+            value.clear();
+            (None, None, None)
+        }
         ("clearObject", false) => (None, Some(value.clear_object(value_key(spec)?)), None),
         ("len", false) => (Some(value.len() as f64), None, None),
         ("set", true) => {
             let key = range_key(spec)?;
-            let written = spec.value.ok_or_else(|| BridgeError::new("InvalidInput",
-                "cache key identity failed validation: `set` needs a value"))?;
+            let written = spec.value.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "cache key identity failed validation: `set` needs a value",
+                )
+            })?;
             // 范围缓存里没有 kind，只有一个 ID；用 `[value, value]` 作为退化区间即可。
             // The range cache holds no kind, only an ID, so a degenerate `[value, value]` interval suffices.
             range.set(key, VariableRange::new(Some(written), Some(written)));
             (None, None, None)
         }
-        ("get", true) => (range.get(range_key(spec)?).and_then(|range| range.lower_bound), None, None),
+        ("get", true) => (
+            range
+                .get(range_key(spec)?)
+                .and_then(|range| range.lower_bound),
+            None,
+            None,
+        ),
         ("getOrCompute", true) => {
             let key = range_key(spec)?;
-            let produced = spec.value.ok_or_else(|| BridgeError::new("InvalidInput",
-                "cache key identity failed validation: `getOrCompute` needs a value"))?;
+            let produced = spec.value.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "cache key identity failed validation: `getOrCompute` needs a value",
+                )
+            })?;
             let hit = range.cache.contains_key(&key);
-            let got = range.get_or_compute(key, || VariableRange::new(Some(produced), Some(produced)));
+            let got =
+                range.get_or_compute(key, || VariableRange::new(Some(produced), Some(produced)));
             (got.lower_bound, None, Some(!hit))
         }
-        ("clear", true) => { range.clear(); (None, None, None) }
+        ("clear", true) => {
+            range.clear();
+            (None, None, None)
+        }
         ("clearObject", true) => (None, Some(range.clear_object(range_key(spec)?)), None),
         ("len", true) => (Some(range.len() as f64), None, None),
-        (other, _) => return Err(BridgeError::new("InvalidInput", &format!(
-            "cache key identity failed validation: unknown operation `{other}`"))),
+        (other, _) => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("cache key identity failed validation: unknown operation `{other}`"),
+            ));
+        }
     };
     let length = if spec.range { range.len() } else { value.len() };
-    Ok(CacheOperationRow { operation: name.to_owned(), cache: cache.to_owned(), result, removed,
-        length: u32::try_from(length).unwrap_or(u32::MAX), computed })
+    Ok(CacheOperationRow {
+        operation: name.to_owned(),
+        cache: cache.to_owned(),
+        result,
+        removed,
+        length: u32::try_from(length).unwrap_or(u32::MAX),
+        computed,
+    })
 }
 
 /// 从操作里取求值缓存键。 / Take the value-cache key out of an operation.
 fn value_key(spec: &CacheOperationSpec) -> Result<ValueCacheKey> {
     let key = spec.value_key.as_ref().expect("checked by the caller");
-    Ok(ValueCacheKey { kind: parse_kind(&key.kind)?, object_id: key.object_id })
+    Ok(ValueCacheKey {
+        kind: parse_kind(&key.kind)?,
+        object_id: key.object_id,
+    })
 }
 
 /// 从操作里取范围缓存键。 / Take the range-cache key out of an operation.
 fn range_key(spec: &CacheOperationSpec) -> Result<RangeCacheKey> {
-    Ok(RangeCacheKey { object_id: spec.range_key.as_ref().expect("checked by the caller").object_id })
+    Ok(RangeCacheKey {
+        object_id: spec
+            .range_key
+            .as_ref()
+            .expect("checked by the caller")
+            .object_id,
+    })
 }
 
 #[cfg(test)]
@@ -342,35 +458,59 @@ mod tests {
     use super::*;
 
     fn value_key(kind: &str, object_id: u64) -> ValueKeySpec {
-        ValueKeySpec { kind: kind.to_owned(), object_id }
+        ValueKeySpec {
+            kind: kind.to_owned(),
+            object_id,
+        }
     }
 
     fn operation(name: &str, range: bool) -> CacheOperationSpec {
-        CacheOperationSpec { operation: name.to_owned(), value_key: None, range_key: None,
-            value: None, range }
+        CacheOperationSpec {
+            operation: name.to_owned(),
+            value_key: None,
+            range_key: None,
+            value: None,
+            range,
+        }
     }
 
     fn value_op(name: &str, kind: &str, object_id: u64, value: Option<f64>) -> CacheOperationSpec {
-        CacheOperationSpec { operation: name.to_owned(),
-            value_key: Some(value_key(kind, object_id)), range_key: None, value, range: false }
+        CacheOperationSpec {
+            operation: name.to_owned(),
+            value_key: Some(value_key(kind, object_id)),
+            range_key: None,
+            value,
+            range: false,
+        }
     }
 
     fn range_op(name: &str, object_id: u64, value: Option<f64>) -> CacheOperationSpec {
-        CacheOperationSpec { operation: name.to_owned(), value_key: None,
-            range_key: Some(RangeKeySpec { object_id }), value, range: true }
+        CacheOperationSpec {
+            operation: name.to_owned(),
+            value_key: None,
+            range_key: Some(RangeKeySpec { object_id }),
+            value,
+            range: true,
+        }
     }
 
     fn request() -> CacheKeyIdentityRequest {
-        CacheKeyIdentityRequest { value_keys: Vec::new(), range_keys: Vec::new(),
-            operations: Vec::new() }
+        CacheKeyIdentityRequest {
+            value_keys: Vec::new(),
+            range_keys: Vec::new(),
+            operations: Vec::new(),
+        }
     }
 
     #[test]
     fn the_value_key_carries_a_kind_while_the_range_key_does_not() {
         let mut document = request();
         // 同一个 ID、三种 kind：三个不同的键。 / One ID under three kinds: three distinct keys.
-        document.value_keys = vec![value_key("polynomial", 7),
-            value_key("intermediateSymbol", 7), value_key("objective", 7)];
+        document.value_keys = vec![
+            value_key("polynomial", 7),
+            value_key("intermediateSymbol", 7),
+            value_key("objective", 7),
+        ];
         // 范围键只有 ID：同一个 ID 两次就是同一个键。 / A range key is the ID alone, so two of them are one key.
         document.range_keys = vec![RangeKeySpec { object_id: 7 }, RangeKeySpec { object_id: 7 }];
         let report = verify_cache_key_identity(&document).unwrap();
@@ -378,7 +518,10 @@ mod tests {
         assert!(report.kinds_separate_value_keys);
         assert!(report.value_key_includes_kind);
         // 上三角全 false：三种 kind 互不相等。 / The upper triangle is all false: no two kinds are equal.
-        assert_eq!(report.value_equal_pairs, vec![vec![false, false], vec![false], vec![]]);
+        assert_eq!(
+            report.value_equal_pairs,
+            vec![vec![false, false], vec![false], vec![]]
+        );
         assert_eq!(report.range_distinct, 1);
         assert!(!report.range_key_includes_kind);
         assert_eq!(report.range_equal_pairs, vec![vec![true], vec![]]);
@@ -386,10 +529,16 @@ mod tests {
         assert_eq!(report.kind_vocabulary.len(), 3);
         // 同一 kind 同一 ID 才相等。 / Only the same kind and ID are equal.
         let mut same = request();
-        same.value_keys = vec![value_key("objective", 7), value_key("objective", 7),
-            value_key("objective", 8)];
+        same.value_keys = vec![
+            value_key("objective", 7),
+            value_key("objective", 7),
+            value_key("objective", 8),
+        ];
         let report = verify_cache_key_identity(&same).unwrap();
-        assert_eq!(report.value_equal_pairs, vec![vec![true, false], vec![false], vec![]]);
+        assert_eq!(
+            report.value_equal_pairs,
+            vec![vec![true, false], vec![false], vec![]]
+        );
         assert_eq!(report.value_distinct, 2);
         assert!(report.operations.is_empty(), "no operations were requested");
     }
@@ -468,30 +617,61 @@ mod tests {
         // 未知 kind / 未知操作 / 缺键 / 缺值。 / An unknown kind, an unknown operation, a missing key, a missing value.
         let mut bad_kind = request();
         bad_kind.value_keys = vec![value_key("range", 1)];
-        assert!(verify_cache_key_identity(&bad_kind).unwrap_err().message.contains("unknown cache kind"));
+        assert!(
+            verify_cache_key_identity(&bad_kind)
+                .unwrap_err()
+                .message
+                .contains("unknown cache kind")
+        );
         let mut bad_op = request();
         bad_op.operations = vec![operation("peek", false)];
-        assert!(verify_cache_key_identity(&bad_op).unwrap_err().message.contains("needs a value key"));
+        assert!(
+            verify_cache_key_identity(&bad_op)
+                .unwrap_err()
+                .message
+                .contains("needs a value key")
+        );
         let mut unknown = request();
         let mut misspecified = value_op("peek", "polynomial", 1, None);
         misspecified.operation = "peek".to_owned();
         unknown.operations = vec![misspecified];
-        assert!(verify_cache_key_identity(&unknown).unwrap_err().message.contains("unknown operation"));
+        assert!(
+            verify_cache_key_identity(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown operation")
+        );
         // 给范围缓存一个只有求值键的操作。 / An operation with only a value key aimed at the range cache.
         let mut mismatched = request();
         let mut spec = value_op("set", "polynomial", 1, Some(1.0));
         spec.range = true;
         mismatched.operations = vec![spec];
-        assert!(verify_cache_key_identity(&mismatched).unwrap_err().message.contains("needs a range key"));
+        assert!(
+            verify_cache_key_identity(&mismatched)
+                .unwrap_err()
+                .message
+                .contains("needs a range key")
+        );
         // `set` 缺值。 / `set` without a value.
         let mut no_value = request();
         no_value.operations = vec![value_op("set", "polynomial", 1, None)];
-        assert!(verify_cache_key_identity(&no_value).unwrap_err().message.contains("needs a value"));
+        assert!(
+            verify_cache_key_identity(&no_value)
+                .unwrap_err()
+                .message
+                .contains("needs a value")
+        );
         // 上限。 / The cap.
         let mut too_many = request();
         too_many.operations = (0..=MAX_OPERATIONS)
-            .map(|index| value_op("get", "polynomial", index as u64, None)).collect();
-        assert!(verify_cache_key_identity(&too_many).unwrap_err().message.contains("at most"));
+            .map(|index| value_op("get", "polynomial", index as u64, None))
+            .collect();
+        assert!(
+            verify_cache_key_identity(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         // 空请求：合法，全空。 / A bare request is legal and empty.
         let report = verify_cache_key_identity(&request()).unwrap();
         assert_eq!(report.value_distinct, 0);

@@ -24,6 +24,10 @@
 //! - [`Pow`] - 整数幂 / Integer power
 //! - [`PowF`] / [`PowFWithPrecision`] - 浮点幂 / Floating-point power
 //!
+//! # 范围构造 / Range Construction
+//!
+//! - [`range_to`] - 整数半开范围 / Integer half-open range
+//!
 //! # 三角函数 / Trigonometric Functions
 //!
 //! - [`Trigonometry`] - 三角与双曲函数 / Trigonometric and hyperbolic functions
@@ -37,6 +41,10 @@
 //! # 容差比较 / Tolerance Comparison
 //!
 //! - [`Tolerance`] / [`TolerancedEq`] / [`TolerancedOrd`] - 容差相等与排序 / Toleranced equality and ordering
+//!
+//! # 十进制舍入 / Decimal Rounding
+//!
+//! - [`round_to_f64`] / [`round_to_bigint`] - Python 兼容舍入 / Python-compatible rounding
 
 pub mod abs;
 pub mod contains;
@@ -46,9 +54,11 @@ pub mod exp_log;
 pub mod exponent;
 pub mod one_zero_ref;
 pub mod power;
+pub mod range;
 pub mod reciprocal;
 pub mod ref_additive;
 pub mod ref_multiplicative;
+pub mod rounding;
 pub mod tolerance;
 pub mod trigonometry;
 
@@ -60,13 +70,15 @@ pub use exp_log::{
 pub use exponent::Exponent;
 pub use one_zero_ref::{NegOneRef, OneRef, Two, ZeroRef};
 pub use power::{
-    Pow, PowF, PowFWithPrecision, cbrt, cbrt_with_precision, cub, pow, powf, powf_with_precision,
-    sqr, sqrt, sqrt_with_precision,
+    IntegerPowerError, Pow, PowF, PowFWithPrecision, cbrt, cbrt_with_precision, cub, pow,
+    pow_bigint_to_f64, powf, powf_with_precision, sqr, sqrt, sqrt_with_precision,
 };
+pub use range::range_to;
 pub use reciprocal::{Reciprocal, ReciprocalRef};
 pub use ref_additive::{AddRef, NegRef, SubRef};
 pub use ref_multiplicative::{DivRef, MulRef};
-pub use tolerance::{Tolerance, TolerancedEq, TolerancedOrd};
+pub use rounding::{RoundingError, round_to_bigint, round_to_f64};
+pub use tolerance::{Tolerance, ToleranceComparisonError, TolerancedEq, TolerancedOrd, is_close};
 pub use trigonometry::{
     Trigonometry, acos, acosh, acot, acoth, acsc, acsch, asec, asech, asin, asinh, atan, atanh,
     cos, cosh, cot, coth, csc, csch, sec, sech, sin, sinh, tan, tanh,

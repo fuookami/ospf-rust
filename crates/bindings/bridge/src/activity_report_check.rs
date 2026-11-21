@@ -33,11 +33,11 @@
 //! (`satisfied_is_not_cross_checked()`): `satisfied: true` beside a very negative slack passes. And **duplicate
 //! `constraint_id`s, blank IDs, blank groups and a blank `schema_version` are refused** (`identities_are_checked()`).
 
+use ospf_rust_core::analysis::BoundSide;
 use ospf_rust_core::analysis::activity::{
     ActivityEvidence, ActivityGroupSummary, ActivityStatus, ActivitySummary, ConstraintActivity,
     ConstraintActivityReport, VariableBoundActivity,
 };
-use ospf_rust_core::analysis::BoundSide;
 use ospf_rust_core::solver::report::{StableConstraintId, StableVariableId};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -176,8 +176,10 @@ fn status(name: &str) -> Result<ActivityStatus> {
         "SATISFIED_WITHOUT_SLACK_METRIC" => Ok(ActivityStatus::SatisfiedWithoutSlackMetric),
         "VIOLATED" => Ok(ActivityStatus::Violated),
         "UNKNOWN" => Ok(ActivityStatus::Unknown),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "activity report failed validation: unknown status `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("activity report failed validation: unknown status `{other}`"),
+        )),
     }
 }
 
@@ -214,32 +216,68 @@ fn recompute_bounds(bounds: &[VariableBoundActivity]) -> ActivitySummary {
 /// 走一遍报告自洽性校验。非法输入是**错误**。 / Walk the report self-consistency check.
 pub fn verify_activity_report(request: &ActivityReportRequest) -> Result<ActivityReportVerdict> {
     if request.constraints.len() > MAX_RECORDS || request.variable_bounds.len() > MAX_RECORDS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "activity report failed validation: at most {MAX_RECORDS} records are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "activity report failed validation: at most {MAX_RECORDS} records are accepted"
+            ),
+        ));
     }
-    let constraints: Vec<ConstraintActivity> = request.constraints.iter().map(|record| {
-        Ok(ConstraintActivity { constraint_id: StableConstraintId(record.id.clone()),
-            group: record.group.clone(), status: status(&record.status)?, lhs: None, rhs: None,
-            slack: record.slack, normalized_slack: record.normalized_slack,
-            tolerance: record.tolerance, satisfied: record.satisfied,
-            evidence: ActivityEvidence::LinearConstraint { lhs: record.slack.unwrap_or(0.0),
-                rhs: 0.0 } })
-    }).collect::<Result<Vec<_>>>()?;
-    let bounds: Vec<VariableBoundActivity> = request.variable_bounds.iter().map(|record| {
-        Ok(VariableBoundActivity { variable_id: StableVariableId(record.variable.clone()),
-            side: match record.side.as_str() {
-                "lower" => BoundSide::Lower,
-                "upper" => BoundSide::Upper,
-                other => return Err(BridgeError::new("InvalidInput", &format!(
-                    "activity report failed validation: unknown bound side `{other}`"))),
-            },
-            value: record.value, bound: record.bound, slack: record.slack,
-            normalized_slack: record.normalized_slack, tolerance: record.tolerance,
-            satisfied: record.satisfied, status: status(&record.status)?,
-            evidence: ActivityEvidence::VariableBound { variable_id: StableVariableId(
-                record.variable.clone()), side: BoundSide::Lower, value: record.value,
-                bound: record.bound } })
-    }).collect::<Result<Vec<_>>>()?;
+    let constraints: Vec<ConstraintActivity> = request
+        .constraints
+        .iter()
+        .map(|record| {
+            Ok(ConstraintActivity {
+                constraint_id: StableConstraintId(record.id.clone()),
+                group: record.group.clone(),
+                status: status(&record.status)?,
+                lhs: None,
+                rhs: None,
+                slack: record.slack,
+                normalized_slack: record.normalized_slack,
+                tolerance: record.tolerance,
+                satisfied: record.satisfied,
+                evidence: ActivityEvidence::LinearConstraint {
+                    lhs: record.slack.unwrap_or(0.0),
+                    rhs: 0.0,
+                },
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let bounds: Vec<VariableBoundActivity> = request
+        .variable_bounds
+        .iter()
+        .map(|record| {
+            Ok(VariableBoundActivity {
+                variable_id: StableVariableId(record.variable.clone()),
+                side: match record.side.as_str() {
+                    "lower" => BoundSide::Lower,
+                    "upper" => BoundSide::Upper,
+                    other => {
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            &format!(
+                                "activity report failed validation: unknown bound side `{other}`"
+                            ),
+                        ));
+                    }
+                },
+                value: record.value,
+                bound: record.bound,
+                slack: record.slack,
+                normalized_slack: record.normalized_slack,
+                tolerance: record.tolerance,
+                satisfied: record.satisfied,
+                status: status(&record.status)?,
+                evidence: ActivityEvidence::VariableBound {
+                    variable_id: StableVariableId(record.variable.clone()),
+                    side: BoundSide::Lower,
+                    value: record.value,
+                    bound: record.bound,
+                },
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let summary = match &request.summary {
         Some(counts) => summary_of(counts)?,
         None => recompute(&constraints),
@@ -249,22 +287,40 @@ pub fn verify_activity_report(request: &ActivityReportRequest) -> Result<Activit
         None => recompute_bounds(&bounds),
     };
     let groups: Vec<ActivityGroupSummary> = match &request.groups {
-        Some(specs) => specs.iter().map(|spec| Ok(ActivityGroupSummary {
-            group: spec.group.clone(), summary: summary_of(&spec.counts)? }))
+        Some(specs) => specs
+            .iter()
+            .map(|spec| {
+                Ok(ActivityGroupSummary {
+                    group: spec.group.clone(),
+                    summary: summary_of(&spec.counts)?,
+                })
+            })
             .collect::<Result<Vec<_>>>()?,
         None => {
             let mut by_group: std::collections::BTreeMap<Option<String>, ActivitySummary> =
                 std::collections::BTreeMap::new();
             for activity in &constraints {
-                by_group.entry(activity.group.clone()).or_default().add(activity.status);
+                by_group
+                    .entry(activity.group.clone())
+                    .or_default()
+                    .add(activity.status);
             }
-            by_group.into_iter().map(|(group, summary)| ActivityGroupSummary { group, summary })
+            by_group
+                .into_iter()
+                .map(|(group, summary)| ActivityGroupSummary { group, summary })
                 .collect()
         }
     };
     let report = ConstraintActivityReport {
-        schema_version: request.schema_version.clone().unwrap_or_else(|| "activity/v1".to_owned()),
-        constraints, variable_bounds: bounds, summary, variable_bound_summary, groups,
+        schema_version: request
+            .schema_version
+            .clone()
+            .unwrap_or_else(|| "activity/v1".to_owned()),
+        constraints,
+        variable_bounds: bounds,
+        summary,
+        variable_bound_summary,
+        groups,
         tolerance: request.tolerance.unwrap_or(1e-7),
         nearly_active_tolerance: request.nearly_active_tolerance.unwrap_or(1e-5),
     };
@@ -274,13 +330,16 @@ pub fn verify_activity_report(request: &ActivityReportRequest) -> Result<Activit
         Err(failure) => (false, Some(failure.to_string())),
     };
     let findings = canonical_findings();
-    Ok(ActivityReportVerdict { accepted, error,
+    Ok(ActivityReportVerdict {
+        accepted,
+        error,
         aggregates_are_recomputed: findings.aggregates_are_recomputed,
         duplicate_groups_are_refused: findings.duplicate_groups_are_refused,
         numbers_only_check_finiteness: findings.numbers_only_check_finiteness,
         status_is_not_cross_checked: findings.status_is_not_cross_checked,
         satisfied_is_not_cross_checked: findings.satisfied_is_not_cross_checked,
-        identities_are_checked: findings.identities_are_checked })
+        identities_are_checked: findings.identities_are_checked,
+    })
 }
 
 /// 六条规则属性的内部固定探针。 / The six rule properties measured by fixed internal probes.
@@ -295,11 +354,21 @@ struct Findings {
 
 /// 造一条约束记录。 / Build one constraint record.
 fn record(id: &str, group: Option<&str>, status: ActivityStatus) -> ConstraintActivity {
-    ConstraintActivity { constraint_id: StableConstraintId(id.to_owned()),
-        group: group.map(|group| group.to_owned()), status, lhs: None, rhs: None,
-        slack: Some(-1.0), normalized_slack: Some(-99.0), tolerance: Some(1e-9),
+    ConstraintActivity {
+        constraint_id: StableConstraintId(id.to_owned()),
+        group: group.map(|group| group.to_owned()),
+        status,
+        lhs: None,
+        rhs: None,
+        slack: Some(-1.0),
+        normalized_slack: Some(-99.0),
+        tolerance: Some(1e-9),
         satisfied: Some(true),
-        evidence: ActivityEvidence::LinearConstraint { lhs: -1.0, rhs: 0.0 } }
+        evidence: ActivityEvidence::LinearConstraint {
+            lhs: -1.0,
+            rhs: 0.0,
+        },
+    }
 }
 
 /// 造一个只含一条记录的报告。 / Build a report holding one record.
@@ -308,7 +377,10 @@ fn report_of(constraints: Vec<ConstraintActivity>) -> ConstraintActivityReport {
     let mut by_group: std::collections::BTreeMap<Option<String>, ActivitySummary> =
         std::collections::BTreeMap::new();
     for activity in &constraints {
-        by_group.entry(activity.group.clone()).or_default().add(activity.status);
+        by_group
+            .entry(activity.group.clone())
+            .or_default()
+            .add(activity.status);
     }
     ConstraintActivityReport {
         schema_version: "activity/v1".to_owned(),
@@ -316,32 +388,38 @@ fn report_of(constraints: Vec<ConstraintActivity>) -> ConstraintActivityReport {
         variable_bounds: Vec::new(),
         summary,
         variable_bound_summary: ActivitySummary::default(),
-        groups: by_group.into_iter().map(|(group, summary)| ActivityGroupSummary { group, summary })
+        groups: by_group
+            .into_iter()
+            .map(|(group, summary)| ActivityGroupSummary { group, summary })
             .collect(),
-        tolerance: 1e-7, nearly_active_tolerance: 1e-5,
+        tolerance: 1e-7,
+        nearly_active_tolerance: 1e-5,
     }
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
-    let base = report_of(vec![record("c1", Some("g"), ActivityStatus::Inactive),
-        record("c2", None, ActivityStatus::Active)]);
+    let base = report_of(vec![
+        record("c1", Some("g"), ActivityStatus::Inactive),
+        record("c2", None, ActivityStatus::Active),
+    ]);
     // 1) 聚合被重算比对：改一位计数就失败。 / Aggregates are recomputed: one wrong count fails.
     let mut wrong_summary = base.clone();
     wrong_summary.summary.inactive += 1;
-    let aggregates_are_recomputed = base.validate().is_ok()
-        && wrong_summary.validate().is_err()
-        && {
+    let aggregates_are_recomputed =
+        base.validate().is_ok() && wrong_summary.validate().is_err() && {
             let mut wrong_groups = base.clone();
-            if let Some(first) = wrong_groups.groups.first_mut() { first.summary.active += 1; }
+            if let Some(first) = wrong_groups.groups.first_mut() {
+                first.summary.active += 1;
+            }
             wrong_groups.validate().is_err()
         };
     // 2) 重复的组被拒。 / A duplicated group is refused.
     let mut duplicated = base.clone();
     duplicated.groups.push(duplicated.groups[0].clone());
     let duplicate_groups_are_refused = base.validate().is_ok() && duplicated.validate().is_err();
-    // 3) 数值只查有限性：`normalized_slack` 与 slack 完全不符也过。 
+    // 3) 数值只查有限性：`normalized_slack` 与 slack 完全不符也过。
     // 3) Numbers only check finiteness: a wildly inconsistent `normalized_slack` passes.
     let numbers_only_check_finiteness = {
         let mut inconsistent = base.clone();
@@ -365,10 +443,15 @@ fn canonical_findings() -> Findings {
         let mut by_group: std::collections::BTreeMap<Option<String>, ActivitySummary> =
             std::collections::BTreeMap::new();
         for activity in &mismatched.constraints {
-            by_group.entry(activity.group.clone()).or_default().add(activity.status);
+            by_group
+                .entry(activity.group.clone())
+                .or_default()
+                .add(activity.status);
         }
-        mismatched.groups = by_group.into_iter()
-            .map(|(group, summary)| ActivityGroupSummary { group, summary }).collect();
+        mismatched.groups = by_group
+            .into_iter()
+            .map(|(group, summary)| ActivityGroupSummary { group, summary })
+            .collect();
         mismatched.validate().is_ok()
     };
     // 5) `satisfied` 不交叉校验。 / `satisfied` is not cross-checked.
@@ -380,21 +463,30 @@ fn canonical_findings() -> Findings {
         }
         inconsistent.validate().is_ok()
     };
-    // 6) 身份被校验：重复 ID / 空白 ID / 空白组 / 空白 schema 都被拒。 
+    // 6) 身份被校验：重复 ID / 空白 ID / 空白组 / 空白 schema 都被拒。
     // 6) Identities are checked: duplicate IDs, blank IDs, blank groups and a blank schema all fail.
     let identities_are_checked = {
-        let duplicated = report_of(vec![record("c1", None, ActivityStatus::Active),
-            record("c1", None, ActivityStatus::Active)]);
+        let duplicated = report_of(vec![
+            record("c1", None, ActivityStatus::Active),
+            record("c1", None, ActivityStatus::Active),
+        ]);
         let blank_id = report_of(vec![record("  ", None, ActivityStatus::Active)]);
         let blank_group = report_of(vec![record("c1", Some("   "), ActivityStatus::Active)]);
         let mut blank_schema = report_of(vec![record("c1", None, ActivityStatus::Active)]);
         blank_schema.schema_version = String::new();
-        duplicated.validate().is_err() && blank_id.validate().is_err()
-            && blank_group.validate().is_err() && blank_schema.validate().is_err()
+        duplicated.validate().is_err()
+            && blank_id.validate().is_err()
+            && blank_group.validate().is_err()
+            && blank_schema.validate().is_err()
     };
-    Findings { aggregates_are_recomputed, duplicate_groups_are_refused,
-        numbers_only_check_finiteness, status_is_not_cross_checked,
-        satisfied_is_not_cross_checked, identities_are_checked }
+    Findings {
+        aggregates_are_recomputed,
+        duplicate_groups_are_refused,
+        numbers_only_check_finiteness,
+        status_is_not_cross_checked,
+        satisfied_is_not_cross_checked,
+        identities_are_checked,
+    }
 }
 
 #[cfg(test)]
@@ -402,18 +494,35 @@ mod tests {
     use super::*;
 
     fn request() -> ActivityReportRequest {
-        ActivityReportRequest { schema_version: Some("activity/v1".to_owned()),
-            tolerance: Some(1e-7), nearly_active_tolerance: Some(1e-5),
+        ActivityReportRequest {
+            schema_version: Some("activity/v1".to_owned()),
+            tolerance: Some(1e-7),
+            nearly_active_tolerance: Some(1e-5),
             constraints: vec![
-                ConstraintRecordSpec { id: "c1".to_owned(), group: Some("g".to_owned()),
-                    status: "INACTIVE".to_owned(), slack: Some(1.0),
-                    normalized_slack: Some(1.0), tolerance: Some(1e-7), satisfied: Some(true) },
-                ConstraintRecordSpec { id: "c2".to_owned(), group: None,
-                    status: "ACTIVE".to_owned(), slack: Some(0.0), normalized_slack: Some(0.0),
-                    tolerance: Some(1e-7), satisfied: Some(true) },
+                ConstraintRecordSpec {
+                    id: "c1".to_owned(),
+                    group: Some("g".to_owned()),
+                    status: "INACTIVE".to_owned(),
+                    slack: Some(1.0),
+                    normalized_slack: Some(1.0),
+                    tolerance: Some(1e-7),
+                    satisfied: Some(true),
+                },
+                ConstraintRecordSpec {
+                    id: "c2".to_owned(),
+                    group: None,
+                    status: "ACTIVE".to_owned(),
+                    slack: Some(0.0),
+                    normalized_slack: Some(0.0),
+                    tolerance: Some(1e-7),
+                    satisfied: Some(true),
+                },
             ],
-            variable_bounds: Vec::new(), summary: None, variable_bound_summary: None,
-            groups: None }
+            variable_bounds: Vec::new(),
+            summary: None,
+            variable_bound_summary: None,
+            groups: None,
+        }
     }
 
     #[test]
@@ -431,23 +540,40 @@ mod tests {
     #[test]
     fn a_wrong_summary_is_refused() {
         let mut document = request();
-        document.summary = Some(vec![StatusCountSpec { status: "INACTIVE".to_owned(),
-            count: 2 }]);
+        document.summary = Some(vec![StatusCountSpec {
+            status: "INACTIVE".to_owned(),
+            count: 2,
+        }]);
         let verdict = verify_activity_report(&document).unwrap();
         assert!(!verdict.accepted);
-        assert!(verdict.error.as_deref().unwrap_or_default()
-            .contains("summary does not match its records"));
+        assert!(
+            verdict
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("summary does not match its records")
+        );
     }
 
     #[test]
     fn a_wrong_group_summary_is_refused() {
         let mut document = request();
-        document.groups = Some(vec![GroupSummarySpec { group: Some("g".to_owned()),
-            counts: vec![StatusCountSpec { status: "ACTIVE".to_owned(), count: 1 }] }]);
+        document.groups = Some(vec![GroupSummarySpec {
+            group: Some("g".to_owned()),
+            counts: vec![StatusCountSpec {
+                status: "ACTIVE".to_owned(),
+                count: 1,
+            }],
+        }]);
         let verdict = verify_activity_report(&document).unwrap();
         assert!(!verdict.accepted);
-        assert!(verdict.error.as_deref().unwrap_or_default()
-            .contains("group summary does not match its records"));
+        assert!(
+            verdict
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("group summary does not match its records")
+        );
     }
 
     #[test]
@@ -467,16 +593,34 @@ mod tests {
     fn identities_are_checked() {
         let mut duplicated = request();
         duplicated.constraints[1].id = "c1".to_owned();
-        assert!(verify_activity_report(&duplicated).unwrap().error.as_deref()
-            .unwrap_or_default().contains("duplicate constraint IDs"));
+        assert!(
+            verify_activity_report(&duplicated)
+                .unwrap()
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("duplicate constraint IDs")
+        );
         let mut blank_id = request();
         blank_id.constraints[0].id = "  ".to_owned();
-        assert!(verify_activity_report(&blank_id).unwrap().error.as_deref()
-            .unwrap_or_default().contains("constraint ID must not be blank"));
+        assert!(
+            verify_activity_report(&blank_id)
+                .unwrap()
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("constraint ID must not be blank")
+        );
         let mut blank_group = request();
         blank_group.constraints[0].group = Some("   ".to_owned());
-        assert!(verify_activity_report(&blank_group).unwrap().error.as_deref()
-            .unwrap_or_default().contains("group must not be blank"));
+        assert!(
+            verify_activity_report(&blank_group)
+                .unwrap()
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("group must not be blank")
+        );
         let mut blank_schema = request();
         blank_schema.schema_version = Some("  ".to_owned());
         assert!(!verify_activity_report(&blank_schema).unwrap().accepted);
@@ -485,34 +629,63 @@ mod tests {
     #[test]
     fn variable_bounds_are_counted_separately() {
         let mut document = request();
-        document.variable_bounds = vec![BoundRecordSpec { variable: "x".to_owned(),
-            side: "upper".to_owned(), value: 3.0, bound: 5.0, slack: 2.0,
-            normalized_slack: 0.4, tolerance: 1e-7, satisfied: true,
-            status: "INACTIVE".to_owned() }];
+        document.variable_bounds = vec![BoundRecordSpec {
+            variable: "x".to_owned(),
+            side: "upper".to_owned(),
+            value: 3.0,
+            bound: 5.0,
+            slack: 2.0,
+            normalized_slack: 0.4,
+            tolerance: 1e-7,
+            satisfied: true,
+            status: "INACTIVE".to_owned(),
+        }];
         // 边界汇总缺省时按记录重算 → 通过。 / The bound summary is recomputed when absent → it passes.
         assert!(verify_activity_report(&document).unwrap().accepted);
         // 给一个错的边界汇总 → 拒绝。 / A wrong bound summary is refused.
-        document.variable_bound_summary = Some(vec![StatusCountSpec { status: "ACTIVE".to_owned(),
-            count: 1 }]);
+        document.variable_bound_summary = Some(vec![StatusCountSpec {
+            status: "ACTIVE".to_owned(),
+            count: 1,
+        }]);
         let verdict = verify_activity_report(&document).unwrap();
         assert!(!verdict.accepted);
-        assert!(verdict.error.as_deref().unwrap_or_default()
-            .contains("summary does not match its records"));
+        assert!(
+            verdict
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("summary does not match its records")
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
         let mut unknown = request();
         unknown.constraints[0].status = "active".to_owned();
-        assert!(verify_activity_report(&unknown).unwrap_err().message
-            .contains("unknown status"));
+        assert!(
+            verify_activity_report(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown status")
+        );
         let mut side = request();
-        side.variable_bounds = vec![BoundRecordSpec { variable: "x".to_owned(),
-            side: "middle".to_owned(), value: 0.0, bound: 0.0, slack: 0.0,
-            normalized_slack: 0.0, tolerance: 0.0, satisfied: true,
-            status: "ACTIVE".to_owned() }];
-        assert!(verify_activity_report(&side).unwrap_err().message
-            .contains("unknown bound side"));
+        side.variable_bounds = vec![BoundRecordSpec {
+            variable: "x".to_owned(),
+            side: "middle".to_owned(),
+            value: 0.0,
+            bound: 0.0,
+            slack: 0.0,
+            normalized_slack: 0.0,
+            tolerance: 0.0,
+            satisfied: true,
+            status: "ACTIVE".to_owned(),
+        }];
+        assert!(
+            verify_activity_report(&side)
+                .unwrap_err()
+                .message
+                .contains("unknown bound side")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

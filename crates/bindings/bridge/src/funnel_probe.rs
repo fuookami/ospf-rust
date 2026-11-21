@@ -38,11 +38,11 @@
 //! the resulting ranking is refused) **and the config never checks the limit.** **The shortlist keeps the existing
 //! order** rather than re-sorting by tier, and **`Violated` falls through to `Unclassified`**.
 
-use ospf_rust_core::analysis::pipeline::{
-    classify_candidate, CandidateFunnelConfig, CandidateFunnelRanking, CandidateTier,
-    ConstraintCandidate,
-};
 use ospf_rust_core::analysis::ActivityStatus;
+use ospf_rust_core::analysis::pipeline::{
+    CandidateFunnelConfig, CandidateFunnelRanking, CandidateTier, ConstraintCandidate,
+    classify_candidate,
+};
 use ospf_rust_core::solver::StableConstraintId;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -135,11 +135,17 @@ fn activity_named(name: &str) -> Option<ActivityStatus> {
 }
 
 /// 把一条候选铺成漏斗条目。 / Lay one candidate out as a funnel entry.
-fn candidate_of(spec: &FunnelProbeSpec, priority: usize, threshold: f64)
-    -> Result<ConstraintCandidate>
-{
-    let activity = activity_named(&spec.activity).ok_or_else(|| BridgeError::new("InvalidInput",
-        "funnel probe failed validation: unknown activity name"))?;
+fn candidate_of(
+    spec: &FunnelProbeSpec,
+    priority: usize,
+    threshold: f64,
+) -> Result<ConstraintCandidate> {
+    let activity = activity_named(&spec.activity).ok_or_else(|| {
+        BridgeError::new(
+            "InvalidInput",
+            "funnel probe failed validation: unknown activity name",
+        )
+    })?;
     Ok(ConstraintCandidate {
         constraint_id: StableConstraintId(spec.id.clone()),
         group: None,
@@ -154,7 +160,8 @@ fn candidate_of(spec: &FunnelProbeSpec, priority: usize, threshold: f64)
 
 /// 上线名字（序列化）。 / The wire name, taken through serialisation.
 fn wire_name(tier: CandidateTier) -> String {
-    serde_json::to_value(tier).ok()
+    serde_json::to_value(tier)
+        .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default()
 }
@@ -162,33 +169,58 @@ fn wire_name(tier: CandidateTier) -> String {
 /// 走一遍漏斗探针。非法输入是**错误**。 / Walk the funnel probe. An illegal input is an error.
 pub fn verify_funnel(request: &FunnelRequest) -> Result<FunnelReport> {
     if request.candidates.len() > 8 {
-        return Err(BridgeError::new("InvalidInput", "funnel probe failed validation: \
-            at most eight candidates are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "funnel probe failed validation: \
+            at most eight candidates are accepted",
+        ));
     }
     for spec in &request.candidates {
         if spec.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "funnel probe failed validation: \
-                a candidate identity may not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "funnel probe failed validation: \
+                a candidate identity may not be blank",
+            ));
         }
     }
     let dual_threshold = request.dual_threshold.unwrap_or(1e-9);
     if !dual_threshold.is_finite() {
-        return Err(BridgeError::new("InvalidInput", "funnel probe failed validation: \
-            the dual threshold must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "funnel probe failed validation: \
+            the dual threshold must be finite",
+        ));
     }
-    let shortlist_limit = usize::try_from(request.shortlist_limit.unwrap_or(2))
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "funnel probe failed validation: the limit overflowed"))?;
+    let shortlist_limit = usize::try_from(request.shortlist_limit.unwrap_or(2)).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "funnel probe failed validation: the limit overflowed",
+        )
+    })?;
     if shortlist_limit > 8 {
-        return Err(BridgeError::new("InvalidInput", "funnel probe failed validation: \
-            the limit stays at eight"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "funnel probe failed validation: \
+            the limit stays at eight",
+        ));
     }
     let findings = canonical_findings();
-    let candidates = request.candidates.iter().enumerate()
+    let candidates = request
+        .candidates
+        .iter()
+        .enumerate()
         .map(|(priority, spec)| candidate_of(spec, priority, dual_threshold))
         .collect::<Result<Vec<_>>>()?;
-    let count = |tier: CandidateTier| u32::try_from(candidates.iter()
-        .filter(|candidate| candidate.tier == tier).count()).unwrap_or(u32::MAX);
+    let count = |tier: CandidateTier| {
+        u32::try_from(
+            candidates
+                .iter()
+                .filter(|candidate| candidate.tier == tier)
+                .count(),
+        )
+        .unwrap_or(u32::MAX)
+    };
     let ranking = CandidateFunnelRanking {
         schema_version: "funnel-probe".to_owned(),
         dual_threshold,
@@ -203,15 +235,21 @@ pub fn verify_funnel(request: &FunnelRequest) -> Result<FunnelReport> {
     let mut mangled = ranking.clone();
     mangled.tier_a = mangled.tier_a.saturating_add(1);
     let bad_counts_refused = mangled.validate().is_err();
-    let shortlisted: Vec<String> = ranking.shortlist(shortlist_limit).iter()
-        .map(|candidate| candidate.constraint_id.0.clone()).collect();
-    let rows = candidates.iter().map(|candidate| FunnelRow {
-        id: candidate.constraint_id.0.clone(),
-        tier: candidate.tier.as_str().to_owned(),
-        wire: wire_name(candidate.tier),
-        priority: u32::try_from(candidate.priority).unwrap_or(u32::MAX),
-        shortlisted: shortlisted.contains(&candidate.constraint_id.0),
-    }).collect();
+    let shortlisted: Vec<String> = ranking
+        .shortlist(shortlist_limit)
+        .iter()
+        .map(|candidate| candidate.constraint_id.0.clone())
+        .collect();
+    let rows = candidates
+        .iter()
+        .map(|candidate| FunnelRow {
+            id: candidate.constraint_id.0.clone(),
+            tier: candidate.tier.as_str().to_owned(),
+            wire: wire_name(candidate.tier),
+            priority: u32::try_from(candidate.priority).unwrap_or(u32::MAX),
+            shortlisted: shortlisted.contains(&candidate.constraint_id.0),
+        })
+        .collect();
     Ok(FunnelReport {
         rows,
         tier_a: count(CandidateTier::TierA),
@@ -221,17 +259,16 @@ pub fn verify_funnel(request: &FunnelRequest) -> Result<FunnelReport> {
         shortlist: shortlisted,
         ranking_valid,
         bad_counts_refused,
-        the_short_tier_names_differ_from_the_wire_names:
-            findings.the_short_tier_names_differ_from_the_wire_names,
-        nearly_active_shares_the_active_bucket:
-            findings.nearly_active_shares_the_active_bucket,
-        an_active_candidate_without_a_dual_is_unclassified:
-            findings.an_active_candidate_without_a_dual_is_unclassified,
-        an_inactive_candidate_is_tier_c_whatever_its_dual:
-            findings.an_inactive_candidate_is_tier_c_whatever_its_dual,
+        the_short_tier_names_differ_from_the_wire_names: findings
+            .the_short_tier_names_differ_from_the_wire_names,
+        nearly_active_shares_the_active_bucket: findings.nearly_active_shares_the_active_bucket,
+        an_active_candidate_without_a_dual_is_unclassified: findings
+            .an_active_candidate_without_a_dual_is_unclassified,
+        an_inactive_candidate_is_tier_c_whatever_its_dual: findings
+            .an_inactive_candidate_is_tier_c_whatever_its_dual,
         a_nan_dual_lands_in_tier_b: findings.a_nan_dual_lands_in_tier_b,
-        the_classifier_ignores_the_threshold_and_the_config_the_limit:
-            findings.the_classifier_ignores_the_threshold_and_the_config_the_limit,
+        the_classifier_ignores_the_threshold_and_the_config_the_limit: findings
+            .the_classifier_ignores_the_threshold_and_the_config_the_limit,
         the_shortlist_keeps_the_existing_order: findings.the_shortlist_keeps_the_existing_order,
         a_violated_candidate_is_unclassified: findings.a_violated_candidate_is_unclassified,
     })
@@ -253,9 +290,12 @@ struct Findings {
 }
 
 /// 造一条漏斗条目。 / Build one funnel entry.
-fn entry(id: &str, activity: ActivityStatus, dual: Option<f64>, priority: usize)
-    -> ConstraintCandidate
-{
+fn entry(
+    id: &str,
+    activity: ActivityStatus,
+    dual: Option<f64>,
+    priority: usize,
+) -> ConstraintCandidate {
     ConstraintCandidate {
         constraint_id: StableConstraintId(id.to_owned()),
         group: None,
@@ -295,21 +335,22 @@ fn canonical_findings() -> &'static Findings {
         };
         // 3) active 但没有对偶只能是 Unclassified。 / Active without a dual is only ever Unclassified.
         let an_active_candidate_without_a_dual_is_unclassified = {
-            classify_candidate(ActivityStatus::Active, None, 1e-9)
-                == CandidateTier::Unclassified
+            classify_candidate(ActivityStatus::Active, None, 1e-9) == CandidateTier::Unclassified
                 && classify_candidate(ActivityStatus::NearlyActive, None, 1e-9)
                     == CandidateTier::Unclassified
         };
         // 4) `Inactive` 带巨大对偶也还是 Tier C。 / `Inactive` stays Tier C with a huge dual.
         let an_inactive_candidate_is_tier_c_whatever_its_dual = {
-            classify_candidate(ActivityStatus::Inactive, Some(1.0e9), 1e-9)
-                == CandidateTier::TierC
-                && classify_candidate(ActivityStatus::SatisfiedWithoutSlackMetric, Some(-1.0e9),
-                    1e-9) == CandidateTier::TierC
+            classify_candidate(ActivityStatus::Inactive, Some(1.0e9), 1e-9) == CandidateTier::TierC
+                && classify_candidate(
+                    ActivityStatus::SatisfiedWithoutSlackMetric,
+                    Some(-1.0e9),
+                    1e-9,
+                ) == CandidateTier::TierC
         };
         // 5) `NaN` 对偶落进 Tier B。 / A `NaN` dual lands in Tier B.
         let a_nan_dual_lands_in_tier_b = {
-            // `NaN > 阈值` 为假 → 走 Tier B 分支，而不是"证据不足"。 
+            // `NaN > 阈值` 为假 → 走 Tier B 分支，而不是"证据不足"。
             // `NaN > threshold` is false, so the Tier B branch is taken instead of "insufficient evidence".
             classify_candidate(ActivityStatus::Active, Some(f64::NAN), 1e-9)
                 == CandidateTier::TierB
@@ -319,31 +360,41 @@ fn canonical_findings() -> &'static Findings {
         };
         // 6) 分类器不校验阈值、配置不校验上限。 / The classifier skips the threshold, the config the limit.
         let the_classifier_ignores_the_threshold_and_the_config_the_limit = {
-            // 负阈值：`|对偶| > 负数` 恒真 → 一切都成 Tier A。 
+            // 负阈值：`|对偶| > 负数` 恒真 → 一切都成 Tier A。
             // A negative threshold makes `|dual| > negative` always true, so everything becomes Tier A.
             let negative = classify_candidate(ActivityStatus::Active, Some(0.0), -1.0);
             // 但配置自己会拒绝负阈值。 / The config itself refuses a negative threshold.
-            let refused = CandidateFunnelConfig { dual_threshold: -1.0, default_candidate_limit: 32 }
-                .validate().is_err();
-            // 而上限 0（乃至巨值）照样通过 —— 没有人检查它。 
+            let refused = CandidateFunnelConfig {
+                dual_threshold: -1.0,
+                default_candidate_limit: 32,
+            }
+            .validate()
+            .is_err();
+            // 而上限 0（乃至巨值）照样通过 —— 没有人检查它。
             // A limit of zero (or an enormous one) still passes, since nobody checks it.
-            let zero_limit = CandidateFunnelConfig { dual_threshold: 1e-9, default_candidate_limit: 0 }
-                .validate().is_ok();
-            // 负阈值做出来的排序自己会被 `validate()` 拒绝 —— 分类器不查、排序查。 
+            let zero_limit = CandidateFunnelConfig {
+                dual_threshold: 1e-9,
+                default_candidate_limit: 0,
+            }
+            .validate()
+            .is_ok();
+            // 负阈值做出来的排序自己会被 `validate()` 拒绝 —— 分类器不查、排序查。
             // A ranking built with a negative threshold is refused by `validate()`, so the classifier skips the check
             // while the ranking keeps it.
             let ranking = CandidateFunnelRanking {
                 schema_version: "probe".to_owned(),
                 dual_threshold: -1.0,
                 candidates: vec![entry("a", ActivityStatus::Active, Some(0.0), 0)],
-                tier_a: 1, tier_b: 0, tier_c: 0, unclassified: 0,
+                tier_a: 1,
+                tier_b: 0,
+                tier_c: 0,
+                unclassified: 0,
             };
-            negative == CandidateTier::TierA && refused && zero_limit
-                && ranking.validate().is_err()
+            negative == CandidateTier::TierA && refused && zero_limit && ranking.validate().is_err()
         };
         // 7) 短名单只按既有顺序取。 / The shortlist keeps the existing order.
         let the_shortlist_keeps_the_existing_order = {
-            // 顺序故意是 C、A、B：短名单先收 A/B（保持既有顺序），再补 C。 
+            // 顺序故意是 C、A、B：短名单先收 A/B（保持既有顺序），再补 C。
             // The order is deliberately C, A, B: the shortlist takes A/B in their existing order, then fills with C.
             let ranking = CandidateFunnelRanking {
                 schema_version: "probe".to_owned(),
@@ -353,11 +404,19 @@ fn canonical_findings() -> &'static Findings {
                     entry("a", ActivityStatus::Active, Some(1.0), 1),
                     entry("b", ActivityStatus::Active, Some(0.0), 2),
                 ],
-                tier_a: 1, tier_b: 1, tier_c: 1, unclassified: 0,
+                tier_a: 1,
+                tier_b: 1,
+                tier_c: 1,
+                unclassified: 0,
             };
-            let ids = |limit: usize| ranking.shortlist(limit).iter()
-                .map(|candidate| candidate.constraint_id.0.clone()).collect::<Vec<_>>();
-            // 上限 2：只收 A/B，顺序是 a 然后 b（Tier B 可以排在 Tier A 前面？不——既有顺序里 a 在 b 前）。 
+            let ids = |limit: usize| {
+                ranking
+                    .shortlist(limit)
+                    .iter()
+                    .map(|candidate| candidate.constraint_id.0.clone())
+                    .collect::<Vec<_>>()
+            };
+            // 上限 2：只收 A/B，顺序是 a 然后 b（Tier B 可以排在 Tier A 前面？不——既有顺序里 a 在 b 前）。
             // A limit of two takes A and B in their existing order, and a limit of three appends C.
             ids(0).is_empty()
                 && ids(1) == vec!["a".to_owned()]
@@ -396,11 +455,27 @@ mod tests {
     use super::*;
 
     fn request() -> FunnelRequest {
-        FunnelRequest { candidates: vec![
-            FunnelProbeSpec { id: "c".to_owned(), activity: "Inactive".to_owned(), dual: None },
-            FunnelProbeSpec { id: "a".to_owned(), activity: "Active".to_owned(), dual: Some(1.0) },
-            FunnelProbeSpec { id: "b".to_owned(), activity: "Active".to_owned(), dual: Some(0.0) },
-        ], dual_threshold: Some(1e-9), shortlist_limit: Some(2) }
+        FunnelRequest {
+            candidates: vec![
+                FunnelProbeSpec {
+                    id: "c".to_owned(),
+                    activity: "Inactive".to_owned(),
+                    dual: None,
+                },
+                FunnelProbeSpec {
+                    id: "a".to_owned(),
+                    activity: "Active".to_owned(),
+                    dual: Some(1.0),
+                },
+                FunnelProbeSpec {
+                    id: "b".to_owned(),
+                    activity: "Active".to_owned(),
+                    dual: Some(0.0),
+                },
+            ],
+            dual_threshold: Some(1e-9),
+            shortlist_limit: Some(2),
+        }
     }
 
     #[test]
@@ -430,21 +505,35 @@ mod tests {
 
     #[test]
     fn a_nan_dual_is_tier_b() {
-        let report = verify_funnel(&FunnelRequest { candidates: vec![FunnelProbeSpec {
-            id: "n".to_owned(), activity: "Active".to_owned(), dual: Some(f64::NAN) }],
-            dual_threshold: Some(1e-9), shortlist_limit: Some(1) }).unwrap();
+        let report = verify_funnel(&FunnelRequest {
+            candidates: vec![FunnelProbeSpec {
+                id: "n".to_owned(),
+                activity: "Active".to_owned(),
+                dual: Some(f64::NAN),
+            }],
+            dual_threshold: Some(1e-9),
+            shortlist_limit: Some(1),
+        })
+        .unwrap();
         assert_eq!(report.rows[0].tier, "B");
         assert_eq!(report.tier_b, 1);
-        // `NaN` 对偶也让排序通过校验（Tier B 只要求 `|对偶| <= 阈值`，`NaN` 比较为假）。 
+        // `NaN` 对偶也让排序通过校验（Tier B 只要求 `|对偶| <= 阈值`，`NaN` 比较为假）。
         // The NaN dual also validates, since Tier B merely requires `|dual| <= threshold` and NaN compares false.
         assert!(report.ranking_valid);
     }
 
     #[test]
     fn a_missing_dual_is_unclassified_not_tier_b() {
-        let report = verify_funnel(&FunnelRequest { candidates: vec![FunnelProbeSpec {
-            id: "a".to_owned(), activity: "Active".to_owned(), dual: None }],
-            dual_threshold: Some(1e-9), shortlist_limit: Some(2) }).unwrap();
+        let report = verify_funnel(&FunnelRequest {
+            candidates: vec![FunnelProbeSpec {
+                id: "a".to_owned(),
+                activity: "Active".to_owned(),
+                dual: None,
+            }],
+            dual_threshold: Some(1e-9),
+            shortlist_limit: Some(2),
+        })
+        .unwrap();
         assert_eq!(report.rows[0].tier, "UNCLASSIFIED");
         assert_eq!(report.unclassified, 1);
         // 未分层只在名额剩时才进短名单。 / Unclassified only enters while slots remain.
@@ -453,9 +542,16 @@ mod tests {
 
     #[test]
     fn a_negative_threshold_makes_every_active_candidate_tier_a() {
-        let report = verify_funnel(&FunnelRequest { candidates: vec![FunnelProbeSpec {
-            id: "a".to_owned(), activity: "Active".to_owned(), dual: Some(0.0) }],
-            dual_threshold: Some(-1.0), shortlist_limit: Some(1) }).unwrap();
+        let report = verify_funnel(&FunnelRequest {
+            candidates: vec![FunnelProbeSpec {
+                id: "a".to_owned(),
+                activity: "Active".to_owned(),
+                dual: Some(0.0),
+            }],
+            dual_threshold: Some(-1.0),
+            shortlist_limit: Some(1),
+        })
+        .unwrap();
         // 分类器不校验阈值：`|0| > -1` 为真。 / The classifier checks nothing: `|0| > -1` holds.
         assert_eq!(report.rows[0].tier, "A");
         // 但排序自己会拒绝负阈值。 / The ranking itself refuses a negative threshold.
@@ -464,31 +560,83 @@ mod tests {
 
     #[test]
     fn the_shortlist_respects_the_limit() {
-        let report = verify_funnel(&FunnelRequest { shortlist_limit: Some(0), ..request() })
-            .unwrap();
+        let report = verify_funnel(&FunnelRequest {
+            shortlist_limit: Some(0),
+            ..request()
+        })
+        .unwrap();
         assert!(report.shortlist.is_empty());
-        let wide = verify_funnel(&FunnelRequest { shortlist_limit: Some(8), ..request() })
-            .unwrap();
-        assert_eq!(wide.shortlist, vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]);
+        let wide = verify_funnel(&FunnelRequest {
+            shortlist_limit: Some(8),
+            ..request()
+        })
+        .unwrap();
+        assert_eq!(
+            wide.shortlist,
+            vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        let spec = |id: &str| FunnelProbeSpec { id: id.to_owned(), activity: "Active".to_owned(),
-            dual: Some(1.0) };
-        assert!(verify_funnel(&FunnelRequest { candidates: (0..9).map(|index|
-            spec(&format!("c{index}"))).collect(), ..request() }).unwrap_err()
-            .message.contains("at most eight candidates"));
-        assert!(verify_funnel(&FunnelRequest { candidates: vec![FunnelProbeSpec {
-            id: "  ".to_owned(), activity: "Active".to_owned(), dual: Some(1.0) }], ..request() })
-            .unwrap_err().message.contains("may not be blank"));
-        assert!(verify_funnel(&FunnelRequest { candidates: vec![FunnelProbeSpec {
-            id: "a".to_owned(), activity: "Nearly".to_owned(), dual: Some(1.0) }], ..request() })
-            .unwrap_err().message.contains("unknown activity name"));
-        assert!(verify_funnel(&FunnelRequest { dual_threshold: Some(f64::NAN), ..request() })
-            .unwrap_err().message.contains("must be finite"));
-        assert!(verify_funnel(&FunnelRequest { shortlist_limit: Some(9), ..request() })
-            .unwrap_err().message.contains("the limit stays at eight"));
+        let spec = |id: &str| FunnelProbeSpec {
+            id: id.to_owned(),
+            activity: "Active".to_owned(),
+            dual: Some(1.0),
+        };
+        assert!(
+            verify_funnel(&FunnelRequest {
+                candidates: (0..9).map(|index| spec(&format!("c{index}"))).collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most eight candidates")
+        );
+        assert!(
+            verify_funnel(&FunnelRequest {
+                candidates: vec![FunnelProbeSpec {
+                    id: "  ".to_owned(),
+                    activity: "Active".to_owned(),
+                    dual: Some(1.0)
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("may not be blank")
+        );
+        assert!(
+            verify_funnel(&FunnelRequest {
+                candidates: vec![FunnelProbeSpec {
+                    id: "a".to_owned(),
+                    activity: "Nearly".to_owned(),
+                    dual: Some(1.0)
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown activity name")
+        );
+        assert!(
+            verify_funnel(&FunnelRequest {
+                dual_threshold: Some(f64::NAN),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("must be finite")
+        );
+        assert!(
+            verify_funnel(&FunnelRequest {
+                shortlist_limit: Some(9),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("the limit stays at eight")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

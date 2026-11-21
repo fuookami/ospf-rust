@@ -10,8 +10,8 @@ pub mod pipeline;
 pub use aggregation::FlowAggregation;
 pub use context::{FlowContext, FlowContextExtension, FlowRegistration};
 pub use model::{
-    CommodityId, FlowArc, FlowBalanceSlack, FlowCommodity, FlowProblem, FlowNode,
-    FlowNodeCapacity, FlowResource, FlowSolution, FlowThroughput, FlowUnits,
+    CommodityId, FlowArc, FlowBalanceSlack, FlowCommodity, FlowNode, FlowNodeCapacity, FlowProblem,
+    FlowResource, FlowSolution, FlowThroughput, FlowUnits,
 };
 pub use oracle::{IntegralFlowOracleResult, solve_bounded_integral_min_cost_flow};
 pub use pipeline::{

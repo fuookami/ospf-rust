@@ -7,7 +7,10 @@ mod model;
 
 pub use aggregation::NetworkResilienceAggregation;
 pub use context::{NetworkResilienceContext, NetworkResiliencePipeline};
-pub use model::{ConnectivityKind, ConnectivityRequirement, FailureScenario, NetworkResilienceProblem, NetworkResilienceSolution};
+pub use model::{
+    ConnectivityKind, ConnectivityRequirement, FailureScenario, NetworkResilienceProblem,
+    NetworkResilienceSolution,
+};
 
 #[cfg(test)]
 mod tests;

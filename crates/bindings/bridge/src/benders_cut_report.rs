@@ -32,8 +32,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::linear_benders::{
-    to_linear_cuts, to_quadratic_cuts, BendersCutCoefficient, BendersCutSense, BendersCutSpec,
-    BendersQuadraticCutSpec, BendersQuadraticTerm,
+    BendersCutCoefficient, BendersCutSense, BendersCutSpec, BendersQuadraticCutSpec,
+    BendersQuadraticTerm, to_linear_cuts, to_quadratic_cuts,
 };
 use crate::{BridgeError, Result};
 
@@ -107,8 +107,12 @@ pub struct BendersCutReport {
 /// 把一份 cut 文档送进领域转换器，再把领域值投影回同一份线格式。
 /// Run a cut document through the domain converter and project the domain values back into the same wire format.
 pub fn verify_benders_cuts(request: &BendersCutRequest) -> Result<BendersCutReport> {
-    let column_count = usize::try_from(request.column_count).map_err(|_| BridgeError::new("InvalidInput",
-        "benders cut verification: column count exceeds the platform index range"))?;
+    let column_count = usize::try_from(request.column_count).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "benders cut verification: column count exceeds the platform index range",
+        )
+    })?;
     // 领域转换器：所有 cut 结构规则都在这里，桥接不重写任何一条。
     // The domain converters: every structural cut rule lives here and the bridge re-implements none of it.
     let linear = to_linear_cuts(&request.linear, column_count)?;
@@ -116,19 +120,32 @@ pub fn verify_benders_cuts(request: &BendersCutRequest) -> Result<BendersCutRepo
     // 从**领域值**重建线格式：这一步是"送进去的就是会被应用的那条"的证明。
     // Rebuild the wire format **from the domain values**: this is the proof that what was sent is what will be applied.
     let rebuilt_linear = linear.iter().map(rebuild_linear).collect::<Vec<_>>();
-    let rebuilt_quadratic = quadratic.iter().map(|cut| BendersQuadraticCutSpec {
-        name: cut.linear.name.clone(),
-        linear: cut.linear.coefficients.iter().map(|(column, coefficient)| BendersCutCoefficient {
-            column: u32::try_from(*column).unwrap_or(u32::MAX), coefficient: *coefficient,
-        }).collect(),
-        quadratic: cut.quadratic_coefficients.iter().map(|((left, right), coefficient)| BendersQuadraticTerm {
-            left: u32::try_from(*left).unwrap_or(u32::MAX),
-            right: u32::try_from(*right).unwrap_or(u32::MAX),
-            coefficient: *coefficient,
-        }).collect(),
-        sense: wire_sense(cut.linear.sense),
-        rhs: cut.linear.rhs,
-    }).collect::<Vec<_>>();
+    let rebuilt_quadratic = quadratic
+        .iter()
+        .map(|cut| BendersQuadraticCutSpec {
+            name: cut.linear.name.clone(),
+            linear: cut
+                .linear
+                .coefficients
+                .iter()
+                .map(|(column, coefficient)| BendersCutCoefficient {
+                    column: u32::try_from(*column).unwrap_or(u32::MAX),
+                    coefficient: *coefficient,
+                })
+                .collect(),
+            quadratic: cut
+                .quadratic_coefficients
+                .iter()
+                .map(|((left, right), coefficient)| BendersQuadraticTerm {
+                    left: u32::try_from(*left).unwrap_or(u32::MAX),
+                    right: u32::try_from(*right).unwrap_or(u32::MAX),
+                    coefficient: *coefficient,
+                })
+                .collect(),
+            sense: wire_sense(cut.linear.sense),
+            rhs: cut.linear.rhs,
+        })
+        .collect::<Vec<_>>();
     let mut columns = std::collections::BTreeSet::new();
     for cut in &linear {
         columns.extend(cut.coefficients.iter().map(|(column, _)| *column));
@@ -143,43 +160,88 @@ pub fn verify_benders_cuts(request: &BendersCutRequest) -> Result<BendersCutRepo
     let canonical_json = serde_json::to_string(&serde_json::json!({
         "linear": rebuilt_linear,
         "quadratic": rebuilt_quadratic,
-    })).map_err(|error| BridgeError::new("CodecFailure", &format!("cut document could not be encoded: {error}")))?;
+    }))
+    .map_err(|error| {
+        BridgeError::new(
+            "CodecFailure",
+            &format!("cut document could not be encoded: {error}"),
+        )
+    })?;
     Ok(BendersCutReport {
         column_count: request.column_count,
         linear_cut_count: count(linear.len()),
         quadratic_cut_count: count(quadratic.len()),
-        linear_term_count: linear.iter().map(|cut| cut.coefficients.len())
-            .try_fold(0usize, |total, count| total.checked_add(count)).map_or(u32::MAX,
-                |total| u32::try_from(total).unwrap_or(u32::MAX)),
-        quadratic_term_count: quadratic.iter().map(|cut| cut.quadratic_coefficients.len())
-            .try_fold(0usize, |total, count| total.checked_add(count)).map_or(u32::MAX,
-                |total| u32::try_from(total).unwrap_or(u32::MAX)),
+        linear_term_count: linear
+            .iter()
+            .map(|cut| cut.coefficients.len())
+            .try_fold(0usize, |total, count| total.checked_add(count))
+            .map_or(u32::MAX, |total| u32::try_from(total).unwrap_or(u32::MAX)),
+        quadratic_term_count: quadratic
+            .iter()
+            .map(|cut| cut.quadratic_coefficients.len())
+            .try_fold(0usize, |total, count| total.checked_add(count))
+            .map_or(u32::MAX, |total| u32::try_from(total).unwrap_or(u32::MAX)),
         distinct_column_count: count(columns.len()),
-        max_column: columns.iter().next_back().map(|column| u64::try_from(*column).unwrap_or(u64::MAX)),
-        linear: linear.iter().map(|cut| BendersCutRow {
-            name: cut.name.clone(),
-            sense: sense_name(cut.sense),
-            linear_terms: count(cut.coefficients.len()),
-            quadratic_terms: 0,
-            first_column: cut.coefficients.iter().map(|(column, _)| *column).min()
-                .map(|column| u64::try_from(column).unwrap_or(u64::MAX)),
-            last_column: cut.coefficients.iter().map(|(column, _)| *column).max()
-                .map(|column| u64::try_from(column).unwrap_or(u64::MAX)),
-            rhs: cut.rhs,
-        }).collect(),
-        quadratic: quadratic.iter().map(|cut| BendersCutRow {
-            name: cut.linear.name.clone(),
-            sense: sense_name(cut.linear.sense),
-            linear_terms: count(cut.linear.coefficients.len()),
-            quadratic_terms: count(cut.quadratic_coefficients.len()),
-            first_column: cut.linear.coefficients.iter().map(|(column, _)| *column)
-                .chain(cut.quadratic_coefficients.iter().flat_map(|((left, right), _)| [*left, *right]))
-                .min().map(|column| u64::try_from(column).unwrap_or(u64::MAX)),
-            last_column: cut.linear.coefficients.iter().map(|(column, _)| *column)
-                .chain(cut.quadratic_coefficients.iter().flat_map(|((left, right), _)| [*left, *right]))
-                .max().map(|column| u64::try_from(column).unwrap_or(u64::MAX)),
-            rhs: cut.linear.rhs,
-        }).collect(),
+        max_column: columns
+            .iter()
+            .next_back()
+            .map(|column| u64::try_from(*column).unwrap_or(u64::MAX)),
+        linear: linear
+            .iter()
+            .map(|cut| BendersCutRow {
+                name: cut.name.clone(),
+                sense: sense_name(cut.sense),
+                linear_terms: count(cut.coefficients.len()),
+                quadratic_terms: 0,
+                first_column: cut
+                    .coefficients
+                    .iter()
+                    .map(|(column, _)| *column)
+                    .min()
+                    .map(|column| u64::try_from(column).unwrap_or(u64::MAX)),
+                last_column: cut
+                    .coefficients
+                    .iter()
+                    .map(|(column, _)| *column)
+                    .max()
+                    .map(|column| u64::try_from(column).unwrap_or(u64::MAX)),
+                rhs: cut.rhs,
+            })
+            .collect(),
+        quadratic: quadratic
+            .iter()
+            .map(|cut| BendersCutRow {
+                name: cut.linear.name.clone(),
+                sense: sense_name(cut.linear.sense),
+                linear_terms: count(cut.linear.coefficients.len()),
+                quadratic_terms: count(cut.quadratic_coefficients.len()),
+                first_column: cut
+                    .linear
+                    .coefficients
+                    .iter()
+                    .map(|(column, _)| *column)
+                    .chain(
+                        cut.quadratic_coefficients
+                            .iter()
+                            .flat_map(|((left, right), _)| [*left, *right]),
+                    )
+                    .min()
+                    .map(|column| u64::try_from(column).unwrap_or(u64::MAX)),
+                last_column: cut
+                    .linear
+                    .coefficients
+                    .iter()
+                    .map(|(column, _)| *column)
+                    .chain(
+                        cut.quadratic_coefficients
+                            .iter()
+                            .flat_map(|((left, right), _)| [*left, *right]),
+                    )
+                    .max()
+                    .map(|column| u64::try_from(column).unwrap_or(u64::MAX)),
+                rhs: cut.linear.rhs,
+            })
+            .collect(),
         canonical_json,
     })
 }
@@ -188,9 +250,14 @@ pub fn verify_benders_cuts(request: &BendersCutRequest) -> Result<BendersCutRepo
 fn rebuild_linear(cut: &ospf_rust_framework::solver::LinearCut) -> BendersCutSpec {
     BendersCutSpec {
         name: cut.name.clone(),
-        coefficients: cut.coefficients.iter().map(|(column, coefficient)| BendersCutCoefficient {
-            column: u32::try_from(*column).unwrap_or(u32::MAX), coefficient: *coefficient,
-        }).collect(),
+        coefficients: cut
+            .coefficients
+            .iter()
+            .map(|(column, coefficient)| BendersCutCoefficient {
+                column: u32::try_from(*column).unwrap_or(u32::MAX),
+                coefficient: *coefficient,
+            })
+            .collect(),
         sense: wire_sense(cut.sense),
         rhs: cut.rhs,
     }
@@ -207,41 +274,69 @@ fn wire_sense(sense: CutSense) -> BendersCutSense {
 
 /// 方向的线格式名。 / The wire name of a sense.
 fn sense_name(sense: CutSense) -> String {
-    serde_json::to_value(wire_sense(sense)).ok()
+    serde_json::to_value(wire_sense(sense))
+        .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default()
 }
 
 /// 计数字段的安全转换。 / A safe cast for count fields.
-fn count(value: usize) -> u32 { u32::try_from(value).unwrap_or(u32::MAX) }
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn coefficient(column: u32, coefficient: f64) -> BendersCutCoefficient {
-        BendersCutCoefficient { column, coefficient }
+        BendersCutCoefficient {
+            column,
+            coefficient,
+        }
     }
 
-    fn linear_cut(name: &str, sense: BendersCutSense, coefficients: Vec<BendersCutCoefficient>,
-        rhs: f64) -> BendersCutSpec
-    {
-        BendersCutSpec { name: name.to_owned(), coefficients, sense, rhs }
+    fn linear_cut(
+        name: &str,
+        sense: BendersCutSense,
+        coefficients: Vec<BendersCutCoefficient>,
+        rhs: f64,
+    ) -> BendersCutSpec {
+        BendersCutSpec {
+            name: name.to_owned(),
+            coefficients,
+            sense,
+            rhs,
+        }
     }
 
     fn request() -> BendersCutRequest {
         BendersCutRequest {
             column_count: 4,
             linear: vec![
-                linear_cut("budget", BendersCutSense::LessOrEqual,
-                    vec![coefficient(0, 1.0), coefficient(2, -2.5)], 10.0),
-                linear_cut("floor", BendersCutSense::GreaterOrEqual, vec![coefficient(3, 1.0)], 0.0),
+                linear_cut(
+                    "budget",
+                    BendersCutSense::LessOrEqual,
+                    vec![coefficient(0, 1.0), coefficient(2, -2.5)],
+                    10.0,
+                ),
+                linear_cut(
+                    "floor",
+                    BendersCutSense::GreaterOrEqual,
+                    vec![coefficient(3, 1.0)],
+                    0.0,
+                ),
             ],
             quadratic: vec![BendersQuadraticCutSpec {
                 name: "pair".to_owned(),
                 linear: vec![coefficient(1, 0.5)],
-                quadratic: vec![BendersQuadraticTerm { left: 0, right: 1, coefficient: 1.0 }],
-                sense: BendersCutSense::Equal, rhs: 2.0,
+                quadratic: vec![BendersQuadraticTerm {
+                    left: 0,
+                    right: 1,
+                    coefficient: 1.0,
+                }],
+                sense: BendersCutSense::Equal,
+                rhs: 2.0,
             }],
         }
     }
@@ -275,8 +370,14 @@ mod tests {
         // 重建的线格式必须与输入逐字一致：没有静默丢弃、没有重排。
         // The rebuilt wire format must equal the input byte for byte: nothing dropped and nothing reordered.
         let rebuilt: serde_json::Value = serde_json::from_str(&report.canonical_json).unwrap();
-        assert_eq!(rebuilt["linear"], serde_json::to_value(&document.linear).unwrap());
-        assert_eq!(rebuilt["quadratic"], serde_json::to_value(&document.quadratic).unwrap());
+        assert_eq!(
+            rebuilt["linear"],
+            serde_json::to_value(&document.linear).unwrap()
+        );
+        assert_eq!(
+            rebuilt["quadratic"],
+            serde_json::to_value(&document.quadratic).unwrap()
+        );
     }
 
     #[test]
@@ -284,35 +385,78 @@ mod tests {
         // 空白名称 / 重复名称。 / A blank and a repeated name.
         let mut blank = request();
         blank.linear[0].name = "  ".to_owned();
-        assert!(verify_benders_cuts(&blank).unwrap_err().message.contains("names must not be blank"));
+        assert!(
+            verify_benders_cuts(&blank)
+                .unwrap_err()
+                .message
+                .contains("names must not be blank")
+        );
         let mut repeated = request();
         repeated.linear[1].name = "budget".to_owned();
-        assert!(verify_benders_cuts(&repeated).unwrap_err().message.contains("repeat a name"));
+        assert!(
+            verify_benders_cuts(&repeated)
+                .unwrap_err()
+                .message
+                .contains("repeat a name")
+        );
         // 越界列：绝不静默丢弃。 / An out-of-range column: never dropped silently.
         let mut outside = request();
         outside.linear[1].coefficients = vec![coefficient(4, 1.0)];
         let error = verify_benders_cuts(&outside).unwrap_err();
-        assert!(error.message.contains("outside the model"), "{}", error.message);
+        assert!(
+            error.message.contains("outside the model"),
+            "{}",
+            error.message
+        );
         // 空系数：一条无约束。 / An empty coefficient list: no constraint at all.
         let mut empty = request();
         empty.linear[1].coefficients.clear();
-        assert!(verify_benders_cuts(&empty).unwrap_err().message.contains("at least one coefficient"));
+        assert!(
+            verify_benders_cuts(&empty)
+                .unwrap_err()
+                .message
+                .contains("at least one coefficient")
+        );
         // 同列重复：误用稀疏表示，拒绝而不是累加。 / A repeated column is refused rather than summed.
         let mut summed = request();
         summed.linear[1].coefficients = vec![coefficient(3, 1.0), coefficient(3, 2.0)];
-        assert!(verify_benders_cuts(&summed).unwrap_err().message.contains("repeats a column"));
+        assert!(
+            verify_benders_cuts(&summed)
+                .unwrap_err()
+                .message
+                .contains("repeats a column")
+        );
         // 非有限右端项与系数。 / Non-finite right-hand sides and coefficients.
         let mut infinite_rhs = request();
         infinite_rhs.linear[1].rhs = f64::INFINITY;
-        assert!(verify_benders_cuts(&infinite_rhs).unwrap_err().message.contains("right-hand sides must be finite"));
+        assert!(
+            verify_benders_cuts(&infinite_rhs)
+                .unwrap_err()
+                .message
+                .contains("right-hand sides must be finite")
+        );
         let mut infinite_coefficient = request();
         infinite_coefficient.linear[1].coefficients = vec![coefficient(3, f64::NAN)];
-        assert!(verify_benders_cuts(&infinite_coefficient).unwrap_err().message.contains("coefficients must be finite"));
+        assert!(
+            verify_benders_cuts(&infinite_coefficient)
+                .unwrap_err()
+                .message
+                .contains("coefficients must be finite")
+        );
         // 二次：重复列对、两部分都空。 / Quadratic: a repeated column pair and both parts empty.
         let mut repeated_pair = request();
         repeated_pair.quadratic[0].quadratic = vec![
-            BendersQuadraticTerm { left: 0, right: 1, coefficient: 1.0 },
-            BendersQuadraticTerm { left: 0, right: 1, coefficient: 2.0 }];
+            BendersQuadraticTerm {
+                left: 0,
+                right: 1,
+                coefficient: 1.0,
+            },
+            BendersQuadraticTerm {
+                left: 0,
+                right: 1,
+                coefficient: 2.0,
+            },
+        ];
         assert!(verify_benders_cuts(&repeated_pair).is_err());
         let mut empty_quadratic = request();
         empty_quadratic.quadratic[0].linear.clear();
@@ -320,7 +464,11 @@ mod tests {
         assert!(verify_benders_cuts(&empty_quadratic).is_err());
         // 空文档：合法，全部为零。 / An empty document: legal, everything zero.
         let report = verify_benders_cuts(&BendersCutRequest {
-            column_count: 0, linear: Vec::new(), quadratic: Vec::new() }).unwrap();
+            column_count: 0,
+            linear: Vec::new(),
+            quadratic: Vec::new(),
+        })
+        .unwrap();
         assert_eq!(report.linear_cut_count, 0);
         assert_eq!(report.distinct_column_count, 0);
         assert_eq!(report.max_column, None);

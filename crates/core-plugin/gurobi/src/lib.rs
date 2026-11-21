@@ -39,27 +39,29 @@ pub use config::{
     GurobiNumericDiagnosticsCallback, GurobiNumericProfile, GurobiStage, GurobiStageCallback,
     GurobiStageStatus, GurobiTelemetryCallback, GurobiTelemetryStatus,
 };
-pub use native::{
-    AbsNativePlan, BinaryzationNativePlan, ConditionalValueNativePlan, ExtremumNativePlan,
-    GUROBI_ABS_SCHEMA, GUROBI_AND_SCHEMA, GUROBI_BALANCE_TERN_BIG_M_TOLERANCE, GUROBI_BALANCE_TERN_SCHEMA, GUROBI_BINARYZATION_BIG_M_TOLERANCE,
-    GUROBI_BINARYZATION_SCHEMA, GUROBI_CONDITIONAL_VALUE_SCHEMA, GUROBI_IF_IN_BIG_M_TOLERANCE,
-    GUROBI_IN_VALUES_SCHEMA, GUROBI_IMPLY_SCHEMA, GUROBI_INDICATOR_BIG_M_TOLERANCE,
-    GUROBI_IF_SCHEMA, GUROBI_INDICATOR_SCHEMA, GUROBI_MASKING_BIG_M_TOLERANCE, GUROBI_MASKING_SCHEMA,
-    GUROBI_MAX_SCHEMA, GUROBI_MIN_SCHEMA, GUROBI_NOT_SCHEMA, GUROBI_OR_SCHEMA, GUROBI_POLY_MASK_SCHEMA,
-    GurobiAbsWriter, GurobiBalanceTernWriter, GurobiBinaryzationWriter, GurobiConditionalValueWriter, GurobiExtremumWriter,
-    GurobiIfWriter, GurobiInValuesWriter, GurobiImplyWriter, GurobiIndicatorWriter, GurobiLogicalWriter,
-    GurobiMaskingWriter, GurobiNativeContainer, GurobiNotWriter, GurobiPolyMaskWriter, BalanceTernNativePlan, IfNativePlan,
-    InValuesNativePlan, ImplyNativePlan, IndicatorNativePlan, LogicalNativePlan, MaskingNativePlan,
-    NotNativePlan, PolyMaskNativePlan,
-    plan_abs_native, plan_and_native, plan_balance_tern_native, plan_binaryzation_native, plan_conditional_value_native,
-    plan_imply_native, plan_in_values_native, plan_if_native, plan_indicator_from_parts, plan_indicator_native,
-    plan_masking_native, plan_max_native, plan_min_native, plan_not_native, plan_or_native, plan_poly_mask_native,
-};
 pub use extension::*;
-pub use iis::*;
-pub use solver::GurobiSolver;
 #[doc(hidden)]
 pub use grb;
+pub use iis::*;
+pub use native::{
+    AbsNativePlan, BalanceTernNativePlan, BinaryzationNativePlan, ConditionalValueNativePlan,
+    ExtremumNativePlan, GUROBI_ABS_SCHEMA, GUROBI_AND_SCHEMA, GUROBI_BALANCE_TERN_BIG_M_TOLERANCE,
+    GUROBI_BALANCE_TERN_SCHEMA, GUROBI_BINARYZATION_BIG_M_TOLERANCE, GUROBI_BINARYZATION_SCHEMA,
+    GUROBI_CONDITIONAL_VALUE_SCHEMA, GUROBI_IF_IN_BIG_M_TOLERANCE, GUROBI_IF_SCHEMA,
+    GUROBI_IMPLY_SCHEMA, GUROBI_IN_VALUES_SCHEMA, GUROBI_INDICATOR_BIG_M_TOLERANCE,
+    GUROBI_INDICATOR_SCHEMA, GUROBI_MASKING_BIG_M_TOLERANCE, GUROBI_MASKING_SCHEMA,
+    GUROBI_MAX_SCHEMA, GUROBI_MIN_SCHEMA, GUROBI_NOT_SCHEMA, GUROBI_OR_SCHEMA,
+    GUROBI_POLY_MASK_SCHEMA, GurobiAbsWriter, GurobiBalanceTernWriter, GurobiBinaryzationWriter,
+    GurobiConditionalValueWriter, GurobiExtremumWriter, GurobiIfWriter, GurobiImplyWriter,
+    GurobiInValuesWriter, GurobiIndicatorWriter, GurobiLogicalWriter, GurobiMaskingWriter,
+    GurobiNativeContainer, GurobiNotWriter, GurobiPolyMaskWriter, IfNativePlan, ImplyNativePlan,
+    InValuesNativePlan, IndicatorNativePlan, LogicalNativePlan, MaskingNativePlan, NotNativePlan,
+    PolyMaskNativePlan, plan_abs_native, plan_and_native, plan_balance_tern_native,
+    plan_binaryzation_native, plan_conditional_value_native, plan_if_native, plan_imply_native,
+    plan_in_values_native, plan_indicator_from_parts, plan_indicator_native, plan_masking_native,
+    plan_max_native, plan_min_native, plan_not_native, plan_or_native, plan_poly_mask_native,
+};
+pub use solver::GurobiSolver;
 
 #[cfg(test)]
 mod tests {
@@ -179,13 +181,17 @@ mod tests {
     }
 
     #[test]
+    fn default_mip_gap_delegates_to_the_backend() {
+        assert_eq!(GurobiConfig::new().mip_gap, None);
+    }
+
+    #[test]
     fn nonzero_mip_gap_does_not_claim_exact_optimality() {
         assert_eq!(
             super::solver::GurobiSolver::refine_status_with_mip_gap(
                 SolverStatus::Optimal,
                 true,
                 true,
-                Some(0.1),
                 Some(0.05),
             ),
             SolverStatus::GapLimit
@@ -195,7 +201,6 @@ mod tests {
                 SolverStatus::Optimal,
                 true,
                 true,
-                Some(0.1),
                 Some(0.0),
             ),
             SolverStatus::Optimal
@@ -205,7 +210,6 @@ mod tests {
                 SolverStatus::Optimal,
                 true,
                 true,
-                Some(0.1),
                 None,
             ),
             SolverStatus::GapLimit
@@ -215,7 +219,6 @@ mod tests {
                 SolverStatus::Optimal,
                 true,
                 false,
-                Some(0.1),
                 Some(0.05),
             ),
             SolverStatus::Optimal

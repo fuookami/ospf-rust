@@ -1109,10 +1109,8 @@ mod tests {
                 let mut core = Vec::new();
                 let mut relaxations = Vec::new();
                 for (small_row, large_row) in small_rows.iter().zip(large_rows.iter()) {
-                    let small =
-                        eager_row_projection(small_row, result_column, indicator_value);
-                    let large =
-                        eager_row_projection(large_row, result_column, indicator_value);
+                    let small = eager_row_projection(small_row, result_column, indicator_value);
+                    let large = eager_row_projection(large_row, result_column, indicator_value);
                     assert_eq!(
                         small.0, large.0,
                         "a row's relation must not depend on the big-M"
@@ -1223,7 +1221,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),

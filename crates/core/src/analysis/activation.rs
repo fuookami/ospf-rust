@@ -17,9 +17,7 @@ use crate::solver::constraint_programming::{
 };
 use crate::solver::report::InfeasibilityEvidenceMember;
 
-use super::{
-    AnalysisCapability, BoundSide, CapabilityMatrix, CapabilitySupport, DiagnosticSource,
-};
+use super::{AnalysisCapability, BoundSide, CapabilityMatrix, CapabilitySupport, DiagnosticSource};
 
 /// 激活协议 schema / Activation protocol schema.
 pub const ACTIVATION_REPORT_SCHEMA_VERSION: &str = "1.0";
@@ -466,7 +464,8 @@ mod tests {
         let constraint = DiagnosticSource::constraint("capacity").expect("source");
         assert!(set.is_active(&constraint));
 
-        set.deactivate_source(constraint.clone()).expect("deactivate");
+        set.deactivate_source(constraint.clone())
+            .expect("deactivate");
         assert!(!set.is_active(&constraint));
         assert!(set.active_constraints().is_empty());
 
@@ -474,7 +473,10 @@ mod tests {
         for entry in set.entries() {
             let id = entry.source.stable_id();
             assert!(!id.contains("row"), "activation leaked a solver row: {id}");
-            assert!(!id.contains("column"), "activation leaked a solver column: {id}");
+            assert!(
+                !id.contains("column"),
+                "activation leaked a solver column: {id}"
+            );
         }
     }
 
@@ -561,7 +563,10 @@ mod tests {
 
         // A backend with native cores is preferred over assumption extraction.
         let native = CapabilityMatrix::default()
-            .with_capability(AnalysisCapability::NativeUnsatCore, CapabilitySupport::Supported)
+            .with_capability(
+                AnalysisCapability::NativeUnsatCore,
+                CapabilitySupport::Supported,
+            )
             .with_capability(
                 AnalysisCapability::AssumptionSolving,
                 CapabilitySupport::Supported,
@@ -573,7 +578,10 @@ mod tests {
         assert!(ConflictExtractionTier::select(&native).is_native());
 
         // A satisfaction-only backend falls back to repeated solving.
-        let mut fallback = CapabilityMatrix { fallback_satisfaction_only: true, ..Default::default() };
+        let mut fallback = CapabilityMatrix {
+            fallback_satisfaction_only: true,
+            ..Default::default()
+        };
         fallback
             .analysis_capabilities
             .insert(AnalysisCapability::Conflict, CapabilitySupport::Conditional);

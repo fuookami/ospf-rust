@@ -15,7 +15,9 @@ pub fn apply_empty_forbidden_limits(
     estimate_loaded_idx: &[usize],
 ) -> Result<(), Box<dyn Error>> {
     for p in 0..context.request.positions.len() {
-        if !context.request.loading.positions[&context.request.positions[p].name].empty_forbidden { continue; }
+        if !context.request.loading.positions[&context.request.positions[p].name].empty_forbidden {
+            continue;
+        }
         model.add_linear_constraint(
             &[(estimate_loaded_idx[p], 1.0)],
             ConstraintRelation::GreaterEqual,

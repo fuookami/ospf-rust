@@ -13,6 +13,8 @@ readme = "README.md"
 [dependencies]
 paste = "1.0.15"
 dyn-clone = "1.0.20"
+num-bigint = "0.4.8"
+num-complex = "0.4.6"
 num-traits = "0.2.19"
 
 [dependencies.ospf-rust-base]

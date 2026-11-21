@@ -22,6 +22,7 @@ serde_json = { version = "1.0.151", optional = true }
 
 [features]
 default = []
+python-compat = []
 serde = ["dep:serde", "dep:serde_json"]
 parser = []
 

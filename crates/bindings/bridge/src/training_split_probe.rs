@@ -30,8 +30,8 @@
 //! **a repeated problem inside one split is accepted**, and **the problem equality is structural**, so a differing version or a
 //! single differing parameter makes it a different problem. **The id check fires before the leak check.**
 
-use ospf_rust_core_plugin_heuristic::hyper_heuristic::learning::{TrainingCase, TrainingSplit};
 use ospf_rust_core_plugin_heuristic::hyper_heuristic::config::ComponentSpec;
+use ospf_rust_core_plugin_heuristic::hyper_heuristic::learning::{TrainingCase, TrainingSplit};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -106,14 +106,17 @@ fn case_of(spec: &TrainingCaseSpec) -> TrainingCase {
         problem.version = version;
     }
     for parameter in &spec.parameters {
-        // 数字能读就读成数字，否则按文本；这条差异本身就是"参数参与相等"。 
+        // 数字能读就读成数字，否则按文本；这条差异本身就是"参数参与相等"。
         // Readable numbers stay numbers, everything else is text; that difference is exactly what participates in equality.
         match parameter.value.parse::<i64>() {
             Ok(number) => problem = problem.parameter(parameter.key.as_str(), number),
             Err(_) => problem = problem.parameter(parameter.key.as_str(), parameter.value.as_str()),
         }
     }
-    TrainingCase { id: spec.id.clone(), problem }
+    TrainingCase {
+        id: spec.id.clone(),
+        problem,
+    }
 }
 
 /// 造一个切分。 / Build one split.
@@ -131,17 +134,27 @@ pub fn verify_training_split_probe(
 ) -> Result<TrainingSplitProbeReport> {
     let total = request.training.len() + request.validation.len() + request.test.len();
     if total > 128 {
-        return Err(BridgeError::new("InvalidInput", "training split probe failed validation: \
-            at most one hundred and twenty-eight instances are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "training split probe failed validation: \
+            at most one hundred and twenty-eight instances are accepted",
+        ));
     }
-    if request.training.iter().chain(&request.validation).chain(&request.test)
+    if request
+        .training
+        .iter()
+        .chain(&request.validation)
+        .chain(&request.test)
         .any(|spec| spec.problem.trim().is_empty())
     {
-        return Err(BridgeError::new("InvalidInput", "training split probe failed validation: \
-            a problem definition must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "training split probe failed validation: \
+            a problem definition must not be blank",
+        ));
     }
     let findings = canonical_findings();
-    // 校验结论是**结果**而不是桥接失败：`valid = false` 与错误文本一起回读。 
+    // 校验结论是**结果**而不是桥接失败：`valid = false` 与错误文本一起回读。
     // A validation verdict is a **result**, not a bridge failure: `valid = false` comes back with the text.
     let (valid, error) = match split_of(request).validate() {
         Ok(()) => (true, String::new()),
@@ -152,14 +165,14 @@ pub fn verify_training_split_probe(
         error,
         instances: u32::try_from(total).unwrap_or(u32::MAX),
         an_empty_id_is_refused: findings.an_empty_id_is_refused,
-        a_repeated_id_inside_one_split_is_refused:
-            findings.a_repeated_id_inside_one_split_is_refused,
+        a_repeated_id_inside_one_split_is_refused: findings
+            .a_repeated_id_inside_one_split_is_refused,
         a_repeated_id_across_splits_is_refused: findings.a_repeated_id_across_splits_is_refused,
         an_empty_training_split_is_refused: findings.an_empty_training_split_is_refused,
-        a_problem_leaking_across_splits_is_refused:
-            findings.a_problem_leaking_across_splits_is_refused,
-        a_repeated_problem_inside_one_split_is_accepted:
-            findings.a_repeated_problem_inside_one_split_is_accepted,
+        a_problem_leaking_across_splits_is_refused: findings
+            .a_problem_leaking_across_splits_is_refused,
+        a_repeated_problem_inside_one_split_is_accepted: findings
+            .a_repeated_problem_inside_one_split_is_accepted,
         the_problem_equality_is_structural: findings.the_problem_equality_is_structural,
         the_id_check_fires_before_the_leak_check: findings.the_id_check_fires_before_the_leak_check,
     })
@@ -182,17 +195,28 @@ struct Findings {
 
 /// 造一个实例（内部用）。 / Build one instance (internal).
 fn case(id: &str, problem: &str) -> TrainingCase {
-    TrainingCase { id: id.to_owned(), problem: ComponentSpec::new(problem) }
+    TrainingCase {
+        id: id.to_owned(),
+        problem: ComponentSpec::new(problem),
+    }
 }
 
 /// 造一个只含训练集的切分。 / Build a split with a training part only.
 fn training_only(cases: Vec<TrainingCase>) -> TrainingSplit {
-    TrainingSplit { training: cases, validation: Vec::new(), test: Vec::new() }
+    TrainingSplit {
+        training: cases,
+        validation: Vec::new(),
+        test: Vec::new(),
+    }
 }
 
 /// 只回错误文本；通过则给空串。 / The error text, empty when the split passes.
 fn verdict(split: &TrainingSplit) -> String {
-    split.validate().err().map(|error| error.to_string()).unwrap_or_default()
+    split
+        .validate()
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default()
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -219,7 +243,7 @@ fn canonical_findings() -> &'static Findings {
             };
             verdict(&split).contains("duplicate or empty training instance ID")
         };
-        // 4) 训练集为空被拒，验证/测试为空被接受。 
+        // 4) 训练集为空被拒，验证/测试为空被接受。
         // An empty training split is refused; empty validation and test parts are accepted.
         let an_empty_training_split_is_refused = {
             let empty = TrainingSplit::default();
@@ -235,27 +259,38 @@ fn canonical_findings() -> &'static Findings {
             };
             verdict(&split).contains("problem instance leaks across training splits")
         };
-        // 6) 同一集合内同一问题重复被接受。 
+        // 6) 同一集合内同一问题重复被接受。
         // A repeated problem inside one split is accepted.
         let a_repeated_problem_inside_one_split_is_accepted = {
             let split = training_only(vec![case("x", "p1"), case("y", "p1")]);
             verdict(&split).is_empty()
         };
-        // 7) 问题相等是结构相等：只差 version 或只差一个参数都算不同问题。 
+        // 7) 问题相等是结构相等：只差 version 或只差一个参数都算不同问题。
         // The problem equality is structural: a differing version or a single differing parameter is a different problem.
         let the_problem_equality_is_structural = {
             let versioned = TrainingSplit {
-                training: vec![TrainingCase { id: "x".to_owned(),
-                    problem: ComponentSpec::new("p1") }],
-                validation: vec![TrainingCase { id: "y".to_owned(),
-                    problem: ComponentSpec { version: 2, ..ComponentSpec::new("p1") } }],
+                training: vec![TrainingCase {
+                    id: "x".to_owned(),
+                    problem: ComponentSpec::new("p1"),
+                }],
+                validation: vec![TrainingCase {
+                    id: "y".to_owned(),
+                    problem: ComponentSpec {
+                        version: 2,
+                        ..ComponentSpec::new("p1")
+                    },
+                }],
                 test: Vec::new(),
             };
             let parameterized = TrainingSplit {
-                training: vec![TrainingCase { id: "x".to_owned(),
-                    problem: ComponentSpec::new("p1") }],
-                validation: vec![TrainingCase { id: "y".to_owned(),
-                    problem: ComponentSpec::new("p1").parameter("seed", 7_i64) }],
+                training: vec![TrainingCase {
+                    id: "x".to_owned(),
+                    problem: ComponentSpec::new("p1"),
+                }],
+                validation: vec![TrainingCase {
+                    id: "y".to_owned(),
+                    problem: ComponentSpec::new("p1").parameter("seed", 7_i64),
+                }],
                 test: Vec::new(),
             };
             // 两种"只差一点"都不构成泄漏。 / Neither near-miss counts as a leak.
@@ -269,7 +304,7 @@ fn canonical_findings() -> &'static Findings {
         };
         // 8) ID 判重先于泄漏判定。 / The id check fires before the leak check.
         let the_id_check_fires_before_the_leak_check = {
-            // 同一个 id、同一个问题跨集合：两条规则都该触发，先报的是 ID。 
+            // 同一个 id、同一个问题跨集合：两条规则都该触发，先报的是 ID。
             // The same id and the same problem across splits trip both rules; the ID one reports first.
             let both = TrainingSplit {
                 training: vec![case("x", "p1")],
@@ -302,13 +337,20 @@ mod tests {
     }
 
     fn spec(id: &str, problem: &str) -> TrainingCaseSpec {
-        TrainingCaseSpec { id: id.to_owned(), problem: problem.to_owned(), version: None,
-            parameters: Vec::new() }
+        TrainingCaseSpec {
+            id: id.to_owned(),
+            problem: problem.to_owned(),
+            version: None,
+            parameters: Vec::new(),
+        }
     }
 
     fn request() -> TrainingSplitProbeRequest {
-        TrainingSplitProbeRequest { training: vec![spec("x", "p1")],
-            validation: vec![spec("y", "p2")], test: Vec::new() }
+        TrainingSplitProbeRequest {
+            training: vec![spec("x", "p1")],
+            validation: vec![spec("y", "p2")],
+            test: Vec::new(),
+        }
     }
 
     #[test]
@@ -329,67 +371,129 @@ mod tests {
 
     #[test]
     fn the_id_rules_report_their_own_message() {
-        let blank = ask(TrainingSplitProbeRequest { training: vec![spec("", "p1")],
-            ..request() });
+        let blank = ask(TrainingSplitProbeRequest {
+            training: vec![spec("", "p1")],
+            ..request()
+        });
         assert!(!blank.valid);
-        assert!(blank.error.contains("duplicate or empty training instance ID"), "{}", blank.error);
+        assert!(
+            blank
+                .error
+                .contains("duplicate or empty training instance ID"),
+            "{}",
+            blank.error
+        );
         let doubled = ask(TrainingSplitProbeRequest {
-            training: vec![spec("x", "p1"), spec("x", "p2")], ..request() });
-        assert!(doubled.error.contains("duplicate or empty training instance ID"));
+            training: vec![spec("x", "p1"), spec("x", "p2")],
+            ..request()
+        });
+        assert!(
+            doubled
+                .error
+                .contains("duplicate or empty training instance ID")
+        );
         // 跨集合重复 ID 同样报 ID 那条。 / A cross-split repeat reports the id message too.
         let crossed = ask(TrainingSplitProbeRequest {
-            training: vec![spec("x", "p1")], validation: vec![spec("x", "p2")],
-            test: Vec::new() });
-        assert!(crossed.error.contains("duplicate or empty training instance ID"));
+            training: vec![spec("x", "p1")],
+            validation: vec![spec("x", "p2")],
+            test: Vec::new(),
+        });
+        assert!(
+            crossed
+                .error
+                .contains("duplicate or empty training instance ID")
+        );
     }
 
     #[test]
     fn an_empty_training_split_is_refused_but_empty_validation_is_fine() {
-        let empty = ask(TrainingSplitProbeRequest { training: Vec::new(),
-            validation: vec![spec("y", "p2")], test: Vec::new() });
+        let empty = ask(TrainingSplitProbeRequest {
+            training: Vec::new(),
+            validation: vec![spec("y", "p2")],
+            test: Vec::new(),
+        });
         assert!(!empty.valid);
-        assert!(empty.error.contains("training instances are required"), "{}", empty.error);
-        let no_validation = ask(TrainingSplitProbeRequest { training: vec![spec("x", "p1")],
-            validation: Vec::new(), test: Vec::new() });
+        assert!(
+            empty.error.contains("training instances are required"),
+            "{}",
+            empty.error
+        );
+        let no_validation = ask(TrainingSplitProbeRequest {
+            training: vec![spec("x", "p1")],
+            validation: Vec::new(),
+            test: Vec::new(),
+        });
         assert!(no_validation.valid, "{}", no_validation.error);
     }
 
     #[test]
     fn the_leak_rule_uses_structural_equality() {
         // 相同定义跨集合 → 泄漏。 / An identical definition across splits leaks.
-        let leak = ask(TrainingSplitProbeRequest { training: vec![spec("x", "p1")],
-            validation: vec![spec("y", "p1")], test: Vec::new() });
+        let leak = ask(TrainingSplitProbeRequest {
+            training: vec![spec("x", "p1")],
+            validation: vec![spec("y", "p1")],
+            test: Vec::new(),
+        });
         assert!(!leak.valid);
-        assert!(leak.error.contains("leaks across training splits"), "{}", leak.error);
+        assert!(
+            leak.error.contains("leaks across training splits"),
+            "{}",
+            leak.error
+        );
         // 只差版本 → 不同问题，不算泄漏。 / Only the version differs, so it is a different problem.
         let versioned = ask(TrainingSplitProbeRequest {
             training: vec![spec("x", "p1")],
-            validation: vec![TrainingCaseSpec { version: Some(2), ..spec("y", "p1") }],
-            test: Vec::new() });
+            validation: vec![TrainingCaseSpec {
+                version: Some(2),
+                ..spec("y", "p1")
+            }],
+            test: Vec::new(),
+        });
         assert!(versioned.valid, "{}", versioned.error);
         // 只差一个参数 → 也不算泄漏。 / One differing parameter is not a leak either.
         let parameterized = ask(TrainingSplitProbeRequest {
             training: vec![spec("x", "p1")],
             validation: vec![TrainingCaseSpec {
-                parameters: vec![TrainingParameterSpec { key: "seed".to_owned(),
-                    value: "7".to_owned() }], ..spec("y", "p1") }],
-            test: Vec::new() });
+                parameters: vec![TrainingParameterSpec {
+                    key: "seed".to_owned(),
+                    value: "7".to_owned(),
+                }],
+                ..spec("y", "p1")
+            }],
+            test: Vec::new(),
+        });
         assert!(parameterized.valid, "{}", parameterized.error);
         // 同一集合内同一问题重复 → 接受。 / A repeated problem inside one split is accepted.
         let twice = ask(TrainingSplitProbeRequest {
-            training: vec![spec("x", "p1"), spec("z", "p1")], validation: Vec::new(),
-            test: Vec::new() });
+            training: vec![spec("x", "p1"), spec("z", "p1")],
+            validation: Vec::new(),
+            test: Vec::new(),
+        });
         assert!(twice.valid, "{}", twice.error);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_training_split_probe(&TrainingSplitProbeRequest {
-            training: vec![spec("x", "  ")], ..request() }).unwrap_err()
-            .message.contains("must not be blank"));
-        assert!(verify_training_split_probe(&TrainingSplitProbeRequest {
-            training: (0..129).map(|index| spec(&format!("i{index}"), "p1")).collect(),
-            ..request() }).unwrap_err().message.contains("one hundred and twenty-eight"));
+        assert!(
+            verify_training_split_probe(&TrainingSplitProbeRequest {
+                training: vec![spec("x", "  ")],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("must not be blank")
+        );
+        assert!(
+            verify_training_split_probe(&TrainingSplitProbeRequest {
+                training: (0..129)
+                    .map(|index| spec(&format!("i{index}"), "p1"))
+                    .collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("one hundred and twenty-eight")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -398,7 +502,10 @@ mod tests {
         let report = ask(request());
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"instances\""), "{json}");
-        assert!(json.contains("\"theProblemEqualityIsStructural\""), "{json}");
+        assert!(
+            json.contains("\"theProblemEqualityIsStructural\""),
+            "{json}"
+        );
         assert!(!json.contains("an_empty_id"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

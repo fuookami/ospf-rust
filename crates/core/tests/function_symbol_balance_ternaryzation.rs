@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use ospf_rust_core::symbol::flatten::Linear;
-use ospf_rust_core::symbol::function::BalanceTernaryzationFunction;
 use ospf_rust_core::symbol::FunctionSymbol;
 use ospf_rust_core::symbol::IntermediateSymbol;
+use ospf_rust_core::symbol::flatten::Linear;
+use ospf_rust_core::symbol::function::BalanceTernaryzationFunction;
 use ospf_rust_core::token::VecTokenList;
 
 fn assert_function_symbol<T: FunctionSymbol<f64>>() {}
@@ -94,12 +94,16 @@ fn balance_ternaryzation_matches_strict_solver_boundary() {
         .mechanism_constraints(&symbol_to_index)
         .unwrap();
     assert_eq!(constraints.len(), 6);
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "bter_boundary_bter_positive_lb"));
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "bter_boundary_bter_negative_lb"));
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "bter_boundary_bter_positive_lb")
+    );
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "bter_boundary_bter_negative_lb")
+    );
     let positive_lower = constraints
         .iter()
         .find(|row| row.name == "bter_boundary_bter_positive_lb")

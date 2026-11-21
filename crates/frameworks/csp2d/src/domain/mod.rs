@@ -8,7 +8,12 @@
 
 pub(crate) mod compat_sort;
 pub mod cutting_plan;
+pub mod cutting_plan_protocol;
+pub mod cutting_plan_registry_protocol;
+pub mod demand_protocol;
+pub mod geometry_protocol;
 pub mod material;
+pub mod object_registry_protocol;
 pub mod pattern_generation;
 pub mod produce;
 pub mod product;

@@ -259,9 +259,10 @@ impl DistributionSource {
 
 impl ParameterSource for DistributionSource {
     fn value(&mut self, _iteration: &Iteration, entropy: &mut dyn Entropy) -> f64 {
-        let sampled = self.distribution.sample_checked(entropy).unwrap_or_else(|_| {
-            self.lower_bound.unwrap_or(0.0)
-        });
+        let sampled = self
+            .distribution
+            .sample_checked(entropy)
+            .unwrap_or_else(|_| self.lower_bound.unwrap_or(0.0));
         let mut value = sampled;
         if let Some(lower) = self.lower_bound {
             value = value.max(lower);
@@ -295,13 +296,7 @@ impl ParameterSource for JitteredSource {
 }
 
 /// 把原始值从定义域线性映射到目标区间 / Linearly map a raw value from its domain onto the target interval
-pub fn normalize(
-    raw: f64,
-    domain_lower: f64,
-    domain_upper: f64,
-    lower: f64,
-    upper: f64,
-) -> f64 {
+pub fn normalize(raw: f64, domain_lower: f64, domain_upper: f64, lower: f64, upper: f64) -> f64 {
     let span = domain_upper - domain_lower;
     let unit = if span <= 0.0 || !span.is_finite() {
         0.5

@@ -33,8 +33,8 @@
 
 use ospf_rust_core_plugin_heuristic::heuristic::session::SearchEncoding;
 use ospf_rust_core_plugin_heuristic::hyper_heuristic::{
-    ComponentSpec, MutationComponent, NeighborhoodComponent, OperatorCapabilities, OperatorRegistry,
-    UpdateComponent,
+    ComponentSpec, MutationComponent, NeighborhoodComponent, OperatorCapabilities,
+    OperatorRegistry, UpdateComponent,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -114,11 +114,23 @@ fn encoding_named(name: &str) -> Option<SearchEncoding> {
 
 /// 造一份能力声明。 / Build one capability declaration.
 fn capabilities_of(spec: &OperatorRegistrationSpec) -> Result<OperatorCapabilities> {
-    let encodings = spec.encodings.iter().map(|name| encoding_named(name.as_str())
-        .ok_or_else(|| BridgeError::new("InvalidInput", "operator capability probe failed \
-            validation: encoding reads Continuous/Permutation/Custom")))
+    let encodings = spec
+        .encodings
+        .iter()
+        .map(|name| {
+            encoding_named(name.as_str()).ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "operator capability probe failed \
+            validation: encoding reads Continuous/Permutation/Custom",
+                )
+            })
+        })
         .collect::<Result<Vec<_>>>()?;
-    Ok(OperatorCapabilities { encodings, stateless: spec.stateless.unwrap_or(false) })
+    Ok(OperatorCapabilities {
+        encodings,
+        stateless: spec.stateless.unwrap_or(false),
+    })
 }
 
 /// 走一遍算子能力探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
@@ -126,8 +138,11 @@ pub fn verify_operator_capability(
     request: &OperatorCapabilityRequest,
 ) -> Result<OperatorCapabilityReport> {
     if request.registrations.len() > 16 {
-        return Err(BridgeError::new("InvalidInput", "operator capability probe failed \
-            validation: at most sixteen registrations are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "operator capability probe failed \
+            validation: at most sixteen registrations are accepted",
+        ));
     }
     let findings = canonical_findings();
     let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
@@ -140,26 +155,46 @@ pub fn verify_operator_capability(
     let mut total = 0_u32;
     for spec in &request.registrations {
         let capabilities = capabilities_of(spec)?;
-        // 注册失败是**结果**：能力与 id 两处拒收都靠错误文本回读。 
+        // 注册失败是**结果**：能力与 id 两处拒收都靠错误文本回读。
         // A registration failure is a **result**: both the capability and the id refusals come back as text.
         let outcome = match spec.face.as_str() {
-            "update" => registry.register_update_with_capabilities(spec.id.clone(),
-                capabilities, |_spec: &ComponentSpec| {
-                    Err(not_exercised()) as ospf_rust_core_plugin_heuristic::heuristic::result::Result<
-                        Box<dyn UpdateComponent<f64>>>
-                }),
-            "mutation" => registry.register_mutation_with_capabilities(spec.id.clone(),
-                capabilities, |_spec: &ComponentSpec| {
-                    Err(not_exercised()) as ospf_rust_core_plugin_heuristic::heuristic::result::Result<
-                        Box<dyn MutationComponent<f64>>>
-                }),
-            "neighborhood" => registry.register_neighborhood_with_capabilities(spec.id.clone(),
-                capabilities, |_spec: &ComponentSpec| {
-                    Err(not_exercised()) as ospf_rust_core_plugin_heuristic::heuristic::result::Result<
-                        Box<dyn NeighborhoodComponent<f64>>>
-                }),
-            _ => return Err(BridgeError::new("InvalidInput", "operator capability probe failed \
-                validation: face reads update/mutation/neighborhood")),
+            "update" => registry.register_update_with_capabilities(
+                spec.id.clone(),
+                capabilities,
+                |_spec: &ComponentSpec| {
+                    Err(not_exercised())
+                        as ospf_rust_core_plugin_heuristic::heuristic::result::Result<
+                            Box<dyn UpdateComponent<f64>>,
+                        >
+                },
+            ),
+            "mutation" => registry.register_mutation_with_capabilities(
+                spec.id.clone(),
+                capabilities,
+                |_spec: &ComponentSpec| {
+                    Err(not_exercised())
+                        as ospf_rust_core_plugin_heuristic::heuristic::result::Result<
+                            Box<dyn MutationComponent<f64>>,
+                        >
+                },
+            ),
+            "neighborhood" => registry.register_neighborhood_with_capabilities(
+                spec.id.clone(),
+                capabilities,
+                |_spec: &ComponentSpec| {
+                    Err(not_exercised())
+                        as ospf_rust_core_plugin_heuristic::heuristic::result::Result<
+                            Box<dyn NeighborhoodComponent<f64>>,
+                        >
+                },
+            ),
+            _ => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "operator capability probe failed \
+                validation: face reads update/mutation/neighborhood",
+                ));
+            }
         };
         let (accepted, error) = match outcome {
             Ok(()) => (true, String::new()),
@@ -171,8 +206,14 @@ pub fn verify_operator_capability(
             *slot += 1;
         }
         let accepted_on_face = per_face.get(&spec.face).copied().unwrap_or(0);
-        rows.push(OperatorRegistrationRow { face: spec.face.clone(), id: spec.id.clone(),
-            accepted, error, accepted_on_face, total_accepted: total });
+        rows.push(OperatorRegistrationRow {
+            face: spec.face.clone(),
+            id: spec.id.clone(),
+            accepted,
+            error,
+            accepted_on_face,
+            total_accepted: total,
+        });
     }
     Ok(OperatorCapabilityReport {
         rows,
@@ -182,7 +223,8 @@ pub fn verify_operator_capability(
         the_stateless_flag_is_not_validated: findings.the_stateless_flag_is_not_validated,
         an_empty_operator_id_is_refused: findings.an_empty_operator_id_is_refused,
         a_duplicate_operator_id_is_refused: findings.a_duplicate_operator_id_is_refused,
-        the_capability_check_precedes_the_id_check: findings.the_capability_check_precedes_the_id_check,
+        the_capability_check_precedes_the_id_check: findings
+            .the_capability_check_precedes_the_id_check,
         each_face_keeps_its_own_capabilities: findings.each_face_keeps_its_own_capabilities,
     })
 }
@@ -190,7 +232,8 @@ pub fn verify_operator_capability(
 /// 工厂不会被调用；这里给一个明确的错误。 / The factory is never called; hand back a clear error.
 fn not_exercised() -> ospf_rust_core_plugin_heuristic::heuristic::result::HeuristicError {
     ospf_rust_core_plugin_heuristic::heuristic::result::HeuristicError::InvalidArgument(
-        "probe factory is never invoked".to_owned())
+        "probe factory is never invoked".to_owned(),
+    )
 }
 
 /// 固定探针只跑一次。 / The fixed probes run once only.
@@ -213,92 +256,150 @@ struct Findings {
 fn canonical_findings() -> &'static Findings {
     FINDINGS.get_or_init(|| {
         let caps = |encodings: Vec<SearchEncoding>, stateless: bool| OperatorCapabilities {
-            encodings, stateless };
+            encodings,
+            stateless,
+        };
         // 1) 空编码表被拒。 / An empty encoding list is refused.
         let an_empty_encoding_list_is_refused = {
             let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
-            registry.register_mutation_with_capabilities("m", caps(Vec::new(), false),
-                |_spec: &ComponentSpec| Err(not_exercised())).is_err()
+            registry
+                .register_mutation_with_capabilities(
+                    "m",
+                    caps(Vec::new(), false),
+                    |_spec: &ComponentSpec| Err(not_exercised()),
+                )
+                .is_err()
         };
         // 2) 非相邻重复也被拒。 / A non-adjacent repeat is refused.
         let a_non_adjacent_repeat_is_refused = {
             let refused = |encodings: Vec<SearchEncoding>| {
                 let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
-                registry.register_mutation_with_capabilities("m", caps(encodings, false),
-                    |_spec: &ComponentSpec| Err(not_exercised())).is_err()
+                registry
+                    .register_mutation_with_capabilities(
+                        "m",
+                        caps(encodings, false),
+                        |_spec: &ComponentSpec| Err(not_exercised()),
+                    )
+                    .is_err()
             };
-            // 相邻重复与非相邻重复都拒，而三种各不相同就过。 
+            // 相邻重复与非相邻重复都拒，而三种各不相同就过。
             // Adjacent and non-adjacent repeats both fail, while three distinct encodings pass.
             refused(vec![SearchEncoding::Custom, SearchEncoding::Custom])
-                && refused(vec![SearchEncoding::Custom, SearchEncoding::Permutation,
-                    SearchEncoding::Custom])
-                && !refused(vec![SearchEncoding::Continuous, SearchEncoding::Permutation,
-                    SearchEncoding::Custom])
+                && refused(vec![
+                    SearchEncoding::Custom,
+                    SearchEncoding::Permutation,
+                    SearchEncoding::Custom,
+                ])
+                && !refused(vec![
+                    SearchEncoding::Continuous,
+                    SearchEncoding::Permutation,
+                    SearchEncoding::Custom,
+                ])
         };
         // 3) 合法声明真的注册上。 / A legal declaration really registers.
         let a_legal_declaration_registers = {
             let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
-            let accepted = registry.register_mutation_with_capabilities("m",
-                caps(vec![SearchEncoding::Continuous], false),
-                |_spec: &ComponentSpec| Err(not_exercised())).is_ok();
-            // 注册表没有公开读取口，所以"注册上"只能靠 Ok 判定 + 之后同 id 再注册被拒来证明。 
+            let accepted = registry
+                .register_mutation_with_capabilities(
+                    "m",
+                    caps(vec![SearchEncoding::Continuous], false),
+                    |_spec: &ComponentSpec| Err(not_exercised()),
+                )
+                .is_ok();
+            // 注册表没有公开读取口，所以"注册上"只能靠 Ok 判定 + 之后同 id 再注册被拒来证明。
             // The registry has no public accessor, so "registered" is proven by the Ok verdict plus a duplicate id refusal.
-            accepted && registry.register_mutation_with_capabilities("m",
-                caps(vec![SearchEncoding::Continuous], false),
-                |_spec: &ComponentSpec| Err(not_exercised())).is_err()
+            accepted
+                && registry
+                    .register_mutation_with_capabilities(
+                        "m",
+                        caps(vec![SearchEncoding::Continuous], false),
+                        |_spec: &ComponentSpec| Err(not_exercised()),
+                    )
+                    .is_err()
         };
         // 4) stateless 不参与校验。 / The stateless flag is not validated.
         let the_stateless_flag_is_not_validated = {
             let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
-            registry.register_mutation_with_capabilities("m",
-                caps(vec![SearchEncoding::Continuous], true),
-                |_spec: &ComponentSpec| Err(not_exercised())).is_ok()
-                && registry.register_neighborhood_with_capabilities("n",
-                    caps(vec![SearchEncoding::Continuous], false),
-                    |_spec: &ComponentSpec| Err(not_exercised())).is_ok()
+            registry
+                .register_mutation_with_capabilities(
+                    "m",
+                    caps(vec![SearchEncoding::Continuous], true),
+                    |_spec: &ComponentSpec| Err(not_exercised()),
+                )
+                .is_ok()
+                && registry
+                    .register_neighborhood_with_capabilities(
+                        "n",
+                        caps(vec![SearchEncoding::Continuous], false),
+                        |_spec: &ComponentSpec| Err(not_exercised()),
+                    )
+                    .is_ok()
         };
         // 5) 空 id 被拒。 / An empty operator id is refused.
         let an_empty_operator_id_is_refused = {
             let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
-            registry.register_mutation_with_capabilities("",
-                caps(vec![SearchEncoding::Continuous], false),
-                |_spec: &ComponentSpec| Err(not_exercised())).is_err()
+            registry
+                .register_mutation_with_capabilities(
+                    "",
+                    caps(vec![SearchEncoding::Continuous], false),
+                    |_spec: &ComponentSpec| Err(not_exercised()),
+                )
+                .is_err()
         };
         // 6) 重复 id 被拒。 / A duplicate operator id is refused.
         let a_duplicate_operator_id_is_refused = {
             let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
-            let first = registry.register_mutation_with_capabilities("m",
+            let first = registry.register_mutation_with_capabilities(
+                "m",
                 caps(vec![SearchEncoding::Continuous], false),
-                |_spec: &ComponentSpec| Err(not_exercised()));
-            let second = registry.register_mutation_with_capabilities("m",
+                |_spec: &ComponentSpec| Err(not_exercised()),
+            );
+            let second = registry.register_mutation_with_capabilities(
+                "m",
                 caps(vec![SearchEncoding::Permutation], false),
-                |_spec: &ComponentSpec| Err(not_exercised()));
+                |_spec: &ComponentSpec| Err(not_exercised()),
+            );
             first.is_ok() && second.is_err()
         };
         // 7) 能力校验先于 id 校验。 / The capability check precedes the id check.
         let the_capability_check_precedes_the_id_check = {
             let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
-            registry.register_mutation_with_capabilities("m",
-                caps(vec![SearchEncoding::Continuous], false),
-                |_spec: &ComponentSpec| Err(not_exercised())).expect("the first registration works");
-            // 同一 id + 空编码：两条规则都该触发，先报的是能力那条。 
+            registry
+                .register_mutation_with_capabilities(
+                    "m",
+                    caps(vec![SearchEncoding::Continuous], false),
+                    |_spec: &ComponentSpec| Err(not_exercised()),
+                )
+                .expect("the first registration works");
+            // 同一 id + 空编码：两条规则都该触发，先报的是能力那条。
             // The same id with an empty list trips both rules; the capability one reports first.
-            let text = registry.register_mutation_with_capabilities("m", caps(Vec::new(), false),
-                |_spec: &ComponentSpec| Err(not_exercised())).err()
-                .map(|error| error.to_string()).unwrap_or_default();
-            text.contains("unique nonempty encodings") && !text.contains("duplicate operator factory")
+            let text = registry
+                .register_mutation_with_capabilities(
+                    "m",
+                    caps(Vec::new(), false),
+                    |_spec: &ComponentSpec| Err(not_exercised()),
+                )
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default();
+            text.contains("unique nonempty encodings")
+                && !text.contains("duplicate operator factory")
         };
         // 8) 三个面各管各的能力表。 / Each face keeps its own capability table.
         let each_face_keeps_its_own_capabilities = {
             let mut registry: OperatorRegistry<f64> = OperatorRegistry::new();
-            // 同一个 id 在 mutation 与 neighborhood 上各注册一次，两次都成功。 
+            // 同一个 id 在 mutation 与 neighborhood 上各注册一次，两次都成功。
             // The same id registers once as a mutation and once as a neighborhood, both successfully.
-            let mutation = registry.register_mutation_with_capabilities("x",
+            let mutation = registry.register_mutation_with_capabilities(
+                "x",
                 caps(vec![SearchEncoding::Continuous], false),
-                |_spec: &ComponentSpec| Err(not_exercised()));
-            let neighborhood = registry.register_neighborhood_with_capabilities("x",
+                |_spec: &ComponentSpec| Err(not_exercised()),
+            );
+            let neighborhood = registry.register_neighborhood_with_capabilities(
+                "x",
                 caps(vec![SearchEncoding::Permutation], false),
-                |_spec: &ComponentSpec| Err(not_exercised()));
+                |_spec: &ComponentSpec| Err(not_exercised()),
+            );
             mutation.is_ok() && neighborhood.is_ok()
         };
         Findings {
@@ -323,14 +424,18 @@ mod tests {
     }
 
     fn registration(face: &str, id: &str, encodings: &[&str]) -> OperatorRegistrationSpec {
-        OperatorRegistrationSpec { face: face.to_owned(), id: id.to_owned(),
+        OperatorRegistrationSpec {
+            face: face.to_owned(),
+            id: id.to_owned(),
             encodings: encodings.iter().map(|name| (*name).to_owned()).collect(),
-            stateless: None }
+            stateless: None,
+        }
     }
 
     fn request() -> OperatorCapabilityRequest {
-        OperatorCapabilityRequest { registrations: vec![registration("mutation", "m",
-            &["Continuous"])] }
+        OperatorCapabilityRequest {
+            registrations: vec![registration("mutation", "m", &["Continuous"])],
+        }
     }
 
     #[test]
@@ -353,26 +458,37 @@ mod tests {
     #[test]
     fn an_empty_encoding_list_is_refused_with_its_own_message() {
         let report = ask(OperatorCapabilityRequest {
-            registrations: vec![registration("mutation", "m", &[])] });
+            registrations: vec![registration("mutation", "m", &[])],
+        });
         assert!(!report.rows[0].accepted);
-        assert!(report.rows[0].error.contains("unique nonempty encodings"), "{}",
-            report.rows[0].error);
+        assert!(
+            report.rows[0].error.contains("unique nonempty encodings"),
+            "{}",
+            report.rows[0].error
+        );
         assert_eq!(report.rows[0].total_accepted, 0);
     }
 
     #[test]
     fn the_duplicate_encoding_check_reads_the_whole_prefix() {
-        for encodings in [vec!["Custom", "Custom"],
-            vec!["Custom", "Permutation", "Custom"]] {
+        for encodings in [
+            vec!["Custom", "Custom"],
+            vec!["Custom", "Permutation", "Custom"],
+        ] {
             let report = ask(OperatorCapabilityRequest {
-                registrations: vec![registration("mutation", "m", &encodings)] });
+                registrations: vec![registration("mutation", "m", &encodings)],
+            });
             assert!(!report.rows[0].accepted, "{encodings:?}");
             assert!(report.rows[0].error.contains("unique nonempty encodings"));
         }
         // 三种各不相同就过。 / Three distinct encodings pass.
         let distinct = ask(OperatorCapabilityRequest {
-            registrations: vec![registration("mutation", "m",
-                &["Continuous", "Permutation", "Custom"])] });
+            registrations: vec![registration(
+                "mutation",
+                "m",
+                &["Continuous", "Permutation", "Custom"],
+            )],
+        });
         assert!(distinct.rows[0].accepted, "{}", distinct.rows[0].error);
     }
 
@@ -380,56 +496,95 @@ mod tests {
     fn the_id_rules_and_their_order_show_up() {
         // 空 id 被拒。 / An empty id is refused.
         let blank = ask(OperatorCapabilityRequest {
-            registrations: vec![registration("mutation", "", &["Continuous"])] });
+            registrations: vec![registration("mutation", "", &["Continuous"])],
+        });
         assert!(!blank.rows[0].accepted);
-        assert!(blank.rows[0].error.contains("empty or duplicate operator factory ID"),
-            "{}", blank.rows[0].error);
-        // 同一 id 第二次被拒，且此时报的是 id 那条（能力合法）。 
+        assert!(
+            blank.rows[0]
+                .error
+                .contains("empty or duplicate operator factory ID"),
+            "{}",
+            blank.rows[0].error
+        );
+        // 同一 id 第二次被拒，且此时报的是 id 那条（能力合法）。
         // The second registration of one id is refused with the id message because the capabilities are legal.
-        let twice = ask(OperatorCapabilityRequest { registrations: vec![
-            registration("mutation", "m", &["Continuous"]),
-            registration("mutation", "m", &["Permutation"])] });
+        let twice = ask(OperatorCapabilityRequest {
+            registrations: vec![
+                registration("mutation", "m", &["Continuous"]),
+                registration("mutation", "m", &["Permutation"]),
+            ],
+        });
         assert!(twice.rows[0].accepted);
         assert!(!twice.rows[1].accepted);
-        assert!(twice.rows[1].error.contains("empty or duplicate operator factory ID"),
-            "{}", twice.rows[1].error);
-        // 同一 id + 空编码：先报能力那条。 
+        assert!(
+            twice.rows[1]
+                .error
+                .contains("empty or duplicate operator factory ID"),
+            "{}",
+            twice.rows[1].error
+        );
+        // 同一 id + 空编码：先报能力那条。
         // The same id with an empty list reports the capability message first.
-        let ordered = ask(OperatorCapabilityRequest { registrations: vec![
-            registration("mutation", "m", &["Continuous"]),
-            registration("mutation", "m", &[])] });
+        let ordered = ask(OperatorCapabilityRequest {
+            registrations: vec![
+                registration("mutation", "m", &["Continuous"]),
+                registration("mutation", "m", &[]),
+            ],
+        });
         assert!(ordered.rows[1].error.contains("unique nonempty encodings"));
         assert!(!ordered.rows[1].error.contains("duplicate operator factory"));
     }
 
     #[test]
     fn the_three_faces_are_independent() {
-        let report = ask(OperatorCapabilityRequest { registrations: vec![
-            registration("mutation", "x", &["Continuous"]),
-            registration("neighborhood", "x", &["Permutation"]),
-            registration("update", "x", &["Custom"])] });
+        let report = ask(OperatorCapabilityRequest {
+            registrations: vec![
+                registration("mutation", "x", &["Continuous"]),
+                registration("neighborhood", "x", &["Permutation"]),
+                registration("update", "x", &["Custom"]),
+            ],
+        });
         assert_eq!(report.rows.len(), 3);
         assert!(report.rows.iter().all(|row| row.accepted));
         assert_eq!(report.rows[2].total_accepted, 3);
         // 但同一个面上再来一次就拒。 / A second registration on the same face is refused.
-        let repeated = ask(OperatorCapabilityRequest { registrations: vec![
-            registration("mutation", "x", &["Continuous"]),
-            registration("mutation", "x", &["Permutation"])] });
+        let repeated = ask(OperatorCapabilityRequest {
+            registrations: vec![
+                registration("mutation", "x", &["Continuous"]),
+                registration("mutation", "x", &["Permutation"]),
+            ],
+        });
         assert!(!repeated.rows[1].accepted);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_operator_capability(&OperatorCapabilityRequest {
-            registrations: vec![registration("nearly", "m", &["Continuous"])] }).unwrap_err()
-            .message.contains("face reads update/mutation/neighborhood"));
-        assert!(verify_operator_capability(&OperatorCapabilityRequest {
-            registrations: vec![registration("mutation", "m", &["Nearly"])] }).unwrap_err()
-            .message.contains("encoding reads Continuous/Permutation/Custom"));
-        assert!(verify_operator_capability(&OperatorCapabilityRequest {
-            registrations: (0..17).map(|index| registration("mutation",
-                &format!("m{index}"), &["Continuous"])).collect() }).unwrap_err()
-            .message.contains("sixteen registrations"));
+        assert!(
+            verify_operator_capability(&OperatorCapabilityRequest {
+                registrations: vec![registration("nearly", "m", &["Continuous"])]
+            })
+            .unwrap_err()
+            .message
+            .contains("face reads update/mutation/neighborhood")
+        );
+        assert!(
+            verify_operator_capability(&OperatorCapabilityRequest {
+                registrations: vec![registration("mutation", "m", &["Nearly"])]
+            })
+            .unwrap_err()
+            .message
+            .contains("encoding reads Continuous/Permutation/Custom")
+        );
+        assert!(
+            verify_operator_capability(&OperatorCapabilityRequest {
+                registrations: (0..17)
+                    .map(|index| registration("mutation", &format!("m{index}"), &["Continuous"]))
+                    .collect()
+            })
+            .unwrap_err()
+            .message
+            .contains("sixteen registrations")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -438,7 +593,10 @@ mod tests {
         let report = ask(request());
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"acceptedOnFace\""), "{json}");
-        assert!(json.contains("\"theCapabilityCheckPrecedesTheIdCheck\""), "{json}");
+        assert!(
+            json.contains("\"theCapabilityCheckPrecedesTheIdCheck\""),
+            "{json}"
+        );
         assert!(!json.contains("accepted_on_face"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

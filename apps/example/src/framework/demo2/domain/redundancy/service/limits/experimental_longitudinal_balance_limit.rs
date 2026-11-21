@@ -30,9 +30,16 @@ pub fn apply_experimental_longitudinal_balance_limits(
         }
     }
 
-    let terms = moment_monomials.iter().map(|term| (term.var_index(), *term.coefficient())).collect::<Vec<_>>();
+    let terms = moment_monomials
+        .iter()
+        .map(|term| (term.var_index(), *term.coefficient()))
+        .collect::<Vec<_>>();
     let slack_idx = crate::framework::demo2::domain::shared::deviation::register(
-        model, &terms, target, &format!("exp_long_slack_{}", mode_name(context.mode)))?;
+        model,
+        &terms,
+        target,
+        &format!("exp_long_slack_{}", mode_name(context.mode)),
+    )?;
 
     // 最小化 exp_long_slack
     let obj = LinearObjectiveInput::minimize(&format!(

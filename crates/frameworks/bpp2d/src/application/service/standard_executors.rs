@@ -12,8 +12,8 @@ use ospf_rust_quantities::unit::derived::Meter;
 
 use crate::application::algorithm::{ColumnGenerationFinalSolver, ColumnGenerationRmpSolver};
 use crate::application::state::{
-    Bpp2dLpTerminalStatus, require_pricing_ready,
-    ColumnGenerationFinalResult, ColumnGenerationLpResult, ColumnGenerationState,
+    Bpp2dLpTerminalStatus, ColumnGenerationFinalResult, ColumnGenerationLpResult,
+    ColumnGenerationState, require_pricing_ready,
 };
 use crate::domain::item::model::{DemandModeKey, Layer, Sheet, SheetType, SheetTypeId};
 use crate::domain::layer_assignment::{
@@ -104,10 +104,7 @@ pub struct ColumnGenerationLayerRequestBuilder {
     /// 参与生成的板材类型 / Sheet types taking part in generation
     pub sheets: Vec<SheetType<f64, Meter>>,
     /// 物品与件数 / Items and amounts
-    pub items: Vec<(
-        crate::domain::item::model::ActualItem<f64, Meter>,
-        usize,
-    )>,
+    pub items: Vec<(crate::domain::item::model::ActualItem<f64, Meter>, usize)>,
     /// 需求项 / Demand entries
     pub demand_entries: Vec<Bpp2dAssignmentDemandEntry>,
     /// 刀缝间距 / Kerf spacing
@@ -127,7 +124,11 @@ impl ColumnGenerationLayerRequestBuilder {
             sheets: self.sheets.clone(),
             items: self.items.clone(),
             existing_layers: state.columns.clone(),
-            demand_entries: self.demand_entries.iter().map(to_layer_demand_entry).collect(),
+            demand_entries: self
+                .demand_entries
+                .iter()
+                .map(to_layer_demand_entry)
+                .collect(),
             shadow_prices: state.shadow_prices.clone(),
             kerf: self.kerf.clone(),
             max_candidates,
@@ -162,11 +163,7 @@ pub fn to_layer_demand_entry(
             Bpp2dDemandValue::Quantity(area)
         }
     };
-    Bpp2dDemandEntry::new(
-        mode,
-        Bpp2dDemandKey::item(entry.item_id.as_str()),
-        value,
-    )
+    Bpp2dDemandEntry::new(mode, Bpp2dDemandKey::item(entry.item_id.as_str()), value)
 }
 
 // ============================================================================
@@ -185,12 +182,7 @@ pub struct StandardRmpSolver {
     /// 求解函数：接收层列表与需求项，返回各需求的影子价格
     /// / Solve function: takes the columns and demands, returns the shadow price of each demand
     pub solve: Box<
-        dyn Fn(
-                &[Layer<f64, Meter>],
-                &[Bpp2dAssignmentDemandEntry],
-            ) -> Ret<Vec<f64>>
-            + Send
-            + Sync,
+        dyn Fn(&[Layer<f64, Meter>], &[Bpp2dAssignmentDemandEntry]) -> Ret<Vec<f64>> + Send + Sync,
     >,
 }
 
@@ -251,9 +243,7 @@ pub struct StandardFinalSolver {
     pub context: LayerAssignmentContext,
     /// 求解函数 / Solve function
     pub select: Box<
-        dyn Fn(&[Layer<f64, Meter>], &[Bpp2dAssignmentDemandEntry]) -> Ret<Vec<f64>>
-            + Send
-            + Sync,
+        dyn Fn(&[Layer<f64, Meter>], &[Bpp2dAssignmentDemandEntry]) -> Ret<Vec<f64>> + Send + Sync,
     >,
 }
 

@@ -25,25 +25,41 @@
 // 模块导出 / Module Exports
 // ============================================================================
 
+mod calculus_host;
 pub mod combine;
+mod combine_host;
 pub mod compile;
+mod conversion_host;
 mod convert;
 mod differentiate;
+mod differentiate_ops_host;
 mod evaluate;
+mod evaluation_host;
 mod factorization;
 mod integrate;
 mod latex;
+mod latex_host;
 mod matrix_form;
 mod normalize;
+mod normalize_host;
+mod value_evaluation_host;
 mod value_provider;
 
+pub use calculus_host::*;
+pub use combine_host::*;
 pub use compile::{CompileEval, CompileGradient};
+pub use conversion_host::*;
 pub use convert::*;
 pub use differentiate::*;
+pub use differentiate_ops_host::*;
 pub use evaluate::*;
+pub use evaluation_host::*;
 pub use factorization::*;
 pub use integrate::*;
 pub use latex::*;
+pub use latex_host::*;
 pub use matrix_form::*;
 pub use normalize::*;
+pub use normalize_host::*;
+pub use value_evaluation_host::*;
 pub use value_provider::*;

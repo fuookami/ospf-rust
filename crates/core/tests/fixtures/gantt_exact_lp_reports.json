@@ -1,0 +1,649 @@
+{
+  "task": {
+    "solutions": {
+      "scip": {
+        "values": [
+          0.0,
+          1.0,
+          3.0,
+          1.0,
+          5.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "objectiveValue": 6.0,
+        "dualSolution": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.3333333333333333,
+          0.0,
+          -1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.3333333333333333,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "gurobi10": {
+        "values": [
+          0.0,
+          1.0,
+          3.0,
+          1.0,
+          5.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "objectiveValue": 6.0,
+        "dualSolution": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.3333333333333333,
+          0.0,
+          -1.0,
+          0.0,
+          -1.3333333333333333,
+          0.0,
+          0.0,
+          -0.3333333333333333,
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "variables": [
+      [
+        "start_t1",
+        "continuous",
+        0.0,
+        null
+      ],
+      [
+        "assign_t1_r1",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "start_t2",
+        "continuous",
+        0.0,
+        null
+      ],
+      [
+        "assign_t2_r1",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "makespan",
+        "continuous",
+        0.0,
+        null
+      ],
+      [
+        "col_capacity_bad",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "col_precedence_bad",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "col_serial_ok",
+        "binary",
+        0.0,
+        1.0
+      ]
+    ],
+    "objective": {
+      "col_serial_ok": 1.0,
+      "makespan": 1.0
+    },
+    "rows": [
+      [
+        "task_compilation_0",
+        {
+          "col_capacity_bad": 1.0,
+          "col_precedence_bad": 1.0,
+          "col_serial_ok": 1.0
+        },
+        "==",
+        1.0
+      ],
+      [
+        "task_compilation_1",
+        {
+          "col_capacity_bad": 1.0,
+          "col_precedence_bad": 1.0,
+          "col_serial_ok": 1.0
+        },
+        "==",
+        1.0
+      ],
+      [
+        "cap_r1_0_2",
+        {
+          "col_capacity_bad": 4.0,
+          "col_precedence_bad": 2.0,
+          "col_serial_ok": 2.0
+        },
+        "<=",
+        3.0
+      ],
+      [
+        "cap_r1_2_3",
+        {
+          "col_capacity_bad": 2.0,
+          "col_serial_ok": 2.0
+        },
+        "<=",
+        3.0
+      ],
+      [
+        "cap_r1_3_5",
+        {
+          "col_precedence_bad": 2.0,
+          "col_serial_ok": 2.0
+        },
+        "<=",
+        3.0
+      ],
+      [
+        "cap_r1_5_6",
+        {
+          "col_precedence_bad": 2.0
+        },
+        "<=",
+        3.0
+      ],
+      [
+        "cap_r1_6_10",
+        {},
+        "<=",
+        3.0
+      ],
+      [
+        "prec_t1_t2",
+        {
+          "start_t1": -1.0,
+          "start_t2": 1.0
+        },
+        ">=",
+        3.0
+      ],
+      [
+        "makespan_task_0",
+        {
+          "makespan": 1.0,
+          "start_t1": -1.0
+        },
+        ">=",
+        3.0
+      ],
+      [
+        "makespan_task_1",
+        {
+          "makespan": 1.0,
+          "start_t2": -1.0
+        },
+        ">=",
+        2.0
+      ],
+      [
+        "start_link_t1",
+        {
+          "col_precedence_bad": -3.0,
+          "start_t1": 1.0
+        },
+        "==",
+        0.0
+      ],
+      [
+        "assign_link_t1_r1",
+        {
+          "assign_t1_r1": 1.0,
+          "col_capacity_bad": -1.0,
+          "col_precedence_bad": -1.0,
+          "col_serial_ok": -1.0
+        },
+        "==",
+        0.0
+      ],
+      [
+        "start_link_t2",
+        {
+          "col_serial_ok": -3.0,
+          "start_t2": 1.0
+        },
+        "==",
+        0.0
+      ],
+      [
+        "assign_link_t2_r1",
+        {
+          "assign_t2_r1": 1.0,
+          "col_capacity_bad": -1.0,
+          "col_precedence_bad": -1.0,
+          "col_serial_ok": -1.0
+        },
+        "==",
+        0.0
+      ]
+    ]
+  },
+  "bunch": {
+    "solutions": {
+      "scip": {
+        "values": [
+          0.0,
+          3.0,
+          1.0,
+          1.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "objectiveValue": 1.0,
+        "dualSolution": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.3333333333333333,
+          -1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.3333333333333333,
+          0.0,
+          0.0,
+          0.0,
+          -1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.0,
+          -0.3333333333333333,
+          0.0
+        ]
+      },
+      "gurobi10": {
+        "values": [
+          0.0,
+          3.0,
+          1.0,
+          1.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "objectiveValue": 1.0,
+        "dualSolution": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.3333333333333333,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.3333333333333333,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.0,
+          0.0,
+          -0.3333333333333333,
+          0.0
+        ]
+      }
+    },
+    "variables": [
+      [
+        "start_t1",
+        "continuous",
+        0.0,
+        null
+      ],
+      [
+        "start_t2",
+        "continuous",
+        0.0,
+        null
+      ],
+      [
+        "covered_t1",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "covered_t2",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "cover_mode_0_0",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "cover_mode_0_1",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "cover_mode_1_0",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "cover_mode_1_1",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "bunch_overlap_bad",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "bunch_precedence_bad",
+        "binary",
+        0.0,
+        1.0
+      ],
+      [
+        "bunch_serial_ok",
+        "binary",
+        0.0,
+        1.0
+      ]
+    ],
+    "objective": {
+      "bunch_serial_ok": 1.0
+    },
+    "rows": [
+      [
+        "cap_r1_0_2",
+        {
+          "bunch_overlap_bad": 4.0,
+          "bunch_precedence_bad": 2.0,
+          "bunch_serial_ok": 2.0
+        },
+        "<=",
+        3.0
+      ],
+      [
+        "cap_r1_2_3",
+        {
+          "bunch_overlap_bad": 2.0,
+          "bunch_serial_ok": 2.0
+        },
+        "<=",
+        3.0
+      ],
+      [
+        "cap_r1_3_5",
+        {
+          "bunch_precedence_bad": 2.0,
+          "bunch_serial_ok": 2.0
+        },
+        "<=",
+        3.0
+      ],
+      [
+        "cap_r1_5_6",
+        {
+          "bunch_precedence_bad": 2.0
+        },
+        "<=",
+        3.0
+      ],
+      [
+        "cap_r1_6_10",
+        {},
+        "<=",
+        3.0
+      ],
+      [
+        "prec_t1_t2",
+        {
+          "start_t1": -1.0,
+          "start_t2": 1.0
+        },
+        ">=",
+        3.0
+      ],
+      [
+        "demand_t1",
+        {
+          "bunch_overlap_bad": 1.0,
+          "bunch_precedence_bad": 1.0,
+          "bunch_serial_ok": 1.0
+        },
+        ">=",
+        1.0
+      ],
+      [
+        "cover_presence_0",
+        {
+          "cover_mode_0_0": -1.0,
+          "cover_mode_0_1": -1.0,
+          "covered_t1": 1.0
+        },
+        "==",
+        0.0
+      ],
+      [
+        "cover_link_0_0",
+        {
+          "bunch_overlap_bad": 1.0,
+          "cover_mode_0_0": -1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_link_0_2",
+        {
+          "bunch_serial_ok": 1.0,
+          "cover_mode_0_0": -1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_mode_members_0_0",
+        {
+          "bunch_overlap_bad": -1.0,
+          "bunch_serial_ok": -1.0,
+          "cover_mode_0_0": 1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_link_0_1",
+        {
+          "bunch_precedence_bad": 1.0,
+          "cover_mode_0_1": -1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_mode_members_0_1",
+        {
+          "bunch_precedence_bad": -1.0,
+          "cover_mode_0_1": 1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_mode_exclusive_0",
+        {
+          "cover_mode_0_0": 1.0,
+          "cover_mode_0_1": 1.0
+        },
+        "<=",
+        1.0
+      ],
+      [
+        "start_bridge_0",
+        {
+          "cover_mode_0_1": -3.0,
+          "start_t1": 1.0
+        },
+        "==",
+        0.0
+      ],
+      [
+        "demand_t2",
+        {
+          "bunch_overlap_bad": 1.0,
+          "bunch_precedence_bad": 1.0,
+          "bunch_serial_ok": 1.0
+        },
+        ">=",
+        1.0
+      ],
+      [
+        "cover_presence_1",
+        {
+          "cover_mode_1_0": -1.0,
+          "cover_mode_1_1": -1.0,
+          "covered_t2": 1.0
+        },
+        "==",
+        0.0
+      ],
+      [
+        "cover_link_1_0",
+        {
+          "bunch_overlap_bad": 1.0,
+          "cover_mode_1_0": -1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_link_1_1",
+        {
+          "bunch_precedence_bad": 1.0,
+          "cover_mode_1_0": -1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_mode_members_1_0",
+        {
+          "bunch_overlap_bad": -1.0,
+          "bunch_precedence_bad": -1.0,
+          "cover_mode_1_0": 1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_link_1_2",
+        {
+          "bunch_serial_ok": 1.0,
+          "cover_mode_1_1": -1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_mode_members_1_1",
+        {
+          "bunch_serial_ok": -1.0,
+          "cover_mode_1_1": 1.0
+        },
+        "<=",
+        0.0
+      ],
+      [
+        "cover_mode_exclusive_1",
+        {
+          "cover_mode_1_0": 1.0,
+          "cover_mode_1_1": 1.0
+        },
+        "<=",
+        1.0
+      ],
+      [
+        "start_bridge_1",
+        {
+          "cover_mode_1_1": -3.0,
+          "start_t2": 1.0
+        },
+        "==",
+        0.0
+      ]
+    ]
+  }
+}

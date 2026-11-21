@@ -10,11 +10,24 @@
 //! - [`service`]: 服务与限制（SolutionAnalyzer、Limits Pipeline）
 
 pub mod adapter;
+pub mod bare_context;
+pub mod bare_model;
+pub mod capacity_constraint_protocol;
 pub mod constraint_programming;
 pub mod context;
+pub mod context_model;
+pub mod demand_constraint_protocol;
+pub mod feasibility;
+pub mod finite_candidate;
 pub mod iterative;
+pub mod lookup;
 pub mod model;
+pub mod objective;
+pub mod order_constraint_protocol;
 pub mod service;
+pub mod setup_constraint_protocol;
+pub mod summation;
+pub mod task_rows;
 
 // ========================================================================
 // 公共重导出 / Public re-exports
@@ -36,6 +49,33 @@ pub use model::{
 pub use service::SolutionAnalyzer;
 
 pub use iterative::{AddedTaskColumn, IterativeTaskCompilation};
+pub use objective::{TaskObjectiveValidationRuntime, validate_task_objective};
+pub use task_rows::{TaskConstraintName, task_count_from_constraint_names};
+
+pub use bare_context::{
+    BareTaskCompilationAssignment, BareTaskCompilationCapacity, BareTaskCompilationConstraint,
+    BareTaskCompilationContextError, BareTaskCompilationModel, BareTaskCompilationVariable,
+    compensated_float_sum, compile_model as compile_bare_task_compilation_model,
+    is_feasible as bare_task_compilation_is_feasible, remaining_capacity,
+};
+
+pub use bare_model::{
+    TaskColumnGenerationPlan, TaskCompilationColumn, TaskCompilationObjective,
+    TaskCompilationSelection, TaskCompilationStructure,
+    compile_structure as compile_task_compilation, generate_task_candidates,
+    plan_column_generation as plan_task_column_generation,
+    register_model as register_task_compilation_model,
+    select_model_columns as select_task_compilation_model_columns,
+    select_stable_model_columns as select_stable_task_compilation_model_columns,
+    task_column_coefficients as task_compilation_column_coefficients,
+    task_column_coefficients_batch as task_compilation_column_coefficients_batch,
+    validate_column_batch, validate_column_batch_with_cancellation,
+    validate_columns as validate_task_compilation_columns,
+    validate_pricing_columns as validate_task_pricing_columns,
+    validate_pricing_columns_with_cancellation as validate_task_pricing_columns_with_cancellation,
+    validate_pricing_indices as validate_task_pricing_indices,
+    validate_pricing_indices_with_cancellation as validate_task_pricing_indices_with_cancellation,
+};
 
 pub use constraint_programming::{NoOverlapConstraintProgrammingComponent, NoOverlapTask};
 pub use context::{BasicTaskCompilationContext, IterativeTaskCompilationContext};

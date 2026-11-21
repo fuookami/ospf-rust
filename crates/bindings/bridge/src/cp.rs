@@ -1,11 +1,11 @@
 //! 精确 CP 快照和分析边界 / Exact CP snapshot and analysis boundary.
 
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use crate::{BridgeError, ModelArtifact, Result, invalid};
 use ospf_rust_core::analysis::{ActivityConfig, ActivityStatus as CoreStatus};
 use ospf_rust_core::model::constraint_programming::ConstraintProgrammingSnapshot;
 use ospf_rust_core::solver::{CURRENT_SOLVE_REPORT_SCHEMA_VERSION, SolveReport};
-use crate::{BridgeError, ModelArtifact, Result, invalid};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// CP 约束的身份和元数据 / CP constraint identity and metadata.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -48,9 +48,15 @@ impl ActivityOptions {
         let defaults = ActivityConfig::default();
         let config = ActivityConfig {
             tolerance: self.tolerance.unwrap_or(defaults.tolerance),
-            nearly_active_tolerance: self.nearly_active_tolerance.unwrap_or(defaults.nearly_active_tolerance),
-            relative_tolerance: self.relative_tolerance.unwrap_or(defaults.relative_tolerance),
-            include_variable_bounds: self.include_variable_bounds.unwrap_or(defaults.include_variable_bounds),
+            nearly_active_tolerance: self
+                .nearly_active_tolerance
+                .unwrap_or(defaults.nearly_active_tolerance),
+            relative_tolerance: self
+                .relative_tolerance
+                .unwrap_or(defaults.relative_tolerance),
+            include_variable_bounds: self
+                .include_variable_bounds
+                .unwrap_or(defaults.include_variable_bounds),
         };
         config.validate().map_err(invalid)?;
         Ok(config)
@@ -93,49 +99,94 @@ impl From<CoreStatus> for ActivityStatus {
 pub fn encode_cp_snapshot(snapshot: &ConstraintProgrammingSnapshot) -> Result<ModelArtifact> {
     let json = snapshot.to_canonical_json().map_err(invalid)?;
     Ok(ModelArtifact {
-        model_json: String::from_utf8(json).map_err(invalid)?, fingerprint: snapshot.fingerprint.value.clone(),
+        model_json: String::from_utf8(json).map_err(invalid)?,
+        fingerprint: snapshot.fingerprint.value.clone(),
     })
 }
 
 /// 校验 CP schema、canonical 字节、身份、摘要及外层指纹。
 /// Validate CP schema, canonical bytes, identities, digest and the outer fingerprint.
 pub fn decode_cp_snapshot(artifact: &ModelArtifact) -> Result<ConstraintProgrammingSnapshot> {
-    if artifact.model_json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "CP snapshot exceeds 8 MiB")); }
-    let snapshot = ConstraintProgrammingSnapshot::from_canonical_json(artifact.model_json.as_bytes()).map_err(invalid)?;
+    if artifact.model_json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "CP snapshot exceeds 8 MiB",
+        ));
+    }
+    let snapshot =
+        ConstraintProgrammingSnapshot::from_canonical_json(artifact.model_json.as_bytes())
+            .map_err(invalid)?;
     if snapshot.fingerprint.value != artifact.fingerprint {
-        return Err(BridgeError::new("FingerprintMismatch", "CP snapshot fingerprint mismatch"));
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "CP snapshot fingerprint mismatch",
+        ));
     }
     Ok(snapshot)
 }
 
 /// 校验精确 CP 报告、源快照指纹及 incumbent，不经浮点转换。
 /// Validate an exact CP report, source fingerprint and incumbent without floating conversion.
-pub fn decode_cp_report(json: &str, snapshot: &ConstraintProgrammingSnapshot) -> Result<SolveReport<i64, u64>> {
-    if json.len() > 8 * 1024 * 1024 { return Err(BridgeError::new("PayloadTooLarge", "CP report exceeds 8 MiB")); }
+pub fn decode_cp_report(
+    json: &str,
+    snapshot: &ConstraintProgrammingSnapshot,
+) -> Result<SolveReport<i64, u64>> {
+    if json.len() > 8 * 1024 * 1024 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "CP report exceeds 8 MiB",
+        ));
+    }
     let report: SolveReport<i64, u64> = serde_json::from_str(json).map_err(invalid)?;
     if report.schema_version != CURRENT_SOLVE_REPORT_SCHEMA_VERSION {
-        return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported CP report schema"));
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported CP report schema",
+        ));
     }
     report.validate().map_err(invalid)?;
     if report.fingerprints.model.as_ref() != Some(&snapshot.fingerprint) {
-        return Err(BridgeError::new("FingerprintMismatch", "CP report belongs to a different snapshot"));
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "CP report belongs to a different snapshot",
+        ));
     }
     if let Some(solution) = &report.solution {
-        if solution.values.len() != snapshot.variables.len() || solution.stable_values.len() != snapshot.variables.len() || solution.value.is_some() {
-            return Err(invalid("CP report must contain complete canonical and stable assignments"));
+        if solution.values.len() != snapshot.variables.len()
+            || solution.stable_values.len() != snapshot.variables.len()
+            || solution.value.is_some()
+        {
+            return Err(invalid(
+                "CP report must contain complete canonical and stable assignments",
+            ));
         }
         for (entry, value) in snapshot.variables.iter().zip(&solution.values) {
             if solution.stable_values.get(&entry.variable.stable_id) != Some(value) {
                 return Err(invalid("CP report canonical and stable assignments differ"));
             }
         }
-        snapshot.validate_assignment(&solution.stable_values).map_err(invalid)?;
-        if snapshot.objective_value(&solution.stable_values).map_err(invalid)? != solution.objective {
-            return Err(invalid("CP report objective differs from source evaluation"));
+        snapshot
+            .validate_assignment(&solution.stable_values)
+            .map_err(invalid)?;
+        if snapshot
+            .objective_value(&solution.stable_values)
+            .map_err(invalid)?
+            != solution.objective
+        {
+            return Err(invalid(
+                "CP report objective differs from source evaluation",
+            ));
         }
         for values in &solution.pool {
-            if values.len() != snapshot.variables.len() { return Err(invalid("CP report pool assignment shape mismatch")); }
-            let assignment = snapshot.variables.iter().zip(values).map(|(entry, value)| (entry.variable.stable_id.clone(), *value)).collect();
+            if values.len() != snapshot.variables.len() {
+                return Err(invalid("CP report pool assignment shape mismatch"));
+            }
+            let assignment = snapshot
+                .variables
+                .iter()
+                .zip(values)
+                .map(|(entry, value)| (entry.variable.stable_id.clone(), *value))
+                .collect();
             snapshot.validate_assignment(&assignment).map_err(invalid)?;
         }
     }
@@ -145,21 +196,41 @@ pub fn decode_cp_report(json: &str, snapshot: &ConstraintProgrammingSnapshot) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ospf_rust_core::model::constraint_programming::{ConstraintProgrammingModel, IntegerDomain, IntegerExpression, IntegerObjective, IntegerVariable};
-    use ospf_rust_core::solver::{ProblemStatus, SolveFingerprints, SolveSolution, TerminationReason};
+    use ospf_rust_core::model::constraint_programming::{
+        ConstraintProgrammingModel, IntegerDomain, IntegerExpression, IntegerObjective,
+        IntegerVariable,
+    };
+    use ospf_rust_core::solver::{
+        ProblemStatus, SolveFingerprints, SolveSolution, TerminationReason,
+    };
 
     #[test]
     fn exact_cp_codec_reuses_canonical_digest_and_rejects_tampering() {
         let mut model = ConstraintProgrammingModel::new("exact");
-        model.add_variable(IntegerVariable::new("x"), IntegerDomain::range(9_007_199_254_740_993, i64::MAX).unwrap()).unwrap();
+        model
+            .add_variable(
+                IntegerVariable::new("x"),
+                IntegerDomain::range(9_007_199_254_740_993, i64::MAX).unwrap(),
+            )
+            .unwrap();
         let artifact = encode_cp_snapshot(&model.freeze().unwrap()).unwrap();
         assert!(artifact.model_json.contains("9007199254740993"));
-        assert_eq!(encode_cp_snapshot(&decode_cp_snapshot(&artifact).unwrap()).unwrap().model_json, artifact.model_json);
+        assert_eq!(
+            encode_cp_snapshot(&decode_cp_snapshot(&artifact).unwrap())
+                .unwrap()
+                .model_json,
+            artifact.model_json
+        );
         let mut wrong = artifact.clone();
         wrong.fingerprint = "wrong".into();
-        assert_eq!(decode_cp_snapshot(&wrong).unwrap_err().code, "FingerprintMismatch");
+        assert_eq!(
+            decode_cp_snapshot(&wrong).unwrap_err().code,
+            "FingerprintMismatch"
+        );
         wrong = artifact.clone();
-        wrong.model_json = wrong.model_json.replace("9007199254740993", "9007199254740994");
+        wrong.model_json = wrong
+            .model_json
+            .replace("9007199254740993", "9007199254740994");
         assert!(decode_cp_snapshot(&wrong).is_err());
         wrong = artifact;
         wrong.model_json.push(' ');
@@ -171,17 +242,35 @@ mod tests {
         let high = 9_007_199_254_740_993;
         let mut model = ConstraintProgrammingModel::new("exact-report");
         let x = IntegerVariable::new("x");
-        model.add_variable(x.clone(), IntegerDomain::range(high, high + 5).unwrap()).unwrap();
-        model.set_objective(IntegerObjective::minimize_with_id("cost", IntegerExpression::variable(x.clone())));
+        model
+            .add_variable(x.clone(), IntegerDomain::range(high, high + 5).unwrap())
+            .unwrap();
+        model.set_objective(IntegerObjective::minimize_with_id(
+            "cost",
+            IntegerExpression::variable(x.clone()),
+        ));
         let snapshot = model.freeze().unwrap();
         let mut solution = SolveSolution::vector(vec![high]);
         solution.stable_values.insert(x.stable_id.clone(), high);
         solution.objective = Some(high);
         let report = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
-            .solution(solution).fingerprints(SolveFingerprints { model: Some(snapshot.fingerprint.clone()), ..Default::default() }).build().unwrap();
+            .solution(solution)
+            .fingerprints(SolveFingerprints {
+                model: Some(snapshot.fingerprint.clone()),
+                ..Default::default()
+            })
+            .build()
+            .unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("9007199254740993"));
-        assert_eq!(decode_cp_report(&json, &snapshot).unwrap().solution.unwrap().objective, Some(high));
+        assert_eq!(
+            decode_cp_report(&json, &snapshot)
+                .unwrap()
+                .solution
+                .unwrap()
+                .objective,
+            Some(high)
+        );
         let mut wrong = report.clone();
         wrong.solution.as_mut().unwrap().objective = Some(high + 1);
         assert!(decode_cp_report(&serde_json::to_string(&wrong).unwrap(), &snapshot).is_err());
@@ -190,9 +279,19 @@ mod tests {
         assert!(decode_cp_report(&serde_json::to_string(&wrong).unwrap(), &snapshot).is_err());
         wrong = report.clone();
         wrong.fingerprints.model = None;
-        assert_eq!(decode_cp_report(&serde_json::to_string(&wrong).unwrap(), &snapshot).unwrap_err().code, "FingerprintMismatch");
+        assert_eq!(
+            decode_cp_report(&serde_json::to_string(&wrong).unwrap(), &snapshot)
+                .unwrap_err()
+                .code,
+            "FingerprintMismatch"
+        );
         wrong = report;
         wrong.schema_version = "99.0".into();
-        assert_eq!(decode_cp_report(&serde_json::to_string(&wrong).unwrap(), &snapshot).unwrap_err().code, "UnsupportedProtocolVersion");
+        assert_eq!(
+            decode_cp_report(&serde_json::to_string(&wrong).unwrap(), &snapshot)
+                .unwrap_err()
+                .code,
+            "UnsupportedProtocolVersion"
+        );
     }
 }

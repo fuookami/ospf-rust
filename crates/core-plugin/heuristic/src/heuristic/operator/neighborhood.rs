@@ -15,7 +15,10 @@ use super::unit;
 
 pub mod ruin_recreate;
 
-pub use ruin_recreate::{GreedyInsertRepair, InsertionCost, RandomRuin, RegretKInsertRepair, RelatednessRuin, Repair, Ruin, RuinRecreateOperator, RuinResult, WorstCostRuin};
+pub use ruin_recreate::{
+    GreedyInsertRepair, InsertionCost, RandomRuin, RegretKInsertRepair, RelatednessRuin, Repair,
+    Ruin, RuinRecreateOperator, RuinResult, WorstCostRuin,
+};
 
 /// 邻域算子契约 / Neighbourhood contract
 pub trait Neighborhood<V>

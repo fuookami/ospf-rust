@@ -22,9 +22,11 @@ fn slack_range_registers_exact_max_rows_and_uses_explicit_big_m() {
         .register_auxiliary_tokens(&mut tokens)
         .expect("slack-range helpers should register");
     assert_eq!(tokens.len(), 4, "result plus three max selectors");
-    assert!(tokens
-        .iter()
-        .any(|token| token.name().contains("slack_rows_max")));
+    assert!(
+        tokens
+            .iter()
+            .any(|token| token.name().contains("slack_rows_max"))
+    );
 
     let symbol_to_index: HashMap<usize, usize> = tokens
         .iter()
@@ -39,20 +41,24 @@ fn slack_range_registers_exact_max_rows_and_uses_explicit_big_m() {
         7,
         "exact max emits three lower, three upper, one sum row"
     );
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "slack_rows_max_selector_sum"));
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "slack_rows_max_selector_sum")
+    );
 
     let first_upper = constraints
         .iter()
         .find(|row| row.name == "slack_rows_max_ub_0")
         .expect("first max upper row should exist");
-    assert!(first_upper
-        .inequality
-        .polynomial
-        .monomials()
-        .iter()
-        .any(|monomial| (*monomial.coefficient() - 13.0).abs() < 1e-12));
+    assert!(
+        first_upper
+            .inequality
+            .polynomial
+            .monomials()
+            .iter()
+            .any(|monomial| (*monomial.coefficient() - 13.0).abs() < 1e-12)
+    );
 }
 
 #[test]

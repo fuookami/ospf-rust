@@ -892,7 +892,8 @@ mod tests {
         let condition = Linear::new(vec![LinearMonomial::new(1.0, 0)], -2.0);
         let then_expr = Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0);
         let else_expr = Linear::new(vec![LinearMonomial::new(1.0, 0)], 3.0);
-        let f: IfFunction<f64> = IfFunction::new(7101, "if_deferred", condition, then_expr, else_expr);
+        let f: IfFunction<f64> =
+            IfFunction::new(7101, "if_deferred", condition, then_expr, else_expr);
 
         let result_id = f.result_variable().id().unique_id() as usize;
         let indicator_id = f.condition_indicator_variable().id().unique_id() as usize;
@@ -911,10 +912,7 @@ mod tests {
             .usage_binding()
             .expect("if structure should expose a usage binding");
         assert_eq!(binding.result, f.result_variable().id());
-        assert_eq!(
-            binding.helpers,
-            vec![f.condition_indicator_variable().id()]
-        );
+        assert_eq!(binding.helpers, vec![f.condition_indicator_variable().id()]);
         assert!(structure.fingerprint().is_some());
 
         let eager = f
@@ -927,7 +925,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),

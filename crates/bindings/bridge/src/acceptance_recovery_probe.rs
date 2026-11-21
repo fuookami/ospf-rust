@@ -33,12 +33,12 @@
 //! **the auto span and improvements are bounded**, and **the auto history matches its decisions**.
 
 use ospf_rust_core_plugin_heuristic::heuristic::session::{NumberVectorCodec, SearchCodec};
+use ospf_rust_core_plugin_heuristic::hyper_heuristic::RecoverableComponent;
 use ospf_rust_core_plugin_heuristic::hyper_heuristic::memory::{
     AutoAcceptance, LateAcceptance, RecordToRecordAcceptance,
 };
-use ospf_rust_core_plugin_heuristic::hyper_heuristic::RecoverableComponent;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::{BridgeError, Result};
@@ -138,20 +138,34 @@ enum AnyAcceptance {
 impl AnyAcceptance {
     /// 造一个全新实例。 / Build a fresh instance.
     fn new(spec: &AcceptanceDefinitionSpec) -> Result<Self> {
-        let invalid = |what: &str| BridgeError::new("InvalidInput",
-            format!("acceptance probe failed validation: {what}"));
+        let invalid = |what: &str| {
+            BridgeError::new(
+                "InvalidInput",
+                format!("acceptance probe failed validation: {what}"),
+            )
+        };
         let codec = || Box::new(NumberVectorCodec) as Box<dyn SearchCodec<Vec<f64>>>;
         match spec.policy.as_str() {
-            "late" => Ok(Self::Late(LateAcceptance::new(codec(),
-                usize::try_from(spec.length.unwrap_or(50)).map_err(|_| invalid("late length"))?)
-                .map_err(|error| BridgeError::new("InvalidInput", error))?)),
-            "record-to-record" => Ok(Self::Record(RecordToRecordAcceptance::new(
-                spec.ratio.ok_or_else(|| invalid("the record policy needs a ratio"))?,
-                spec.horizon.unwrap_or(1000))
-                .map_err(|error| BridgeError::new("InvalidInput", error))?)),
-            "auto" => Ok(Self::Auto(AutoAcceptance::new(codec(),
-                spec.horizon.unwrap_or(1000))
-                .map_err(|error| BridgeError::new("InvalidInput", error))?)),
+            "late" => Ok(Self::Late(
+                LateAcceptance::new(
+                    codec(),
+                    usize::try_from(spec.length.unwrap_or(50))
+                        .map_err(|_| invalid("late length"))?,
+                )
+                .map_err(|error| BridgeError::new("InvalidInput", error))?,
+            )),
+            "record-to-record" => Ok(Self::Record(
+                RecordToRecordAcceptance::new(
+                    spec.ratio
+                        .ok_or_else(|| invalid("the record policy needs a ratio"))?,
+                    spec.horizon.unwrap_or(1000),
+                )
+                .map_err(|error| BridgeError::new("InvalidInput", error))?,
+            )),
+            "auto" => Ok(Self::Auto(
+                AutoAcceptance::new(codec(), spec.horizon.unwrap_or(1000))
+                    .map_err(|error| BridgeError::new("InvalidInput", error))?,
+            )),
             _ => Err(invalid("policy reads late/record-to-record/auto")),
         }
     }
@@ -159,24 +173,31 @@ impl AnyAcceptance {
     /// 保存。 / Save.
     fn save(&self) -> Result<Value> {
         match self {
-            Self::Late(policy) => policy.save(), Self::Record(policy) => policy.save(),
+            Self::Late(policy) => policy.save(),
+            Self::Record(policy) => policy.save(),
             Self::Auto(policy) => policy.save(),
-        }.map_err(|error| BridgeError::new("InvalidInput", error))
+        }
+        .map_err(|error| BridgeError::new("InvalidInput", error))
     }
 
     /// 载入。 / Load.
     fn load(&mut self, state: &Value) -> std::result::Result<(), String> {
         match self {
-            Self::Late(policy) => policy.load(state), Self::Record(policy) => policy.load(state),
+            Self::Late(policy) => policy.load(state),
+            Self::Record(policy) => policy.load(state),
             Self::Auto(policy) => policy.load(state),
-        }.map_err(|error| error.to_string())
+        }
+        .map_err(|error| error.to_string())
     }
 
     /// 回读准则名。 / The policy name.
     fn name(&self) -> String {
         match self {
-            Self::Late(_) => "late", Self::Record(_) => "record-to-record", Self::Auto(_) => "auto",
-        }.to_owned()
+            Self::Late(_) => "late",
+            Self::Record(_) => "record-to-record",
+            Self::Auto(_) => "auto",
+        }
+        .to_owned()
     }
 
     /// `auto` 的跨度，其它准则给 0。 / The span for `auto`, zero otherwise.
@@ -213,35 +234,53 @@ pub fn verify_acceptance_recovery(
     request: &AcceptanceRecoveryRequest,
 ) -> Result<AcceptanceRecoveryReport> {
     if request.overrides.len() > 16 {
-        return Err(BridgeError::new("InvalidInput", "acceptance probe failed validation: at \
-            most sixteen overrides are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "acceptance probe failed validation: at \
+            most sixteen overrides are accepted",
+        ));
     }
     let findings = canonical_findings();
     let mut policy = AnyAcceptance::new(&request.definition)?;
-    // 起点是**框架自己** `save()` 的输出：不手搓状态形状。 
+    // 起点是**框架自己** `save()` 的输出：不手搓状态形状。
     // The starting point is the framework's own `save()` output: no hand-authored state shape.
     let baseline = AnyAcceptance::new(&request.definition)?.save()?;
-    let mut keys: Vec<String> = baseline.as_object()
-        .map(|object| object.keys().cloned().collect()).unwrap_or_default();
+    let mut keys: Vec<String> = baseline
+        .as_object()
+        .map(|object| object.keys().cloned().collect())
+        .unwrap_or_default();
     keys.sort();
-    let baseline_accepted = AnyAcceptance::new(&request.definition)?.load(&baseline).is_ok();
+    let baseline_accepted = AnyAcceptance::new(&request.definition)?
+        .load(&baseline)
+        .is_ok();
     let history_span = policy.span();
     let mut rows = Vec::with_capacity(request.overrides.len());
     for override_spec in &request.overrides {
         let mut state = baseline.clone();
         match state.as_object_mut() {
-            Some(object) => { object.insert(override_spec.key.clone(), override_value(override_spec)); }
-            None => return Err(BridgeError::new("InvalidInput", "acceptance probe failed \
-                validation: the saved state is not an object")),
+            Some(object) => {
+                object.insert(override_spec.key.clone(), override_value(override_spec));
+            }
+            None => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "acceptance probe failed \
+                validation: the saved state is not an object",
+                ));
+            }
         }
-        // 每处改写都在**全新实例**上试，避免借用前一处的结果。 
+        // 每处改写都在**全新实例**上试，避免借用前一处的结果。
         // Every override is tried on a **fresh** instance so nothing leaks from the previous one.
         let mut fresh = AnyAcceptance::new(&request.definition)?;
         let (accepted, error) = match fresh.load(&state) {
             Ok(()) => (true, String::new()),
             Err(error) => (false, error),
         };
-        rows.push(AcceptanceLoadRow { key: override_spec.key.clone(), accepted, error });
+        rows.push(AcceptanceLoadRow {
+            key: override_spec.key.clone(),
+            accepted,
+            error,
+        });
     }
     Ok(AcceptanceRecoveryReport {
         policy: policy.name(),
@@ -255,8 +294,8 @@ pub fn verify_acceptance_recovery(
         the_record_ratio_range_is_hardcoded: findings.the_record_ratio_range_is_hardcoded,
         the_record_best_is_bounded_by_its_scale: findings.the_record_best_is_bounded_by_its_scale,
         the_auto_span_is_derived: findings.the_auto_span_is_derived,
-        the_auto_span_and_improvements_are_bounded:
-            findings.the_auto_span_and_improvements_are_bounded,
+        the_auto_span_and_improvements_are_bounded: findings
+            .the_auto_span_and_improvements_are_bounded,
         the_auto_history_matches_its_decisions: findings.the_auto_history_matches_its_decisions,
     })
 }
@@ -299,17 +338,22 @@ fn canonical_findings() -> &'static Findings {
         // The late length range is hardcoded.
         let the_late_length_range_is_hardcoded = {
             LateAcceptance::<Vec<f64>>::new(Box::new(NumberVectorCodec), 0).is_err()
-                && LateAcceptance::<Vec<f64>>::new(Box::new(NumberVectorCodec),
-                    i32::MAX as usize).is_ok()
-                && LateAcceptance::<Vec<f64>>::new(Box::new(NumberVectorCodec),
-                    i32::MAX as usize + 1).is_err()
+                && LateAcceptance::<Vec<f64>>::new(Box::new(NumberVectorCodec), i32::MAX as usize)
+                    .is_ok()
+                && LateAcceptance::<Vec<f64>>::new(
+                    Box::new(NumberVectorCodec),
+                    i32::MAX as usize + 1,
+                )
+                .is_err()
         };
         // 2) late 的定义被锁：把 length 改掉就拒。
         // The late definition is locked: changing the length is refused.
         let the_late_definition_is_locked = {
             let mut policy = late(5);
             let mut state = policy.save().expect("state");
-            if let Some(object) = state.as_object_mut() { object.insert("length".to_owned(), json!(6)); }
+            if let Some(object) = state.as_object_mut() {
+                object.insert("length".to_owned(), json!(6));
+            }
             let mut fresh = late(5);
             fresh.load(&state).is_err() && state.get("length") == Some(&json!(6))
         };
@@ -319,7 +363,9 @@ fn canonical_findings() -> &'static Findings {
         let the_late_history_stays_consistent = {
             let mut fresh = late(5);
             let mut out_of_range = fresh.save().expect("state");
-            if let Some(object) = out_of_range.as_object_mut() { object.insert("cursor".to_owned(), json!(5)); }
+            if let Some(object) = out_of_range.as_object_mut() {
+                object.insert("cursor".to_owned(), json!(5));
+            }
             let cursor_refused = fresh.load(&out_of_range).is_err();
             let mut mismatched = fresh.save().expect("state");
             if let Some(object) = mismatched.as_object_mut() {
@@ -375,7 +421,8 @@ fn canonical_findings() -> &'static Findings {
         let the_auto_span_is_derived = {
             // horizon 1 → capacity 8 → span 4；horizon 1000 → sqrt ≈ 31 → span 15；horizon 1e6 → 256 → span 128。
             // horizon one gives capacity eight and span four; a thousand gives thirty-one and fifteen; a million gives 256/128.
-            auto(1).history_span() == 4 && auto(1000).history_span() == 15
+            auto(1).history_span() == 4
+                && auto(1000).history_span() == 15
                 && auto(1_000_000).history_span() == 128
                 && AutoAcceptance::<Vec<f64>>::new(Box::new(NumberVectorCodec), u64::MAX).is_err()
         };
@@ -384,7 +431,9 @@ fn canonical_findings() -> &'static Findings {
         let the_auto_span_and_improvements_are_bounded = {
             let mut fresh = auto(1000);
             let mut span_out = fresh.save().expect("state");
-            if let Some(object) = span_out.as_object_mut() { object.insert("span".to_owned(), json!(1)); }
+            if let Some(object) = span_out.as_object_mut() {
+                object.insert("span".to_owned(), json!(1));
+            }
             let span_refused = fresh.load(&span_out).is_err();
             let mut improvements_out = fresh.save().expect("state");
             if let Some(object) = improvements_out.as_object_mut() {
@@ -437,17 +486,29 @@ mod tests {
     }
 
     fn definition(policy: &str) -> AcceptanceDefinitionSpec {
-        AcceptanceDefinitionSpec { policy: policy.to_owned(), length: None, ratio: None,
-            horizon: None }
+        AcceptanceDefinitionSpec {
+            policy: policy.to_owned(),
+            length: None,
+            ratio: None,
+            horizon: None,
+        }
     }
 
     fn request(policy: &str) -> AcceptanceRecoveryRequest {
-        // `record-to-record` 必须显式给 ratio，所以辅助函数替它补一个。 
+        // `record-to-record` 必须显式给 ratio，所以辅助函数替它补一个。
         // `record-to-record` demands an explicit ratio, so the helper fills one in.
         let definition = if policy == "record-to-record" {
-            AcceptanceDefinitionSpec { ratio: Some(0.05), ..definition(policy) }
-        } else { definition(policy) };
-        AcceptanceRecoveryRequest { definition, overrides: Vec::new() }
+            AcceptanceDefinitionSpec {
+                ratio: Some(0.05),
+                ..definition(policy)
+            }
+        } else {
+            definition(policy)
+        };
+        AcceptanceRecoveryRequest {
+            definition,
+            overrides: Vec::new(),
+        }
     }
 
     #[test]
@@ -470,11 +531,25 @@ mod tests {
     fn the_saved_keys_come_from_the_framework() {
         // 三个准则各有一组自己的键名。 / Each policy has its own set of keys.
         let late = ask(request("late"));
-        assert_eq!(late.saved_keys, vec!["cursor".to_owned(), "history".to_owned(),
-            "length".to_owned()]);
+        assert_eq!(
+            late.saved_keys,
+            vec![
+                "cursor".to_owned(),
+                "history".to_owned(),
+                "length".to_owned()
+            ]
+        );
         let record = ask(request("record-to-record"));
-        assert_eq!(record.saved_keys, vec!["best".to_owned(), "clock".to_owned(),
-            "horizon".to_owned(), "ratio".to_owned(), "scale".to_owned()]);
+        assert_eq!(
+            record.saved_keys,
+            vec![
+                "best".to_owned(),
+                "clock".to_owned(),
+                "horizon".to_owned(),
+                "ratio".to_owned(),
+                "scale".to_owned()
+            ]
+        );
         let auto = ask(request("auto"));
         assert!(auto.saved_keys.contains(&"capacity".to_owned()));
         assert!(auto.saved_keys.contains(&"decisions".to_owned()));
@@ -483,75 +558,165 @@ mod tests {
 
     #[test]
     fn the_overrides_report_acceptance_per_key() {
-        let report = ask(AcceptanceRecoveryRequest { definition: definition("late"),
+        let report = ask(AcceptanceRecoveryRequest {
+            definition: definition("late"),
             overrides: vec![
                 // 改定义 → 拒。 / A changed definition is refused.
-                AcceptanceOverrideSpec { key: "length".to_owned(), null: None,
-                    number: Some(6.0), numbers: None, text: None },
+                AcceptanceOverrideSpec {
+                    key: "length".to_owned(),
+                    null: None,
+                    number: Some(6.0),
+                    numbers: None,
+                    text: None,
+                },
                 // 越界游标 → 拒。 / An out-of-range cursor is refused.
-                AcceptanceOverrideSpec { key: "cursor".to_owned(), null: None,
-                    number: Some(5.0), numbers: None, text: None },
-            ] });
+                AcceptanceOverrideSpec {
+                    key: "cursor".to_owned(),
+                    null: None,
+                    number: Some(5.0),
+                    numbers: None,
+                    text: None,
+                },
+            ],
+        });
         assert_eq!(report.rows.len(), 2);
         assert!(!report.rows[0].accepted);
-        assert!(report.rows[0].error.contains("invalid late acceptance definition"),
-            "{}", report.rows[0].error);
+        assert!(
+            report.rows[0]
+                .error
+                .contains("invalid late acceptance definition"),
+            "{}",
+            report.rows[0].error
+        );
         assert!(!report.rows[1].accepted);
     }
 
     #[test]
     fn a_legal_record_state_passes_and_an_illegal_one_fails() {
         let report = ask(AcceptanceRecoveryRequest {
-            definition: AcceptanceDefinitionSpec { ratio: Some(0.05), horizon: Some(10),
-                ..definition("record-to-record") },
-            overrides: vec![AcceptanceOverrideSpec { key: "scale".to_owned(), null: None,
-                number: Some(1.0), numbers: None, text: None }] });
-        // 只改 scale（best 仍是 None、clock 仍是 0）→ 接受。 
+            definition: AcceptanceDefinitionSpec {
+                ratio: Some(0.05),
+                horizon: Some(10),
+                ..definition("record-to-record")
+            },
+            overrides: vec![AcceptanceOverrideSpec {
+                key: "scale".to_owned(),
+                null: None,
+                number: Some(1.0),
+                numbers: None,
+                text: None,
+            }],
+        });
+        // 只改 scale（best 仍是 None、clock 仍是 0）→ 接受。
         // Only the scale changes, with `best` still empty and the clock still zero, so it is accepted.
         assert!(report.rows[0].accepted, "{}", report.rows[0].error);
         let illegal = ask(AcceptanceRecoveryRequest {
-            definition: AcceptanceDefinitionSpec { ratio: Some(0.05),
-                ..definition("record-to-record") },
-            overrides: vec![AcceptanceOverrideSpec { key: "best".to_owned(), null: None,
-                number: Some(0.5), numbers: None, text: None }] });
+            definition: AcceptanceDefinitionSpec {
+                ratio: Some(0.05),
+                ..definition("record-to-record")
+            },
+            overrides: vec![AcceptanceOverrideSpec {
+                key: "best".to_owned(),
+                null: None,
+                number: Some(0.5),
+                numbers: None,
+                text: None,
+            }],
+        });
         // clock 仍为 0 却带 best → 拒。 / A best value with a zero clock is refused.
         assert!(!illegal.rows[0].accepted);
-        assert!(illegal.rows[0].error.contains("invalid record-to-record state"),
-            "{}", illegal.rows[0].error);
+        assert!(
+            illegal.rows[0]
+                .error
+                .contains("invalid record-to-record state"),
+            "{}",
+            illegal.rows[0].error
+        );
     }
 
     #[test]
     fn the_auto_span_is_reported_and_bounded() {
-        let report = ask(AcceptanceRecoveryRequest { definition: definition("auto"),
-            overrides: vec![AcceptanceOverrideSpec { key: "span".to_owned(), null: None,
-                number: Some(1.0), numbers: None, text: None }] });
-        // horizon 默认 1000 → span 15；把 span 改成 1 被拒。 
+        let report = ask(AcceptanceRecoveryRequest {
+            definition: definition("auto"),
+            overrides: vec![AcceptanceOverrideSpec {
+                key: "span".to_owned(),
+                null: None,
+                number: Some(1.0),
+                numbers: None,
+                text: None,
+            }],
+        });
+        // horizon 默认 1000 → span 15；把 span 改成 1 被拒。
         // The default horizon is a thousand, so the span is fifteen; forcing it to one is refused.
         assert_eq!(report.history_span, 15);
         assert!(!report.rows[0].accepted);
-        assert!(report.rows[0].error.contains("incompatible automatic acceptance state"),
-            "{}", report.rows[0].error);
+        assert!(
+            report.rows[0]
+                .error
+                .contains("incompatible automatic acceptance state"),
+            "{}",
+            report.rows[0].error
+        );
     }
 
     #[test]
     fn bad_definitions_are_refused() {
-        assert!(verify_acceptance_recovery(&request("nearly")).unwrap_err()
-            .message.contains("policy reads late/record-to-record/auto"));
-        assert!(verify_acceptance_recovery(&AcceptanceRecoveryRequest {
-            definition: definition("record-to-record"), overrides: Vec::new() }).unwrap_err()
-            .message.contains("needs a ratio"));
-        assert!(verify_acceptance_recovery(&AcceptanceRecoveryRequest {
-            definition: AcceptanceDefinitionSpec { length: Some(0), ..definition("late") },
-            overrides: Vec::new() }).unwrap_err().message.contains("invalid late acceptance length"));
-        assert!(verify_acceptance_recovery(&AcceptanceRecoveryRequest {
-            definition: AcceptanceDefinitionSpec { ratio: Some(1.5),
-                ..definition("record-to-record") }, overrides: Vec::new() }).unwrap_err()
-            .message.contains("invalid record-to-record definition"));
-        assert!(verify_acceptance_recovery(&AcceptanceRecoveryRequest {
-            definition: definition("late"),
-            overrides: (0..17).map(|index| AcceptanceOverrideSpec {
-                key: format!("k{index}"), null: None, number: Some(1.0), numbers: None,
-                text: None }).collect() }).unwrap_err().message.contains("sixteen overrides"));
+        assert!(
+            verify_acceptance_recovery(&request("nearly"))
+                .unwrap_err()
+                .message
+                .contains("policy reads late/record-to-record/auto")
+        );
+        assert!(
+            verify_acceptance_recovery(&AcceptanceRecoveryRequest {
+                definition: definition("record-to-record"),
+                overrides: Vec::new()
+            })
+            .unwrap_err()
+            .message
+            .contains("needs a ratio")
+        );
+        assert!(
+            verify_acceptance_recovery(&AcceptanceRecoveryRequest {
+                definition: AcceptanceDefinitionSpec {
+                    length: Some(0),
+                    ..definition("late")
+                },
+                overrides: Vec::new()
+            })
+            .unwrap_err()
+            .message
+            .contains("invalid late acceptance length")
+        );
+        assert!(
+            verify_acceptance_recovery(&AcceptanceRecoveryRequest {
+                definition: AcceptanceDefinitionSpec {
+                    ratio: Some(1.5),
+                    ..definition("record-to-record")
+                },
+                overrides: Vec::new()
+            })
+            .unwrap_err()
+            .message
+            .contains("invalid record-to-record definition")
+        );
+        assert!(
+            verify_acceptance_recovery(&AcceptanceRecoveryRequest {
+                definition: definition("late"),
+                overrides: (0..17)
+                    .map(|index| AcceptanceOverrideSpec {
+                        key: format!("k{index}"),
+                        null: None,
+                        number: Some(1.0),
+                        numbers: None,
+                        text: None
+                    })
+                    .collect()
+            })
+            .unwrap_err()
+            .message
+            .contains("sixteen overrides")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

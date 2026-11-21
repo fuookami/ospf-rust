@@ -4,7 +4,7 @@
 
 use ospf_rust_core::analysis::{
     AnalysisCapability, AnalysisStatus, CapabilityMatrix, CapabilitySupport,
-    ConflictAnalysisOptions, ConflictExtractionTier, ConflictMinimality, ConflictAnalyzer,
+    ConflictAnalysisOptions, ConflictAnalyzer, ConflictExtractionTier, ConflictMinimality,
     ObjectiveTarget,
 };
 use ospf_rust_core::model::constraint_programming::{
@@ -13,10 +13,10 @@ use ospf_rust_core::model::constraint_programming::{
     IntegerVariable, IntervalDuration, IntervalVariable,
 };
 use ospf_rust_core::solver::constraint_programming::MipBackedConstraintProgrammingSolver;
-use ospf_rust_core_plugin_gurobi::{GurobiConfig, GurobiSolver};
 use ospf_rust_core::solver::{
     ConstraintProgrammingSolver, ProblemStatus, SolveReport, SolverInfo, StableVariableId,
 };
+use ospf_rust_core_plugin_gurobi::{GurobiConfig, GurobiSolver};
 
 fn expression(
     constant: i64,

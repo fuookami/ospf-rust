@@ -14,13 +14,11 @@ use crate::heuristic::model::{HeuristicValue, ObjectiveModel, to_f64};
 use crate::heuristic::operator::archive::BestArchive;
 use crate::heuristic::operator::clamped_value;
 use crate::heuristic::operator::compare_individuals;
-use crate::heuristic::operator::fitness::{
-    DefaultOnMissFitnessEvaluator, FitnessEvaluator,
-};
-use crate::heuristic::runner::CmaNumerics;
+use crate::heuristic::operator::fitness::{DefaultOnMissFitnessEvaluator, FitnessEvaluator};
 use crate::heuristic::operator::stopping::NeverStop;
 use crate::heuristic::operator::{set_value_at, value_at};
 use crate::heuristic::result::Result;
+use crate::heuristic::runner::CmaNumerics;
 use crate::heuristic::runner::runner_core::RunnerCore;
 
 /// CMA-ES 状态 / CMA-ES state
@@ -117,7 +115,8 @@ where
             &mut self.entropy,
             Box::new(crate::heuristic::entropy::SeededEntropy::default()),
         );
-        let result = crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
+        let result =
+            crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
         self.entropy = entropy;
         result
     }
@@ -238,13 +237,9 @@ where
             2.0 * (effective_mass - 2.0 + 1.0 / effective_mass)
                 / ((n + 2.0) * (n + 2.0) + effective_mass),
         );
-        let damps = 1.0
-            + 2.0
-                * (0.0_f64)
-                    .max(numerics.sqrt((effective_mass - 1.0) / (n + 1.0)) - 1.0)
-            + cs;
-        let chi_n =
-            numerics.sqrt(n) * (1.0 - 1.0 / (4.0 * n) + 1.0 / (21.0 * n * n));
+        let damps =
+            1.0 + 2.0 * (0.0_f64).max(numerics.sqrt((effective_mass - 1.0) / (n + 1.0)) - 1.0) + cs;
+        let chi_n = numerics.sqrt(n) * (1.0 - 1.0 / (4.0 * n) + 1.0 / (21.0 * n * n));
 
         let eigen = match numerics.eigen(&state.covariance) {
             Some(eigen) if eigen.values.len() == dimension => eigen,
@@ -260,9 +255,7 @@ where
         let order = model.variable_order();
         let mut samples: Vec<(Vec<f64>, Individual<V, V>)> = Vec::with_capacity(lambda);
         for _ in 0..lambda {
-            let z: Vec<f64> = (0..dimension)
-                .map(|_| numerics.gaussian(entropy))
-                .collect();
+            let z: Vec<f64> = (0..dimension).map(|_| numerics.gaussian(entropy)).collect();
             let mut y = vec![0.0; dimension];
             for (row, value) in y.iter_mut().enumerate() {
                 let mut total = 0.0;
@@ -275,11 +268,7 @@ where
             let mut solution = ospf_rust_core::model::callback::Solution::<V>::new();
             for (axis, shift) in y.iter().enumerate() {
                 let (lower, upper) = model.bounds_at(axis);
-                let value = clamped_value(
-                    state.mean[axis] + state.sigma * shift,
-                    lower,
-                    upper,
-                );
+                let value = clamped_value(state.mean[axis] + state.sigma * shift, lower, upper);
                 set_value_at(&mut solution, &order, axis, value);
             }
             if let Some(individual) = fitness_evaluator.evaluate(model, &solution) {
@@ -292,7 +281,11 @@ where
         }
 
         let individuals: Vec<_> = samples.iter().map(|sample| sample.1.clone()).collect();
-        samples = model.rank_indices(&individuals).into_iter().map(|index| samples[index].clone()).collect();
+        samples = model
+            .rank_indices(&individuals)
+            .into_iter()
+            .map(|index| samples[index].clone())
+            .collect();
 
         // —— 重加权并移动均值—— / Reweighting and mean shift
         let mut new_mean = vec![0.0; dimension];
@@ -311,37 +304,31 @@ where
             .collect();
 
         // —— 步长路径与协方差路径—— / Step-size path and covariance path
-        let sigma_coefficient =
-            numerics.sqrt(cs * (2.0 - cs) * effective_mass);
+        let sigma_coefficient = numerics.sqrt(cs * (2.0 - cs) * effective_mass);
 
         // B·y_w：把均值位移投到主方向后再变换回来。
         // B·y_w: project the mean shift onto the principal axes and transform back.
         let projected: Vec<f64> = (0..dimension)
             .map(|column| {
-                numerics.sum((0..dimension)
-                    .map(|row| eigen.vectors[column][row] * mean_shift[row])
-                )
+                numerics.sum((0..dimension).map(|row| eigen.vectors[column][row] * mean_shift[row]))
             })
             .collect();
         let normalized_shift: Vec<f64> = (0..dimension)
             .map(|row| {
-                numerics.sum((0..dimension)
-                    .map(|column| {
-                        let axis = axes[column];
-                        if axis > 1.0e-20 {
-                            eigen.vectors[column][row] * projected[column] / axis
-                        } else {
-                            0.0
-                        }
-                    })
-                )
+                numerics.sum((0..dimension).map(|column| {
+                    let axis = axes[column];
+                    if axis > 1.0e-20 {
+                        eigen.vectors[column][row] * projected[column] / axis
+                    } else {
+                        0.0
+                    }
+                }))
             })
             .collect();
 
         let new_path_sigma: Vec<f64> = (0..dimension)
             .map(|axis| {
-                (1.0 - cs) * state.path_sigma[axis]
-                    + sigma_coefficient * normalized_shift[axis]
+                (1.0 - cs) * state.path_sigma[axis] + sigma_coefficient * normalized_shift[axis]
             })
             .collect();
 
@@ -353,12 +340,11 @@ where
             / numerics.sqrt(1.0 - numerics.pow(1.0 - cs, 2.0 * generation as f64))
             < (1.4 + 2.0 / (n + 1.0)) * chi_n;
 
-        let cov_coefficient = numerics.sqrt(cc * (2.0 - cc) * effective_mass)
-            * if h_sigma { 1.0 } else { 0.0 };
+        let cov_coefficient =
+            numerics.sqrt(cc * (2.0 - cc) * effective_mass) * if h_sigma { 1.0 } else { 0.0 };
         let new_path_covariance: Vec<f64> = (0..dimension)
             .map(|axis| {
-                (1.0 - cc) * state.path_covariance[axis]
-                    + cov_coefficient * mean_shift[axis]
+                (1.0 - cc) * state.path_covariance[axis] + cov_coefficient * mean_shift[axis]
             })
             .collect();
 
@@ -368,8 +354,7 @@ where
             for column in 0..dimension {
                 let mut value = (1.0 - c1 - cmu) * state.covariance[row][column];
 
-                let rank_one =
-                    new_path_covariance[row] * new_path_covariance[column];
+                let rank_one = new_path_covariance[row] * new_path_covariance[column];
                 let correction = (1.0 - if h_sigma { 1.0 } else { 0.0 })
                     * cc
                     * (2.0 - cc)
@@ -378,9 +363,7 @@ where
 
                 let mut rank_mu = 0.0;
                 for index in 0..mu.min(samples.len()) {
-                    rank_mu += weights[index]
-                        * samples[index].0[row]
-                        * samples[index].0[column];
+                    rank_mu += weights[index] * samples[index].0[row] * samples[index].0[column];
                 }
                 value += cmu * rank_mu;
 
@@ -388,8 +371,7 @@ where
             }
         }
 
-        let new_sigma = (state.sigma
-            * numerics.exp((cs / damps) * (path_norm / chi_n - 1.0)))
+        let new_sigma = (state.sigma * numerics.exp((cs / damps) * (path_norm / chi_n - 1.0)))
             .clamp(1.0e-12, 1.0e12);
 
         let best_candidate = samples.first().map(|(_, individual)| individual.clone());
@@ -397,9 +379,7 @@ where
             (None, best) => best.clone(),
             (Some(candidate), None) => Some(candidate),
             (Some(candidate), Some(current)) => {
-                if compare_individuals(model, &candidate, current)
-                    == std::cmp::Ordering::Less
-                {
+                if compare_individuals(model, &candidate, current) == std::cmp::Ordering::Less {
                     Some(candidate)
                 } else {
                     Some(current.clone())

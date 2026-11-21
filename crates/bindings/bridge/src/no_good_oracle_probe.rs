@@ -41,9 +41,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ospf_rust_core::solver::report::StableVariableId;
-use ospf_rust_core::solver::{
-    ProblemStatus, SolveProof, SolveReport, TerminationReason,
-};
+use ospf_rust_core::solver::{ProblemStatus, SolveProof, SolveReport, TerminationReason};
 use ospf_rust_framework::solver::logic_based_benders::{
     ConstraintProgrammingSubproblemResult, DefaultFeasibilityCutOracle, LogicBasedBendersCutOracle,
     LogicBasedBendersProofContext, MasterAssignment, MasterBinding, MasterCut, MasterCutEncoding,
@@ -235,8 +233,13 @@ fn cut_view(cut: &MasterCut) -> OracleCutView {
         sense: sense_name(cut.sense),
         rhs: cut.rhs,
         coefficient_count: u32::try_from(cut.coefficients.len()).unwrap_or(u32::MAX),
-        coefficients: cut.coefficients.iter()
-            .map(|(id, value)| OracleAssignmentEntry { id: id.0.clone(), value: *value as i64 })
+        coefficients: cut
+            .coefficients
+            .iter()
+            .map(|(id, value)| OracleAssignmentEntry {
+                id: id.0.clone(),
+                value: *value as i64,
+            })
             .collect(),
         validity: validity_name(cut.validity),
         proof_status: proof_status_name(cut.proof_status),
@@ -254,42 +257,74 @@ fn binding_of(literals: &[OracleBindingLiteral]) -> Result<MasterBinding> {
     let mut values = Vec::with_capacity(literals.len());
     for literal in literals {
         if literal.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "no-good oracle failed validation: binding IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "no-good oracle failed validation: binding IDs must not be blank",
+            ));
         }
         let id = StableVariableId(literal.id.clone());
         values.push(match literal.kind.as_deref().unwrap_or("binary") {
             "binary" => MasterVariableBinding::binary(id),
             "integer" => {
-                let lower = literal.lower.ok_or_else(|| BridgeError::new("InvalidInput",
-                    "no-good oracle failed validation: an integer binding needs a lower bound"))?;
-                let upper = literal.upper.ok_or_else(|| BridgeError::new("InvalidInput",
-                    "no-good oracle failed validation: an integer binding needs an upper bound"))?;
+                let lower = literal.lower.ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "no-good oracle failed validation: an integer binding needs a lower bound",
+                    )
+                })?;
+                let upper = literal.upper.ok_or_else(|| {
+                    BridgeError::new(
+                        "InvalidInput",
+                        "no-good oracle failed validation: an integer binding needs an upper bound",
+                    )
+                })?;
                 MasterVariableBinding::integer(id, lower, upper)
             }
-            other => return Err(BridgeError::new("InvalidInput", &format!(
-                "no-good oracle failed validation: unknown binding kind `{other}`"))),
+            other => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    &format!("no-good oracle failed validation: unknown binding kind `{other}`"),
+                ));
+            }
         });
     }
-    MasterBinding::new(values).map_err(|error| BridgeError::new("InvalidInput", &format!(
-        "no-good oracle failed validation: {error}")))
+    MasterBinding::new(values).map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("no-good oracle failed validation: {error}"),
+        )
+    })
 }
 
 /// 造一份赋值。 / Build an assignment.
-fn assignment_of(entries: &[OracleAssignmentEntry], binding: &MasterBinding) -> Result<MasterAssignment> {
+fn assignment_of(
+    entries: &[OracleAssignmentEntry],
+    binding: &MasterBinding,
+) -> Result<MasterAssignment> {
     let mut values = BTreeMap::new();
     for entry in entries {
         if entry.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "no-good oracle failed validation: assignment IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "no-good oracle failed validation: assignment IDs must not be blank",
+            ));
         }
-        if values.insert(StableVariableId(entry.id.clone()), entry.value).is_some() {
-            return Err(BridgeError::new("InvalidInput",
-                "no-good oracle failed validation: the assignment repeats a stable ID"));
+        if values
+            .insert(StableVariableId(entry.id.clone()), entry.value)
+            .is_some()
+        {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "no-good oracle failed validation: the assignment repeats a stable ID",
+            ));
         }
     }
-    MasterAssignment::new(values, binding).map_err(|error| BridgeError::new("InvalidInput", &format!(
-        "no-good oracle failed validation: {error}")))
+    MasterAssignment::new(values, binding).map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("no-good oracle failed validation: {error}"),
+        )
+    })
 }
 
 /// 造一份不可行报告。 / Build an infeasible report.
@@ -297,35 +332,59 @@ fn infeasible_report(reference: Option<&str>) -> Result<SolveReport<i64>> {
     let mut proof = SolveProof::infeasibility();
     proof.reference = reference.map(|value| value.to_owned());
     SolveReport::builder(ProblemStatus::Infeasible, TerminationReason::Completed)
-        .proof(proof).build().map_err(|error| BridgeError::new("InvalidInput", &format!(
-            "no-good oracle failed validation: the probe report is invalid: {error}")))
+        .proof(proof)
+        .build()
+        .map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("no-good oracle failed validation: the probe report is invalid: {error}"),
+            )
+        })
 }
 
 /// 走一遍 no-good oracle 探针。非法输入是**错误**。 / Walk the no-good oracle probe.
 pub fn verify_no_good_oracle(request: &NoGoodOracleRequest) -> Result<NoGoodOracleReport> {
-    if request.bindings.len() > 16 || request.assignment.len() > 16
+    if request.bindings.len() > 16
+        || request.assignment.len() > 16
         || request.conflict_members.len() > 16
     {
-        return Err(BridgeError::new("InvalidInput",
-            "no-good oracle failed validation: at most 16 entries are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "no-good oracle failed validation: at most 16 entries are accepted",
+        ));
     }
     let entry = request.entry.clone().unwrap_or_else(|| "plain".to_owned());
     if !matches!(entry.as_str(), "plain" | "withContext") {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "no-good oracle failed validation: unknown entry `{entry}`")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("no-good oracle failed validation: unknown entry `{entry}`"),
+        ));
     }
     let binding = binding_of(&request.bindings)?;
     let assignment = assignment_of(&request.assignment, &binding)?;
     let conflict = if request.conflict_members.is_empty() {
         None
     } else {
-        Some(VerifiedMasterConflict::new(request.conflict_members.iter()
-            .map(|id| StableVariableId(id.clone())),
-            request.conflict_reference.clone().unwrap_or_default())
-            .map_err(|error| BridgeError::new("InvalidInput", &format!(
-                "no-good oracle failed validation: {error}")))?)
+        Some(
+            VerifiedMasterConflict::new(
+                request
+                    .conflict_members
+                    .iter()
+                    .map(|id| StableVariableId(id.clone())),
+                request.conflict_reference.clone().unwrap_or_default(),
+            )
+            .map_err(|error| {
+                BridgeError::new(
+                    "InvalidInput",
+                    &format!("no-good oracle failed validation: {error}"),
+                )
+            })?,
+        )
     };
-    let result_variant = request.result_variant.clone().unwrap_or_else(|| "infeasible".to_owned());
+    let result_variant = request
+        .result_variant
+        .clone()
+        .unwrap_or_else(|| "infeasible".to_owned());
     let result = match result_variant.as_str() {
         "infeasible" => ConstraintProgrammingSubproblemResult::infeasible(
             infeasible_report(request.report_reference.as_deref())?, conflict),
@@ -353,17 +412,29 @@ pub fn verify_no_good_oracle(request: &NoGoodOracleRequest) -> Result<NoGoodOrac
         proof_reference: request.context_reference.clone().unwrap_or_default(),
     };
     let cuts: std::result::Result<Vec<MasterCut>, String> = match entry.as_str() {
-        "withContext" => oracle.cuts_for_infeasible_with_context(&assignment, &result, &context)
+        "withContext" => oracle
+            .cuts_for_infeasible_with_context(&assignment, &result, &context)
             .map_err(|error| error.to_string()),
-        _ => oracle.cuts_for_infeasible(&assignment, &result).map_err(|error| error.to_string()),
+        _ => oracle
+            .cuts_for_infeasible(&assignment, &result)
+            .map_err(|error| error.to_string()),
     };
     let findings = canonical_findings();
     let (accepted, refusal, views, references) = match cuts {
         Ok(cuts) => {
-            let mut references = cuts.iter().filter_map(|cut| cut.proof_reference.clone())
-                .collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+            let mut references = cuts
+                .iter()
+                .filter_map(|cut| cut.proof_reference.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>();
             references.sort();
-            (true, None, cuts.iter().map(cut_view).collect::<Vec<_>>(), references)
+            (
+                true,
+                None,
+                cuts.iter().map(cut_view).collect::<Vec<_>>(),
+                references,
+            )
         }
         Err(refusal) => (false, Some(refusal), Vec::new(), Vec::new()),
     };
@@ -375,19 +446,19 @@ pub fn verify_no_good_oracle(request: &NoGoodOracleRequest) -> Result<NoGoodOrac
         cuts: views,
         proof_references: references,
         binary_domains_yield_a_single_no_good: findings.binary_domains_yield_a_single_no_good,
-        integer_domains_yield_three_rows_per_variable_plus_one:
-            findings.integer_domains_yield_three_rows_per_variable_plus_one,
-        every_row_declares_the_whole_auxiliary_set:
-            findings.every_row_declares_the_whole_auxiliary_set,
-        an_empty_conflict_excludes_the_whole_assignment:
-            findings.an_empty_conflict_excludes_the_whole_assignment,
-        a_conflict_outside_the_assignment_is_refused:
-            findings.a_conflict_outside_the_assignment_is_refused,
+        integer_domains_yield_three_rows_per_variable_plus_one: findings
+            .integer_domains_yield_three_rows_per_variable_plus_one,
+        every_row_declares_the_whole_auxiliary_set: findings
+            .every_row_declares_the_whole_auxiliary_set,
+        an_empty_conflict_excludes_the_whole_assignment: findings
+            .an_empty_conflict_excludes_the_whole_assignment,
+        a_conflict_outside_the_assignment_is_refused: findings
+            .a_conflict_outside_the_assignment_is_refused,
         a_missing_proof_reference_is_refused: findings.a_missing_proof_reference_is_refused,
-        the_context_entry_does_not_validate_its_reference:
-            findings.the_context_entry_does_not_validate_its_reference,
-        only_an_infeasible_result_reaches_the_oracle:
-            findings.only_an_infeasible_result_reaches_the_oracle,
+        the_context_entry_does_not_validate_its_reference: findings
+            .the_context_entry_does_not_validate_its_reference,
+        only_an_infeasible_result_reaches_the_oracle: findings
+            .only_an_infeasible_result_reaches_the_oracle,
     })
 }
 
@@ -405,9 +476,11 @@ struct Findings {
 
 /// 一份二进制绑定（`a`、`b`）。 / A binary binding (`a`, `b`).
 fn binary_binding() -> MasterBinding {
-    MasterBinding::new([MasterVariableBinding::binary(StableVariableId("a".to_owned())),
-        MasterVariableBinding::binary(StableVariableId("b".to_owned()))])
-        .expect("binary binding")
+    MasterBinding::new([
+        MasterVariableBinding::binary(StableVariableId("a".to_owned())),
+        MasterVariableBinding::binary(StableVariableId("b".to_owned())),
+    ])
+    .expect("binary binding")
 }
 
 /// 一份整数绑定（`a`、`b` 都在 `0..=4`）。 / An integer binding (`a`, `b` in `0..=4`).
@@ -415,21 +488,29 @@ fn integer_binding() -> MasterBinding {
     MasterBinding::new([
         MasterVariableBinding::integer(StableVariableId("a".to_owned()), 0, 4),
         MasterVariableBinding::integer(StableVariableId("b".to_owned()), 0, 4),
-    ]).expect("integer binding")
+    ])
+    .expect("integer binding")
 }
 
 /// 一份赋值（`a=1, b=0`）。 / An assignment (`a=1, b=0`).
 fn assignment_with(binding: &MasterBinding) -> MasterAssignment {
-    MasterAssignment::new(BTreeMap::from([
-        (StableVariableId("a".to_owned()), 1),
-        (StableVariableId("b".to_owned()), 0),
-    ]), binding).expect("assignment")
+    MasterAssignment::new(
+        BTreeMap::from([
+            (StableVariableId("a".to_owned()), 1),
+            (StableVariableId("b".to_owned()), 0),
+        ]),
+        binding,
+    )
+    .expect("assignment")
 }
 
 /// 一份不可行结果（引用 `proof-1`，无冲突）。 / An infeasible result (reference `proof-1`, no conflict).
 fn plain_infeasible() -> ConstraintProgrammingSubproblemResult {
     ConstraintProgrammingSubproblemResult::infeasible(
-        infeasible_report(Some("proof-1")).expect("report"), None).expect("infeasible")
+        infeasible_report(Some("proof-1")).expect("report"),
+        None,
+    )
+    .expect("infeasible")
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -440,8 +521,10 @@ fn canonical_findings() -> Findings {
         let binding = binary_binding();
         let assignment = assignment_with(&binding);
         let mut oracle = DefaultFeasibilityCutOracle::new(binding);
-        let cuts = oracle.cuts_for_infeasible(&assignment, &plain_infeasible()).expect("cuts");
-        // 系数里 1 → `-1`、0 → `1`，`rhs = 1 - ones = 0`。 
+        let cuts = oracle
+            .cuts_for_infeasible(&assignment, &plain_infeasible())
+            .expect("cuts");
+        // 系数里 1 → `-1`、0 → `1`，`rhs = 1 - ones = 0`。
         // Coefficients turn 1 into `-1` and 0 into `1`, and `rhs = 1 - ones = 0`.
         cuts.len() == 1
             && matches!(cuts[0].encoding, MasterCutEncoding::BinaryNoGood { .. })
@@ -455,10 +538,14 @@ fn canonical_findings() -> Findings {
         let binding = integer_binding();
         let assignment = assignment_with(&binding);
         let mut oracle = DefaultFeasibilityCutOracle::new(binding);
-        let cuts = oracle.cuts_for_infeasible(&assignment, &plain_infeasible()).expect("cuts");
+        let cuts = oracle
+            .cuts_for_infeasible(&assignment, &plain_infeasible())
+            .expect("cuts");
         let mut rows = std::collections::BTreeMap::new();
         for cut in &cuts {
-            *rows.entry(row_kind_name(&cut.encoding).unwrap_or_default()).or_insert(0u32) += 1;
+            *rows
+                .entry(row_kind_name(&cut.encoding).unwrap_or_default())
+                .or_insert(0u32) += 1;
         }
         cuts.len() == 7
             && rows.get("lowerSide") == Some(&2)
@@ -471,8 +558,10 @@ fn canonical_findings() -> Findings {
         let binding = integer_binding();
         let assignment = assignment_with(&binding);
         let mut oracle = DefaultFeasibilityCutOracle::new(binding);
-        let cuts = oracle.cuts_for_infeasible(&assignment, &plain_infeasible()).expect("cuts");
-        // `2n` 个 auxiliary，逐行全给——包括只用到一个 auxiliary 的 `atMostOne`。 
+        let cuts = oracle
+            .cuts_for_infeasible(&assignment, &plain_infeasible())
+            .expect("cuts");
+        // `2n` 个 auxiliary，逐行全给——包括只用到一个 auxiliary 的 `atMostOne`。
         // `2n` auxiliaries, all declared on every row — including `atMostOne`, which uses only one.
         cuts.len() == 7 && cuts.iter().all(|cut| cut.auxiliary_variables.len() == 4)
     };
@@ -481,15 +570,24 @@ fn canonical_findings() -> Findings {
         let binding = binary_binding();
         let assignment = assignment_with(&binding);
         let mut oracle = DefaultFeasibilityCutOracle::new(binding.clone());
-        let whole = oracle.cuts_for_infeasible(&assignment, &plain_infeasible()).expect("cuts");
+        let whole = oracle
+            .cuts_for_infeasible(&assignment, &plain_infeasible())
+            .expect("cuts");
         // 只给 `a` 的冲突：系数只剩一项。 / A conflict on `a` alone leaves one coefficient.
         let narrow = ConstraintProgrammingSubproblemResult::infeasible(
             infeasible_report(Some("proof-1")).expect("report"),
-            Some(VerifiedMasterConflict::new([StableVariableId("a".to_owned())], "proof-1")
-                .expect("conflict"))).expect("infeasible");
+            Some(
+                VerifiedMasterConflict::new([StableVariableId("a".to_owned())], "proof-1")
+                    .expect("conflict"),
+            ),
+        )
+        .expect("infeasible");
         let mut oracle = DefaultFeasibilityCutOracle::new(binding);
-        let single = oracle.cuts_for_infeasible(&assignment, &narrow).expect("cuts");
-        whole[0].coefficients.len() == 2 && single[0].coefficients.len() == 1
+        let single = oracle
+            .cuts_for_infeasible(&assignment, &narrow)
+            .expect("cuts");
+        whole[0].coefficients.len() == 2
+            && single[0].coefficients.len() == 1
             && single[0].rhs == 0.0
     };
     // 5) conflict 成员必须都在赋值里。 / Conflict members must lie inside the assignment.
@@ -500,10 +598,15 @@ fn canonical_findings() -> Findings {
         // The conflict names a `c` that is not assigned; the binding is built first, then the assignment.
         let stray = ConstraintProgrammingSubproblemResult::infeasible(
             infeasible_report(Some("proof-1")).expect("report"),
-            Some(VerifiedMasterConflict::new([StableVariableId("c".to_owned())], "proof-1")
-                .expect("conflict"))).expect("infeasible");
+            Some(
+                VerifiedMasterConflict::new([StableVariableId("c".to_owned())], "proof-1")
+                    .expect("conflict"),
+            ),
+        )
+        .expect("infeasible");
         let mut oracle = DefaultFeasibilityCutOracle::new(binding);
-        oracle.cuts_for_infeasible(&assignment, &stray)
+        oracle
+            .cuts_for_infeasible(&assignment, &stray)
             .is_err_and(|error| error.to_string().contains("outside the current assignment"))
     };
     // 6) 两边都没引用就拒。 / With no reference on either side the oracle refuses.
@@ -511,9 +614,13 @@ fn canonical_findings() -> Findings {
         let binding = binary_binding();
         let assignment = assignment_with(&binding);
         let bare = ConstraintProgrammingSubproblemResult::infeasible(
-            infeasible_report(None).expect("report"), None).expect("infeasible");
+            infeasible_report(None).expect("report"),
+            None,
+        )
+        .expect("infeasible");
         let mut oracle = DefaultFeasibilityCutOracle::new(binding);
-        oracle.cuts_for_infeasible(&assignment, &bare)
+        oracle
+            .cuts_for_infeasible(&assignment, &bare)
             .is_err_and(|error| error.to_string().contains("requires a proof reference"))
     };
     // 7) context 入口不校验引用。 / The context entry does not validate its reference.
@@ -522,13 +629,16 @@ fn canonical_findings() -> Findings {
         let assignment = assignment_with(&binding);
         let result = plain_infeasible();
         let mut oracle = DefaultFeasibilityCutOracle::new(binding);
-        let plain = oracle.cuts_for_infeasible(&assignment, &result).expect("cuts");
+        let plain = oracle
+            .cuts_for_infeasible(&assignment, &result)
+            .expect("cuts");
         let context = LogicBasedBendersProofContext {
             subproblem_attempt_id: "attempt-1".to_owned(),
             report_proof_reference: Some("proof-1".to_owned()),
             proof_reference: "attempt-1::not-the-verified-reference".to_owned(),
         };
-        let with_context = oracle.cuts_for_infeasible_with_context(&assignment, &result, &context)
+        let with_context = oracle
+            .cuts_for_infeasible_with_context(&assignment, &result, &context)
             .expect("cuts");
         // 同一个结果、同一份 cut，两条路径打出不同引用；context 那串**没有**被拿去和报告比对。
         // The same result and the same cut carry different references, and the context string is never checked against
@@ -543,18 +653,26 @@ fn canonical_findings() -> Findings {
         let binding = binary_binding();
         let assignment = assignment_with(&binding);
         let mut solution = ospf_rust_core::solver::SolveSolution::<i64>::vector(Vec::new());
-        solution.stable_values = assignment.values.iter()
-            .map(|(id, value)| (id.clone(), *value)).collect();
+        solution.stable_values = assignment
+            .values
+            .iter()
+            .map(|(id, value)| (id.clone(), *value))
+            .collect();
         let feasible = ConstraintProgrammingSubproblemResult::feasible(
             SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
-                .solution(solution).build().expect("feasible report")).expect("feasible");
+                .solution(solution)
+                .build()
+                .expect("feasible report"),
+        )
+        .expect("feasible");
         let failed = ConstraintProgrammingSubproblemResult::failed("probe", "probe");
         let mut oracle = DefaultFeasibilityCutOracle::new(binding);
         let feasible_refused = oracle.cuts_for_infeasible(&assignment, &feasible).is_err();
         let failed_refused = oracle.cuts_for_infeasible(&assignment, &failed).is_err();
         // 默认的可行入口**总是**空——包括拿到一份真的可行结果。
         // The default feasible entry is **always** empty, even with a genuinely feasible result.
-        let feasible_cuts = oracle.cuts_for_feasible(&assignment, &feasible)
+        let feasible_cuts = oracle
+            .cuts_for_feasible(&assignment, &feasible)
             .is_ok_and(|cuts| cuts.is_empty());
         feasible_refused && failed_refused && feasible_cuts
     };
@@ -576,26 +694,67 @@ mod tests {
 
     fn binary_request() -> NoGoodOracleRequest {
         NoGoodOracleRequest {
-            bindings: vec![OracleBindingLiteral { id: "a".to_owned(), kind: Some("binary".to_owned()),
-                lower: None, upper: None },
-                OracleBindingLiteral { id: "b".to_owned(), kind: Some("binary".to_owned()),
-                    lower: None, upper: None }],
-            assignment: vec![OracleAssignmentEntry { id: "a".to_owned(), value: 1 },
-                OracleAssignmentEntry { id: "b".to_owned(), value: 0 }],
-            conflict_members: Vec::new(), conflict_reference: None,
-            report_reference: Some("proof-1".to_owned()), entry: None, context_reference: None,
-            result_variant: None }
+            bindings: vec![
+                OracleBindingLiteral {
+                    id: "a".to_owned(),
+                    kind: Some("binary".to_owned()),
+                    lower: None,
+                    upper: None,
+                },
+                OracleBindingLiteral {
+                    id: "b".to_owned(),
+                    kind: Some("binary".to_owned()),
+                    lower: None,
+                    upper: None,
+                },
+            ],
+            assignment: vec![
+                OracleAssignmentEntry {
+                    id: "a".to_owned(),
+                    value: 1,
+                },
+                OracleAssignmentEntry {
+                    id: "b".to_owned(),
+                    value: 0,
+                },
+            ],
+            conflict_members: Vec::new(),
+            conflict_reference: None,
+            report_reference: Some("proof-1".to_owned()),
+            entry: None,
+            context_reference: None,
+            result_variant: None,
+        }
     }
 
     fn integer_request() -> NoGoodOracleRequest {
         NoGoodOracleRequest {
-            bindings: vec![OracleBindingLiteral { id: "a".to_owned(),
-                kind: Some("integer".to_owned()), lower: Some(0), upper: Some(4) },
-                OracleBindingLiteral { id: "b".to_owned(), kind: Some("integer".to_owned()),
-                    lower: Some(0), upper: Some(4) }],
-            assignment: vec![OracleAssignmentEntry { id: "a".to_owned(), value: 1 },
-                OracleAssignmentEntry { id: "b".to_owned(), value: 0 }],
-            ..binary_request() }
+            bindings: vec![
+                OracleBindingLiteral {
+                    id: "a".to_owned(),
+                    kind: Some("integer".to_owned()),
+                    lower: Some(0),
+                    upper: Some(4),
+                },
+                OracleBindingLiteral {
+                    id: "b".to_owned(),
+                    kind: Some("integer".to_owned()),
+                    lower: Some(0),
+                    upper: Some(4),
+                },
+            ],
+            assignment: vec![
+                OracleAssignmentEntry {
+                    id: "a".to_owned(),
+                    value: 1,
+                },
+                OracleAssignmentEntry {
+                    id: "b".to_owned(),
+                    value: 0,
+                },
+            ],
+            ..binary_request()
+        }
     }
 
     #[test]
@@ -612,9 +771,19 @@ mod tests {
         assert_eq!(cut.proof_reference.as_deref(), Some("proof-1"));
         assert_eq!(report.proof_references, vec!["proof-1".to_owned()]);
         // 1 → -1，0 → 1。 / 1 becomes -1 and 0 becomes 1.
-        assert_eq!(cut.coefficients, vec![
-            OracleAssignmentEntry { id: "a".to_owned(), value: -1 },
-            OracleAssignmentEntry { id: "b".to_owned(), value: 1 }]);
+        assert_eq!(
+            cut.coefficients,
+            vec![
+                OracleAssignmentEntry {
+                    id: "a".to_owned(),
+                    value: -1
+                },
+                OracleAssignmentEntry {
+                    id: "b".to_owned(),
+                    value: 1
+                }
+            ]
+        );
         assert!(report.binary_domains_yield_a_single_no_good);
         assert!(report.integer_domains_yield_three_rows_per_variable_plus_one);
         assert!(report.every_row_declares_the_whole_auxiliary_set);
@@ -629,21 +798,38 @@ mod tests {
     fn an_integer_domain_yields_seven_rows() {
         let report = verify_no_good_oracle(&integer_request()).unwrap();
         assert_eq!(report.cut_count, 7);
-        let rows = report.cuts.iter().filter_map(|cut| cut.row_kind.clone()).collect::<Vec<_>>();
+        let rows = report
+            .cuts
+            .iter()
+            .filter_map(|cut| cut.row_kind.clone())
+            .collect::<Vec<_>>();
         assert_eq!(rows.iter().filter(|kind| *kind == "lowerSide").count(), 2);
         assert_eq!(rows.iter().filter(|kind| *kind == "upperSide").count(), 2);
         assert_eq!(rows.iter().filter(|kind| *kind == "atMostOne").count(), 2);
-        assert_eq!(rows.iter().filter(|kind| *kind == "requireDifference").count(), 1);
+        assert_eq!(
+            rows.iter()
+                .filter(|kind| *kind == "requireDifference")
+                .count(),
+            1
+        );
         // 每行都声明 2n = 4 个 auxiliary。 / Every row declares all 2n = 4 auxiliaries.
         assert!(report.cuts.iter().all(|cut| cut.auxiliary_count == 4));
-        assert!(report.cuts.iter().all(|cut| cut.encoding_kind == "boundedIntegerNoGood"));
+        assert!(
+            report
+                .cuts
+                .iter()
+                .all(|cut| cut.encoding_kind == "boundedIntegerNoGood")
+        );
     }
 
     #[test]
     fn a_narrow_conflict_shrinks_the_no_good() {
         let report = verify_no_good_oracle(&NoGoodOracleRequest {
             conflict_members: vec!["a".to_owned()],
-            conflict_reference: Some("proof-1".to_owned()), ..binary_request() }).unwrap();
+            conflict_reference: Some("proof-1".to_owned()),
+            ..binary_request()
+        })
+        .unwrap();
         assert!(report.accepted);
         assert_eq!(report.cut_count, 1);
         assert_eq!(report.cuts[0].coefficient_count, 1);
@@ -653,17 +839,35 @@ mod tests {
     fn a_conflict_outside_the_assignment_is_refused() {
         let report = verify_no_good_oracle(&NoGoodOracleRequest {
             conflict_members: vec!["c".to_owned()],
-            conflict_reference: Some("proof-1".to_owned()), ..binary_request() }).unwrap();
+            conflict_reference: Some("proof-1".to_owned()),
+            ..binary_request()
+        })
+        .unwrap();
         assert!(!report.accepted);
-        assert!(report.refusal.as_deref().unwrap().contains("outside the current assignment"));
+        assert!(
+            report
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("outside the current assignment")
+        );
     }
 
     #[test]
     fn a_missing_reference_is_refused() {
         let report = verify_no_good_oracle(&NoGoodOracleRequest {
-            report_reference: None, ..binary_request() }).unwrap();
+            report_reference: None,
+            ..binary_request()
+        })
+        .unwrap();
         assert!(!report.accepted);
-        assert!(report.refusal.as_deref().unwrap().contains("requires a proof reference"));
+        assert!(
+            report
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("requires a proof reference")
+        );
     }
 
     #[test]
@@ -671,9 +875,14 @@ mod tests {
         let report = verify_no_good_oracle(&NoGoodOracleRequest {
             entry: Some("withContext".to_owned()),
             context_reference: Some("attempt-1::anything".to_owned()),
-            ..binary_request() }).unwrap();
+            ..binary_request()
+        })
+        .unwrap();
         assert!(report.accepted);
-        assert_eq!(report.proof_references, vec!["attempt-1::anything".to_owned()]);
+        assert_eq!(
+            report.proof_references,
+            vec!["attempt-1::anything".to_owned()]
+        );
         // **按实测纠正**：context 入口不拿引用去和报告比对，但空白引用仍被 `MasterCut::normalize`
         // 拒掉（"verified master cut must carry a proof reference"）——所以它"不校验来源"，不是"什么都收"。
         // **Corrected by measurement**: the context entry never compares the reference against the report, yet a blank
@@ -681,59 +890,170 @@ mod tests {
         // "skips provenance", not "accepts anything".
         let blank = verify_no_good_oracle(&NoGoodOracleRequest {
             entry: Some("withContext".to_owned()),
-            context_reference: Some(String::new()), ..binary_request() }).unwrap();
+            context_reference: Some(String::new()),
+            ..binary_request()
+        })
+        .unwrap();
         assert!(!blank.accepted);
-        assert!(blank.refusal.as_deref().unwrap().contains("must carry a proof reference"));
+        assert!(
+            blank
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("must carry a proof reference")
+        );
     }
 
     #[test]
     fn only_an_infeasible_result_reaches_the_oracle() {
         let feasible = verify_no_good_oracle(&NoGoodOracleRequest {
-            result_variant: Some("feasible".to_owned()), ..binary_request() }).unwrap();
+            result_variant: Some("feasible".to_owned()),
+            ..binary_request()
+        })
+        .unwrap();
         assert!(!feasible.accepted);
-        assert!(feasible.refusal.as_deref().unwrap().contains("requires an infeasible subproblem"));
+        assert!(
+            feasible
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("requires an infeasible subproblem")
+        );
         let failed = verify_no_good_oracle(&NoGoodOracleRequest {
-            result_variant: Some("failed".to_owned()), ..binary_request() }).unwrap();
+            result_variant: Some("failed".to_owned()),
+            ..binary_request()
+        })
+        .unwrap();
         assert!(!failed.accepted);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest { entry: Some("nope".to_owned()),
-            ..binary_request() }).unwrap_err().message.contains("unknown entry"));
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest {
-            result_variant: Some("nope".to_owned()), ..binary_request() }).unwrap_err().message
-            .contains("unknown result variant"));
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest {
-            bindings: vec![OracleBindingLiteral { id: "a".to_owned(),
-                kind: Some("nope".to_owned()), lower: None, upper: None }],
-            ..binary_request() }).unwrap_err().message.contains("unknown binding kind"));
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest {
-            bindings: vec![OracleBindingLiteral { id: "a".to_owned(),
-                kind: Some("integer".to_owned()), lower: None, upper: None }],
-            ..binary_request() }).unwrap_err().message.contains("needs a lower bound"));
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest {
-            bindings: vec![OracleBindingLiteral { id: "  ".to_owned(), kind: None,
-                lower: None, upper: None }], ..binary_request() }).unwrap_err().message
-            .contains("binding IDs must not be blank"));
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest {
-            assignment: vec![OracleAssignmentEntry { id: "a".to_owned(), value: 0 },
-                OracleAssignmentEntry { id: "a".to_owned(), value: 1 }],
-            ..binary_request() }).unwrap_err().message.contains("repeats a stable ID"));
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest {
-            assignment: (0..17).map(|index| OracleAssignmentEntry { id: format!("x{index}"),
-                value: 0 }).collect(), ..binary_request() }).unwrap_err().message
-            .contains("at most 16 entries"));
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                entry: Some("nope".to_owned()),
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown entry")
+        );
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                result_variant: Some("nope".to_owned()),
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown result variant")
+        );
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                bindings: vec![OracleBindingLiteral {
+                    id: "a".to_owned(),
+                    kind: Some("nope".to_owned()),
+                    lower: None,
+                    upper: None
+                }],
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown binding kind")
+        );
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                bindings: vec![OracleBindingLiteral {
+                    id: "a".to_owned(),
+                    kind: Some("integer".to_owned()),
+                    lower: None,
+                    upper: None
+                }],
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("needs a lower bound")
+        );
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                bindings: vec![OracleBindingLiteral {
+                    id: "  ".to_owned(),
+                    kind: None,
+                    lower: None,
+                    upper: None
+                }],
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("binding IDs must not be blank")
+        );
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                assignment: vec![
+                    OracleAssignmentEntry {
+                        id: "a".to_owned(),
+                        value: 0
+                    },
+                    OracleAssignmentEntry {
+                        id: "a".to_owned(),
+                        value: 1
+                    }
+                ],
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("repeats a stable ID")
+        );
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                assignment: (0..17)
+                    .map(|index| OracleAssignmentEntry {
+                        id: format!("x{index}"),
+                        value: 0
+                    })
+                    .collect(),
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 entries")
+        );
         // 赋值必须**恰好**覆盖绑定集合：只给一个 ID 时，先撞上"集合不匹配"这条，而不是"超域"。
         // The assignment must cover **exactly** the binding set: with a single ID the set-mismatch check fires first, not
         // the domain check.
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest {
-            assignment: vec![OracleAssignmentEntry { id: "a".to_owned(), value: 1 }],
-            ..binary_request() }).unwrap_err().message.contains("does not match the stable binding set"));
-        assert!(verify_no_good_oracle(&NoGoodOracleRequest {
-            assignment: vec![OracleAssignmentEntry { id: "a".to_owned(), value: 9 },
-                OracleAssignmentEntry { id: "b".to_owned(), value: 0 }],
-            ..binary_request() }).unwrap_err().message.contains("outside its domain"));
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                assignment: vec![OracleAssignmentEntry {
+                    id: "a".to_owned(),
+                    value: 1
+                }],
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("does not match the stable binding set")
+        );
+        assert!(
+            verify_no_good_oracle(&NoGoodOracleRequest {
+                assignment: vec![
+                    OracleAssignmentEntry {
+                        id: "a".to_owned(),
+                        value: 9
+                    },
+                    OracleAssignmentEntry {
+                        id: "b".to_owned(),
+                        value: 0
+                    }
+                ],
+                ..binary_request()
+            })
+            .unwrap_err()
+            .message
+            .contains("outside its domain")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -742,7 +1062,10 @@ mod tests {
         let report = verify_no_good_oracle(&integer_request()).unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"cutCount\""), "{json}");
-        assert!(json.contains("\"binaryDomainsYieldASingleNoGood\""), "{json}");
+        assert!(
+            json.contains("\"binaryDomainsYieldASingleNoGood\""),
+            "{json}"
+        );
         assert!(json.contains("\"proofReferences\""), "{json}");
         assert!(json.contains("\"rowKind\""), "{json}");
         assert!(!json.contains("cut_count"), "{json}");

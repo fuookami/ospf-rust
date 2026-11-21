@@ -122,17 +122,13 @@ impl ComplexBlockGenerator {
         if placements.is_empty() {
             return Ok(Vec::new());
         }
-        let Some(height) = crate::domain::block_loading::model::subtract_quantity(&cursor_y, &space.y)
+        let Some(height) =
+            crate::domain::block_loading::model::subtract_quantity(&cursor_y, &space.y)
         else {
             return Ok(Vec::new());
         };
         let block = Block2::new(
-            Space2::new(
-                space.x.clone(),
-                space.y.clone(),
-                used_width,
-                height,
-            ),
+            Space2::new(space.x.clone(), space.y.clone(), used_width, height),
             placements,
             sources.into_iter().collect::<Vec<_>>().join("+"),
         );

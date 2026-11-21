@@ -9,7 +9,10 @@ pub(crate) mod pipeline;
 pub use aggregation::NetworkDesignAggregation;
 pub use construction::NetworkConstruction;
 pub use context::{NetworkDesignContext, NetworkDesignPipeline, NetworkDesignRegistration};
-pub use model::{CapacityLevel, NetworkConstructionSolution, NetworkDesignProblem, NetworkDesignSolution, NetworkFacility, NetworkService};
+pub use model::{
+    CapacityLevel, NetworkConstructionSolution, NetworkDesignProblem, NetworkDesignSolution,
+    NetworkFacility, NetworkService,
+};
 
 #[cfg(test)]
 pub(crate) mod tests;

@@ -1,10 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use super::model::{ExactPackingValue, invalid};
+use super::{PackingContext, PackingPattern};
 use num_traits::One;
 use ospf_rust_core::error::Result;
 use ospf_rust_core::model::LinearModelValue;
 use ospf_rust_quantities::unit::UnitTrait;
-use super::model::{checked, invalid};
-use super::{PackingContext, PackingPattern};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 可替换候选接收策略；完整性仅对同一策略有效。 / Replaceable acceptance policy; completeness is scoped to this same policy.
 pub trait PatternPolicy {
@@ -17,7 +17,9 @@ pub trait PatternPolicy {
 pub struct AcceptAllPatterns;
 
 impl PatternPolicy for AcceptAllPatterns {
-    fn accept(&self, _: &PackingPattern) -> Result<bool> { Ok(true) }
+    fn accept(&self, _: &PackingPattern) -> Result<bool> {
+        Ok(true)
+    }
 }
 
 /// 有界搜索预算。 / Bounded search budgets.
@@ -30,7 +32,12 @@ pub struct PatternGenerationConfig {
 }
 
 impl Default for PatternGenerationConfig {
-    fn default() -> Self { Self { max_patterns: 10_000, max_nodes: 100_000 } }
+    fn default() -> Self {
+        Self {
+            max_patterns: 10_000,
+            max_nodes: 100_000,
+        }
+    }
 }
 
 /// 候选及精确截断状态。 / Candidates with explicit truncation state.
@@ -44,10 +51,10 @@ pub struct PatternGenerationResult {
     pub visited_nodes: usize,
 }
 
-struct SearchNode<V> {
+struct SearchNode<V: LinearModelValue> {
     index: usize,
-    used: V,
-    weight: V,
+    used: ExactPackingValue<V>,
+    weight: ExactPackingValue<V>,
     count: u64,
     occupied: bool,
 }
@@ -65,19 +72,49 @@ where
         config: PatternGenerationConfig,
         policy: &dyn PatternPolicy,
     ) -> Result<PatternGenerationResult> {
-        if config.max_nodes == 0 || config.max_patterns == 0 { return Err(invalid("BPP1D search budgets must be positive")); }
-        let items = self.problem.items.iter().filter(|item| item.amount > 0).collect::<Vec<_>>();
+        if config.max_nodes == 0 || config.max_patterns == 0 {
+            return Err(invalid("BPP1D search budgets must be positive"));
+        }
+        let items = self
+            .problem
+            .items
+            .iter()
+            .filter(|item| item.amount > 0)
+            .collect::<Vec<_>>();
+        let lengths = items
+            .iter()
+            .map(|item| ExactPackingValue::new(item.length.value.clone()))
+            .collect::<Result<Vec<_>>>()?;
+        let weights = items
+            .iter()
+            .map(|item| ExactPackingValue::new(item.weight.value.clone()))
+            .collect::<Result<Vec<_>>>()?;
+        let spacing = ExactPackingValue::new(self.problem.spacing.value.clone())?;
         let mut patterns = BTreeSet::new();
         let mut visited_nodes = 0;
-        for bin in self.problem.bin_types.iter().filter(|bin| bin.inventory != Some(0)) {
+        for bin in self
+            .problem
+            .bin_types
+            .iter()
+            .filter(|bin| bin.inventory != Some(0))
+        {
             // DFS 回到某层后会覆盖该层以下的计数，无需复制分支状态。 / DFS overwrites descendant counts after backtracking, avoiding branch-state copies.
             let mut amounts = vec![0; items.len()];
             let mut occupied_items = Vec::<usize>::new();
-            let mut stack = vec![SearchNode { index: 0, used: V::zero(), weight: V::zero(),
-                count: 0, occupied: false }];
+            let mut stack = vec![SearchNode {
+                index: 0,
+                used: ExactPackingValue::zero(),
+                weight: ExactPackingValue::zero(),
+                count: 0,
+                occupied: false,
+            }];
             while let Some(node) = stack.pop() {
                 if visited_nodes == config.max_nodes || patterns.len() == config.max_patterns {
-                    return Ok(PatternGenerationResult { patterns: patterns.into_iter().collect(), complete: false, visited_nodes });
+                    return Ok(PatternGenerationResult {
+                        patterns: patterns.into_iter().collect(),
+                        complete: false,
+                        visited_nodes,
+                    });
                 }
                 visited_nodes += 1;
                 if node.index == items.len() {
@@ -87,29 +124,61 @@ where
                         for &index in &occupied_items {
                             pattern_amounts.insert(items[index].id.clone(), amounts[index]);
                         }
-                        let pattern = PackingPattern { bin_type_id: bin.id.clone(), amounts: pattern_amounts };
+                        let pattern = PackingPattern {
+                            bin_type_id: bin.id.clone(),
+                            amounts: pattern_amounts,
+                        };
                         self.validate_pattern(&pattern)?;
-                        if policy.accept(&pattern)? { patterns.insert(pattern); }
+                        if policy.accept(&pattern)? {
+                            patterns.insert(pattern);
+                        }
                     }
                     continue;
                 }
                 let item = items[node.index];
                 let count = node.count;
                 amounts[node.index] = count;
-                while occupied_items.last().is_some_and(|&index| index >= node.index) { occupied_items.pop(); }
-                if count > 0 { occupied_items.push(node.index); }
+                while occupied_items
+                    .last()
+                    .is_some_and(|&index| index >= node.index)
+                {
+                    occupied_items.pop();
+                }
+                if count > 0 {
+                    occupied_items.push(node.index);
+                }
                 if count < item.amount {
-                    let gap = if node.occupied { self.problem.spacing.value.clone() } else { V::zero() };
-                    let used = checked(checked(node.used.clone() + gap)? + item.length.value.clone())?;
-                    let weight = checked(node.weight.clone() + item.weight.value.clone())?;
-                    if used <= bin.length.value && weight <= bin.max_weight.value {
-                        stack.push(SearchNode { index: node.index, used, weight, count: count + 1, occupied: true });
+                    let used = if node.occupied {
+                        node.used.add(&spacing)?.add(&lengths[node.index])?
+                    } else {
+                        node.used.add(&lengths[node.index])?
+                    };
+                    let weight = node.weight.add(&weights[node.index])?;
+                    if used.less_equal(&ExactPackingValue::new(bin.length.value.clone())?)?
+                        && weight
+                            .less_equal(&ExactPackingValue::new(bin.max_weight.value.clone())?)?
+                    {
+                        stack.push(SearchNode {
+                            index: node.index,
+                            used,
+                            weight,
+                            count: count + 1,
+                            occupied: true,
+                        });
                     }
                 }
-                stack.push(SearchNode { index: node.index + 1, count: 0, ..node });
+                stack.push(SearchNode {
+                    index: node.index + 1,
+                    count: 0,
+                    ..node
+                });
             }
         }
-        Ok(PatternGenerationResult { patterns: patterns.into_iter().collect(), complete: true, visited_nodes })
+        Ok(PatternGenerationResult {
+            patterns: patterns.into_iter().collect(),
+            complete: true,
+            visited_nodes,
+        })
     }
 
     /// 降序首次／最佳适应初始列；独立件数预算，不声称覆盖全部候选或库存可行。
@@ -120,40 +189,92 @@ where
         expansion_limit: u64,
         policy: &dyn PatternPolicy,
     ) -> Result<Vec<PackingPattern>> {
-        let total = self.problem.items.iter().try_fold(0u64, |sum, item| sum.checked_add(item.amount))
+        let total = self
+            .problem
+            .items
+            .iter()
+            .try_fold(0u64, |sum, item| sum.checked_add(item.amount))
             .ok_or_else(|| invalid("BPP1D seed expansion overflow"))?;
-        if total > expansion_limit { return Err(invalid("BPP1D seed expansion budget exceeded")); }
+        if total > expansion_limit {
+            return Err(invalid("BPP1D seed expansion budget exceeded"));
+        }
         let mut items = self.problem.items.iter().collect::<Vec<_>>();
-        items.sort_by(|a, b| b.length.value.partial_cmp(&a.length.value).unwrap_or(std::cmp::Ordering::Equal).then(a.id.cmp(&b.id)));
+        items.sort_by(|a, b| {
+            b.length
+                .value
+                .partial_cmp(&a.length.value)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.id.cmp(&b.id))
+        });
         let mut result = BTreeSet::new();
-        for bin in self.problem.bin_types.iter().filter(|bin| bin.inventory != Some(0)) {
-            let mut packed: Vec<(PackingPattern, V, V)> = Vec::new();
+        for bin in self
+            .problem
+            .bin_types
+            .iter()
+            .filter(|bin| bin.inventory != Some(0))
+        {
+            let mut packed: Vec<(PackingPattern, ExactPackingValue<V>, ExactPackingValue<V>)> =
+                Vec::new();
             for item in &items {
-                if item.amount == 0 || item.length.value > bin.length.value || item.weight.value > bin.max_weight.value { continue; }
-                let singleton = PackingPattern { bin_type_id: bin.id.clone(), amounts: BTreeMap::from([(item.id.clone(), 1)]) };
-                if policy.accept(&singleton)? { result.insert(singleton); }
+                let item_length = ExactPackingValue::new(item.length.value.clone())?;
+                let item_weight = ExactPackingValue::new(item.weight.value.clone())?;
+                let bin_length = ExactPackingValue::new(bin.length.value.clone())?;
+                let bin_weight = ExactPackingValue::new(bin.max_weight.value.clone())?;
+                if item.amount == 0
+                    || item_length.greater(&bin_length)?
+                    || item_weight.greater(&bin_weight)?
+                {
+                    continue;
+                }
+                let singleton = PackingPattern {
+                    bin_type_id: bin.id.clone(),
+                    amounts: BTreeMap::from([(item.id.clone(), 1)]),
+                };
+                if policy.accept(&singleton)? {
+                    result.insert(singleton);
+                }
                 for _ in 0..item.amount {
-                    let mut selected = None;
+                    let mut selected: Option<usize> = None;
                     for (index, (_, used, weight)) in packed.iter().enumerate() {
-                        if checked(checked(used.clone() + self.problem.spacing.value.clone())? + item.length.value.clone())? <= bin.length.value
-                            && checked(weight.clone() + item.weight.value.clone())? <= bin.max_weight.value
-                            && selected.is_none_or(|previous: usize| best_fit && used > &packed[previous].1)
-                        { selected = Some(index); }
+                        let candidate = used
+                            .add(&ExactPackingValue::new(self.problem.spacing.value.clone())?)?
+                            .add(&item_length)?;
+                        let candidate_weight = weight.add(&item_weight)?;
+                        let better = match selected {
+                            None => true,
+                            Some(previous) => best_fit && used.greater(&packed[previous].1)?,
+                        };
+                        if candidate.less_equal(&bin_length)?
+                            && candidate_weight.less_equal(&bin_weight)?
+                            && better
+                        {
+                            selected = Some(index);
+                        }
                     }
                     if let Some(index) = selected {
                         let (pattern, used, weight) = &mut packed[index];
                         *pattern.amounts.entry(item.id.clone()).or_default() += 1;
-                        *used = checked(checked(used.clone() + self.problem.spacing.value.clone())? + item.length.value.clone())?;
-                        *weight = checked(weight.clone() + item.weight.value.clone())?;
+                        *used = used
+                            .add(&ExactPackingValue::new(self.problem.spacing.value.clone())?)?
+                            .add(&item_length)?;
+                        *weight = weight.add(&item_weight)?;
                     } else {
-                        packed.push((PackingPattern { bin_type_id: bin.id.clone(), amounts: BTreeMap::from([(item.id.clone(), 1)]) },
-                            item.length.value.clone(), item.weight.value.clone()));
+                        packed.push((
+                            PackingPattern {
+                                bin_type_id: bin.id.clone(),
+                                amounts: BTreeMap::from([(item.id.clone(), 1)]),
+                            },
+                            item_length.clone(),
+                            item_weight.clone(),
+                        ));
                     }
                 }
             }
             for (pattern, _, _) in packed {
                 self.validate_pattern(&pattern)?;
-                if policy.accept(&pattern)? { result.insert(pattern); }
+                if policy.accept(&pattern)? {
+                    result.insert(pattern);
+                }
             }
         }
         Ok(result.into_iter().collect())
@@ -161,10 +282,10 @@ where
 }
 
 #[cfg(test)]
-struct LegacySearchNode<V> {
+struct LegacySearchNode<V: LinearModelValue> {
     index: usize,
-    used: V,
-    weight: V,
+    used: ExactPackingValue<V>,
+    weight: ExactPackingValue<V>,
     amounts: BTreeMap<String, u64>,
 }
 
@@ -180,40 +301,89 @@ where
         config: PatternGenerationConfig,
         policy: &dyn PatternPolicy,
     ) -> Result<PatternGenerationResult> {
-        if config.max_nodes == 0 || config.max_patterns == 0 { return Err(invalid("BPP1D search budgets must be positive")); }
-        let items = self.problem.items.iter().filter(|item| item.amount > 0).collect::<Vec<_>>();
+        if config.max_nodes == 0 || config.max_patterns == 0 {
+            return Err(invalid("BPP1D search budgets must be positive"));
+        }
+        let items = self
+            .problem
+            .items
+            .iter()
+            .filter(|item| item.amount > 0)
+            .collect::<Vec<_>>();
         let mut patterns = BTreeSet::new();
         let mut visited_nodes = 0;
-        for bin in self.problem.bin_types.iter().filter(|bin| bin.inventory != Some(0)) {
-            let mut stack = vec![LegacySearchNode { index: 0, used: V::zero(), weight: V::zero(), amounts: BTreeMap::new() }];
+        for bin in self
+            .problem
+            .bin_types
+            .iter()
+            .filter(|bin| bin.inventory != Some(0))
+        {
+            let mut stack = vec![LegacySearchNode {
+                index: 0,
+                used: ExactPackingValue::zero(),
+                weight: ExactPackingValue::zero(),
+                amounts: BTreeMap::new(),
+            }];
             while let Some(node) = stack.pop() {
                 if visited_nodes == config.max_nodes || patterns.len() == config.max_patterns {
-                    return Ok(PatternGenerationResult { patterns: patterns.into_iter().collect(), complete: false, visited_nodes });
+                    return Ok(PatternGenerationResult {
+                        patterns: patterns.into_iter().collect(),
+                        complete: false,
+                        visited_nodes,
+                    });
                 }
                 visited_nodes += 1;
                 if node.index == items.len() {
                     if !node.amounts.is_empty() {
-                        let pattern = PackingPattern { bin_type_id: bin.id.clone(), amounts: node.amounts };
+                        let pattern = PackingPattern {
+                            bin_type_id: bin.id.clone(),
+                            amounts: node.amounts,
+                        };
                         self.validate_pattern(&pattern)?;
-                        if policy.accept(&pattern)? { patterns.insert(pattern); }
+                        if policy.accept(&pattern)? {
+                            patterns.insert(pattern);
+                        }
                     }
                     continue;
                 }
                 let item = items[node.index];
                 let count = node.amounts.get(&item.id).copied().unwrap_or(0);
                 if count < item.amount {
-                    let gap = if node.amounts.is_empty() { V::zero() } else { self.problem.spacing.value.clone() };
-                    let used = checked(checked(node.used.clone() + gap)? + item.length.value.clone())?;
-                    let weight = checked(node.weight.clone() + item.weight.value.clone())?;
-                    if used <= bin.length.value && weight <= bin.max_weight.value {
+                    let used = if node.amounts.is_empty() {
+                        node.used
+                            .add(&ExactPackingValue::new(item.length.value.clone())?)?
+                    } else {
+                        node.used
+                            .add(&ExactPackingValue::new(self.problem.spacing.value.clone())?)?
+                            .add(&ExactPackingValue::new(item.length.value.clone())?)?
+                    };
+                    let weight = node
+                        .weight
+                        .add(&ExactPackingValue::new(item.weight.value.clone())?)?;
+                    if used.less_equal(&ExactPackingValue::new(bin.length.value.clone())?)?
+                        && weight
+                            .less_equal(&ExactPackingValue::new(bin.max_weight.value.clone())?)?
+                    {
                         let mut amounts = node.amounts.clone();
                         amounts.insert(item.id.clone(), count + 1);
-                        stack.push(LegacySearchNode { index: node.index, used, weight, amounts });
+                        stack.push(LegacySearchNode {
+                            index: node.index,
+                            used,
+                            weight,
+                            amounts,
+                        });
                     }
                 }
-                stack.push(LegacySearchNode { index: node.index + 1, ..node });
+                stack.push(LegacySearchNode {
+                    index: node.index + 1,
+                    ..node
+                });
             }
         }
-        Ok(PatternGenerationResult { patterns: patterns.into_iter().collect(), complete: true, visited_nodes })
+        Ok(PatternGenerationResult {
+            patterns: patterns.into_iter().collect(),
+            complete: true,
+            visited_nodes,
+        })
     }
 }

@@ -8,14 +8,15 @@ use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use ts_rs::TS;
 
-use ospf_rust_framework_network_scheduling::domain::vrp::{
-    Coordinate, Customer, CustomerId, Depot, ServiceTimeWindow, TravelTime, VehicleType, VehicleTypeId, VrptwArc,
-    VrptwInstance, VrptwSolution as DomainSolution, VrptwTolerances, VrptwUnits,
-};
-use ospf_rust_framework_gantt_scheduling::infrastructure::{TimeRange, TimeWindow};
 use ospf_rust_core::solver::SolveReport;
+use ospf_rust_framework_gantt_scheduling::infrastructure::{TimeRange, TimeWindow};
+use ospf_rust_framework_network_scheduling::domain::vrp::{
+    Coordinate, Customer, CustomerId, Depot, ServiceTimeWindow, TravelTime, VehicleType,
+    VehicleTypeId, VrptwArc, VrptwInstance, VrptwSolution as DomainSolution, VrptwTolerances,
+    VrptwUnits,
+};
 
-use crate::network_flow::{summarize_domain_report, NetworkFlowQuantity};
+use crate::network_flow::{NetworkFlowQuantity, summarize_domain_report};
 use crate::quantities::{PhysicalQuantity, QuantityUnit};
 use crate::{BridgeError, ReportSummary, Result};
 
@@ -110,7 +111,9 @@ pub struct VrpArcSpec {
     pub feasible: bool,
 }
 
-fn allowed_by_default() -> bool { true }
+fn allowed_by_default() -> bool {
+    true
+}
 
 /// 单位口径。 / The unit contract.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -143,8 +146,13 @@ pub struct VrpTolerancesSpec {
 impl Default for VrpTolerancesSpec {
     fn default() -> Self {
         let defaults = VrptwTolerances::default();
-        Self { feasibility: defaults.feasibility, pricing: defaults.pricing, integrality: defaults.integrality,
-            cost_validation: defaults.cost_validation, relative_gap: defaults.relative_gap }
+        Self {
+            feasibility: defaults.feasibility,
+            pricing: defaults.pricing,
+            integrality: defaults.integrality,
+            cost_validation: defaults.cost_validation,
+            relative_gap: defaults.relative_gap,
+        }
     }
 }
 
@@ -198,11 +206,14 @@ pub struct VrpProblem {
 
 /// 解析 RFC 3339 时刻。 / Parse an RFC 3339 instant.
 fn instant(text: &str) -> Result<OffsetDateTime> {
-    OffsetDateTime::parse(text, &Rfc3339).map_err(|_| BridgeError::new("InvalidInput", "VRP times must be RFC 3339 instants"))
+    OffsetDateTime::parse(text, &Rfc3339)
+        .map_err(|_| BridgeError::new("InvalidInput", "VRP times must be RFC 3339 instants"))
 }
 
 /// 规范文本。 / Canonical text.
-fn canonical(value: OffsetDateTime) -> String { value.format(&Rfc3339).unwrap_or_default() }
+fn canonical(value: OffsetDateTime) -> String {
+    value.format(&Rfc3339).unwrap_or_default()
+}
 
 fn window_of(window: &VrpTimeWindow) -> Result<ServiceTimeWindow> {
     ServiceTimeWindow::new(instant(&window.ready)?, instant(&window.due)?)
@@ -213,27 +224,50 @@ fn window_of(window: &VrpTimeWindow) -> Result<ServiceTimeWindow> {
 fn duration_of(quantity: &PhysicalQuantity) -> Result<Duration> {
     use ospf_rust_quantities::unit::CTUnit;
     let value = quantity.quantity()?;
-    let seconds = value.to_unit(&ospf_rust_quantities::unit::Second::INSTANT)
-        .map_err(|error| BridgeError::new("InvalidInput", &format!("VRP durations must be time quantities: {error}")))?;
+    let seconds = value
+        .to_unit(&ospf_rust_quantities::unit::Second::INSTANT)
+        .map_err(|error| {
+            BridgeError::new(
+                "InvalidInput",
+                &format!("VRP durations must be time quantities: {error}"),
+            )
+        })?;
     Ok(Duration::seconds_f64(seconds.value))
 }
 
-fn node_of(node: &VrpNodeSpec) -> Result<ospf_rust_framework_network_scheduling::domain::vrp::VrpNode<f64>> {
+fn node_of(
+    node: &VrpNodeSpec,
+) -> Result<ospf_rust_framework_network_scheduling::domain::vrp::VrpNode<f64>> {
     if node.id.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput", "VRP node ID must not be empty"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "VRP node ID must not be empty",
+        ));
     }
     if node.axes.is_empty() {
-        return Err(BridgeError::new("InvalidInput", "VRP nodes must carry non-empty coordinate axes"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "VRP nodes must carry non-empty coordinate axes",
+        ));
     }
     let mut axes = Vec::with_capacity(node.axes.len());
     for axis in &node.axes {
         if axis.name.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "VRP axis names must not be empty"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "VRP axis names must not be empty",
+            ));
         }
         axes.push((axis.name.clone(), axis.value.quantity()?));
     }
-    let coordinate = Coordinate::new(axes).map_err(|error| BridgeError::new("InvalidInput", &error))?;
-    Ok(ospf_rust_framework_network_scheduling::infrastructure::NetworkNode::new(node.id.as_str(), coordinate))
+    let coordinate =
+        Coordinate::new(axes).map_err(|error| BridgeError::new("InvalidInput", &error))?;
+    Ok(
+        ospf_rust_framework_network_scheduling::infrastructure::NetworkNode::new(
+            node.id.as_str(),
+            coordinate,
+        ),
+    )
 }
 
 impl VrpProblem {
@@ -241,71 +275,153 @@ impl VrpProblem {
     /// Map onto the original domain instance; references, duplicates, units and time windows are all checked before
     /// modelling.
     pub fn to_domain(&self) -> Result<Arc<VrptwInstance<f64>>> {
-        let units = VrptwUnits::new(self.units.distance.unit(), self.units.load.unit(), self.units.cost.unit())
-            .map_err(|error| BridgeError::new("InvalidInput", &error))?;
-        let tolerances = VrptwTolerances::new(self.tolerances.feasibility, self.tolerances.pricing,
-            self.tolerances.integrality, self.tolerances.cost_validation, self.tolerances.relative_gap)
-            .map_err(|error| BridgeError::new("InvalidInput", &error))?;
-        let start_depot = Depot { node: node_of(&self.start_depot.node)?,
-            time_window: window_of(&self.start_depot.window)? };
-        let end_depot = Depot { node: node_of(&self.end_depot.node)?, time_window: window_of(&self.end_depot.window)? };
+        let units = VrptwUnits::new(
+            self.units.distance.unit(),
+            self.units.load.unit(),
+            self.units.cost.unit(),
+        )
+        .map_err(|error| BridgeError::new("InvalidInput", &error))?;
+        let tolerances = VrptwTolerances::new(
+            self.tolerances.feasibility,
+            self.tolerances.pricing,
+            self.tolerances.integrality,
+            self.tolerances.cost_validation,
+            self.tolerances.relative_gap,
+        )
+        .map_err(|error| BridgeError::new("InvalidInput", &error))?;
+        let start_depot = Depot {
+            node: node_of(&self.start_depot.node)?,
+            time_window: window_of(&self.start_depot.window)?,
+        };
+        let end_depot = Depot {
+            node: node_of(&self.end_depot.node)?,
+            time_window: window_of(&self.end_depot.window)?,
+        };
         if start_depot.node.id == end_depot.node.id {
-            return Err(BridgeError::new("InvalidInput", "VRP start and end depots must use different node IDs"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "VRP start and end depots must use different node IDs",
+            ));
         }
         let mut customer_ids = HashSet::new();
         let mut customers = Vec::with_capacity(self.customers.len());
         for customer in &self.customers {
             if customer.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "VRP customer ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "VRP customer ID must not be empty",
+                ));
             }
             if !customer_ids.insert(customer.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "VRP repeats a customer ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "VRP repeats a customer ID",
+                ));
             }
-            customers.push(Customer { id: CustomerId::new(customer.id.as_str()), node: node_of(&customer.node)?,
-                demand: customer.demand.quantity()?, time_window: window_of(&customer.window)?,
-                service_time: duration_of(&customer.service_time)? });
+            customers.push(Customer {
+                id: CustomerId::new(customer.id.as_str()),
+                node: node_of(&customer.node)?,
+                demand: customer.demand.quantity()?,
+                time_window: window_of(&customer.window)?,
+                service_time: duration_of(&customer.service_time)?,
+            });
         }
         let mut vehicle_ids = HashSet::new();
         let mut vehicle_types = Vec::with_capacity(self.vehicle_types.len());
         for vehicle in &self.vehicle_types {
             if vehicle.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "VRP vehicle-type ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "VRP vehicle-type ID must not be empty",
+                ));
             }
             if !vehicle_ids.insert(vehicle.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "VRP repeats a vehicle-type ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "VRP repeats a vehicle-type ID",
+                ));
             }
             let amount = usize::try_from(vehicle.amount)
                 .map_err(|_| BridgeError::new("InvalidInput", "VRP vehicle count overflow"))?;
-            vehicle_types.push(VehicleType::new(VehicleTypeId::new(vehicle.id.as_str()), vehicle.capacity.quantity()?,
-                vehicle.fixed_cost.quantity()?, amount).map_err(|error| BridgeError::new("InvalidInput", &error))?);
+            vehicle_types.push(
+                VehicleType::new(
+                    VehicleTypeId::new(vehicle.id.as_str()),
+                    vehicle.capacity.quantity()?,
+                    vehicle.fixed_cost.quantity()?,
+                    amount,
+                )
+                .map_err(|error| BridgeError::new("InvalidInput", &error))?,
+            );
         }
         let mut arc_ids = HashSet::new();
         let mut arcs = Vec::with_capacity(self.arcs.len());
         for arc in &self.arcs {
             if arc.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "VRP base-arc ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "VRP base-arc ID must not be empty",
+                ));
             }
             if !arc_ids.insert(arc.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "VRP repeats a base-arc ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "VRP repeats a base-arc ID",
+                ));
             }
             let travel = duration_of(&arc.travel_time)?;
-            arcs.push(VrptwArc::new(arc.id.as_str(), arc.from.as_str(), arc.to.as_str(), arc.distance.quantity()?,
-                TravelTime::new(travel).map_err(|error| BridgeError::new("InvalidInput", &error))?, arc.cost.quantity()?)
-                .map_err(|error| BridgeError::new("InvalidInput", &error))?.with_feasibility(arc.feasible));
+            arcs.push(
+                VrptwArc::new(
+                    arc.id.as_str(),
+                    arc.from.as_str(),
+                    arc.to.as_str(),
+                    arc.distance.quantity()?,
+                    TravelTime::new(travel)
+                        .map_err(|error| BridgeError::new("InvalidInput", &error))?,
+                    arc.cost.quantity()?,
+                )
+                .map_err(|error| BridgeError::new("InvalidInput", &error))?
+                .with_feasibility(arc.feasible),
+            );
         }
-        let (window_start, window_end) = (instant(&self.scheduling_window.ready)?, instant(&self.scheduling_window.due)?);
+        let (window_start, window_end) = (
+            instant(&self.scheduling_window.ready)?,
+            instant(&self.scheduling_window.due)?,
+        );
         if window_start >= window_end {
-            return Err(BridgeError::new("InvalidInput", "VRP scheduling window must be nonempty"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "VRP scheduling window must be nonempty",
+            ));
         }
-        let scheduling_window = TimeWindow::seconds(TimeRange::new(window_start, window_end), 0.0, false, 1.0);
+        let scheduling_window =
+            TimeWindow::seconds(TimeRange::new(window_start, window_end), 0.0, false, 1.0);
         let instance = if arcs.is_empty() {
-            VrptwInstance::new(self.name.clone(), start_depot, end_depot, customers, vehicle_types, scheduling_window,
-                units, tolerances)
+            VrptwInstance::new(
+                self.name.clone(),
+                start_depot,
+                end_depot,
+                customers,
+                vehicle_types,
+                scheduling_window,
+                units,
+                tolerances,
+            )
         } else {
-            VrptwInstance::new_with_arcs(self.name.clone(), start_depot, end_depot, customers, vehicle_types,
-                scheduling_window, units, tolerances, arcs)
+            VrptwInstance::new_with_arcs(
+                self.name.clone(),
+                start_depot,
+                end_depot,
+                customers,
+                vehicle_types,
+                scheduling_window,
+                units,
+                tolerances,
+                arcs,
+            )
         };
-        instance.map(Arc::new).map_err(|error| BridgeError::new("InvalidInput", &error))
+        instance
+            .map(Arc::new)
+            .map_err(|error| BridgeError::new("InvalidInput", &error))
     }
 }
 
@@ -369,35 +485,67 @@ pub struct VrpReport {
     pub solution: Option<VrpSolution>,
 }
 
-fn quantity_of(quantity: &ospf_rust_quantities::quantity::Quantity<f64, ospf_rust_quantities::unit::Unit>)
-    -> Result<NetworkFlowQuantity> {
+fn quantity_of(
+    quantity: &ospf_rust_quantities::quantity::Quantity<f64, ospf_rust_quantities::unit::Unit>,
+) -> Result<NetworkFlowQuantity> {
     if !quantity.value.is_finite() {
-        return Err(BridgeError::new("InvalidReport", "VRP quantity is not finite"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "VRP quantity is not finite",
+        ));
     }
-    Ok(NetworkFlowQuantity { value: quantity.value, unit: quantity.unit.symbol().to_owned() })
+    Ok(NetworkFlowQuantity {
+        value: quantity.value,
+        unit: quantity.unit.symbol().to_owned(),
+    })
 }
 
 /// 把原领域解展开成 DTO。 / Expand the domain solution into DTOs.
 pub fn decode_vrp_solution(solution: &DomainSolution<f64>) -> Result<VrpSolution> {
     Ok(VrpSolution {
-        routes: solution.routes.iter().map(|route| Ok(VrpRoute {
-            vehicle_type: route.vehicle_type_id.as_str().to_owned(),
-            stops: route.stops.iter().map(|stop| Ok(VrpStop {
-                node: stop.node_id.as_str().to_owned(),
-                customer: stop.customer_id.as_ref().map(|id| id.as_str().to_owned()),
-                arrival: canonical(stop.arrival), service_start: canonical(stop.service_start),
-                departure: canonical(stop.departure), accumulated_load: quantity_of(&stop.accumulated_load)?,
-            })).collect::<Result<Vec<_>>>()?,
-            arc_ids: route.effective_arc_ids().iter().map(|id| id.as_str().to_owned()).collect(),
-            distance: quantity_of(&route.distance)?, cost: quantity_of(&route.cost)?,
-        })).collect::<Result<Vec<_>>>()?,
+        routes: solution
+            .routes
+            .iter()
+            .map(|route| {
+                Ok(VrpRoute {
+                    vehicle_type: route.vehicle_type_id.as_str().to_owned(),
+                    stops: route
+                        .stops
+                        .iter()
+                        .map(|stop| {
+                            Ok(VrpStop {
+                                node: stop.node_id.as_str().to_owned(),
+                                customer: stop
+                                    .customer_id
+                                    .as_ref()
+                                    .map(|id| id.as_str().to_owned()),
+                                arrival: canonical(stop.arrival),
+                                service_start: canonical(stop.service_start),
+                                departure: canonical(stop.departure),
+                                accumulated_load: quantity_of(&stop.accumulated_load)?,
+                            })
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                    arc_ids: route
+                        .effective_arc_ids()
+                        .iter()
+                        .map(|id| id.as_str().to_owned())
+                        .collect(),
+                    distance: quantity_of(&route.distance)?,
+                    cost: quantity_of(&route.cost)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?,
         total_distance: quantity_of(&solution.total_distance)?,
         total_cost: quantity_of(&solution.total_cost)?,
     })
 }
 
 /// 组装并复核报告。 / Assemble and re-check the report.
-pub fn summarize_vrp_report(report: &SolveReport<DomainSolution<f64>>, solution: Option<VrpSolution>) -> Result<VrpReport> {
+pub fn summarize_vrp_report(
+    report: &SolveReport<DomainSolution<f64>>,
+    solution: Option<VrpSolution>,
+) -> Result<VrpReport> {
     let summary = summarize_domain_report(report, solution.is_some())?;
     Ok(VrpReport { summary, solution })
 }
@@ -406,31 +554,90 @@ pub fn summarize_vrp_report(report: &SolveReport<DomainSolution<f64>>, solution:
 mod tests {
     use super::*;
 
-    fn meter(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Meter } }
-    fn kg(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Kilogram } }
-    fn pure(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Dimensionless } }
-    fn seconds(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Second } }
+    fn meter(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Meter,
+        }
+    }
+    fn kg(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Kilogram,
+        }
+    }
+    fn pure(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Dimensionless,
+        }
+    }
+    fn seconds(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Second,
+        }
+    }
 
     fn node(id: &str, x: f64, y: f64) -> VrpNodeSpec {
-        VrpNodeSpec { id: id.into(), axes: vec![
-            VrpAxis { name: "x".into(), value: meter(x) }, VrpAxis { name: "y".into(), value: meter(y) }] }
+        VrpNodeSpec {
+            id: id.into(),
+            axes: vec![
+                VrpAxis {
+                    name: "x".into(),
+                    value: meter(x),
+                },
+                VrpAxis {
+                    name: "y".into(),
+                    value: meter(y),
+                },
+            ],
+        }
     }
 
     fn problem() -> VrpProblem {
         VrpProblem {
             name: "tiny".into(),
-            start_depot: VrpDepotSpec { node: node("start", 0.0, 0.0),
-                window: VrpTimeWindow { ready: "2024-01-01T00:00:00Z".into(), due: "2024-01-01T10:00:00Z".into() } },
-            end_depot: VrpDepotSpec { node: node("end", 0.0, 0.0),
-                window: VrpTimeWindow { ready: "2024-01-01T00:00:00Z".into(), due: "2024-01-01T10:00:00Z".into() } },
-            customers: vec![VrpCustomerSpec { id: "c1".into(), node: node("c1-node", 1000.0, 0.0), demand: kg(1.0),
-                window: VrpTimeWindow { ready: "2024-01-01T00:00:00Z".into(), due: "2024-01-01T10:00:00Z".into() },
-                service_time: seconds(0.0) }],
-            vehicle_types: vec![VrpVehicleTypeSpec { id: "v".into(), capacity: kg(10.0), fixed_cost: pure(0.0), amount: 2 }],
+            start_depot: VrpDepotSpec {
+                node: node("start", 0.0, 0.0),
+                window: VrpTimeWindow {
+                    ready: "2024-01-01T00:00:00Z".into(),
+                    due: "2024-01-01T10:00:00Z".into(),
+                },
+            },
+            end_depot: VrpDepotSpec {
+                node: node("end", 0.0, 0.0),
+                window: VrpTimeWindow {
+                    ready: "2024-01-01T00:00:00Z".into(),
+                    due: "2024-01-01T10:00:00Z".into(),
+                },
+            },
+            customers: vec![VrpCustomerSpec {
+                id: "c1".into(),
+                node: node("c1-node", 1000.0, 0.0),
+                demand: kg(1.0),
+                window: VrpTimeWindow {
+                    ready: "2024-01-01T00:00:00Z".into(),
+                    due: "2024-01-01T10:00:00Z".into(),
+                },
+                service_time: seconds(0.0),
+            }],
+            vehicle_types: vec![VrpVehicleTypeSpec {
+                id: "v".into(),
+                capacity: kg(10.0),
+                fixed_cost: pure(0.0),
+                amount: 2,
+            }],
             arcs: Vec::new(),
-            scheduling_window: VrpTimeWindow { ready: "2024-01-01T00:00:00Z".into(), due: "2024-01-01T10:00:00Z".into() },
-            units: VrpUnitsSpec { distance: QuantityUnit::Meter, load: QuantityUnit::Kilogram,
-                cost: QuantityUnit::Dimensionless },
+            scheduling_window: VrpTimeWindow {
+                ready: "2024-01-01T00:00:00Z".into(),
+                due: "2024-01-01T10:00:00Z".into(),
+            },
+            units: VrpUnitsSpec {
+                distance: QuantityUnit::Meter,
+                load: QuantityUnit::Kilogram,
+                cost: QuantityUnit::Dimensionless,
+            },
             tolerances: VrpTolerancesSpec::default(),
             search: None,
         }
@@ -440,34 +647,146 @@ mod tests {
     fn vrp_problems_reject_bad_references_units_and_windows() {
         problem().to_domain().unwrap();
         let broken: Vec<(&str, VrpProblem)> = vec![
-            ("same depot node", VrpProblem { end_depot: VrpDepotSpec { node: node("start", 0.0, 0.0),
-                window: problem().end_depot.window }, ..problem() }),
-            ("blank customer ID", VrpProblem { customers: vec![VrpCustomerSpec { id: "  ".into(),
-                ..problem().customers[0].clone() }], ..problem() }),
-            ("repeated customer ID", VrpProblem { customers: vec![problem().customers[0].clone(),
-                VrpCustomerSpec { node: node("other", 500.0, 0.0), ..problem().customers[0].clone() }], ..problem() }),
-            ("window due before ready", VrpProblem { customers: vec![VrpCustomerSpec {
-                window: VrpTimeWindow { ready: "2024-01-01T10:00:00Z".into(), due: "2024-01-01T00:00:00Z".into() },
-                ..problem().customers[0].clone() }], ..problem() }),
-            ("customer window outside the axis", VrpProblem { customers: vec![VrpCustomerSpec {
-                window: VrpTimeWindow { ready: "2024-01-01T00:00:00Z".into(), due: "2024-01-02T00:00:00Z".into() },
-                ..problem().customers[0].clone() }], ..problem() }),
-            ("zero vehicle count", VrpProblem { vehicle_types: vec![VrpVehicleTypeSpec { amount: 0,
-                ..problem().vehicle_types[0].clone() }], ..problem() }),
-            ("demand above every capacity", VrpProblem { customers: vec![VrpCustomerSpec { demand: kg(11.0),
-                ..problem().customers[0].clone() }], ..problem() }),
-            ("non-length distance unit", VrpProblem { units: VrpUnitsSpec { distance: QuantityUnit::Kilogram,
-                ..problem().units }, ..problem() }),
-            ("service duration in mass", VrpProblem { customers: vec![VrpCustomerSpec { service_time: kg(1.0),
-                ..problem().customers[0].clone() }], ..problem() }),
-            ("mismatched axes", VrpProblem { customers: vec![VrpCustomerSpec { node: VrpNodeSpec { id: "c1-node".into(),
-                axes: vec![VrpAxis { name: "x".into(), value: meter(0.0) }] }, ..problem().customers[0].clone() }],
-                ..problem() }),
-            ("empty scheduling window", VrpProblem { scheduling_window: VrpTimeWindow {
-                ready: "2024-01-01T00:00:00Z".into(), due: "2024-01-01T00:00:00Z".into() }, ..problem() }),
-            ("self-loop base arc", VrpProblem { arcs: vec![VrpArcSpec { id: "loop".into(), from: "start".into(),
-                to: "start".into(), distance: meter(0.0), travel_time: seconds(0.0), cost: pure(0.0), feasible: true }],
-                ..problem() }),
+            (
+                "same depot node",
+                VrpProblem {
+                    end_depot: VrpDepotSpec {
+                        node: node("start", 0.0, 0.0),
+                        window: problem().end_depot.window,
+                    },
+                    ..problem()
+                },
+            ),
+            (
+                "blank customer ID",
+                VrpProblem {
+                    customers: vec![VrpCustomerSpec {
+                        id: "  ".into(),
+                        ..problem().customers[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "repeated customer ID",
+                VrpProblem {
+                    customers: vec![
+                        problem().customers[0].clone(),
+                        VrpCustomerSpec {
+                            node: node("other", 500.0, 0.0),
+                            ..problem().customers[0].clone()
+                        },
+                    ],
+                    ..problem()
+                },
+            ),
+            (
+                "window due before ready",
+                VrpProblem {
+                    customers: vec![VrpCustomerSpec {
+                        window: VrpTimeWindow {
+                            ready: "2024-01-01T10:00:00Z".into(),
+                            due: "2024-01-01T00:00:00Z".into(),
+                        },
+                        ..problem().customers[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "customer window outside the axis",
+                VrpProblem {
+                    customers: vec![VrpCustomerSpec {
+                        window: VrpTimeWindow {
+                            ready: "2024-01-01T00:00:00Z".into(),
+                            due: "2024-01-02T00:00:00Z".into(),
+                        },
+                        ..problem().customers[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "zero vehicle count",
+                VrpProblem {
+                    vehicle_types: vec![VrpVehicleTypeSpec {
+                        amount: 0,
+                        ..problem().vehicle_types[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "demand above every capacity",
+                VrpProblem {
+                    customers: vec![VrpCustomerSpec {
+                        demand: kg(11.0),
+                        ..problem().customers[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "non-length distance unit",
+                VrpProblem {
+                    units: VrpUnitsSpec {
+                        distance: QuantityUnit::Kilogram,
+                        ..problem().units
+                    },
+                    ..problem()
+                },
+            ),
+            (
+                "service duration in mass",
+                VrpProblem {
+                    customers: vec![VrpCustomerSpec {
+                        service_time: kg(1.0),
+                        ..problem().customers[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "mismatched axes",
+                VrpProblem {
+                    customers: vec![VrpCustomerSpec {
+                        node: VrpNodeSpec {
+                            id: "c1-node".into(),
+                            axes: vec![VrpAxis {
+                                name: "x".into(),
+                                value: meter(0.0),
+                            }],
+                        },
+                        ..problem().customers[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "empty scheduling window",
+                VrpProblem {
+                    scheduling_window: VrpTimeWindow {
+                        ready: "2024-01-01T00:00:00Z".into(),
+                        due: "2024-01-01T00:00:00Z".into(),
+                    },
+                    ..problem()
+                },
+            ),
+            (
+                "self-loop base arc",
+                VrpProblem {
+                    arcs: vec![VrpArcSpec {
+                        id: "loop".into(),
+                        from: "start".into(),
+                        to: "start".into(),
+                        distance: meter(0.0),
+                        travel_time: seconds(0.0),
+                        cost: pure(0.0),
+                        feasible: true,
+                    }],
+                    ..problem()
+                },
+            ),
         ];
         for (label, case) in broken {
             assert!(case.to_domain().is_err(), "{label} must be rejected");

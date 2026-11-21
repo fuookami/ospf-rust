@@ -1,14 +1,20 @@
 //! 默认精确 MIP 降维预检，不查询后端运行状态 / Default exact MIP-lowering preflight, not backend readiness.
 
+use ospf_rust_core::model::constraint_programming::ConstraintProgrammingSnapshot;
+use ospf_rust_core::solver::constraint_programming::{
+    MipLoweringError, MipLoweringOptions, lower_constraint_programming_for_solve,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use ospf_rust_core::model::constraint_programming::ConstraintProgrammingSnapshot;
-use ospf_rust_core::solver::constraint_programming::{MipLoweringError, MipLoweringOptions, lower_constraint_programming_for_solve};
 
 /// 默认预算下的完整模型降维结果，不代表可行性或后端求解保证。
 /// Whole-model lowering under default budgets, not a feasibility or backend solve guarantee.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum MipLoweringAnalysis {
     /// 完整模型通过精确降维 / The complete model passed exact lowering.
     Lowered {
@@ -72,11 +78,25 @@ pub fn analyze_cp_mip_lowering(snapshot: &ConstraintProgrammingSnapshot) -> MipL
                 table_tuples: statistics.table_tuples,
             }
         }
-        Err(MipLoweringError::Unsupported { constraint, feature }) => MipLoweringAnalysis::Unsupported {
-            constraint: constraint.map(|id| id.0), feature,
+        Err(MipLoweringError::Unsupported {
+            constraint,
+            feature,
+        }) => MipLoweringAnalysis::Unsupported {
+            constraint: constraint.map(|id| id.0),
+            feature,
         },
-        Err(MipLoweringError::Numeric { field, value }) => MipLoweringAnalysis::Inexact { field, value },
-        Err(MipLoweringError::BudgetExceeded { resource, limit, actual }) => MipLoweringAnalysis::BudgetExceeded { resource, limit, actual },
+        Err(MipLoweringError::Numeric { field, value }) => {
+            MipLoweringAnalysis::Inexact { field, value }
+        }
+        Err(MipLoweringError::BudgetExceeded {
+            resource,
+            limit,
+            actual,
+        }) => MipLoweringAnalysis::BudgetExceeded {
+            resource,
+            limit,
+            actual,
+        },
         Err(MipLoweringError::Invalid { message }) => MipLoweringAnalysis::Invalid { message },
     }
 }
@@ -84,23 +104,37 @@ pub fn analyze_cp_mip_lowering(snapshot: &ConstraintProgrammingSnapshot) -> MipL
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ospf_rust_core::model::constraint_programming::{ConstraintProgrammingModel, IntegerDomain, IntegerExpression, IntegerObjective, IntegerTerm, IntegerVariable};
+    use ospf_rust_core::model::constraint_programming::{
+        ConstraintProgrammingModel, IntegerDomain, IntegerExpression, IntegerObjective,
+        IntegerTerm, IntegerVariable,
+    };
 
     #[test]
     fn lowering_preflight_preserves_exact_failure_values_and_source_identity() {
         let mut model = ConstraintProgrammingModel::new("preflight");
         let variable = IntegerVariable::new("x");
-        model.add_variable(variable, IntegerDomain::range(0, 2).unwrap()).unwrap();
+        model
+            .add_variable(variable, IntegerDomain::range(0, 2).unwrap())
+            .unwrap();
         let snapshot = model.freeze().unwrap();
         match analyze_cp_mip_lowering(&snapshot) {
-            MipLoweringAnalysis::Lowered { fingerprint, source_variables, .. } => {
+            MipLoweringAnalysis::Lowered {
+                fingerprint,
+                source_variables,
+                ..
+            } => {
                 assert_eq!(fingerprint, snapshot.fingerprint.value);
                 assert_eq!(source_variables, 1);
             }
             other => panic!("unexpected preflight: {other:?}"),
         }
         let mut model = ConstraintProgrammingModel::new("inexact");
-        model.add_variable(IntegerVariable::new("x"), IntegerDomain::range(9_007_199_254_740_993, 9_007_199_254_740_993).unwrap()).unwrap();
+        model
+            .add_variable(
+                IntegerVariable::new("x"),
+                IntegerDomain::range(9_007_199_254_740_993, 9_007_199_254_740_993).unwrap(),
+            )
+            .unwrap();
         match analyze_cp_mip_lowering(&model.freeze().unwrap()) {
             MipLoweringAnalysis::Inexact { value, .. } => assert_eq!(value, "9007199254740993"),
             other => panic!("unexpected preflight: {other:?}"),
@@ -112,13 +146,29 @@ mod tests {
         for (constant, expected) in [(7, "lowered"), (9_007_199_254_740_992, "inexact")] {
             let mut model = ConstraintProgrammingModel::new("objective-preflight");
             let variable = IntegerVariable::new("x");
-            model.add_variable(variable.clone(), IntegerDomain::boolean()).unwrap();
-            model.set_objective(IntegerObjective::minimize(IntegerExpression::linear(constant, [IntegerTerm {
-                variable, coefficient: 1,
-            }]).unwrap()));
+            model
+                .add_variable(variable.clone(), IntegerDomain::boolean())
+                .unwrap();
+            model.set_objective(IntegerObjective::minimize(
+                IntegerExpression::linear(
+                    constant,
+                    [IntegerTerm {
+                        variable,
+                        coefficient: 1,
+                    }],
+                )
+                .unwrap(),
+            ));
             let snapshot = model.freeze().unwrap();
             match (expected, analyze_cp_mip_lowering(&snapshot)) {
-                ("lowered", MipLoweringAnalysis::Lowered { fingerprint, auxiliary_variables, .. }) => {
+                (
+                    "lowered",
+                    MipLoweringAnalysis::Lowered {
+                        fingerprint,
+                        auxiliary_variables,
+                        ..
+                    },
+                ) => {
                     assert_eq!(fingerprint, snapshot.fingerprint.value);
                     assert_eq!(auxiliary_variables, 3);
                 }
@@ -135,10 +185,22 @@ mod tests {
         let one = IntegerDomain::range(1, 1).unwrap();
         model.add_variable(x.clone(), one.clone()).unwrap();
         model.add_variable(y.clone(), one).unwrap();
-        model.set_objective(IntegerObjective::maximize(IntegerExpression::linear(0, [
-            IntegerTerm { variable: x, coefficient: 9_007_199_254_740_992 },
-            IntegerTerm { variable: y, coefficient: 1 },
-        ]).unwrap()));
+        model.set_objective(IntegerObjective::maximize(
+            IntegerExpression::linear(
+                0,
+                [
+                    IntegerTerm {
+                        variable: x,
+                        coefficient: 9_007_199_254_740_992,
+                    },
+                    IntegerTerm {
+                        variable: y,
+                        coefficient: 1,
+                    },
+                ],
+            )
+            .unwrap(),
+        ));
         match analyze_cp_mip_lowering(&model.freeze().unwrap()) {
             MipLoweringAnalysis::Inexact { field, value } => {
                 assert_eq!(field, "objective.absoluteTermBounds");

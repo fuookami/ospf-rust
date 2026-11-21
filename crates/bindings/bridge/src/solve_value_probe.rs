@@ -28,9 +28,7 @@
 //! `f64`**; **the default policy is `Strict`**. **The upper bound floors** rather than truncating, **a negative zero is not
 //! negative**, **a negative bound is refused**, and **an out-of-range bound overflows**.
 
-use ospf_rust_core::solver::{
-    SolveValue, SolveValueConversionPolicy,
-};
+use ospf_rust_core::solver::{SolveValue, SolveValueConversionPolicy};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -103,8 +101,10 @@ fn policy_of(name: Option<&str>) -> Result<SolveValueConversionPolicy> {
         None => Ok(SolveValueConversionPolicy::default()),
         Some("Strict") => Ok(SolveValueConversionPolicy::Strict),
         Some("AllowRounding") => Ok(SolveValueConversionPolicy::AllowRounding),
-        Some(_) => Err(BridgeError::new("InvalidInput",
-            "solve value probe failed validation: policy reads Strict or AllowRounding")),
+        Some(_) => Err(BridgeError::new(
+            "InvalidInput",
+            "solve value probe failed validation: policy reads Strict or AllowRounding",
+        )),
     }
 }
 
@@ -113,13 +113,12 @@ fn policy_name(policy: SolveValueConversionPolicy) -> String {
     match policy {
         SolveValueConversionPolicy::Strict => "Strict",
         SolveValueConversionPolicy::AllowRounding => "AllowRounding",
-    }.to_owned()
+    }
+    .to_owned()
 }
 
 /// 走一遍求解值转换探针。非法输入是**错误**。 / Walk the probe. An illegal input is an error.
-pub fn verify_solve_value_probe(
-    request: &SolveValueProbeRequest,
-) -> Result<SolveValueProbeReport> {
+pub fn verify_solve_value_probe(request: &SolveValueProbeRequest) -> Result<SolveValueProbeReport> {
     let findings = canonical_findings();
     let value = value_of(&request.value)?;
     let policy = policy_of(request.policy.as_deref())?;
@@ -129,7 +128,10 @@ pub fn verify_solve_value_probe(
     };
     let converted = <f64 as SolveValue>::from_f64_with_policy(value, policy);
     let from_ok = converted.is_ok();
-    let from_error = converted.err().map(|error| error.to_string()).unwrap_or_default();
+    let from_error = converted
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
     let swapped = <f64 as SolveValue>::from_f64_with_policy(value, other);
     let read = <f64 as SolveValue>::to_f64_with_policy(&value, policy);
     let bound = <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&value);
@@ -139,11 +141,17 @@ pub fn verify_solve_value_probe(
         from_ok,
         from_error,
         to_ok: read.is_ok(),
-        to_error: read.err().map(|error| error.to_string()).unwrap_or_default(),
+        to_error: read
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
         policies_agree: from_ok == swapped.is_ok(),
         upper_bound_ok: bound.is_ok(),
         upper_bound: bound.as_ref().ok().copied(),
-        upper_bound_error: bound.err().map(|error| error.to_string()).unwrap_or_default(),
+        upper_bound_error: bound
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default(),
         the_converter_only_refuses_non_finite: findings.the_converter_only_refuses_non_finite,
         the_reader_only_refuses_non_finite: findings.the_reader_only_refuses_non_finite,
         the_two_policies_agree_on_f64: findings.the_two_policies_agree_on_f64,
@@ -197,40 +205,53 @@ fn canonical_findings() -> &'static Findings {
         };
         // 3) f64 上两种策略等价。 / The two policies agree on `f64`.
         let the_two_policies_agree_on_f64 = {
-            [0.0, -0.0, 1.5, 1e300, f64::NAN, f64::INFINITY, f64::NEG_INFINITY].iter()
-                .all(|value| from(*value, strict) == from(*value, rounding))
+            [
+                0.0,
+                -0.0,
+                1.5,
+                1e300,
+                f64::NAN,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ]
+            .iter()
+            .all(|value| from(*value, strict) == from(*value, rounding))
         };
         // 4) 默认策略是 Strict。 / The default policy is `Strict`.
-        let the_default_policy_is_strict = {
-            SolveValueConversionPolicy::default() == SolveValueConversionPolicy::Strict
-        };
+        let the_default_policy_is_strict =
+            { SolveValueConversionPolicy::default() == SolveValueConversionPolicy::Strict };
         // 5) 上界取 floor。 / The upper bound floors.
         let the_upper_bound_floors = {
             let two_point_seven = <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&2.7);
             let zero_point_nine = <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&0.9);
             // 2.7 → 2、0.9 → 0；而 2.0 就是 2。 / Two point seven floors to two, zero point nine to zero.
-            two_point_seven.ok() == Some(2) && zero_point_nine.ok() == Some(0)
-                && <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&2.0).ok()
-                    == Some(2)
+            two_point_seven.ok() == Some(2)
+                && zero_point_nine.ok() == Some(0)
+                && <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&2.0).ok() == Some(2)
         };
         // 6) -0.0 不算负数。 / A negative zero is not negative.
-        let a_negative_zero_is_not_negative = {
-            <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&-0.0).ok() == Some(0)
-        };
+        let a_negative_zero_is_not_negative =
+            { <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&-0.0).ok() == Some(0) };
         // 7) 负数上界被拒。 / A negative bound is refused.
         let a_negative_upper_bound_is_refused = {
             let error = <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&-1.5)
-                .err().map(|error| error.to_string()).unwrap_or_default();
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default();
             error.contains("cannot be negative")
         };
         // 8) 超范围上界溢出。 / An out-of-range bound overflows.
         let an_out_of_range_upper_bound_overflows = {
             let error = <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&1e19)
-                .err().map(|error| error.to_string()).unwrap_or_default();
-            // 非有限值连 floor 都走不到，先被读取拒掉。 
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default();
+            // 非有限值连 floor 都走不到，先被读取拒掉。
             // A non-finite value never reaches the floor: the reader refuses it first.
             let infinite = <f64 as SolveValue>::to_nonnegative_integral_upper_bound(&f64::INFINITY)
-                .err().map(|error| error.to_string()).unwrap_or_default();
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default();
             error.contains("exceeds i64") && !infinite.is_empty()
         };
         Findings {
@@ -255,7 +276,10 @@ mod tests {
     }
 
     fn request(value: &str) -> SolveValueProbeRequest {
-        SolveValueProbeRequest { value: value.to_owned(), policy: None }
+        SolveValueProbeRequest {
+            value: value.to_owned(),
+            policy: None,
+        }
     }
 
     #[test]
@@ -284,9 +308,14 @@ mod tests {
         for text in ["nan", "inf", "-inf"] {
             let report = ask(request(text));
             assert!(!report.from_ok, "{text}");
-            assert!(report.from_error.contains("cannot convert non-finite value"), "{text}");
+            assert!(
+                report
+                    .from_error
+                    .contains("cannot convert non-finite value"),
+                "{text}"
+            );
             assert!(!report.to_ok, "{text}");
-            // 非有限值走到上界时先被读取拒掉。 
+            // 非有限值走到上界时先被读取拒掉。
             // At the bound the reader refuses a non-finite value first.
             assert!(!report.upper_bound_ok, "{text}");
             assert!(!report.upper_bound_error.is_empty(), "{text}");
@@ -296,8 +325,15 @@ mod tests {
     #[test]
     fn the_policies_agree_even_on_the_boundary_texts() {
         for text in ["0", "-0", "2.7", "1e300", "nan"] {
-            for policy in [None, Some("Strict".to_owned()), Some("AllowRounding".to_owned())] {
-                let report = ask(SolveValueProbeRequest { value: text.to_owned(), policy });
+            for policy in [
+                None,
+                Some("Strict".to_owned()),
+                Some("AllowRounding".to_owned()),
+            ] {
+                let report = ask(SolveValueProbeRequest {
+                    value: text.to_owned(),
+                    policy,
+                });
                 assert!(report.policies_agree, "{text}");
             }
         }
@@ -311,22 +347,39 @@ mod tests {
         assert_eq!(ask(request("-0")).upper_bound, Some(0));
         let negative = ask(request("-1.5"));
         assert!(!negative.upper_bound_ok);
-        assert!(negative.upper_bound_error.contains("cannot be negative"),
-            "{}", negative.upper_bound_error);
+        assert!(
+            negative.upper_bound_error.contains("cannot be negative"),
+            "{}",
+            negative.upper_bound_error
+        );
         // 转换本身对负数没有意见。 / The conversion itself has no objection to negatives.
         assert!(negative.from_ok);
         let huge = ask(request("1e19"));
         assert!(!huge.upper_bound_ok);
-        assert!(huge.upper_bound_error.contains("exceeds i64"), "{}", huge.upper_bound_error);
+        assert!(
+            huge.upper_bound_error.contains("exceeds i64"),
+            "{}",
+            huge.upper_bound_error
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_solve_value_probe(&request("nearly")).unwrap_err()
-            .message.contains("reads as a decimal"));
-        assert!(verify_solve_value_probe(&SolveValueProbeRequest { value: "1".to_owned(),
-            policy: Some("Nearly".to_owned()) }).unwrap_err()
-            .message.contains("policy reads Strict or AllowRounding"));
+        assert!(
+            verify_solve_value_probe(&request("nearly"))
+                .unwrap_err()
+                .message
+                .contains("reads as a decimal")
+        );
+        assert!(
+            verify_solve_value_probe(&SolveValueProbeRequest {
+                value: "1".to_owned(),
+                policy: Some("Nearly".to_owned())
+            })
+            .unwrap_err()
+            .message
+            .contains("policy reads Strict or AllowRounding")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

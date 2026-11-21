@@ -24,10 +24,10 @@
 //! share one key — dedupe by semantics, not by provenance.
 
 use ospf_rust_core::solver::report::StableVariableId;
+use ospf_rust_framework::solver::linear_benders_decomposition_solver::CutSense;
 use ospf_rust_framework::solver::logic_based_benders::{
     MasterCut, MasterCutProofStatus, MasterCutValidity,
 };
-use ospf_rust_framework::solver::linear_benders_decomposition_solver::CutSense;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -142,18 +142,25 @@ const MAX_TERMS: usize = 4_096;
 /// 走一遍 master cut。非法输入是**错误**。 / Walk the master cut.
 pub fn verify_master_cut(request: &MasterCutRequest) -> Result<MasterCutReport> {
     if request.terms.len() > MAX_TERMS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "master cut failed validation: at most {MAX_TERMS} terms are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("master cut failed validation: at most {MAX_TERMS} terms are accepted"),
+        ));
     }
     for term in &request.terms {
         if term.variable.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "master cut failed validation: every term needs a variable"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "master cut failed validation: every term needs a variable",
+            ));
         }
     }
     let sense = sense(&request.sense)?;
-    let coefficients: Vec<(StableVariableId, f64)> = request.terms.iter()
-        .map(|term| (StableVariableId(term.variable.clone()), term.coefficient)).collect();
+    let coefficients: Vec<(StableVariableId, f64)> = request
+        .terms
+        .iter()
+        .map(|term| (StableVariableId(term.variable.clone()), term.coefficient))
+        .collect();
     let cut = build(request, sense, coefficients.clone());
     // 先看"构造成功但规范化失败"的分裂。 / Look at the construct-vs-normalize split first.
     let (value, normalized, error) = if request.normalize || request.normalize_twice {
@@ -176,9 +183,13 @@ pub fn verify_master_cut(request: &MasterCutRequest) -> Result<MasterCutReport> 
     let findings = canonical_findings(sense)?;
     match value {
         Some(cut) => {
-            let terms = cut.coefficients.iter()
-                .map(|(id, coefficient)| MasterCutTermRow { variable: id.0.clone(),
-                    coefficient: *coefficient })
+            let terms = cut
+                .coefficients
+                .iter()
+                .map(|(id, coefficient)| MasterCutTermRow {
+                    variable: id.0.clone(),
+                    coefficient: *coefficient,
+                })
                 .collect::<Vec<_>>();
             Ok(MasterCutReport {
                 normalized,
@@ -191,8 +202,11 @@ pub fn verify_master_cut(request: &MasterCutRequest) -> Result<MasterCutReport> 
                 proof_status: format!("{:?}", cut.proof_status),
                 proof_reference: cut.proof_reference.clone(),
                 validity: format!("{:?}", cut.validity),
-                encoding: format!("{:?}", cut.encoding).split(' ').next()
-                    .unwrap_or("Linear").to_owned(),
+                encoding: format!("{:?}", cut.encoding)
+                    .split(' ')
+                    .next()
+                    .unwrap_or("Linear")
+                    .to_owned(),
                 expression_key: cut.expression_key(),
                 new_merges_duplicates: findings.new_merges_duplicates,
                 new_keeps_zeros: findings.new_keeps_zeros,
@@ -205,22 +219,44 @@ pub fn verify_master_cut(request: &MasterCutRequest) -> Result<MasterCutReport> 
                 normalize_is_idempotent: findings.normalize_is_idempotent,
             })
         }
-        None => Err(BridgeError::new("InvalidInput", &format!(
-            "master cut failed validation: {}", error.unwrap_or_default()))),
+        None => Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "master cut failed validation: {}",
+                error.unwrap_or_default()
+            ),
+        )),
     }
 }
 
 /// 构造一个 cut（`verified_global` 或 `new`）。 / Build a cut through `verified_global` or `new`.
-fn build(request: &MasterCutRequest, sense: CutSense,
-    coefficients: Vec<(StableVariableId, f64)>) -> MasterCut {
+fn build(
+    request: &MasterCutRequest,
+    sense: CutSense,
+    coefficients: Vec<(StableVariableId, f64)>,
+) -> MasterCut {
     if request.verified_global {
-        MasterCut::verified_global(request.id.clone(), coefficients, sense, request.rhs,
-            request.proof_reference.clone().unwrap_or_default(), request.origin.clone(),
-            request.reason.clone())
+        MasterCut::verified_global(
+            request.id.clone(),
+            coefficients,
+            sense,
+            request.rhs,
+            request.proof_reference.clone().unwrap_or_default(),
+            request.origin.clone(),
+            request.reason.clone(),
+        )
     } else {
-        MasterCut::new(request.id.clone(), coefficients, sense, request.rhs,
-            MasterCutValidity::Global, MasterCutProofStatus::Claimed,
-            request.proof_reference.clone(), request.origin.clone(), request.reason.clone())
+        MasterCut::new(
+            request.id.clone(),
+            coefficients,
+            sense,
+            request.rhs,
+            MasterCutValidity::Global,
+            MasterCutProofStatus::Claimed,
+            request.proof_reference.clone(),
+            request.origin.clone(),
+            request.reason.clone(),
+        )
     }
 }
 
@@ -237,13 +273,22 @@ struct Findings {
     normalize_is_idempotent: bool,
 }
 
-/// 用固定探针测出全部规则属性——不读调用方的请求值。 
+/// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings(sense: CutSense) -> Result<Findings> {
     let id = |name: &str| StableVariableId(name.to_owned());
     let probe = |name: &str, terms: Vec<(StableVariableId, f64)>, rhs: f64| {
-        MasterCut::new(name, terms, sense, rhs, MasterCutValidity::Global,
-            MasterCutProofStatus::Claimed, None, "probe", "probe")
+        MasterCut::new(
+            name,
+            terms,
+            sense,
+            rhs,
+            MasterCutValidity::Global,
+            MasterCutProofStatus::Claimed,
+            None,
+            "probe",
+            "probe",
+        )
     };
     // `new` 合并同变量：x + 2x = 3x。 / `new` merges: x + 2x = 3x.
     let merged = probe("probe-merge", vec![(id("x"), 1.0), (id("x"), 2.0)], 0.0);
@@ -252,7 +297,9 @@ fn canonical_findings(sense: CutSense) -> Result<Findings> {
     // `new` 保留零系数；`normalize` 丢掉它。 / `new` keeps a zero; `normalize` drops it.
     let zero = probe("probe-zero", vec![(id("x"), 0.0), (id("y"), 1.0)], 0.0);
     let new_keeps_zeros = zero.coefficients.len() == 2;
-    let normalize_drops_zeros = zero.clone().normalize()
+    let normalize_drops_zeros = zero
+        .clone()
+        .normalize()
         .map(|cut| cut.coefficients.len() == 1 && !cut.coefficients.contains_key(&id("x")))
         .unwrap_or(false);
     // 空白 ID / 非有限 rhs：构造成功、规范化拒绝。 / Blank id / non-finite rhs: constructs, then refuses.
@@ -262,37 +309,79 @@ fn canonical_findings(sense: CutSense) -> Result<Findings> {
     let normalize_refuses_non_finite_rhs = infinite.normalize().is_err();
     // `Verified` 但无证明引用 → 拒绝；空白引用被丢成 `None` 后同样触发上面那条。
     // `Verified` without a reference is refused; a blank reference becomes `None` and then trips the same rule.
-    let verified = MasterCut::verified_global("probe-verified", vec![(id("x"), 1.0)], sense, 0.0,
-        "", "probe", "probe");
+    let verified = MasterCut::verified_global(
+        "probe-verified",
+        vec![(id("x"), 1.0)],
+        sense,
+        0.0,
+        "",
+        "probe",
+        "probe",
+    );
     let verified_needs_reference = verified.clone().normalize().is_err();
     let blank_reference_is_dropped = verified.proof_reference.is_some()
-        && MasterCut::new("probe-blank", vec![(id("x"), 1.0)], sense, 0.0,
-            MasterCutValidity::Global, MasterCutProofStatus::Claimed, Some("   ".to_owned()),
-            "probe", "probe")
-            .normalize()
-            .map(|cut| cut.proof_reference.is_none())
-            .unwrap_or(false);
+        && MasterCut::new(
+            "probe-blank",
+            vec![(id("x"), 1.0)],
+            sense,
+            0.0,
+            MasterCutValidity::Global,
+            MasterCutProofStatus::Claimed,
+            Some("   ".to_owned()),
+            "probe",
+            "probe",
+        )
+        .normalize()
+        .map(|cut| cut.proof_reference.is_none())
+        .unwrap_or(false);
     // 表达式身份忽略出处：只有 id/origin/reason 不同 → 同一个 key。
     // The expression identity ignores provenance: differing only in id/origin/reason gives one key.
-    let first = MasterCut::new("a", vec![(id("x"), 1.5), (id("y"), -2.0)], sense, 7.0,
-        MasterCutValidity::Global, MasterCutProofStatus::Claimed, None, "origin-a", "reason-a");
-    let second = MasterCut::new("b", vec![(id("y"), -2.0), (id("x"), 1.5)], sense, 7.0,
-        MasterCutValidity::Local, MasterCutProofStatus::None, Some("proof".to_owned()),
-        "origin-b", "reason-b");
+    let first = MasterCut::new(
+        "a",
+        vec![(id("x"), 1.5), (id("y"), -2.0)],
+        sense,
+        7.0,
+        MasterCutValidity::Global,
+        MasterCutProofStatus::Claimed,
+        None,
+        "origin-a",
+        "reason-a",
+    );
+    let second = MasterCut::new(
+        "b",
+        vec![(id("y"), -2.0), (id("x"), 1.5)],
+        sense,
+        7.0,
+        MasterCutValidity::Local,
+        MasterCutProofStatus::None,
+        Some("proof".to_owned()),
+        "origin-b",
+        "reason-b",
+    );
     let expression_key_ignores_identity = first.expression_key() == second.expression_key();
     // 幂等：规范化两次等于一次。 / Idempotent: normalizing twice equals once.
     let once = probe("probe-idem", vec![(id("x"), 1.0), (id("y"), 0.0)], 3.5).normalize();
     let normalize_is_idempotent = match once {
         Ok(cut) => match cut.clone().normalize() {
-            Ok(again) => again.expression_key() == cut.expression_key()
-                && again.coefficients == cut.coefficients,
+            Ok(again) => {
+                again.expression_key() == cut.expression_key()
+                    && again.coefficients == cut.coefficients
+            }
             Err(_) => false,
         },
         Err(_) => false,
     };
-    Ok(Findings { new_merges_duplicates, new_keeps_zeros, normalize_drops_zeros,
-        normalize_refuses_blank_id, normalize_refuses_non_finite_rhs, verified_needs_reference,
-        blank_reference_is_dropped, expression_key_ignores_identity, normalize_is_idempotent })
+    Ok(Findings {
+        new_merges_duplicates,
+        new_keeps_zeros,
+        normalize_drops_zeros,
+        normalize_refuses_blank_id,
+        normalize_refuses_non_finite_rhs,
+        verified_needs_reference,
+        blank_reference_is_dropped,
+        expression_key_ignores_identity,
+        normalize_is_idempotent,
+    })
 }
 
 /// 把字面量转成方向。 / Turn a literal into a sense.
@@ -301,8 +390,10 @@ fn sense(name: &str) -> Result<CutSense> {
         "le" => Ok(CutSense::LessOrEqual),
         "ge" => Ok(CutSense::GreaterOrEqual),
         "eq" => Ok(CutSense::Equal),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "master cut failed validation: unknown sense `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("master cut failed validation: unknown sense `{other}`"),
+        )),
     }
 }
 
@@ -320,26 +411,45 @@ mod tests {
     use super::*;
 
     fn term(variable: &str, coefficient: f64) -> MasterCutTerm {
-        MasterCutTerm { variable: variable.to_owned(), coefficient }
+        MasterCutTerm {
+            variable: variable.to_owned(),
+            coefficient,
+        }
     }
 
     fn request(id: &str, terms: Vec<MasterCutTerm>) -> MasterCutRequest {
-        MasterCutRequest { id: id.to_owned(), terms, sense: "le".to_owned(), rhs: 4.0,
-            proof_reference: Some("proof-1".to_owned()), origin: "capacity".to_owned(),
-            reason: "cutoff".to_owned(), verified_global: false, normalize: true,
-            normalize_twice: false }
+        MasterCutRequest {
+            id: id.to_owned(),
+            terms,
+            sense: "le".to_owned(),
+            rhs: 4.0,
+            proof_reference: Some("proof-1".to_owned()),
+            origin: "capacity".to_owned(),
+            reason: "cutoff".to_owned(),
+            verified_global: false,
+            normalize: true,
+            normalize_twice: false,
+        }
     }
 
     #[test]
     fn construction_merges_but_keeps_zeros_while_normalize_drops_them() {
         // 同一变量出现两次 + 一个零系数。 / One variable twice plus a zero coefficient.
-        let report = verify_master_cut(&request("c1", vec![term("x", 1.0), term("x", 2.5),
-            term("y", 0.0)])).unwrap();
+        let report = verify_master_cut(&request(
+            "c1",
+            vec![term("x", 1.0), term("x", 2.5), term("y", 0.0)],
+        ))
+        .unwrap();
         assert!(report.normalized);
         // 规范化后只剩合并后的 x。 / After normalize only the merged x remains.
         assert_eq!(report.term_count, 1);
-        assert_eq!(report.terms, vec![MasterCutTermRow { variable: "x".to_owned(),
-            coefficient: 3.5 }]);
+        assert_eq!(
+            report.terms,
+            vec![MasterCutTermRow {
+                variable: "x".to_owned(),
+                coefficient: 3.5
+            }]
+        );
         assert!(report.new_merges_duplicates);
         assert!(report.new_keeps_zeros);
         assert!(report.normalize_drops_zeros);
@@ -352,24 +462,42 @@ mod tests {
         let report = verify_master_cut(&document).unwrap();
         assert!(!report.normalized);
         assert_eq!(report.term_count, 2);
-        assert!(report.terms.iter().any(|row| row.variable == "y" && row.coefficient == 0.0));
+        assert!(
+            report
+                .terms
+                .iter()
+                .any(|row| row.variable == "y" && row.coefficient == 0.0)
+        );
     }
 
     #[test]
     fn normalize_refuses_what_construction_accepted() {
         // 空白 ID。 / A blank id.
-        assert!(verify_master_cut(&request("  ", vec![term("x", 1.0)]))
-            .unwrap_err().message.contains("must not be empty"));
+        assert!(
+            verify_master_cut(&request("  ", vec![term("x", 1.0)]))
+                .unwrap_err()
+                .message
+                .contains("must not be empty")
+        );
         // 非有限 rhs。 / A non-finite rhs.
         let mut document = request("c2", vec![term("x", 1.0)]);
         document.rhs = f64::NAN;
-        assert!(verify_master_cut(&document).unwrap_err().message.contains("non-finite rhs"));
+        assert!(
+            verify_master_cut(&document)
+                .unwrap_err()
+                .message
+                .contains("non-finite rhs")
+        );
         // `Verified` 却没有证明引用。 / `Verified` without a reference.
         let mut document = request("c3", vec![term("x", 1.0)]);
         document.verified_global = true;
         document.proof_reference = Some("   ".to_owned());
-        assert!(verify_master_cut(&document).unwrap_err().message
-            .contains("must carry a proof reference"));
+        assert!(
+            verify_master_cut(&document)
+                .unwrap_err()
+                .message
+                .contains("must carry a proof reference")
+        );
     }
 
     #[test]
@@ -415,7 +543,8 @@ mod tests {
         assert_ne!(first.id, second.id);
         assert_eq!(first.expression_key, second.expression_key);
         // 系数变了，身份就变。 / Change a coefficient and the identity changes.
-        let changed = verify_master_cut(&request("a", vec![term("x", 1.6), term("y", -2.0)])).unwrap();
+        let changed =
+            verify_master_cut(&request("a", vec![term("x", 1.6), term("y", -2.0)])).unwrap();
         assert_ne!(first.expression_key, changed.expression_key);
     }
 
@@ -433,13 +562,27 @@ mod tests {
     fn bad_input_is_refused() {
         let mut blank_term = request("c6", vec![term(" ", 1.0)]);
         blank_term.normalize = false;
-        assert!(verify_master_cut(&blank_term).unwrap_err().message
-            .contains("every term needs a variable"));
+        assert!(
+            verify_master_cut(&blank_term)
+                .unwrap_err()
+                .message
+                .contains("every term needs a variable")
+        );
         let mut wrong_sense = request("c7", vec![term("x", 1.0)]);
         wrong_sense.sense = "lt".to_owned();
-        assert!(verify_master_cut(&wrong_sense).unwrap_err().message.contains("unknown sense"));
+        assert!(
+            verify_master_cut(&wrong_sense)
+                .unwrap_err()
+                .message
+                .contains("unknown sense")
+        );
         let many = request("c8", vec![term("x", 1.0); MAX_TERMS + 1]);
-        assert!(verify_master_cut(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_master_cut(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

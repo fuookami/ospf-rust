@@ -692,7 +692,9 @@ pub trait CTUnit: UnitTrait {
 
     /// 获取运行时单位；已选择共享的单位只克隆 Arc，否则按原 const 构建。 / Get a runtime unit, cloning only the Arc for shared units or constructing the original const otherwise.
     fn runtime_unit() -> Unit {
-        Self::shared_instance().cloned().unwrap_or_else(|| Self::INSTANT.clone())
+        Self::shared_instance()
+            .cloned()
+            .unwrap_or_else(|| Self::INSTANT.clone())
     }
 
     /// 检查是否与另一个单位类型量纲相等（运行时比较）
@@ -782,7 +784,9 @@ where
     <From as CTUnit>::Dimension: SameDerivedDimension<<To as CTUnit>::Dimension>,
 {
     let from_binding = From::SCALE;
-    let from_scale = From::shared_scale().unwrap_or_else(|| &*from_binding).value();
+    let from_scale = From::shared_scale()
+        .unwrap_or_else(|| &*from_binding)
+        .value();
     let to_binding = To::SCALE;
     let to_scale = To::shared_scale().unwrap_or_else(|| &*to_binding).value();
     from_scale / to_scale

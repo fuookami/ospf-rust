@@ -12,10 +12,7 @@ use crate::heuristic::runner::runner_core::RunnerCore;
 pub type CmaEsSolver<V> = RunnerSolver<CmaEsRunner<V>>;
 
 /// 协方差矩阵自适应进化策略 / Covariance matrix adaptation evolution strategy
-pub fn cma_es<V>(
-    stopping: Box<dyn StoppingCriterion>,
-    entropy: Box<dyn Entropy>,
-) -> CmaEsSolver<V>
+pub fn cma_es<V>(stopping: Box<dyn StoppingCriterion>, entropy: Box<dyn Entropy>) -> CmaEsSolver<V>
 where
     V: HeuristicValue,
 {

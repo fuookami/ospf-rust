@@ -116,7 +116,11 @@ fn probe_model(rows: usize) -> QuadraticTetradModel {
     }
     let mut model = QuadraticTetradModel::from_basic(basic);
     let width = model.num_variables();
-    model.set_objective(vec![3.0; width], SparseMatrix::new(), ObjectiveCategory::Maximum);
+    model.set_objective(
+        vec![3.0; width],
+        SparseMatrix::new(),
+        ObjectiveCategory::Maximum,
+    );
     model
 }
 
@@ -127,53 +131,74 @@ fn category_name(category: ObjectiveCategory) -> String {
 
 /// 追加变量的 group id。 / The group IDs of appended variables.
 fn slack_group_ids(model: &QuadraticTetradModel, from: usize) -> Vec<u64> {
-    model.basic.linear.variables.iter().skip(from)
-        .map(|token| token.id().group_id as u64).collect()
+    model
+        .basic
+        .linear
+        .variables
+        .iter()
+        .skip(from)
+        .map(|token| token.id().group_id as u64)
+        .collect()
 }
 
 /// 走一遍二次弹性构建。非法输入是**错误**。 / Walk the quadratic elastic builder.
-pub fn verify_quadratic_elastic(request: &QuadraticElasticRequest) -> Result<QuadraticElasticReport> {
+pub fn verify_quadratic_elastic(
+    request: &QuadraticElasticRequest,
+) -> Result<QuadraticElasticReport> {
     let rows = usize::try_from(request.rows.unwrap_or(2)).unwrap_or(2);
     if !(1..=4).contains(&rows) {
-        return Err(BridgeError::new("InvalidInput",
-            "quadratic elastic failed validation: rows must be between 1 and 4"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "quadratic elastic failed validation: rows must be between 1 and 4",
+        ));
     }
     let model = probe_model(rows);
     let variables_before = model.num_variables() as u64;
     let constraints_before = model.num_constraints() as u64;
     let source_objective_category = category_name(model.objective_category);
-    let builder = QuadraticElasticBuilder::new(&model)
-        .linear_constraints(request.linear_constraints);
+    let builder =
+        QuadraticElasticBuilder::new(&model).linear_constraints(request.linear_constraints);
     let built = match request.penalty {
         Some(penalty) => {
             if !penalty.is_finite() || penalty < 0.0 {
-                return Err(BridgeError::new("InvalidInput",
+                return Err(BridgeError::new(
+                    "InvalidInput",
                     "quadratic elastic failed validation: the penalty must be finite and \
-                     non-negative"));
+                     non-negative",
+                ));
             }
             builder.penalty(penalty).finish()
         }
         None => builder.finish(),
     };
     let findings = canonical_findings();
-    Ok(QuadraticElasticReport { variables_before,
+    Ok(QuadraticElasticReport {
+        variables_before,
         variables_after: built.num_variables() as u64,
-        constraints_before, constraints_after: built.num_constraints() as u64,
+        constraints_before,
+        constraints_after: built.num_constraints() as u64,
         quadratic_constraints: built.num_quadratic_constraints() as u64,
-        objective: built.c.clone(), objective_category: category_name(built.objective_category),
+        objective: built.c.clone(),
+        objective_category: category_name(built.objective_category),
         source_objective_category,
         slack_group_ids: slack_group_ids(&built, variables_before as usize),
-        slack_coefficient: built.basic.linear.A.rows.first()
+        slack_coefficient: built
+            .basic
+            .linear
+            .A
+            .rows
+            .first()
             .and_then(|row| row.entries.last().map(|(index, value)| (*index, *value)))
             .and_then(|(index, value)| (index >= variables_before as usize).then_some(value)),
         one_slack_per_linear_row: findings.one_slack_per_linear_row,
         disabling_adds_no_slack: findings.disabling_adds_no_slack,
         disabling_keeps_the_objective_category: findings.disabling_keeps_the_objective_category,
-        the_penalty_is_last_write_wins_and_enters_the_objective:
-            findings.the_penalty_is_last_write_wins_and_enters_the_objective,
+        the_penalty_is_last_write_wins_and_enters_the_objective: findings
+            .the_penalty_is_last_write_wins_and_enters_the_objective,
         slacks_only_have_the_negative_side: findings.slacks_only_have_the_negative_side,
         the_default_penalty_is_one_thousand: findings.the_default_penalty_is_one_thousand,
-        disabling_still_resizes_the_objective: findings.disabling_still_resizes_the_objective })
+        disabling_still_resizes_the_objective: findings.disabling_still_resizes_the_objective,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -190,7 +215,7 @@ struct Findings {
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
-    // 1) 每行一个松弛：变量数 +行数，二次约束数不变。 
+    // 1) 每行一个松弛：变量数 +行数，二次约束数不变。
     // 1) One slack per row: variables grow by rows, quadratic constraints do not.
     let one_slack_per_linear_row = {
         let model = probe_model(3);
@@ -204,16 +229,20 @@ fn canonical_findings() -> Findings {
     // 2) 关掉开关不加任何松弛。 / Disabling adds no slack.
     let disabling_adds_no_slack = {
         let model = probe_model(2);
-        let built = QuadraticElasticBuilder::new(&model).linear_constraints(false).finish();
+        let built = QuadraticElasticBuilder::new(&model)
+            .linear_constraints(false)
+            .finish();
         built.num_variables() == model.num_variables()
             && built.num_constraints() == model.num_constraints()
     };
-    // 3) 关掉开关保持原方向；开着被强制 `Minimum`。 
+    // 3) 关掉开关保持原方向；开着被强制 `Minimum`。
     // 3) Disabling keeps the direction; enabling forces `Minimum`.
     let disabling_keeps_the_objective_category = {
         let model = probe_model(2);
         let enabled = QuadraticElasticBuilder::new(&model).finish();
-        let disabled = QuadraticElasticBuilder::new(&model).linear_constraints(false).finish();
+        let disabled = QuadraticElasticBuilder::new(&model)
+            .linear_constraints(false)
+            .finish();
         model.objective_category == ObjectiveCategory::Maximum
             && enabled.objective_category == ObjectiveCategory::Minimum
             && disabled.objective_category == ObjectiveCategory::Maximum
@@ -223,48 +252,71 @@ fn canonical_findings() -> Findings {
         let model = probe_model(2);
         let built = QuadraticElasticBuilder::new(&model).penalty(7.5).finish();
         let width = model.num_variables();
-        let overwritten = QuadraticElasticBuilder::new(&model).penalty(5.0).penalty(9.0).finish();
+        let overwritten = QuadraticElasticBuilder::new(&model)
+            .penalty(5.0)
+            .penalty(9.0)
+            .finish();
         let expected = QuadraticElasticBuilder::new(&model).penalty(9.0).finish();
-        built.c.len() == width + 2 && built.c[..width].iter().all(|value| *value == 3.0)
+        built.c.len() == width + 2
+            && built.c[..width].iter().all(|value| *value == 3.0)
             && built.c[width..].iter().all(|value| *value == 7.5)
-            && overwritten.c == expected.c && overwritten.c[width] == 9.0
+            && overwritten.c == expected.c
+            && overwritten.c[width] == 9.0
     };
-    // 5) 松弛只有负部一侧：每行只加一个系数 -1.0 的松弛。 
+    // 5) 松弛只有负部一侧：每行只加一个系数 -1.0 的松弛。
     // 5) Slacks only have the negative side: each row gains one slack with coefficient -1.0.
     let slacks_only_have_the_negative_side = {
         let model = probe_model(2);
         let built = QuadraticElasticBuilder::new(&model).finish();
         let width = model.num_variables();
-        let appended = built.basic.linear.A.rows.iter().enumerate().all(|(position, row)| {
-            let tail = row.entries.iter()
-                .filter(|(index, _)| *index >= width).collect::<Vec<_>>();
-            tail.len() == 1 && tail[0].0 == width + position && tail[0].1 == -1.0
-        });
+        let appended = built
+            .basic
+            .linear
+            .A
+            .rows
+            .iter()
+            .enumerate()
+            .all(|(position, row)| {
+                let tail = row
+                    .entries
+                    .iter()
+                    .filter(|(index, _)| *index >= width)
+                    .collect::<Vec<_>>();
+                tail.len() == 1 && tail[0].0 == width + position && tail[0].1 == -1.0
+            });
         appended && built.num_variables() == width + 2
     };
     // 6) 默认罚项是 1000。 / The default penalty is 1000.
     let the_default_penalty_is_one_thousand = {
         let model = probe_model(1);
         let plain = QuadraticElasticBuilder::new(&model).finish();
-        let explicit = QuadraticElasticBuilder::new(&model).penalty(1_000.0).finish();
+        let explicit = QuadraticElasticBuilder::new(&model)
+            .penalty(1_000.0)
+            .finish();
         let other = QuadraticElasticBuilder::new(&model).penalty(1.0).finish();
         plain.c == explicit.c && plain.c != other.c
     };
-    // 7) 关掉开关时 `c` 仍被 resize；原模型不被修改。 
+    // 7) 关掉开关时 `c` 仍被 resize；原模型不被修改。
     // 7) `c` is resized even when disabled; the source model is untouched.
     let disabling_still_resizes_the_objective = {
         let mut model = probe_model(2);
         let width = model.num_variables();
         model.c.clear();
-        let built = QuadraticElasticBuilder::new(&model).linear_constraints(false).finish();
+        let built = QuadraticElasticBuilder::new(&model)
+            .linear_constraints(false)
+            .finish();
         let source_untouched = model.num_variables() == width && model.c.is_empty();
         built.c.len() == width && built.c.iter().all(|value| *value == 0.0) && source_untouched
     };
-    Findings { one_slack_per_linear_row, disabling_adds_no_slack,
+    Findings {
+        one_slack_per_linear_row,
+        disabling_adds_no_slack,
         disabling_keeps_the_objective_category,
         the_penalty_is_last_write_wins_and_enters_the_objective,
-        slacks_only_have_the_negative_side, the_default_penalty_is_one_thousand,
-        disabling_still_resizes_the_objective }
+        slacks_only_have_the_negative_side,
+        the_default_penalty_is_one_thousand,
+        disabling_still_resizes_the_objective,
+    }
 }
 
 #[cfg(test)]
@@ -272,7 +324,11 @@ mod tests {
     use super::*;
 
     fn request() -> QuadraticElasticRequest {
-        QuadraticElasticRequest { penalty: None, linear_constraints: true, rows: Some(2) }
+        QuadraticElasticRequest {
+            penalty: None,
+            linear_constraints: true,
+            rows: Some(2),
+        }
     }
 
     #[test]
@@ -290,7 +346,12 @@ mod tests {
         assert_eq!(report.source_objective_category, "Maximum");
         assert_eq!(report.slack_group_ids.len(), 2);
         assert_eq!(report.slack_coefficient, Some(-1.0));
-        assert!(report.slack_group_ids.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(
+            report
+                .slack_group_ids
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+        );
         assert!(report.one_slack_per_linear_row);
         assert!(report.disabling_adds_no_slack);
         assert!(report.disabling_keeps_the_objective_category);
@@ -303,7 +364,10 @@ mod tests {
     #[test]
     fn disabling_adds_no_slack_and_keeps_the_direction() {
         let report = verify_quadratic_elastic(&QuadraticElasticRequest {
-            linear_constraints: false, ..request() }).unwrap();
+            linear_constraints: false,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.variables_after, report.variables_before);
         assert_eq!(report.objective.len(), 2);
         assert_eq!(report.objective_category, "Maximum");
@@ -312,8 +376,11 @@ mod tests {
 
     #[test]
     fn an_explicit_penalty_reaches_the_objective() {
-        let report = verify_quadratic_elastic(&QuadraticElasticRequest { penalty: Some(4.5),
-            ..request() }).unwrap();
+        let report = verify_quadratic_elastic(&QuadraticElasticRequest {
+            penalty: Some(4.5),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.objective[2], 4.5);
         assert_eq!(report.objective[3], 4.5);
     }
@@ -321,13 +388,34 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         for rows in [0, 5] {
-            assert!(verify_quadratic_elastic(&QuadraticElasticRequest { rows: Some(rows),
-                ..request() }).unwrap_err().message.contains("between 1 and 4"));
+            assert!(
+                verify_quadratic_elastic(&QuadraticElasticRequest {
+                    rows: Some(rows),
+                    ..request()
+                })
+                .unwrap_err()
+                .message
+                .contains("between 1 and 4")
+            );
         }
-        assert!(verify_quadratic_elastic(&QuadraticElasticRequest { penalty: Some(-1.0),
-            ..request() }).unwrap_err().message.contains("penalty"));
-        assert!(verify_quadratic_elastic(&QuadraticElasticRequest { penalty: Some(f64::NAN),
-            ..request() }).unwrap_err().message.contains("penalty"));
+        assert!(
+            verify_quadratic_elastic(&QuadraticElasticRequest {
+                penalty: Some(-1.0),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("penalty")
+        );
+        assert!(
+            verify_quadratic_elastic(&QuadraticElasticRequest {
+                penalty: Some(f64::NAN),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("penalty")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -337,7 +425,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"variablesBefore\""), "{json}");
         assert!(json.contains("\"oneSlackPerLinearRow\""), "{json}");
-        assert!(json.contains("\"disablingStillResizesTheObjective\""), "{json}");
+        assert!(
+            json.contains("\"disablingStillResizesTheObjective\""),
+            "{json}"
+        );
         assert!(!json.contains("only_linear"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

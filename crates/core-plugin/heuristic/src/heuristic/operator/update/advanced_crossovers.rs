@@ -4,13 +4,13 @@
 //! SBX, differential crossover, and permutation crossovers (OX / CX). Permutation crossovers only reorder genes and
 //! keep the value multiset, while SBX and differential crossover clamp against the variable bounds.
 
-use std::any::TypeId;
-use std::collections::HashMap;
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::{clamped_value, pick_two, unit};
+use ospf_rust_core::model::callback::Solution;
+use std::any::TypeId;
+use std::collections::HashMap;
 
 use super::{SolutionUpdate, read_values, write_values};
 
@@ -24,9 +24,7 @@ pub struct SimulatedBinaryCrossover {
 impl SimulatedBinaryCrossover {
     /// 创建 SBX / Create SBX
     pub fn new(distribution_index: f64) -> Self {
-        Self {
-            distribution_index,
-        }
+        Self { distribution_index }
     }
 }
 
@@ -244,7 +242,9 @@ where
 fn cycle_crossover_once<V: HeuristicValue>(cycle_source: &[V], other_source: &[V]) -> Vec<V> {
     let size = cycle_source.len();
     // 小输入和自定义数值类型完全保留原比较路径。 / Small inputs and custom numeric types retain the original comparison path.
-    if size < 512 || (TypeId::of::<V>() != TypeId::of::<f32>() && TypeId::of::<V>() != TypeId::of::<f64>()) {
+    if size < 512
+        || (TypeId::of::<V>() != TypeId::of::<f32>() && TypeId::of::<V>() != TypeId::of::<f64>())
+    {
         return cycle_crossover_linear(cycle_source, other_source);
     }
     let mut positions = None;
@@ -262,7 +262,9 @@ fn cycle_crossover_once<V: HeuristicValue>(cycle_source: &[V], other_source: &[V
         let next = if let Some(positions) = &positions {
             Some(positions[index])
         } else {
-            other_source.iter().position(|value| *value == cycle_source[index])
+            other_source
+                .iter()
+                .position(|value| *value == cycle_source[index])
         };
         match next {
             Some(next) => {
@@ -284,15 +286,24 @@ fn cycle_crossover_linear<V: HeuristicValue>(cycle_source: &[V], other_source: &
     while index < size && !assigned[index] && guard <= size {
         assigned[index] = true;
         child[index] = cycle_source[index];
-        match other_source.iter().position(|value| *value == cycle_source[index]) {
-            Some(next) => { index = next; guard += 1; }
+        match other_source
+            .iter()
+            .position(|value| *value == cycle_source[index])
+        {
+            Some(next) => {
+                index = next;
+                guard += 1;
+            }
             None => break,
         }
     }
     child
 }
 
-fn cycle_positions<V: HeuristicValue>(cycle_source: &[V], other_source: &[V]) -> Option<Vec<usize>> {
+fn cycle_positions<V: HeuristicValue>(
+    cycle_source: &[V],
+    other_source: &[V],
+) -> Option<Vec<usize>> {
     fn key<V: HeuristicValue>(value: V) -> Option<u64> {
         let encoded = value.to_f64()?;
         if encoded.is_nan() || <V as num_traits::NumCast>::from(encoded) != Some(value) {
@@ -302,16 +313,22 @@ fn cycle_positions<V: HeuristicValue>(cycle_source: &[V], other_source: &[V]) ->
     }
 
     // 仅为可逆、唯一的同基因集合建索引，其他输入保持原首匹配行为。 / Index only reversible, unique matching gene sets; otherwise retain first-match behavior.
-    if cycle_source.len() != other_source.len() { return None; }
+    if cycle_source.len() != other_source.len() {
+        return None;
+    }
     let mut indices = HashMap::with_capacity(other_source.len());
     for (index, &value) in other_source.iter().enumerate() {
-        if indices.insert(key(value)?, index).is_some() { return None; }
+        if indices.insert(key(value)?, index).is_some() {
+            return None;
+        }
     }
     let mut seen = vec![false; other_source.len()];
     let mut positions = Vec::with_capacity(cycle_source.len());
     for &value in cycle_source {
         let &index = indices.get(&key(value)?)?;
-        if seen[index] || other_source[index] != value { return None; }
+        if seen[index] || other_source[index] != value {
+            return None;
+        }
         seen[index] = true;
         positions.push(index);
     }
@@ -361,11 +378,9 @@ mod tests {
     use crate::heuristic::entropy::{FnEntropy, SeededEntropy};
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
-    use super::{
-        CycleCrossover, DifferentialCrossover, OrderCrossover, SimulatedBinaryCrossover,
-    };
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
+    use super::{CycleCrossover, DifferentialCrossover, OrderCrossover, SimulatedBinaryCrossover};
 
     fn setup() -> (
         super::super::test_support::TestModel,

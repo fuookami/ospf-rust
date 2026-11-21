@@ -28,8 +28,8 @@
 //! decidable, but the interface only offers `None`, so the two predicates **disagree in coverage**. And **`Unknown { reason }`
 //! validates nothing** (`unknown_reason_is_unchecked()`): an empty or whitespace-only reason constructs fine.
 
-use ospf_rust_core::analysis::activity::ActivityEvidence;
 use ospf_rust_core::analysis::BoundSide;
+use ospf_rust_core::analysis::activity::ActivityEvidence;
 use ospf_rust_core::model::constraint_programming::expression::IntegerRelation;
 use ospf_rust_core::solver::report::StableVariableId;
 use serde::{Deserialize, Serialize};
@@ -127,63 +127,115 @@ const MAX_EVIDENCES: usize = 256;
 fn build(spec: &EvidenceSpec) -> Result<ActivityEvidence> {
     match spec.kind.as_str() {
         "linear" => Ok(ActivityEvidence::LinearConstraint {
-            lhs: finite(spec.lhs, "linear lhs")?, rhs: finite(spec.rhs, "linear rhs")? }),
+            lhs: finite(spec.lhs, "linear lhs")?,
+            rhs: finite(spec.rhs, "linear rhs")?,
+        }),
         "variableBound" => Ok(ActivityEvidence::VariableBound {
             variable_id: StableVariableId(spec.variable.clone().ok_or_else(|| {
-                BridgeError::new("InvalidInput", "evidence failed validation: variableBound needs a variable")
+                BridgeError::new(
+                    "InvalidInput",
+                    "evidence failed validation: variableBound needs a variable",
+                )
             })?),
             side: match spec.side.as_deref() {
                 Some("lower") => BoundSide::Lower,
                 Some("upper") => BoundSide::Upper,
-                _ => return Err(BridgeError::new("InvalidInput",
-                    "evidence failed validation: side must be `lower` or `upper`")),
+                _ => {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "evidence failed validation: side must be `lower` or `upper`",
+                    ));
+                }
             },
             value: finite(spec.value, "variableBound value")?,
-            bound: finite(spec.bound, "variableBound bound")? }),
+            bound: finite(spec.bound, "variableBound bound")?,
+        }),
         "integerComparison" => Ok(ActivityEvidence::IntegerComparison {
-            lhs: spec.integer_lhs.ok_or_else(|| BridgeError::new("InvalidInput",
-                "evidence failed validation: integerComparison needs two integers"))?,
-            rhs: spec.integer_rhs.ok_or_else(|| BridgeError::new("InvalidInput",
-                "evidence failed validation: integerComparison needs two integers"))?,
+            lhs: spec.integer_lhs.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "evidence failed validation: integerComparison needs two integers",
+                )
+            })?,
+            rhs: spec.integer_rhs.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "evidence failed validation: integerComparison needs two integers",
+                )
+            })?,
             relation: match spec.relation.as_deref() {
                 Some("eq") => IntegerRelation::Equal,
                 Some("ne") => IntegerRelation::NotEqual,
                 Some("le") => IntegerRelation::LessOrEqual,
                 Some("ge") => IntegerRelation::GreaterOrEqual,
-                _ => return Err(BridgeError::new("InvalidInput",
-                    "evidence failed validation: relation must be `eq`, `ne`, `le` or `ge`")),
-            } }),
+                _ => {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "evidence failed validation: relation must be `eq`, `ne`, `le` or `ge`",
+                    ));
+                }
+            },
+        }),
         "semantic" => Ok(ActivityEvidence::Semantic {
-            satisfied: spec.satisfied.ok_or_else(|| BridgeError::new("InvalidInput",
-                "evidence failed validation: semantic needs a satisfaction flag"))?,
-            margin: spec.margin.map(|margin| margin).filter(|margin| margin.is_finite()) }),
+            satisfied: spec.satisfied.ok_or_else(|| {
+                BridgeError::new(
+                    "InvalidInput",
+                    "evidence failed validation: semantic needs a satisfaction flag",
+                )
+            })?,
+            margin: spec
+                .margin
+                .map(|margin| margin)
+                .filter(|margin| margin.is_finite()),
+        }),
         "unknown" => Ok(ActivityEvidence::Unknown {
-            reason: spec.reason.clone().unwrap_or_default() }),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "evidence failed validation: unknown kind `{other}`"))),
+            reason: spec.reason.clone().unwrap_or_default(),
+        }),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("evidence failed validation: unknown kind `{other}`"),
+        )),
     }
 }
 
 /// 取一个必须有限的字段。 / Fetch a field that must be finite.
 fn finite(value: Option<f64>, name: &str) -> Result<f64> {
-    value.filter(|value| value.is_finite()).ok_or_else(|| BridgeError::new("InvalidInput",
-        &format!("evidence failed validation: {name} must be a finite number")))
+    value.filter(|value| value.is_finite()).ok_or_else(|| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("evidence failed validation: {name} must be a finite number"),
+        )
+    })
 }
 
 /// 走一遍证据谓词。非法输入是**错误**。 / Walk the evidence predicates.
 pub fn verify_evidence_predicates(request: &EvidenceSpecRequest) -> Result<EvidenceReport> {
     if request.evidences.is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "evidence failed validation: at least one evidence is required"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "evidence failed validation: at least one evidence is required",
+        ));
     }
     if request.evidences.len() > MAX_EVIDENCES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "evidence failed validation: at most {MAX_EVIDENCES} evidences are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("evidence failed validation: at most {MAX_EVIDENCES} evidences are accepted"),
+        ));
     }
-    let evidences = request.evidences.iter().map(build).collect::<Result<Vec<_>>>()?;
-    let rows: Vec<EvidenceRow> = request.evidences.iter().zip(evidences.iter())
-        .map(|(spec, evidence)| EvidenceRow { kind: spec.kind.clone(),
-            has_slack_metric: evidence.has_slack_metric(), satisfied: evidence.satisfied() })
+    let evidences = request
+        .evidences
+        .iter()
+        .map(build)
+        .collect::<Result<Vec<_>>>()?;
+    let rows: Vec<EvidenceRow> = request
+        .evidences
+        .iter()
+        .zip(evidences.iter())
+        .map(|(spec, evidence)| EvidenceRow {
+            kind: spec.kind.clone(),
+            has_slack_metric: evidence.has_slack_metric(),
+            satisfied: evidence.satisfied(),
+        })
         .collect();
     let findings = canonical_findings();
     Ok(EvidenceReport {
@@ -210,31 +262,53 @@ struct Findings {
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
-    let with_margin = ActivityEvidence::Semantic { satisfied: true, margin: Some(0.5) };
-    let without_margin = ActivityEvidence::Semantic { satisfied: true, margin: None };
+    let with_margin = ActivityEvidence::Semantic {
+        satisfied: true,
+        margin: Some(0.5),
+    };
+    let without_margin = ActivityEvidence::Semantic {
+        satisfied: true,
+        margin: None,
+    };
     // 1) 同一个变体给两个答案。 / One variant answers twice.
-    let same_variant_two_answers = with_margin.has_slack_metric()
-        && !without_margin.has_slack_metric();
+    let same_variant_two_answers =
+        with_margin.has_slack_metric() && !without_margin.has_slack_metric();
     // 2) `satisfied()` 的 `None` 混了三种含义：未知 / 这类证据没有语义满足性 / 其它。
     //    2) `satisfied()`'s `None` conflates three meanings.
     let linear = ActivityEvidence::LinearConstraint { lhs: 1.0, rhs: 2.0 };
-    let bound = ActivityEvidence::VariableBound { variable_id: StableVariableId("x".to_owned()),
-        side: BoundSide::Lower, value: 1.0, bound: 0.0 };
-    let unknown = ActivityEvidence::Unknown { reason: String::new() };
+    let bound = ActivityEvidence::VariableBound {
+        variable_id: StableVariableId("x".to_owned()),
+        side: BoundSide::Lower,
+        value: 1.0,
+        bound: 0.0,
+    };
+    let unknown = ActivityEvidence::Unknown {
+        reason: String::new(),
+    };
     let satisfied_is_none_for_three_meanings = linear.satisfied().is_none()
-        && bound.satisfied().is_none() && unknown.satisfied().is_none()
+        && bound.satisfied().is_none()
+        && unknown.satisfied().is_none()
         && with_margin.satisfied() == Some(true);
     // 3) 整数比较有 slack 却答不出 satisfied。 / An integer comparison cannot answer.
-    let comparison = ActivityEvidence::IntegerComparison { lhs: 1, rhs: 2,
-        relation: IntegerRelation::LessOrEqual };
-    let integer_comparison_cannot_answer = comparison.has_slack_metric()
-        && comparison.satisfied().is_none();
+    let comparison = ActivityEvidence::IntegerComparison {
+        lhs: 1,
+        rhs: 2,
+        relation: IntegerRelation::LessOrEqual,
+    };
+    let integer_comparison_cannot_answer =
+        comparison.has_slack_metric() && comparison.satisfied().is_none();
     // 4) `Unknown` 的原因不校验：空串与纯空格都能构造。 / `Unknown`'s reason is unchecked.
-    let blank = ActivityEvidence::Unknown { reason: "   ".to_owned() };
-    let unknown_reason_is_unchecked = !unknown.has_slack_metric()
-        && !blank.has_slack_metric() && blank.satisfied().is_none();
-    Findings { same_variant_two_answers, satisfied_is_none_for_three_meanings,
-        integer_comparison_cannot_answer, unknown_reason_is_unchecked }
+    let blank = ActivityEvidence::Unknown {
+        reason: "   ".to_owned(),
+    };
+    let unknown_reason_is_unchecked =
+        !unknown.has_slack_metric() && !blank.has_slack_metric() && blank.satisfied().is_none();
+    Findings {
+        same_variant_two_answers,
+        satisfied_is_none_for_three_meanings,
+        integer_comparison_cannot_answer,
+        unknown_reason_is_unchecked,
+    }
 }
 
 #[cfg(test)]
@@ -242,23 +316,61 @@ mod tests {
     use super::*;
 
     fn request() -> EvidenceSpecRequest {
-        EvidenceSpecRequest { evidences: vec![
-            EvidenceSpec { kind: "linear".to_owned(), lhs: Some(1.0), rhs: Some(2.0),
-                variable: None, side: None, value: None, bound: None, integer_lhs: None,
-                integer_rhs: None, relation: None, satisfied: None, margin: None, reason: None },
-            EvidenceSpec { kind: "semantic".to_owned(), lhs: None, rhs: None, variable: None,
-                side: None, value: None, bound: None, integer_lhs: None, integer_rhs: None,
-                relation: None, satisfied: Some(true), margin: Some(0.5), reason: None },
-            EvidenceSpec { kind: "unknown".to_owned(), lhs: None, rhs: None, variable: None,
-                side: None, value: None, bound: None, integer_lhs: None, integer_rhs: None,
-                relation: None, satisfied: None, margin: None, reason: Some("boom".to_owned()) },
-        ] }
+        EvidenceSpecRequest {
+            evidences: vec![
+                EvidenceSpec {
+                    kind: "linear".to_owned(),
+                    lhs: Some(1.0),
+                    rhs: Some(2.0),
+                    variable: None,
+                    side: None,
+                    value: None,
+                    bound: None,
+                    integer_lhs: None,
+                    integer_rhs: None,
+                    relation: None,
+                    satisfied: None,
+                    margin: None,
+                    reason: None,
+                },
+                EvidenceSpec {
+                    kind: "semantic".to_owned(),
+                    lhs: None,
+                    rhs: None,
+                    variable: None,
+                    side: None,
+                    value: None,
+                    bound: None,
+                    integer_lhs: None,
+                    integer_rhs: None,
+                    relation: None,
+                    satisfied: Some(true),
+                    margin: Some(0.5),
+                    reason: None,
+                },
+                EvidenceSpec {
+                    kind: "unknown".to_owned(),
+                    lhs: None,
+                    rhs: None,
+                    variable: None,
+                    side: None,
+                    value: None,
+                    bound: None,
+                    integer_lhs: None,
+                    integer_rhs: None,
+                    relation: None,
+                    satisfied: None,
+                    margin: None,
+                    reason: Some("boom".to_owned()),
+                },
+            ],
+        }
     }
 
     #[test]
     fn the_predicates_disagree_on_the_same_variant() {
         let report = verify_evidence_predicates(&request()).unwrap();
-        // 线性证据：有 slack 指标，但 `satisfied()` 是 `None`。 
+        // 线性证据：有 slack 指标，但 `satisfied()` 是 `None`。
         // Linear evidence: has a slack metric, yet `satisfied()` is `None`.
         assert!(report.rows[0].has_slack_metric);
         assert_eq!(report.rows[0].satisfied, None);
@@ -289,11 +401,23 @@ mod tests {
 
     #[test]
     fn an_integer_comparison_has_a_metric_but_no_answer() {
-        let document = EvidenceSpecRequest { evidences: vec![EvidenceSpec {
-            kind: "integerComparison".to_owned(), lhs: None, rhs: None, variable: None,
-            side: None, value: None, bound: None, integer_lhs: Some(1),
-            integer_rhs: Some(2), relation: Some("le".to_owned()), satisfied: None,
-            margin: None, reason: None }] };
+        let document = EvidenceSpecRequest {
+            evidences: vec![EvidenceSpec {
+                kind: "integerComparison".to_owned(),
+                lhs: None,
+                rhs: None,
+                variable: None,
+                side: None,
+                value: None,
+                bound: None,
+                integer_lhs: Some(1),
+                integer_rhs: Some(2),
+                relation: Some("le".to_owned()),
+                satisfied: None,
+                margin: None,
+                reason: None,
+            }],
+        };
         let report = verify_evidence_predicates(&document).unwrap();
         assert!(report.rows[0].has_slack_metric);
         assert_eq!(report.rows[0].satisfied, None);
@@ -301,11 +425,23 @@ mod tests {
 
     #[test]
     fn a_variable_bound_keeps_its_side() {
-        let document = EvidenceSpecRequest { evidences: vec![EvidenceSpec {
-            kind: "variableBound".to_owned(), lhs: None, rhs: None,
-            variable: Some("x".to_owned()), side: Some("upper".to_owned()), value: Some(3.0),
-            bound: Some(5.0), integer_lhs: None, integer_rhs: None, relation: None,
-            satisfied: None, margin: None, reason: None }] };
+        let document = EvidenceSpecRequest {
+            evidences: vec![EvidenceSpec {
+                kind: "variableBound".to_owned(),
+                lhs: None,
+                rhs: None,
+                variable: Some("x".to_owned()),
+                side: Some("upper".to_owned()),
+                value: Some(3.0),
+                bound: Some(5.0),
+                integer_lhs: None,
+                integer_rhs: None,
+                relation: None,
+                satisfied: None,
+                margin: None,
+                reason: None,
+            }],
+        };
         let report = verify_evidence_predicates(&document).unwrap();
         assert!(report.rows[0].has_slack_metric);
         assert_eq!(report.rows[0].satisfied, None);
@@ -313,10 +449,23 @@ mod tests {
 
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
-        let document = EvidenceSpecRequest { evidences: vec![EvidenceSpec {
-            kind: "unknown".to_owned(), lhs: None, rhs: None, variable: None, side: None,
-            value: None, bound: None, integer_lhs: None, integer_rhs: None, relation: None,
-            satisfied: None, margin: None, reason: None }] };
+        let document = EvidenceSpecRequest {
+            evidences: vec![EvidenceSpec {
+                kind: "unknown".to_owned(),
+                lhs: None,
+                rhs: None,
+                variable: None,
+                side: None,
+                value: None,
+                bound: None,
+                integer_lhs: None,
+                integer_rhs: None,
+                relation: None,
+                satisfied: None,
+                margin: None,
+                reason: None,
+            }],
+        };
         let report = verify_evidence_predicates(&document).unwrap();
         assert!(report.same_variant_two_answers);
         assert!(report.satisfied_is_none_for_three_meanings);
@@ -328,30 +477,78 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        let empty = EvidenceSpecRequest { evidences: Vec::new() };
-        assert!(verify_evidence_predicates(&empty).unwrap_err().message
-            .contains("at least one evidence"));
+        let empty = EvidenceSpecRequest {
+            evidences: Vec::new(),
+        };
+        assert!(
+            verify_evidence_predicates(&empty)
+                .unwrap_err()
+                .message
+                .contains("at least one evidence")
+        );
         let mut unknown_kind = request();
         unknown_kind.evidences[0].kind = "quadratic".to_owned();
-        assert!(verify_evidence_predicates(&unknown_kind).unwrap_err().message
-            .contains("unknown kind"));
+        assert!(
+            verify_evidence_predicates(&unknown_kind)
+                .unwrap_err()
+                .message
+                .contains("unknown kind")
+        );
         let mut missing_rhs = request();
         missing_rhs.evidences[0].rhs = None;
-        assert!(verify_evidence_predicates(&missing_rhs).unwrap_err().message
-            .contains("linear rhs must be a finite number"));
+        assert!(
+            verify_evidence_predicates(&missing_rhs)
+                .unwrap_err()
+                .message
+                .contains("linear rhs must be a finite number")
+        );
         let mut bad_side = request();
-        bad_side.evidences[0] = EvidenceSpec { kind: "variableBound".to_owned(),
-            lhs: None, rhs: None, variable: Some("x".to_owned()), side: Some("middle".to_owned()),
-            value: Some(1.0), bound: Some(2.0), integer_lhs: None, integer_rhs: None,
-            relation: None, satisfied: None, margin: None, reason: None };
-        assert!(verify_evidence_predicates(&bad_side).unwrap_err().message
-            .contains("side must be"));
-        let too_many = EvidenceSpecRequest { evidences: (0..257).map(|_| EvidenceSpec {
-            kind: "unknown".to_owned(), lhs: None, rhs: None, variable: None, side: None,
-            value: None, bound: None, integer_lhs: None, integer_rhs: None, relation: None,
-            satisfied: None, margin: None, reason: None }).collect() };
-        assert!(verify_evidence_predicates(&too_many).unwrap_err().message
-            .contains("at most 256 evidences"));
+        bad_side.evidences[0] = EvidenceSpec {
+            kind: "variableBound".to_owned(),
+            lhs: None,
+            rhs: None,
+            variable: Some("x".to_owned()),
+            side: Some("middle".to_owned()),
+            value: Some(1.0),
+            bound: Some(2.0),
+            integer_lhs: None,
+            integer_rhs: None,
+            relation: None,
+            satisfied: None,
+            margin: None,
+            reason: None,
+        };
+        assert!(
+            verify_evidence_predicates(&bad_side)
+                .unwrap_err()
+                .message
+                .contains("side must be")
+        );
+        let too_many = EvidenceSpecRequest {
+            evidences: (0..257)
+                .map(|_| EvidenceSpec {
+                    kind: "unknown".to_owned(),
+                    lhs: None,
+                    rhs: None,
+                    variable: None,
+                    side: None,
+                    value: None,
+                    bound: None,
+                    integer_lhs: None,
+                    integer_rhs: None,
+                    relation: None,
+                    satisfied: None,
+                    margin: None,
+                    reason: None,
+                })
+                .collect(),
+        };
+        assert!(
+            verify_evidence_predicates(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 256 evidences")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -361,7 +558,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"hasSlackMetric\""), "{json}");
         assert!(json.contains("\"withSlackMetric\""), "{json}");
-        assert!(json.contains("\"satisfiedIsNoneForThreeMeanings\""), "{json}");
+        assert!(
+            json.contains("\"satisfiedIsNoneForThreeMeanings\""),
+            "{json}"
+        );
         assert!(!json.contains("has_slack"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

@@ -99,7 +99,8 @@ where
             &mut self.entropy,
             Box::new(crate::heuristic::entropy::SeededEntropy::default()),
         );
-        let result = crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
+        let result =
+            crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
         self.entropy = entropy;
         result
     }

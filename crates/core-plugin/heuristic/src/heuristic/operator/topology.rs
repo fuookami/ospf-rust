@@ -93,14 +93,10 @@ impl Topology for VonNeumannTopology {
         let row = index / self.width;
         let column = index % self.width;
         let mut result = Vec::with_capacity(5);
-        for (row_offset, column_offset) in
-            [(0_isize, 0_isize), (-1, 0), (1, 0), (0, -1), (0, 1)]
-        {
+        for (row_offset, column_offset) in [(0_isize, 0_isize), (-1, 0), (1, 0), (0, -1), (0, 1)] {
             let neighbour_row = row as isize + row_offset;
             let neighbour_column = column as isize + column_offset;
-            if neighbour_row < 0
-                || neighbour_column < 0
-                || neighbour_column >= self.width as isize
+            if neighbour_row < 0 || neighbour_column < 0 || neighbour_column >= self.width as isize
             {
                 continue;
             }

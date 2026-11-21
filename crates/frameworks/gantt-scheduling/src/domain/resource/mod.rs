@@ -11,6 +11,7 @@
 use crate::GanttResult;
 use ospf_rust_core::model::MetaModel;
 
+pub mod bare_resource;
 pub mod model;
 pub mod service;
 

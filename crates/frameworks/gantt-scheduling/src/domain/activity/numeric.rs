@@ -1,10 +1,13 @@
 //! 原数值域与 solver 边界，业务比较不使用 solver 容差。
 //! Native-domain and solver boundaries; business comparisons never use solver tolerances.
 
-use ospf_rust_quantities::{Quantity, unit::{Unit, UnitConversionValue}};
-use ospf_rust_core::solver::value::{SolveValue, SolveValueConversionPolicy};
 use crate::domain::task::SchedulingSolverValueAdapter;
 use crate::{GanttError, GanttResult};
+use ospf_rust_core::solver::value::{SolveValue, SolveValueConversionPolicy};
+use ospf_rust_quantities::{
+    Quantity,
+    unit::{Unit, UnitConversionValue},
+};
 
 /// 同时保留原域精确值与归一化 solver 系数。 / Retains the native value and normalized solver coefficient together.
 #[derive(Debug, Clone)]
@@ -16,11 +19,15 @@ pub struct ActivityValue<V> {
 }
 
 pub(crate) fn input(message: impl Into<String>) -> GanttError {
-    GanttError::InvalidInput { message: message.into() }
+    GanttError::InvalidInput {
+        message: message.into(),
+    }
 }
 
 pub(crate) fn conversion(message: impl Into<String>) -> GanttError {
-    GanttError::Conversion { message: message.into() }
+    GanttError::Conversion {
+        message: message.into(),
+    }
 }
 
 pub(crate) fn zero<V: SolveValue>() -> GanttResult<V> {
@@ -41,19 +48,27 @@ where
 {
     let mut values = values.into_iter().collect::<Vec<_>>();
     for value in &values {
-        let finite = value.to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
+        let finite = value
+            .to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
             .map_err(|error| conversion(error.to_string()))?;
-        if !finite.is_finite() { return Err(conversion("non-finite activity summand")); }
+        if !finite.is_finite() {
+            return Err(conversion("non-finite activity summand"));
+        }
     }
     values.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
     if std::any::TypeId::of::<V>() == std::any::TypeId::of::<f64>() {
         let mut sum = 0.0_f64;
         let mut correction = 0.0_f64;
         for value in values {
-            let value = value.to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
+            let value = value
+                .to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
                 .map_err(|error| conversion(error.to_string()))?;
             let next = sum + value;
-            let delta = if sum.abs() >= value.abs() { (sum - next) + value } else { (value - next) + sum };
+            let delta = if sum.abs() >= value.abs() {
+                (sum - next) + value
+            } else {
+                (value - next) + sum
+            };
             correction += delta;
             if !next.is_finite() || !delta.is_finite() || !correction.is_finite() {
                 return Err(conversion("activity compensated summation overflow"));
@@ -62,10 +77,15 @@ where
         }
         return scalar(sum + correction);
     }
-    let sum = values.into_iter().fold(zero::<V>()?, |sum, value| sum + value);
-    let finite = sum.to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
+    let sum = values
+        .into_iter()
+        .fold(zero::<V>()?, |sum, value| sum + value);
+    let finite = sum
+        .to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
         .map_err(|error| conversion(error.to_string()))?;
-    if !finite.is_finite() { return Err(conversion("activity native summation overflow")); }
+    if !finite.is_finite() {
+        return Err(conversion("activity native summation overflow"));
+    }
     Ok(sum)
 }
 
@@ -86,7 +106,8 @@ pub fn activity_value<V: SolveValue>(
     value: V,
     adapter: &dyn SchedulingSolverValueAdapter<V>,
 ) -> GanttResult<ActivityValue<V>> {
-    let native = value.to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
+    let native = value
+        .to_f64_with_policy(SolveValueConversionPolicy::AllowRounding)
         .map_err(|error| conversion(error.to_string()))?;
     let solver = adapter.try_from_value(&value)?;
     let is_zero = value == zero::<V>()?;
@@ -94,7 +115,9 @@ pub fn activity_value<V: SolveValue>(
         return Err(conversion("activity values must be finite"));
     }
     if (!is_zero && (solver == 0.0 || native == 0.0)) || (is_zero && solver != 0.0) {
-        return Err(conversion("activity conversion changed exact zero/nonzero status"));
+        return Err(conversion(
+            "activity conversion changed exact zero/nonzero status",
+        ));
     }
     Ok(ActivityValue { value, solver })
 }
@@ -114,12 +137,16 @@ where
     let normalized = if quantity.unit == *target {
         quantity.value.clone()
     } else {
-        let factor = quantity.unit.conversion_factor_to(target)
+        let factor = quantity
+            .unit
+            .conversion_factor_to(target)
             .ok_or_else(|| conversion("incompatible activity units"))?;
         let factor = V::from_decimal(&factor)
             .ok_or_else(|| conversion("activity unit factor cannot be represented"))?;
         if factor.partial_cmp(&zero::<V>()?) != Some(std::cmp::Ordering::Greater) {
-            return Err(conversion("activity unit factor must remain positive and nonzero"));
+            return Err(conversion(
+                "activity unit factor must remain positive and nonzero",
+            ));
         }
         // 原值或换算因子可超出 f64；只在归一化完成后进入 solver 边界。
         // Native values or factors may exceed f64; cross the solver boundary only after normalization.
@@ -143,7 +170,9 @@ pub fn activity_value_from_solver<V: SolveValue>(
     let converted = adapter.try_into_value(value)?;
     let checked = activity_value(converted, adapter)?;
     if (value == 0.0) != (checked.value == zero::<V>()?) {
-        return Err(conversion("activity reverse conversion changed exact zero/nonzero status"));
+        return Err(conversion(
+            "activity reverse conversion changed exact zero/nonzero status",
+        ));
     }
     Ok(checked.value)
 }

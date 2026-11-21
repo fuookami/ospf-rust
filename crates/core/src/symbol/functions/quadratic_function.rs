@@ -44,16 +44,15 @@ use super::big_m::{
     infer_quadratic_bounds_from_tokens, infer_quadratic_difference_abs_bound_from_tokens,
     infer_quadratic_shifted_abs_bound_from_tokens, tighten_token_range,
 };
-use super::conditional::{classify, ConditionBounds, ConditionRelation, TruthValue};
+use super::conditional::{ConditionBounds, ConditionRelation, TruthValue, classify};
 use super::quadratic_linear::*;
 use super::{
     AbsBranchBigM, AbsFunction, BinaryzationFunction, BinaryzationMethod,
     BivariateLinearPiecewiseFunction, ConditionalIfFunction, ConditionalIndicatorFunction,
     ConditionalThenFunction, CosFunction, IfInRangeFunction, InequalityFunction, InequalityKind,
-    MaskingFunction, MaxFunction, MinFunction, ModFunction, Point2,
-    RegisterableIfInRangeFunction, RoundingFunction, RoundingKind, LogisticFunction,
-    SigmoidPrecision, SinFunction, SlackFunction, SlackRangeFunction, Triangle3,
-    UnivariateLinearPiecewiseFunction,
+    LogisticFunction, MaskingFunction, MaxFunction, MinFunction, ModFunction, Point2,
+    RegisterableIfInRangeFunction, RoundingFunction, RoundingKind, SigmoidPrecision, SinFunction,
+    SlackFunction, SlackRangeFunction, Triangle3, UnivariateLinearPiecewiseFunction,
 };
 
 /// 二次输入的二值化函数符号 / Quadratic-input binaryzation function symbol
@@ -2402,7 +2401,8 @@ where
         }
         let mut mapped_inner = self.inner.with_polynomials(mapped_left, mapped_right);
         if self.explicit_big_m.is_none()
-            && let Some(big_m) = infer_quadratic_difference_abs_bound_from_tokens(&self.left, &self.right, tokens)
+            && let Some(big_m) =
+                infer_quadratic_difference_abs_bound_from_tokens(&self.left, &self.right, tokens)
         {
             mapped_inner = mapped_inner.with_big_m_value(convert_f64_to_v(
                 big_m.max(MIN_BIG_M),
@@ -3510,15 +3510,7 @@ where
 
 impl<V> QuadraticIfInFunction<V>
 where
-    V: Clone
-        + Debug
-        + Send
-        + Sync
-        + 'static
-        + ToPrimitive
-        + FromPrimitive
-        + Sub<Output = V>
-        + Zero,
+    V: Clone + Debug + Send + Sync + 'static + ToPrimitive + FromPrimitive + Sub<Output = V> + Zero,
 {
     /// 把区间侧条件换算到指定输入表达式上 / Shift the interval side conditions onto the given input expression.
     fn side_conditions(
@@ -3678,7 +3670,9 @@ where
             Self::remap_condition_indices(&descriptor.lower.condition, from_index, bridge_index);
         let upper_condition =
             Self::remap_condition_indices(&descriptor.upper.condition, from_index, bridge_index);
-        Ok(self.inner.with_side_conditions(lower_condition, upper_condition))
+        Ok(self
+            .inner
+            .with_side_conditions(lower_condition, upper_condition))
     }
 
     fn remap_condition_indices(
@@ -3692,11 +3686,7 @@ where
                 .iter()
                 .map(|monomial| {
                     let index = monomial.var_index();
-                    let mapped = if index == from_index {
-                        to_index
-                    } else {
-                        index
-                    };
+                    let mapped = if index == from_index { to_index } else { index };
                     LinearMonomial::new(monomial.coefficient().clone(), mapped)
                 })
                 .collect(),
@@ -3941,7 +3931,10 @@ where
     /// 实际取值范围；校验在构造阶段完成。
     /// `condition_bounds` and `then_bounds` must cover the actual ranges of the condition
     /// and then expressions; validation happens during construction.
-    #[expect(clippy::too_many_arguments, reason = "保留既有公开二次条件值构造接口 / Preserve the existing public quadratic conditional-value constructor")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "保留既有公开二次条件值构造接口 / Preserve the existing public quadratic conditional-value constructor"
+    )]
     pub fn new(
         id: u64,
         name: &str,
@@ -4041,9 +4034,7 @@ where
         &self,
         symbol_to_index: &HashMap<usize, usize>,
     ) -> Result<ConditionalThenFunction<V>> {
-        if !self.bridge_condition.has_quadratic_terms()
-            && !self.bridge_then.has_quadratic_terms()
-        {
+        if !self.bridge_condition.has_quadratic_terms() && !self.bridge_then.has_quadratic_terms() {
             return Ok(self.inner.clone());
         }
         let mapped_condition = if self.bridge_condition.has_quadratic_terms() {
@@ -4190,7 +4181,10 @@ where
         symbol_to_index: &HashMap<usize, usize>,
     ) -> Result<Vec<LinearConstraint<V>>> {
         let mut constraints = Vec::new();
-        constraints.extend(self.bridge_condition.mechanism_constraints(symbol_to_index)?);
+        constraints.extend(
+            self.bridge_condition
+                .mechanism_constraints(symbol_to_index)?,
+        );
         constraints.extend(self.bridge_then.mechanism_constraints(symbol_to_index)?);
         let mapped_inner = self.mapped_inner(symbol_to_index)?;
         constraints.extend(mapped_inner.mechanism_constraints(symbol_to_index)?);
@@ -6261,7 +6255,9 @@ where
                     self.bridge.result_variable().id().unique_id()
                 ))
             })?;
-        let rows = self.bridge.quadratic_mechanism_constraints(symbol_to_index)?;
+        let rows = self
+            .bridge
+            .quadratic_mechanism_constraints(symbol_to_index)?;
         // 组合入口显式校验次数不变式：桥接列必须以一次项进入桥接等式，否则代入桥接等式后该项
         // 次数会升到三次或更高，二次模型无法表达。
         // The composition entry point explicitly checks the degree invariant: the bridge column
@@ -7163,7 +7159,8 @@ mod tests {
         .expect("quadratic if-in should construct");
 
         let mut aux_tokens = Vec::new();
-        qifin.register_tokens(&mut aux_tokens)
+        qifin
+            .register_tokens(&mut aux_tokens)
             .expect("quadratic if-in tokens should be registered");
         let symbol_to_index = token_index_map(&aux_tokens);
         let bridge_index = *symbol_to_index
@@ -7191,8 +7188,7 @@ mod tests {
     fn quadratic_if_then_gates_then_value_by_condition() {
         // 条件 x^2 - 1（GT，间隔 0.5），then = 2x^2；x ∈ [0, 2]
         // Condition x^2 - 1 (GT, gap 0.5), then = 2x^2; x ∈ [0, 2]
-        let condition =
-            Quadratic::new(vec![QuadraticMonomial::new_quadratic(1.0, 0, 0)], -1.0);
+        let condition = Quadratic::new(vec![QuadraticMonomial::new_quadratic(1.0, 0, 0)], -1.0);
         let then_poly = Quadratic::new(vec![QuadraticMonomial::new_quadratic(2.0, 0, 0)], 0.0);
         let qifthen: QuadraticIfThenFunction<f64> = QuadraticIfThenFunction::new(
             20057,
@@ -7242,8 +7238,7 @@ mod tests {
             "x",
             VariableRange::bounded(0.0, 2.0),
         );
-        let condition =
-            Quadratic::new(vec![QuadraticMonomial::new_quadratic(1.0, 0, 0)], -1.0);
+        let condition = Quadratic::new(vec![QuadraticMonomial::new_quadratic(1.0, 0, 0)], -1.0);
         let then_poly = Quadratic::new(vec![QuadraticMonomial::new_quadratic(2.0, 0, 0)], 0.0);
         let qifthen: QuadraticIfThenFunction<f64> = QuadraticIfThenFunction::new(
             20058,
@@ -7264,7 +7259,8 @@ mod tests {
         .expect("quadratic if-then should construct");
 
         let mut aux_tokens = Vec::new();
-        qifthen.register_tokens(&mut aux_tokens)
+        qifthen
+            .register_tokens(&mut aux_tokens)
             .expect("quadratic if-then tokens should be registered");
         let symbol_to_index = token_index_map(&aux_tokens);
         let condition_bridge_index = *symbol_to_index
@@ -7518,9 +7514,10 @@ mod tests {
         // result column remain and no selector is created.
         let mut aux_tokens = Vec::new();
         positive_part
-            .register_auxiliary_tokens_with_context(&mut aux_tokens, std::slice::from_ref(&{
-                Token::from_generic(x.clone(), 0)
-            }))
+            .register_auxiliary_tokens_with_context(
+                &mut aux_tokens,
+                std::slice::from_ref(&{ Token::from_generic(x.clone(), 0) }),
+            )
             .expect("quadratic positive-part tokens should be registered");
         assert_eq!(aux_tokens.len(), 2, "bridge plus result column");
 
@@ -7544,7 +7541,10 @@ mod tests {
             .expect("bridge index should exist");
         assert!((coefficient_for_index(&constraints[0], result_index) - 1.0).abs() <= 1e-9);
         assert!((coefficient_for_index(&constraints[0], bridge_index) + 1.0).abs() <= 1e-9);
-        assert_eq!(constraints[0].inequality.relation, ConstraintRelation::Equal);
+        assert_eq!(
+            constraints[0].inequality.relation,
+            ConstraintRelation::Equal
+        );
     }
 
     #[test]
@@ -7574,13 +7574,18 @@ mod tests {
             .expect("quadratic positive-part constraints should be generated");
         assert_eq!(constraints.len(), 1);
         assert_eq!(constraints[0].name, "qpositive_part_negative_sign_known");
-        assert_eq!(constraints[0].inequality.relation, ConstraintRelation::Equal);
-        assert!(constraints[0]
-            .inequality
-            .polynomial
-            .monomials()
-            .iter()
-            .all(|monomial| monomial.var_index() != 0));
+        assert_eq!(
+            constraints[0].inequality.relation,
+            ConstraintRelation::Equal
+        );
+        assert!(
+            constraints[0]
+                .inequality
+                .polynomial
+                .monomials()
+                .iter()
+                .all(|monomial| monomial.var_index() != 0)
+        );
     }
 
     #[test]
@@ -7608,12 +7613,16 @@ mod tests {
         let constraints = positive_part
             .mechanism_constraints_with_tokens(&symbol_to_index, &tokens)
             .expect("quadratic positive-part constraints should be generated");
-        assert!(constraints
-            .iter()
-            .any(|constraint| constraint.name == "qpositive_part_mixed_max_ub_0"));
-        assert!(!constraints
-            .iter()
-            .any(|constraint| constraint.name == "qpositive_part_mixed_sign_known"));
+        assert!(
+            constraints
+                .iter()
+                .any(|constraint| constraint.name == "qpositive_part_mixed_max_ub_0")
+        );
+        assert!(
+            !constraints
+                .iter()
+                .any(|constraint| constraint.name == "qpositive_part_mixed_sign_known")
+        );
     }
 
     #[test]

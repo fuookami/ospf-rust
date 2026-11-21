@@ -25,6 +25,13 @@ pub use context::*;
 pub use pipeline::*;
 pub use shadow_price::*;
 
+/// CSP1D 模型管线 / CSP1D model pipeline
+pub type Csp1dPipeline = Arc<dyn Pipeline<MetaModel<f64>> + Send + Sync>;
+
+/// 上下文感知管线工厂 / Context-aware pipeline factory
+pub type Csp1dContextAwarePipelineFactory<V> =
+    dyn Fn(&dyn Csp1dModelingContext<V>) -> Csp1dPipeline + Send + Sync;
+
 /// 切割方案使用量 / Cutting plan usage
 #[derive(Debug, Clone)]
 pub struct CuttingPlanUsage<V: SolveValue> {
@@ -174,22 +181,16 @@ impl Csp1dExtensionMode {
 #[derive(Clone)]
 pub struct Csp1dModelingExtension<V: SolveValue> {
     /// 静态管线 / Static pipeline
-    pub pipeline: Option<Arc<dyn Pipeline<MetaModel<f64>> + Send + Sync>>,
+    pub pipeline: Option<Csp1dPipeline>,
     /// 适用模式 / Applicable mode
     pub mode: Csp1dExtensionMode,
     /// 上下文感知管线工厂 / Context-aware pipeline factory
-    pub context_aware_pipeline: Option<
-        Arc<
-            dyn Fn(&dyn Csp1dModelingContext<V>) -> Arc<dyn Pipeline<MetaModel<f64>> + Send + Sync>
-                + Send
-                + Sync,
-        >,
-    >,
+    pub context_aware_pipeline: Option<Arc<Csp1dContextAwarePipelineFactory<V>>>,
 }
 
 impl<V: SolveValue> Csp1dModelingExtension<V> {
     /// 创建全模式静态扩展 / Create a static extension for all modes
-    pub fn new(pipeline: Arc<dyn Pipeline<MetaModel<f64>> + Send + Sync>) -> Self {
+    pub fn new(pipeline: Csp1dPipeline) -> Self {
         Self {
             pipeline: Some(pipeline),
             mode: Csp1dExtensionMode::ALL,
@@ -198,10 +199,7 @@ impl<V: SolveValue> Csp1dModelingExtension<V> {
     }
 
     /// 创建指定模式静态扩展 / Create a static extension with a specific mode
-    pub fn with_mode(
-        pipeline: Arc<dyn Pipeline<MetaModel<f64>> + Send + Sync>,
-        mode: Csp1dExtensionMode,
-    ) -> Self {
+    pub fn with_mode(pipeline: Csp1dPipeline, mode: Csp1dExtensionMode) -> Self {
         Self {
             pipeline: Some(pipeline),
             mode,
@@ -210,13 +208,7 @@ impl<V: SolveValue> Csp1dModelingExtension<V> {
     }
 
     /// 创建全模式上下文感知扩展 / Create a context-aware extension for all modes
-    pub fn context_aware(
-        context_aware_pipeline: Arc<
-            dyn Fn(&dyn Csp1dModelingContext<V>) -> Arc<dyn Pipeline<MetaModel<f64>> + Send + Sync>
-                + Send
-                + Sync,
-        >,
-    ) -> Self {
+    pub fn context_aware(context_aware_pipeline: Arc<Csp1dContextAwarePipelineFactory<V>>) -> Self {
         Self {
             pipeline: None,
             mode: Csp1dExtensionMode::ALL,
@@ -226,11 +218,7 @@ impl<V: SolveValue> Csp1dModelingExtension<V> {
 
     /// 创建指定模式上下文感知扩展 / Create a context-aware extension with a specific mode
     pub fn context_aware_with_mode(
-        context_aware_pipeline: Arc<
-            dyn Fn(&dyn Csp1dModelingContext<V>) -> Arc<dyn Pipeline<MetaModel<f64>> + Send + Sync>
-                + Send
-                + Sync,
-        >,
+        context_aware_pipeline: Arc<Csp1dContextAwarePipelineFactory<V>>,
         mode: Csp1dExtensionMode,
     ) -> Self {
         Self {
@@ -244,7 +232,7 @@ impl<V: SolveValue> Csp1dModelingExtension<V> {
     pub fn resolve_pipeline(
         &self,
         context: Option<&dyn Csp1dModelingContext<V>>,
-    ) -> Option<Arc<dyn Pipeline<MetaModel<f64>> + Send + Sync>> {
+    ) -> Option<Csp1dPipeline> {
         if let (Some(factory), Some(context)) = (&self.context_aware_pipeline, context) {
             Some(factory(context))
         } else {
@@ -538,6 +526,7 @@ pub trait Csp1dExtractionPolicy<V: SolveValue>: Send + Sync {
     fn name(&self) -> &str;
 
     /// 丰富输出信息 / Enrich output information
+    #[allow(clippy::too_many_arguments)]
     fn enrich_output(
         &self,
         _details: &mut BTreeMap<String, String>,

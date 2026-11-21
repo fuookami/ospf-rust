@@ -6,14 +6,16 @@
 
 use std::f64::consts::PI;
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::evolution::{LinearSource, ParameterSource};
 use crate::heuristic::operator::unit;
+use ospf_rust_core::model::callback::Solution;
 
-use super::{ParameterSlot, SolutionUpdate, clamp_at, origin_of, read_values, width_of, write_values};
+use super::{
+    ParameterSlot, SolutionUpdate, clamp_at, origin_of, read_values, width_of, write_values,
+};
 
 /// 正弦余弦位置更新（SCA）。 / Sine cosine position update (SCA).
 ///
@@ -103,7 +105,10 @@ pub struct MultiVerseUpdate {
 
 impl MultiVerseUpdate {
     /// 创建 MVO 位置更新 / Create a multi-verse update
-    pub fn new(wormhole_rate: Box<dyn ParameterSource>, travelling_rate: Box<dyn ParameterSource>) -> Self {
+    pub fn new(
+        wormhole_rate: Box<dyn ParameterSource>,
+        travelling_rate: Box<dyn ParameterSource>,
+    ) -> Self {
         Self {
             wormhole_rate: ParameterSlot::new(wormhole_rate),
             travelling_rate: ParameterSlot::new(travelling_rate),
@@ -200,8 +205,8 @@ mod tests {
     use crate::heuristic::iteration::Iteration;
     use crate::heuristic::operator::evolution::ConstantSource;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::{MultiVerseUpdate, SineCosineUpdate};
 
     fn setup() -> (

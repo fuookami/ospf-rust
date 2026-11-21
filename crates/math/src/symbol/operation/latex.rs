@@ -314,7 +314,10 @@ mod tests {
         // A zero coefficient must be dropped entirely rather than leaving a "0x" term.
         assert_eq!(format_coefficient(&0.0_f64, &defaults(), true), "");
         assert_eq!(format_coefficient(&0.0_f64, &defaults(), false), "");
-        assert_eq!(format_coefficient(&0.0_f64, &LatexOptions::new().show_ones(), false), "");
+        assert_eq!(
+            format_coefficient(&0.0_f64, &LatexOptions::new().show_ones(), false),
+            ""
+        );
     }
 
     #[test]
@@ -345,7 +348,10 @@ mod tests {
         assert_eq!(format_coefficient(&2.5_f64, &defaults(), true), "2.5");
         assert_eq!(format_coefficient(&2.5_f64, &defaults(), false), " + 2.5");
         assert_eq!(format_coefficient(&(-2.5_f64), &defaults(), true), "-2.5");
-        assert_eq!(format_coefficient(&(-2.5_f64), &defaults(), false), " - 2.5");
+        assert_eq!(
+            format_coefficient(&(-2.5_f64), &defaults(), false),
+            " - 2.5"
+        );
     }
 
     #[test]
@@ -378,7 +384,11 @@ mod tests {
         // 希腊字母判定必须精确匹配：复数字母或大小写变体不得被误判。
         // The Greek check must match exactly: near-misses or case variants must not be
         // mistaken for Greek letters.
-        assert_eq!(format_symbol_name("alphas"), "a_lphas", "复数形式不得当作希腊字母");
+        assert_eq!(
+            format_symbol_name("alphas"),
+            "a_lphas",
+            "复数形式不得当作希腊字母"
+        );
         assert_eq!(format_symbol_name("ALPHA"), "A_LPHA", "全大写变体不在表中");
     }
 

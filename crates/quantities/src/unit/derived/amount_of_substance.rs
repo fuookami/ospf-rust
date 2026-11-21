@@ -58,6 +58,8 @@ mod tests {
     fn test_mole_differs_from_other_base_dimensions() {
         // 摩尔与长度、时间的量纲不同 / Mole differs in dimension from length and time
         assert_different_dimension::<Mole, crate::unit::derived::Meter>("摩尔与米 / mole vs meter");
-        assert_different_dimension::<Mole, crate::unit::derived::Second>("摩尔与秒 / mole vs second");
+        assert_different_dimension::<Mole, crate::unit::derived::Second>(
+            "摩尔与秒 / mole vs second",
+        );
     }
 }

@@ -5,6 +5,10 @@ use super::helpers::default_float;
 use crate::algebra::Field;
 use num_traits::Float;
 
+fn python_min<S: Float>(left: S, right: S) -> S {
+    if right < left { right } else { left }
+}
+
 scalar_map!(
     /// 帐篷映射。
     /// Tent map.
@@ -14,13 +18,7 @@ scalar_map!(
     TentMapGenerator,
     [mu],
     |system, state| {
-        let one = S::one();
-        let half = S::from(0.5).expect("0.5 must be representable");
-        if state < half {
-            system.mu * state
-        } else {
-            system.mu * (one - state)
-        }
+        system.mu * python_min(state, S::one() - state)
     }
 );
 
@@ -60,5 +58,10 @@ mod tests {
         let system = TentMap::new(1.5_f64);
         assert!((system.step(0.3) - 0.45).abs() < 1e-12);
         assert!((system.step(0.7) - 0.45).abs() < 1e-12);
+        assert_eq!(system.step(0.5).to_bits(), 0.75_f64.to_bits());
+        assert_eq!(
+            system.step(f64::NAN).to_bits(),
+            (1.5_f64 * f64::NAN).to_bits()
+        );
     }
 }

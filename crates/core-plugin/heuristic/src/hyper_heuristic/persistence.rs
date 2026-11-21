@@ -1,18 +1,18 @@
 //! 独立版本的策略、检查点与原子文件存储 / Independently versioned policies, checkpoints, and atomic file storage
 
+use crate::heuristic::result::Result;
+use crate::heuristic::session::SearchSessionSnapshot;
+use crate::hyper_heuristic::invalid;
+use crate::hyper_heuristic::selection::{PolicySnapshot, SelectionTransition};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use serde::{Deserialize, Serialize};
-use serde::de::DeserializeOwned;
-use serde_json::Value;
-use sha2::{Digest, Sha256};
-use crate::heuristic::result::Result;
-use crate::heuristic::session::SearchSessionSnapshot;
-use crate::hyper_heuristic::invalid;
-use crate::hyper_heuristic::selection::{PolicySnapshot, SelectionTransition};
 
 /// 与问题实例状态分离的可迁移策略 / Transferable policy separate from problem instance state
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,57 +120,133 @@ impl RunCheckpoint {
     /// 检查 Kotlin v1 无法保存的已知状态；不认证自定义组件的业务语义。
     /// Check known state unsupported by Kotlin v1; custom component semantics still require independent validation.
     pub fn validate_kotlin_v1(&self) -> Result<()> {
-        if std::iter::once(&self.policy.root).chain(self.policy.operators.values().flat_map(|policies| policies.values()))
-            .any(|policy| super::selection::NonStationarySelector::supports(&policy.r#type)) {
-            return Err(invalid("Kotlin 2eb7943 does not support non-stationary selector state"));
+        if std::iter::once(&self.policy.root)
+            .chain(
+                self.policy
+                    .operators
+                    .values()
+                    .flat_map(|policies| policies.values()),
+            )
+            .any(|policy| super::selection::NonStationarySelector::supports(&policy.r#type))
+        {
+            return Err(invalid(
+                "Kotlin 2eb7943 does not support non-stationary selector state",
+            ));
         }
-        if self.schedule.is_some() { return Err(invalid("Kotlin 2eb7943 does not support schedule replay state")); }
+        if self.schedule.is_some() {
+            return Err(invalid(
+                "Kotlin 2eb7943 does not support schedule replay state",
+            ));
+        }
         if self.version != 1 || self.policy.version != 1 {
-            return Err(invalid("Kotlin v1 export requires checkpoint and policy version 1"));
+            return Err(invalid(
+                "Kotlin v1 export requires checkpoint and policy version 1",
+            ));
         }
-        if self.transitions.iter().any(|event| event.previous_action.is_some()) {
-            return Err(invalid("Kotlin 2eb7943 does not support previousAction replay metadata"));
+        if self
+            .transitions
+            .iter()
+            .any(|event| event.previous_action.is_some())
+        {
+            return Err(invalid(
+                "Kotlin 2eb7943 does not support previousAction replay metadata",
+            ));
         }
         validate_kotlin_algorithms(&self.configuration_data, "configurationData", 0)?;
         validate_kotlin_algorithms(&self.policy.definitions, "policy/definitions", 0)?;
         for (id, worker) in &self.workers {
-            if !worker.session.constraints.is_null() { return Err(invalid("Kotlin 2eb7943 does not support native constraint state")); }
+            if !worker.session.constraints.is_null() {
+                return Err(invalid(
+                    "Kotlin 2eb7943 does not support native constraint state",
+                ));
+            }
             validate_kotlin_session(&worker.session.state, &format!("workers/{id}"), 0)?;
         }
         Ok(())
     }
 }
 
-fn validate_kotlin_algorithms(
-    document: &Value,
-    path: &str,
-    depth: usize,
-) -> Result<()> {
-    if depth > 128 { return Err(invalid("Kotlin algorithm nesting exceeds 128")); }
-    if document.get("learning").and_then(|value| value.get("reward")).and_then(|value| value.get("type")).and_then(Value::as_str)
-        .is_some_and(|kind| ["time-normalized", "extreme-value", "dominance", "hypervolume-delta"].contains(&kind)) {
-        return Err(invalid(format!("{path}/learning/reward: Kotlin 2eb7943 does not support adaptive rewards")));
+fn validate_kotlin_algorithms(document: &Value, path: &str, depth: usize) -> Result<()> {
+    if depth > 128 {
+        return Err(invalid("Kotlin algorithm nesting exceeds 128"));
     }
-    if document.get("memory").and_then(|value| value.get("acceptance")).and_then(|value| value.get("type")).and_then(Value::as_str)
-        .is_some_and(|kind| ["late", "record-to-record", "auto"].contains(&kind)) {
-        return Err(invalid(format!("{path}/memory/acceptance: Kotlin 2eb7943 does not support adaptive acceptance")));
+    if document
+        .get("learning")
+        .and_then(|value| value.get("reward"))
+        .and_then(|value| value.get("type"))
+        .and_then(Value::as_str)
+        .is_some_and(|kind| {
+            [
+                "time-normalized",
+                "extreme-value",
+                "dominance",
+                "hypervolume-delta",
+            ]
+            .contains(&kind)
+        })
+    {
+        return Err(invalid(format!(
+            "{path}/learning/reward: Kotlin 2eb7943 does not support adaptive rewards"
+        )));
+    }
+    if document
+        .get("memory")
+        .and_then(|value| value.get("acceptance"))
+        .and_then(|value| value.get("type"))
+        .and_then(Value::as_str)
+        .is_some_and(|kind| ["late", "record-to-record", "auto"].contains(&kind))
+    {
+        return Err(invalid(format!(
+            "{path}/memory/acceptance: Kotlin 2eb7943 does not support adaptive acceptance"
+        )));
     }
     for field in ["algorithms", "children"] {
         if let Some(algorithms) = document.get(field).and_then(Value::as_array) {
             for (index, algorithm) in algorithms.iter().enumerate() {
                 let path = format!("{path}/{field}/{index}");
-                if algorithm.get("constraints").is_some_and(|value| !value.is_null()) {
-                    return Err(invalid(format!("{path}/constraints: Kotlin 2eb7943 does not support native constraints")));
+                if algorithm
+                    .get("constraints")
+                    .is_some_and(|value| !value.is_null())
+                {
+                    return Err(invalid(format!(
+                        "{path}/constraints: Kotlin 2eb7943 does not support native constraints"
+                    )));
                 }
-                if algorithm.get("updates").and_then(Value::as_array).is_some_and(|updates| updates.iter().any(|spec| {
-                    spec.get("type").and_then(Value::as_str).is_some_and(|kind| ["pattern-search", "opposition", "levy",
-                        "pipeline", "vnd", "elite-local", "mutation-stage", "neighborhood-stage"].contains(&kind))
-                })) {
-                    return Err(invalid(format!("{path}/updates: Kotlin 2eb7943 does not support local update components")));
+                if algorithm
+                    .get("updates")
+                    .and_then(Value::as_array)
+                    .is_some_and(|updates| {
+                        updates.iter().any(|spec| {
+                            spec.get("type")
+                                .and_then(Value::as_str)
+                                .is_some_and(|kind| {
+                                    [
+                                        "pattern-search",
+                                        "opposition",
+                                        "levy",
+                                        "pipeline",
+                                        "vnd",
+                                        "elite-local",
+                                        "mutation-stage",
+                                        "neighborhood-stage",
+                                    ]
+                                    .contains(&kind)
+                                })
+                        })
+                    })
+                {
+                    return Err(invalid(format!(
+                        "{path}/updates: Kotlin 2eb7943 does not support local update components"
+                    )));
                 }
-                if algorithm.get("algorithm").and_then(|spec| spec.get("parameters"))
-                    .is_some_and(|parameters| parameters.get("numerics").is_some()) {
-                    return Err(invalid(format!("{path}/algorithm/parameters/numerics: Kotlin 2eb7943 does not support explicit numerical contracts")));
+                if algorithm
+                    .get("algorithm")
+                    .and_then(|spec| spec.get("parameters"))
+                    .is_some_and(|parameters| parameters.get("numerics").is_some())
+                {
+                    return Err(invalid(format!(
+                        "{path}/algorithm/parameters/numerics: Kotlin 2eb7943 does not support explicit numerical contracts"
+                    )));
                 }
                 validate_kotlin_algorithms(algorithm, &path, depth + 1)?;
             }
@@ -179,23 +255,40 @@ fn validate_kotlin_algorithms(
     Ok(())
 }
 
-fn validate_kotlin_session(
-    state: &Value,
-    path: &str,
-    depth: usize,
-) -> Result<()> {
-    if depth > 128 { return Err(invalid("Kotlin session nesting exceeds 128")); }
-    if state.get("constraints").is_some_and(|value| !value.is_null()) {
-        return Err(invalid(format!("{path}/constraints: Kotlin 2eb7943 does not support native constraint state")));
+fn validate_kotlin_session(state: &Value, path: &str, depth: usize) -> Result<()> {
+    if depth > 128 {
+        return Err(invalid("Kotlin session nesting exceeds 128"));
+    }
+    if state
+        .get("constraints")
+        .is_some_and(|value| !value.is_null())
+    {
+        return Err(invalid(format!(
+            "{path}/constraints: Kotlin 2eb7943 does not support native constraint state"
+        )));
     }
     if state.get("slots").is_some() && state.get("localArchive").is_some() {
-        if ["rewardState", "rewardStateVersion", "reward"].iter().any(|key| state.get(key).is_some()) {
-            return Err(invalid(format!("{path}/rewardState: Kotlin 2eb7943 does not support operator reward-state fields; use the shared reward-state protocol instead of discarding state")));
+        if ["rewardState", "rewardStateVersion", "reward"]
+            .iter()
+            .any(|key| state.get(key).is_some())
+        {
+            return Err(invalid(format!(
+                "{path}/rewardState: Kotlin 2eb7943 does not support operator reward-state fields; use the shared reward-state protocol instead of discarding state"
+            )));
         }
-        if state.get("session").and_then(|session| session.get("constraints")).is_some_and(|value| !value.is_null()) {
-            return Err(invalid(format!("{path}/session/constraints: Kotlin 2eb7943 does not support native constraint state")));
+        if state
+            .get("session")
+            .and_then(|session| session.get("constraints"))
+            .is_some_and(|value| !value.is_null())
+        {
+            return Err(invalid(format!(
+                "{path}/session/constraints: Kotlin 2eb7943 does not support native constraint state"
+            )));
         }
-        if let Some(delegate) = state.get("session").and_then(|session| session.get("state")) {
+        if let Some(delegate) = state
+            .get("session")
+            .and_then(|session| session.get("state"))
+        {
             validate_kotlin_session(delegate, &format!("{path}/session"), depth + 1)?;
         }
     }
@@ -209,8 +302,12 @@ fn validate_kotlin_session(
     Ok(())
 }
 
-fn version() -> u32 { 1 }
-fn empty_object() -> Value { serde_json::json!({}) }
+fn version() -> u32 {
+    1
+}
+fn empty_object() -> Value {
+    serde_json::json!({})
+}
 
 /// 显式旧版本迁移函数 / Explicit source-version migration
 pub type ConfigurationMigration = Box<dyn Fn(Value) -> Result<Value> + Send + Sync>;
@@ -257,20 +354,25 @@ struct RawStoredDocument {
 impl FileSearchStore {
     /// 保存已校验的完整调度日志 / Save a validated complete schedule log
     pub fn save_schedule(&self, key: &str, log: &super::schedule::ScheduleLog) -> Result<()> {
-        log.validate()?; self.write(key, "schedule", log)
+        log.validate()?;
+        self.write(key, "schedule", log)
     }
 
     /// 载入并校验完整调度日志 / Load and validate a complete schedule log
     pub fn load_schedule(&self, key: &str) -> Result<super::schedule::ScheduleLog> {
         let log: super::schedule::ScheduleLog = self.read(key, "schedule")?;
-        log.validate()?; Ok(log)
+        log.validate()?;
+        Ok(log)
     }
 
     /// 创建并解析本地存储目录 / Create and resolve the local storage directory
     pub fn new(directory: impl AsRef<Path>) -> Result<Self> {
         fs::create_dir_all(directory.as_ref()).map_err(io_error)?;
-        Ok(Self { root: fs::canonicalize(directory.as_ref()).map_err(io_error)?,
-            policy_migrations: BTreeMap::new(), checkpoint_migrations: BTreeMap::new() })
+        Ok(Self {
+            root: fs::canonicalize(directory.as_ref()).map_err(io_error)?,
+            policy_migrations: BTreeMap::new(),
+            checkpoint_migrations: BTreeMap::new(),
+        })
     }
 
     /// 预检 Kotlin v1 已知状态限制后原子保存；失败不覆盖已有文件。
@@ -287,30 +389,62 @@ impl FileSearchStore {
         version: u32,
         migration: ConfigurationMigration,
     ) -> Result<()> {
-        let migrations = match kind { "policy" => &mut self.policy_migrations, "checkpoint" => &mut self.checkpoint_migrations,
-            _ => return Err(invalid("unknown document kind")) };
-        if version == 1 || migrations.contains_key(&version) { return Err(invalid("invalid or duplicate migration version")); }
+        let migrations = match kind {
+            "policy" => &mut self.policy_migrations,
+            "checkpoint" => &mut self.checkpoint_migrations,
+            _ => return Err(invalid("unknown document kind")),
+        };
+        if version == 1 || migrations.contains_key(&version) {
+            return Err(invalid("invalid or duplicate migration version"));
+        }
         migrations.insert(version, migration);
         Ok(())
     }
 
     fn target(&self, key: &str) -> Result<PathBuf> {
-        let valid = !key.is_empty() && key.len() <= 200 && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
-            && key != "." && key != ".." && !key.ends_with('.')
-            && !["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-                "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"].contains(&key.split('.').next().unwrap_or("").to_ascii_uppercase().as_str());
-        if !valid { return Err(invalid("unsafe storage key")); }
+        let valid = !key.is_empty()
+            && key.len() <= 200
+            && key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            && key != "."
+            && key != ".."
+            && !key.ends_with('.')
+            && ![
+                "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+                "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
+                "LPT9",
+            ]
+            .contains(
+                &key.split('.')
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_uppercase()
+                    .as_str(),
+            );
+        if !valid {
+            return Err(invalid("unsafe storage key"));
+        }
         let target = self.root.join(key);
-        if fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.file_type().is_symlink()) { return Err(invalid("symbolic-link storage entries are unsupported")); }
+        if fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+            return Err(invalid("symbolic-link storage entries are unsupported"));
+        }
         Ok(target)
     }
 
     fn write<T: Serialize>(&self, key: &str, kind: &str, value: &T) -> Result<()> {
         let target = self.target(key)?;
         let payload = serde_json::to_value(value).map_err(json_error)?;
-        let document = StoredDocument { version: 1, kind: kind.into(), checksum: fingerprint(&payload), payload };
+        let document = StoredDocument {
+            version: 1,
+            kind: kind.into(),
+            checksum: fingerprint(&payload),
+            payload,
+        };
         let text = serde_json::to_vec(&document).map_err(json_error)?;
-        if text.len() > 64 * 1024 * 1024 { return Err(invalid("stored document exceeds 64 MiB")); }
+        if text.len() > 64 * 1024 * 1024 {
+            return Err(invalid("stored document exceeds 64 MiB"));
+        }
         atomic_write(&target, &text)
     }
 
@@ -318,13 +452,24 @@ impl FileSearchStore {
         let source = self.target(key)?;
         let file = fs::File::open(source).map_err(io_error)?;
         let mut bytes = Vec::new();
-        file.take(64 * 1024 * 1024 + 1).read_to_end(&mut bytes).map_err(io_error)?;
-        if bytes.len() > 64 * 1024 * 1024 { return Err(invalid("stored document exceeds 64 MiB")); }
+        file.take(64 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(io_error)?;
+        if bytes.len() > 64 * 1024 * 1024 {
+            return Err(invalid("stored document exceeds 64 MiB"));
+        }
         let document: RawStoredDocument = serde_json::from_slice(&bytes).map_err(json_error)?;
-        if document.version != 1 || document.kind != kind || document.checksum != raw_fingerprint(&document.payload)? {
+        if document.version != 1
+            || document.kind != kind
+            || document.checksum != raw_fingerprint(&document.payload)?
+        {
             return Err(invalid("incompatible or corrupt stored document"));
         }
-        let migrations = if kind == "policy" { &self.policy_migrations } else { &self.checkpoint_migrations };
+        let migrations = if kind == "policy" {
+            &self.policy_migrations
+        } else {
+            &self.checkpoint_migrations
+        };
         let payload = serde_json::from_str(document.payload.get()).map_err(json_error)?;
         let payload = migrate_document(payload, migrations)?;
         serde_json::from_value(payload).map_err(json_error)
@@ -332,20 +477,39 @@ impl FileSearchStore {
 }
 
 impl SearchStore for FileSearchStore {
-    fn save_policy(&self, key: &str, policy: &PolicyArchive) -> Result<()> { self.write(key, "policy", policy) }
-    fn load_policy(&self, key: &str) -> Result<PolicyArchive> { self.read(key, "policy") }
-    fn save_checkpoint(&self, key: &str, checkpoint: &RunCheckpoint) -> Result<()> { self.write(key, "checkpoint", checkpoint) }
-    fn load_checkpoint(&self, key: &str) -> Result<RunCheckpoint> { self.read(key, "checkpoint") }
+    fn save_policy(&self, key: &str, policy: &PolicyArchive) -> Result<()> {
+        self.write(key, "policy", policy)
+    }
+    fn load_policy(&self, key: &str) -> Result<PolicyArchive> {
+        self.read(key, "policy")
+    }
+    fn save_checkpoint(&self, key: &str, checkpoint: &RunCheckpoint) -> Result<()> {
+        self.write(key, "checkpoint", checkpoint)
+    }
+    fn load_checkpoint(&self, key: &str) -> Result<RunCheckpoint> {
+        self.read(key, "checkpoint")
+    }
 }
 
-pub(crate) fn migrate_document(value: Value, migrations: &BTreeMap<u32, ConfigurationMigration>) -> Result<Value> {
-    if !value.is_object() { return Err(invalid("document must be an object")); }
+pub(crate) fn migrate_document(
+    value: Value,
+    migrations: &BTreeMap<u32, ConfigurationMigration>,
+) -> Result<Value> {
+    if !value.is_object() {
+        return Err(invalid("document must be an object"));
+    }
     let version = value.get("version").and_then(Value::as_u64).unwrap_or(1);
-    if version == 1 { return Ok(value); }
-    let migration = u32::try_from(version).ok().and_then(|version| migrations.get(&version))
+    if version == 1 {
+        return Ok(value);
+    }
+    let migration = u32::try_from(version)
+        .ok()
+        .and_then(|version| migrations.get(&version))
         .ok_or_else(|| invalid(format!("unsupported document version: {version}")))?;
     let migrated = super::boundary(|| migration(value))?;
-    if migrated.get("version").and_then(Value::as_u64) != Some(1) { return Err(invalid("migration must produce version 1")); }
+    if migrated.get("version").and_then(Value::as_u64) != Some(1) {
+        return Err(invalid("migration must produce version 1"));
+    }
     Ok(migrated)
 }
 
@@ -355,31 +519,62 @@ pub(crate) fn fingerprint(value: &Value) -> String {
             Value::Object(entries) => {
                 let mut keys: Vec<_> = entries.keys().collect();
                 keys.sort_by(|lhs, rhs| lhs.encode_utf16().cmp(rhs.encode_utf16()));
-                format!("{{{}}}", keys.iter().map(|key| format!("{}:{}", Value::String((*key).clone()), canonical(&entries[*key]))).collect::<Vec<_>>().join(", "))
+                format!(
+                    "{{{}}}",
+                    keys.iter()
+                        .map(|key| format!(
+                            "{}:{}",
+                            Value::String((*key).clone()),
+                            canonical(&entries[*key])
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
             }
-            Value::Array(values) => format!("[{}]", values.iter().map(canonical).collect::<Vec<_>>().join(", ")),
+            Value::Array(values) => format!(
+                "[{}]",
+                values.iter().map(canonical).collect::<Vec<_>>().join(", ")
+            ),
             _ => value.to_string(),
         }
     }
-    Sha256::digest(canonical(value).as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(canonical(value).as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn raw_fingerprint(value: &serde_json::value::RawValue) -> Result<String> {
     fn canonical(value: &serde_json::value::RawValue, depth: usize) -> Result<String> {
-        if depth > 128 { return Err(invalid("stored document nesting exceeds 128")); }
+        if depth > 128 {
+            return Err(invalid("stored document nesting exceeds 128"));
+        }
         let text = value.get();
         match text.as_bytes().first() {
             Some(b'{') => {
-                let entries: BTreeMap<String, &serde_json::value::RawValue> = serde_json::from_str(text).map_err(json_error)?;
+                let entries: BTreeMap<String, &serde_json::value::RawValue> =
+                    serde_json::from_str(text).map_err(json_error)?;
                 let mut keys: Vec<_> = entries.keys().collect();
                 keys.sort_by(|lhs, rhs| lhs.encode_utf16().cmp(rhs.encode_utf16()));
-                let values = keys.into_iter().map(|key| Ok(format!("{}:{}", Value::String(key.clone()), canonical(entries[key], depth + 1)?)))
+                let values = keys
+                    .into_iter()
+                    .map(|key| {
+                        Ok(format!(
+                            "{}:{}",
+                            Value::String(key.clone()),
+                            canonical(entries[key], depth + 1)?
+                        ))
+                    })
                     .collect::<Result<Vec<_>>>()?;
                 Ok(format!("{{{}}}", values.join(", ")))
             }
             Some(b'[') => {
-                let entries: Vec<&serde_json::value::RawValue> = serde_json::from_str(text).map_err(json_error)?;
-                let values = entries.into_iter().map(|value| canonical(value, depth + 1)).collect::<Result<Vec<_>>>()?;
+                let entries: Vec<&serde_json::value::RawValue> =
+                    serde_json::from_str(text).map_err(json_error)?;
+                let values = entries
+                    .into_iter()
+                    .map(|value| canonical(value, depth + 1))
+                    .collect::<Result<Vec<_>>>()?;
                 Ok(format!("[{}]", values.join(", ")))
             }
             Some(b'"') => {
@@ -391,27 +586,47 @@ fn raw_fingerprint(value: &serde_json::value::RawValue) -> Result<String> {
             _ => Ok(text.into()),
         }
     }
-    Ok(Sha256::digest(canonical(value, 0)?.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(Sha256::digest(canonical(value, 0)?.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 pub(crate) fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let parent = destination.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let parent = destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(io_error)?;
-    let temp = parent.join(format!(".search-{}-{}.tmp", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
-    let mut file = OpenOptions::new().create_new(true).write(true).open(&temp).map_err(io_error)?;
+    let temp = parent.join(format!(
+        ".search-{}-{}.tmp",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&temp)
+        .map_err(io_error)?;
     let result = (|| {
         file.write_all(bytes).map_err(io_error)?;
         file.sync_all().map_err(io_error)?;
         drop(file);
         fs::rename(&temp, destination).map_err(io_error)
     })();
-    if result.is_err() { let _ = fs::remove_file(&temp); }
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
     result
 }
 
-fn io_error(error: std::io::Error) -> crate::heuristic::result::HeuristicError { invalid(format!("search storage: {error}")) }
-fn json_error(error: serde_json::Error) -> crate::heuristic::result::HeuristicError { invalid(format!("search document: {error}")) }
+fn io_error(error: std::io::Error) -> crate::heuristic::result::HeuristicError {
+    invalid(format!("search storage: {error}"))
+}
+fn json_error(error: serde_json::Error) -> crate::heuristic::result::HeuristicError {
+    invalid(format!("search document: {error}"))
+}
 
 #[cfg(test)]
 mod tests {
@@ -423,7 +638,10 @@ mod tests {
             let text = format!("{{\"b\": [ {number} ], \"a\": 0}}");
             let raw: Box<serde_json::value::RawValue> = serde_json::from_str(&text).unwrap();
             let expected = format!("{{\"a\":0, \"b\":[{number}]}}");
-            let checksum: String = Sha256::digest(expected.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+            let checksum: String = Sha256::digest(expected.as_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
             assert_eq!(raw_fingerprint(&raw).unwrap(), checksum);
         }
         let expected = -0.22322009677671706_f64;

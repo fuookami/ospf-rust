@@ -40,9 +40,16 @@ pub fn apply_redundancy_limits(
         }
     }
 
-    let terms = load_monomials.iter().map(|term| (term.var_index(), *term.coefficient())).collect::<Vec<_>>();
+    let terms = load_monomials
+        .iter()
+        .map(|term| (term.var_index(), *term.coefficient()))
+        .collect::<Vec<_>>();
     let slack_idx = crate::framework::demo2::domain::shared::deviation::register(
-        model, &terms, total_capacity, &format!("redundancy_slack_{}", mode_name(context.mode)))?;
+        model,
+        &terms,
+        total_capacity,
+        &format!("redundancy_slack_{}", mode_name(context.mode)),
+    )?;
 
     // 最小化 redundancy_slack
     let obj = LinearObjectiveInput::minimize(&format!("redundancy_{}", mode_name(context.mode)))

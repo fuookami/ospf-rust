@@ -89,20 +89,32 @@ pub struct CpCheckpointReport {
 /// Decode, validate and project a portable CP checkpoint. An illegal input is an **error** carrying the reason verbatim.
 pub fn verify_cp_checkpoint(request: &CpCheckpointRequest) -> Result<CpCheckpointReport> {
     if request.payload.len() > 32 * 1024 * 1024 {
-        return Err(BridgeError::new("InvalidInput", "CP checkpoint payload exceeds 32 MiB"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "CP checkpoint payload exceeds 32 MiB",
+        ));
     }
     let bytes = request.payload.as_bytes();
     // 领域入口：解码 → 校验（含 assumption 顺序、完整 hint 整体复验、state 双表示一致）→ 规范字节必须与输入相同。
     // The domain entry: decode, validate (assumption order, whole-assignment hint revalidation, both state
     // representations agreeing), and require the canonical bytes to equal the input.
     let artifact = ConstraintProgrammingCheckpointArtifact::from_json(bytes).map_err(|error| {
-        BridgeError::new("InvalidInput", &format!("CP checkpoint failed validation: {error}"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("CP checkpoint failed validation: {error}"),
+        )
     })?;
     let canonical = artifact.to_json().map_err(|error| {
-        BridgeError::new("CodecFailure", &format!("CP checkpoint could not be re-encoded: {error}"))
+        BridgeError::new(
+            "CodecFailure",
+            &format!("CP checkpoint could not be re-encoded: {error}"),
+        )
     })?;
     let canonical_payload = String::from_utf8(canonical).map_err(|error| {
-        BridgeError::new("CodecFailure", &format!("CP checkpoint canonical bytes are not UTF-8: {error}"))
+        BridgeError::new(
+            "CodecFailure",
+            &format!("CP checkpoint canonical bytes are not UTF-8: {error}"),
+        )
     })?;
     let state = &artifact.state;
     Ok(CpCheckpointReport {
@@ -113,7 +125,9 @@ pub fn verify_cp_checkpoint(request: &CpCheckpointRequest) -> Result<CpCheckpoin
         state_schema_version: state.schema_version.clone(),
         state_kind: state.kind.clone(),
         restore_mode: match state.restore_mode {
-            ConstraintProgrammingRestoreMode::RebuildFromSnapshot => "RebuildFromSnapshot".to_owned(),
+            ConstraintProgrammingRestoreMode::RebuildFromSnapshot => {
+                "RebuildFromSnapshot".to_owned()
+            }
         },
         engine: state.engine.clone(),
         iteration: u64::try_from(state.iteration).unwrap_or(u64::MAX),
@@ -130,20 +144,23 @@ pub fn verify_cp_checkpoint(request: &CpCheckpointRequest) -> Result<CpCheckpoin
 }
 
 /// 计数字段的安全转换。 / A safe cast for count fields.
-fn count(value: usize) -> u32 { u32::try_from(value).unwrap_or(u32::MAX) }
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ospf_rust_core::model::constraint_programming::{
         ConstraintDefinition, ConstraintProgrammingConstraint, ConstraintProgrammingModel,
-        ConstraintProgrammingSnapshot, IntegerDomain, IntegerExpression, IntegerObjective, IntegerRelation,
-        IntegerVariable,
+        ConstraintProgrammingSnapshot, IntegerDomain, IntegerExpression, IntegerObjective,
+        IntegerRelation, IntegerVariable,
     };
     use ospf_rust_core::solver::checkpoint::SolveCheckpoint;
     use ospf_rust_core::solver::fingerprint::sha256_fingerprint;
-    use ospf_rust_core::solver::report::{AuditFingerprint, SolverProvenance,
-        CURRENT_SOLVE_REPORT_SCHEMA_VERSION};
+    use ospf_rust_core::solver::report::{
+        AuditFingerprint, CURRENT_SOLVE_REPORT_SCHEMA_VERSION, SolverProvenance,
+    };
 
     fn fingerprint(value: &str) -> AuditFingerprint {
         AuditFingerprint {
@@ -156,10 +173,18 @@ mod tests {
     fn snapshot() -> ConstraintProgrammingSnapshot {
         let x = IntegerVariable::new("x");
         let mut model = ConstraintProgrammingModel::new("cp-checkpoint-probe");
-        model.register_variable(x.clone(), IntegerDomain::range(0, 5).expect("domain")).expect("variable");
-        model.add_constraint(ConstraintDefinition::new("capacity",
-            ConstraintProgrammingConstraint::integer(
-                IntegerExpression::variable(x.clone()), IntegerRelation::LessOrEqual, 5)))
+        model
+            .register_variable(x.clone(), IntegerDomain::range(0, 5).expect("domain"))
+            .expect("variable");
+        model
+            .add_constraint(ConstraintDefinition::new(
+                "capacity",
+                ConstraintProgrammingConstraint::integer(
+                    IntegerExpression::variable(x.clone()),
+                    IntegerRelation::LessOrEqual,
+                    5,
+                ),
+            ))
             .expect("constraint");
         model.set_objective(IntegerObjective::maximize(IntegerExpression::variable(x)));
         model.freeze().expect("snapshot")
@@ -170,22 +195,46 @@ mod tests {
         let snapshot = snapshot();
         let state = br#"{"iteration":4}"#.to_vec();
         let checkpoint = SolveCheckpoint::new(
-            "run-cp", "attempt-cp", None,
-            snapshot.fingerprint.clone(), fingerprint("config-cp"), fingerprint("solver-cp"),
-            SolverProvenance { solver_id: "cp".to_owned(), backend_name: "cp".to_owned(),
-                backend_version: None, thread_count: Some(1), ..Default::default() },
-            4, Some(2.0), Some(3.0), Some(0.5),
+            "run-cp",
+            "attempt-cp",
+            None,
+            snapshot.fingerprint.clone(),
+            fingerprint("config-cp"),
+            fingerprint("solver-cp"),
+            SolverProvenance {
+                solver_id: "cp".to_owned(),
+                backend_name: "cp".to_owned(),
+                backend_version: None,
+                thread_count: Some(1),
+                ..Default::default()
+            },
+            4,
+            Some(2.0),
+            Some(3.0),
+            Some(0.5),
             sha256_fingerprint("ospf.solve.checkpoint.state", &state),
-        ).expect("checkpoint envelope");
+        )
+        .expect("checkpoint envelope");
         let artifact = ConstraintProgrammingCheckpointArtifact::new_direct(
-            checkpoint, &snapshot, Vec::new(), Default::default(),
-            primitive.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect(),
-        ).expect("CP checkpoint");
+            checkpoint,
+            &snapshot,
+            Vec::new(),
+            Default::default(),
+            primitive
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+        )
+        .expect("CP checkpoint");
         let _ = engine;
         String::from_utf8(artifact.to_json().expect("encode")).expect("utf8")
     }
 
-    fn request(payload: &str) -> CpCheckpointRequest { CpCheckpointRequest { payload: payload.to_owned() } }
+    fn request(payload: &str) -> CpCheckpointRequest {
+        CpCheckpointRequest {
+            payload: payload.to_owned(),
+        }
+    }
 
     #[test]
     fn typed_state_is_projected_and_round_trips() {
@@ -204,7 +253,10 @@ mod tests {
         assert_eq!(report.solution_hint_count, 0);
         // primitive state 的键按序投影，值不外泄。 / Keys are projected in order; values are not exposed.
         assert_eq!(report.primitive_state_count, 2);
-        assert_eq!(report.primitive_state_keys, vec!["backend".to_owned(), "bound".to_owned()]);
+        assert_eq!(
+            report.primitive_state_keys,
+            vec!["backend".to_owned(), "bound".to_owned()]
+        );
         // snapshot 的投影。 / The snapshot projection.
         assert_eq!(report.snapshot_variable_count, 1);
         assert_eq!(report.snapshot_constraint_count, 1);
@@ -225,40 +277,69 @@ mod tests {
         let pretty = text.replacen("{", "{ ", 1);
         let error = verify_cp_checkpoint(&request(&pretty)).unwrap_err();
         assert_eq!(error.code, "InvalidInput");
-        assert!(error.message.contains("failed validation"), "{}", error.message);
+        assert!(
+            error.message.contains("failed validation"),
+            "{}",
+            error.message
+        );
 
         // 不是 JSON。 / Not JSON at all.
-        assert!(verify_cp_checkpoint(&request("not json")).unwrap_err().message.contains("failed validation"));
+        assert!(
+            verify_cp_checkpoint(&request("not json"))
+                .unwrap_err()
+                .message
+                .contains("failed validation")
+        );
 
         // 篡改类型化 state 的 engine 为空：领域拒绝。
         // Blank the typed-state engine: the domain refuses it.
         let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
         value["state"]["engine"] = serde_json::json!("   ");
         let error = verify_cp_checkpoint(&request(&value.to_string())).unwrap_err();
-        assert!(error.message.contains("engine cannot be blank") || error.message.contains("failed validation"),
-            "{}", error.message);
+        assert!(
+            error.message.contains("engine cannot be blank")
+                || error.message.contains("failed validation"),
+            "{}",
+            error.message
+        );
 
         // 篡改 state 的 schema 版本：领域拒绝。
         // Tamper with the state schema version: the domain refuses it.
         let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
         value["state"]["schemaVersion"] = serde_json::json!("9.9");
         let error = verify_cp_checkpoint(&request(&value.to_string())).unwrap_err();
-        assert!(error.message.contains("failed validation"), "{}", error.message);
+        assert!(
+            error.message.contains("failed validation"),
+            "{}",
+            error.message
+        );
 
         // 空白 primitive-state 键：**构造器**就先拒绝（实测），所以只能靠篡改载荷来测这一条。
         // A blank primitive-state key is refused by the **constructor** first (measured), so this rule is exercised by
         // tampering with the payload.
-        let mut blank_key: serde_json::Value = serde_json::from_str(&(payload("direct-cp", &[("backend", "x")]))).unwrap();
-        let keys = blank_key["state"]["primitiveState"].as_object().unwrap()
-            .keys().cloned().collect::<Vec<_>>();
+        let mut blank_key: serde_json::Value =
+            serde_json::from_str(&(payload("direct-cp", &[("backend", "x")]))).unwrap();
+        let keys = blank_key["state"]["primitiveState"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
         let value = blank_key["state"]["primitiveState"][keys[0].as_str()].clone();
         blank_key["state"]["primitiveState"] = serde_json::json!({ "  ": value });
         let error = verify_cp_checkpoint(&request(&blank_key.to_string())).unwrap_err();
         assert_eq!(error.code, "InvalidInput");
-        assert!(error.message.contains("failed validation"), "{}", error.message);
+        assert!(
+            error.message.contains("failed validation"),
+            "{}",
+            error.message
+        );
 
         // 超限。 / Over the limit.
         let huge = "x".repeat(33 * 1024 * 1024);
-        assert_eq!(verify_cp_checkpoint(&request(&huge)).unwrap_err().code, "InvalidInput");
+        assert_eq!(
+            verify_cp_checkpoint(&request(&huge)).unwrap_err().code,
+            "InvalidInput"
+        );
     }
 }

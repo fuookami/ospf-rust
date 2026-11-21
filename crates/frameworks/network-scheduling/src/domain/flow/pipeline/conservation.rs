@@ -40,8 +40,11 @@ where
             for node in &self.graph.nodes {
                 let mut coefficients = BTreeMap::<usize, f64>::new();
                 for arc in &self.graph.arcs {
-                    if !self.graph.is_allowed(commodity, &arc.id) { continue; }
-                    let expression = aggregation.flow_expression(commodity.commodity.as_str(), &arc.id)?;
+                    if !self.graph.is_allowed(commodity, &arc.id) {
+                        continue;
+                    }
+                    let expression =
+                        aggregation.flow_expression(commodity.commodity.as_str(), &arc.id)?;
                     let (index, step) = expression[0];
                     if arc.from == node.id {
                         *coefficients.entry(index).or_default() += step;
@@ -50,7 +53,10 @@ where
                         *coefficients.entry(index).or_default() -= step;
                     }
                 }
-                if let Some((spill, shortage)) = aggregation.slack_indices().get(&(commodity.commodity.as_str().to_owned(), node.id.clone())) {
+                if let Some((spill, shortage)) = aggregation
+                    .slack_indices()
+                    .get(&(commodity.commodity.as_str().to_owned(), node.id.clone()))
+                {
                     coefficients.insert(*spill, 1.0);
                     coefficients.insert(*shortage, -1.0);
                 }

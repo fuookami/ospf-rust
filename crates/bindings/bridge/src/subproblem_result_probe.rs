@@ -146,8 +146,12 @@ fn status_of(name: &str) -> Result<ProblemStatus> {
         "Unbounded" => ProblemStatus::Unbounded,
         "InfeasibleOrUnbounded" => ProblemStatus::InfeasibleOrUnbounded,
         "Unknown" => ProblemStatus::Unknown,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "subproblem result failed validation: unknown status `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("subproblem result failed validation: unknown status `{other}`"),
+            ));
+        }
     })
 }
 
@@ -167,19 +171,29 @@ fn status_name(status: ProblemStatus) -> String {
 fn snapshot_of() -> ConstraintProgrammingSnapshot {
     let x = IntegerVariable::new("x");
     let mut model = ConstraintProgrammingModel::new("subproblem-probe");
-    model.register_variable(x.clone(), IntegerDomain::range(0, 5).expect("domain"))
+    model
+        .register_variable(x.clone(), IntegerDomain::range(0, 5).expect("domain"))
         .expect("variable");
-    model.add_constraint(ConstraintDefinition::new("capacity",
-        ConstraintProgrammingConstraint::integer(IntegerExpression::variable(x.clone()),
-            IntegerRelation::LessOrEqual, 5))).expect("constraint");
-    // 不带目标 → satisfaction 快照：报告也不能带 objective，正好只量"证明标记"这一件事。 
+    model
+        .add_constraint(ConstraintDefinition::new(
+            "capacity",
+            ConstraintProgrammingConstraint::integer(
+                IntegerExpression::variable(x.clone()),
+                IntegerRelation::LessOrEqual,
+                5,
+            ),
+        ))
+        .expect("constraint");
+    // 不带目标 → satisfaction 快照：报告也不能带 objective，正好只量"证明标记"这一件事。
     // No objective, so a satisfaction snapshot: the report must carry none either, which isolates the proof marker.
     model.freeze().expect("snapshot")
 }
 
 /// 造一份报告。 / Build a report.
-fn report_of(request: &SubproblemResultRequest,
-    model: Option<&ospf_rust_core::solver::ModelFingerprint>) -> Result<SolveReport<i64>> {
+fn report_of(
+    request: &SubproblemResultRequest,
+    model: Option<&ospf_rust_core::solver::ModelFingerprint>,
+) -> Result<SolveReport<i64>> {
     let status = match request.status.as_deref() {
         Some(name) => status_of(name)?,
         None => ProblemStatus::Feasible,
@@ -187,8 +201,11 @@ fn report_of(request: &SubproblemResultRequest,
     let mut builder = SolveReport::builder(status, TerminationReason::Completed);
     if request.with_solution.unwrap_or(true) {
         let mut solution = SolveSolution::<i64>::vector(Vec::new());
-        solution.stable_values = request.assignment.iter()
-            .map(|spec| (StableVariableId(spec.id.clone()), spec.value)).collect();
+        solution.stable_values = request
+            .assignment
+            .iter()
+            .map(|spec| (StableVariableId(spec.id.clone()), spec.value))
+            .collect();
         builder = builder.solution(solution);
     }
     if request.with_proof.unwrap_or(false) {
@@ -197,140 +214,244 @@ fn report_of(request: &SubproblemResultRequest,
         builder = builder.proof(proof);
     }
     if let Some(model) = model {
-        builder = builder.fingerprints(SolveFingerprints { model: Some(model.clone()),
-            ..Default::default() });
+        builder = builder.fingerprints(SolveFingerprints {
+            model: Some(model.clone()),
+            ..Default::default()
+        });
     }
-    // 报告自身不合法就**如实报错**，不降级成 `Unknown`——否则"四态闸门"会拿一份伪造的报告去测。 
+    // 报告自身不合法就**如实报错**，不降级成 `Unknown`——否则"四态闸门"会拿一份伪造的报告去测。
     // A report that is itself invalid errors out instead of degrading to `Unknown`; otherwise the four-state gates
     // would be probed with a forged report.
-    builder.build().map_err(|error| BridgeError::new("InvalidInput", &format!(
-        "subproblem result failed validation: the probe report is invalid: {error}")))
+    builder.build().map_err(|error| {
+        BridgeError::new(
+            "InvalidInput",
+            &format!("subproblem result failed validation: the probe report is invalid: {error}"),
+        )
+    })
 }
 
 /// 走一遍四态探针。非法输入是**错误**。 / Walk the four-state probe.
-pub fn verify_subproblem_result(request: &SubproblemResultRequest) -> Result<SubproblemResultReport> {
+pub fn verify_subproblem_result(
+    request: &SubproblemResultRequest,
+) -> Result<SubproblemResultReport> {
     if request.assignment.len() > 16 || request.conflict_members.len() > 16 {
-        return Err(BridgeError::new("InvalidInput",
-            "subproblem result failed validation: at most 16 entries are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "subproblem result failed validation: at most 16 entries are accepted",
+        ));
     }
-    if request.assignment.iter().any(|spec| spec.id.trim().is_empty()) {
-        return Err(BridgeError::new("InvalidInput",
-            "subproblem result failed validation: stable IDs must not be blank"));
+    if request
+        .assignment
+        .iter()
+        .any(|spec| spec.id.trim().is_empty())
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "subproblem result failed validation: stable IDs must not be blank",
+        ));
     }
-    let snapshot = matches!(request.variant.as_str(), "feasibleFromSnapshot"
-        | "infeasibleFromSnapshot").then(snapshot_of);
+    let snapshot = matches!(
+        request.variant.as_str(),
+        "feasibleFromSnapshot" | "infeasibleFromSnapshot"
+    )
+    .then(snapshot_of);
     let model = snapshot.as_ref().map(|value| value.fingerprint.clone());
     let report = report_of(request, model.as_ref())?;
-    // conflict 的构造错误**不**提前中断：它本身就是一条"被拒"的观测（空成员集会被 `new` 拒）。 
+    // conflict 的构造错误**不**提前中断：它本身就是一条"被拒"的观测（空成员集会被 `new` 拒）。
     // A conflict construction error does **not** short-circuit: it is itself a refusal observation (an empty
     // member set is refused by `new`).
-    let conflict = if request.conflict_members.is_empty() { Ok(None) } else {
-        VerifiedMasterConflict::new(request.conflict_members.iter()
-            .map(|id| StableVariableId(id.clone())),
-            request.conflict_reference.clone().unwrap_or_default())
-            .map(Some).map_err(|error| error.to_string())
+    let conflict = if request.conflict_members.is_empty() {
+        Ok(None)
+    } else {
+        VerifiedMasterConflict::new(
+            request
+                .conflict_members
+                .iter()
+                .map(|id| StableVariableId(id.clone())),
+            request.conflict_reference.clone().unwrap_or_default(),
+        )
+        .map(Some)
+        .map_err(|error| error.to_string())
     };
-    let outcome: std::result::Result<ConstraintProgrammingSubproblemResult, String> = match &conflict {
-        Err(refusal) => Err(refusal.clone()),
-        Ok(conflict) => match request.variant.as_str() {
-            "feasible" => ConstraintProgrammingSubproblemResult::feasible(report)
-                .map_err(|error| error.to_string()),
-            "feasibleFromSnapshot" => ConstraintProgrammingSubproblemResult::feasible_from_snapshot(
-                report, snapshot.as_ref().expect("snapshot"), None, None)
-                .map_err(|error| error.to_string()),
-            "infeasible" => ConstraintProgrammingSubproblemResult::infeasible(report,
-                conflict.clone()).map_err(|error| error.to_string()),
-            "infeasibleFromSnapshot" =>
-                ConstraintProgrammingSubproblemResult::infeasible_from_snapshot(report,
-                    snapshot.as_ref().expect("snapshot"), conflict.clone())
+    let outcome: std::result::Result<ConstraintProgrammingSubproblemResult, String> =
+        match &conflict {
+            Err(refusal) => Err(refusal.clone()),
+            Ok(conflict) => match request.variant.as_str() {
+                "feasible" => ConstraintProgrammingSubproblemResult::feasible(report)
                     .map_err(|error| error.to_string()),
-            "incomplete" => ConstraintProgrammingSubproblemResult::incomplete(report,
-                Some(ConstraintProgrammingSubproblemIncumbent {
-                    assignment: request.assignment.iter()
-                        .map(|spec| (StableVariableId(spec.id.clone()), spec.value)).collect(),
-                    objective: request.incumbent_objective }))
+                "feasibleFromSnapshot" => {
+                    ConstraintProgrammingSubproblemResult::feasible_from_snapshot(
+                        report,
+                        snapshot.as_ref().expect("snapshot"),
+                        None,
+                        None,
+                    )
+                    .map_err(|error| error.to_string())
+                }
+                "infeasible" => {
+                    ConstraintProgrammingSubproblemResult::infeasible(report, conflict.clone())
+                        .map_err(|error| error.to_string())
+                }
+                "infeasibleFromSnapshot" => {
+                    ConstraintProgrammingSubproblemResult::infeasible_from_snapshot(
+                        report,
+                        snapshot.as_ref().expect("snapshot"),
+                        conflict.clone(),
+                    )
+                    .map_err(|error| error.to_string())
+                }
+                "incomplete" => ConstraintProgrammingSubproblemResult::incomplete(
+                    report,
+                    Some(ConstraintProgrammingSubproblemIncumbent {
+                        assignment: request
+                            .assignment
+                            .iter()
+                            .map(|spec| (StableVariableId(spec.id.clone()), spec.value))
+                            .collect(),
+                        objective: request.incumbent_objective,
+                    }),
+                )
                 .map_err(|error| error.to_string()),
-            "failed" => Ok(ConstraintProgrammingSubproblemResult::failed(
-                request.issue_code.clone().unwrap_or_default(),
-                request.issue_message.clone().unwrap_or_default())),
-            other => return Err(BridgeError::new("InvalidInput", &format!(
-                "subproblem result failed validation: unknown variant `{other}`"))),
-        },
-    };
+                "failed" => Ok(ConstraintProgrammingSubproblemResult::failed(
+                    request.issue_code.clone().unwrap_or_default(),
+                    request.issue_message.clone().unwrap_or_default(),
+                )),
+                other => {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        &format!("subproblem result failed validation: unknown variant `{other}`"),
+                    ));
+                }
+            },
+        };
     let findings = canonical_findings();
     match outcome {
         Ok(result) => {
             let (state, assignment_size, assignment_ids, has_report, report_status, code, message) =
                 describe(&result);
-            Ok(SubproblemResultReport { variant: request.variant.clone(), accepted: true,
-                refusal: None, state: Some(state), assignment_size, assignment_ids,
-                has_model_fingerprint: result_fingerprint_present(&result), has_report,
-                report_status, issue_code: code, issue_message: message,
+            Ok(SubproblemResultReport {
+                variant: request.variant.clone(),
+                accepted: true,
+                refusal: None,
+                state: Some(state),
+                assignment_size,
+                assignment_ids,
+                has_model_fingerprint: result_fingerprint_present(&result),
+                has_report,
+                report_status,
+                issue_code: code,
+                issue_message: message,
                 failed_never_validates_anything: findings.failed_never_validates_anything,
-                only_the_snapshot_constructors_issue_proofs:
-                    findings.only_the_snapshot_constructors_issue_proofs,
+                only_the_snapshot_constructors_issue_proofs: findings
+                    .only_the_snapshot_constructors_issue_proofs,
                 feasible_demands_the_feasible_status: findings.feasible_demands_the_feasible_status,
-                infeasible_demands_a_genuine_certificate:
-                    findings.infeasible_demands_a_genuine_certificate,
-                the_conflict_reference_must_match_the_report:
-                    findings.the_conflict_reference_must_match_the_report,
-                incomplete_refuses_even_an_optimal_report:
-                    findings.incomplete_refuses_even_an_optimal_report,
-                the_incomplete_incumbent_has_two_value_gates:
-                    findings.the_incomplete_incumbent_has_two_value_gates,
-                the_feasible_assignment_is_a_copy_of_the_report:
-                    findings.the_feasible_assignment_is_a_copy_of_the_report })
+                infeasible_demands_a_genuine_certificate: findings
+                    .infeasible_demands_a_genuine_certificate,
+                the_conflict_reference_must_match_the_report: findings
+                    .the_conflict_reference_must_match_the_report,
+                incomplete_refuses_even_an_optimal_report: findings
+                    .incomplete_refuses_even_an_optimal_report,
+                the_incomplete_incumbent_has_two_value_gates: findings
+                    .the_incomplete_incumbent_has_two_value_gates,
+                the_feasible_assignment_is_a_copy_of_the_report: findings
+                    .the_feasible_assignment_is_a_copy_of_the_report,
+            })
         }
-        Err(refusal) => Ok(SubproblemResultReport { variant: request.variant.clone(),
-            accepted: false, refusal: Some(refusal), state: None, assignment_size: None,
-            assignment_ids: Vec::new(), has_model_fingerprint: false, has_report: false,
-            report_status: None, issue_code: None, issue_message: None,
+        Err(refusal) => Ok(SubproblemResultReport {
+            variant: request.variant.clone(),
+            accepted: false,
+            refusal: Some(refusal),
+            state: None,
+            assignment_size: None,
+            assignment_ids: Vec::new(),
+            has_model_fingerprint: false,
+            has_report: false,
+            report_status: None,
+            issue_code: None,
+            issue_message: None,
             failed_never_validates_anything: findings.failed_never_validates_anything,
-            only_the_snapshot_constructors_issue_proofs:
-                findings.only_the_snapshot_constructors_issue_proofs,
+            only_the_snapshot_constructors_issue_proofs: findings
+                .only_the_snapshot_constructors_issue_proofs,
             feasible_demands_the_feasible_status: findings.feasible_demands_the_feasible_status,
-            infeasible_demands_a_genuine_certificate:
-                findings.infeasible_demands_a_genuine_certificate,
-            the_conflict_reference_must_match_the_report:
-                findings.the_conflict_reference_must_match_the_report,
-            incomplete_refuses_even_an_optimal_report:
-                findings.incomplete_refuses_even_an_optimal_report,
-            the_incomplete_incumbent_has_two_value_gates:
-                findings.the_incomplete_incumbent_has_two_value_gates,
-            the_feasible_assignment_is_a_copy_of_the_report:
-                findings.the_feasible_assignment_is_a_copy_of_the_report }),
+            infeasible_demands_a_genuine_certificate: findings
+                .infeasible_demands_a_genuine_certificate,
+            the_conflict_reference_must_match_the_report: findings
+                .the_conflict_reference_must_match_the_report,
+            incomplete_refuses_even_an_optimal_report: findings
+                .incomplete_refuses_even_an_optimal_report,
+            the_incomplete_incumbent_has_two_value_gates: findings
+                .the_incomplete_incumbent_has_two_value_gates,
+            the_feasible_assignment_is_a_copy_of_the_report: findings
+                .the_feasible_assignment_is_a_copy_of_the_report,
+        }),
     }
 }
 
 /// 读出状态与载荷。 / Read the state and payload.
-fn describe(result: &ConstraintProgrammingSubproblemResult)
-    -> (String, Option<u64>, Vec<String>, bool, Option<String>, Option<String>, Option<String>)
-{
+fn describe(
+    result: &ConstraintProgrammingSubproblemResult,
+) -> (
+    String,
+    Option<u64>,
+    Vec<String>,
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
     match result {
-        ConstraintProgrammingSubproblemResult::Feasible { report, assignment, .. } => (
-            "Feasible".to_owned(), Some(assignment.len() as u64),
-            assignment.keys().map(|id| id.0.clone()).collect(), true,
-            Some(status_name(report.problem_status)), None, None),
+        ConstraintProgrammingSubproblemResult::Feasible {
+            report, assignment, ..
+        } => (
+            "Feasible".to_owned(),
+            Some(assignment.len() as u64),
+            assignment.keys().map(|id| id.0.clone()).collect(),
+            true,
+            Some(status_name(report.problem_status)),
+            None,
+            None,
+        ),
         ConstraintProgrammingSubproblemResult::Infeasible { report, .. } => (
-            "Infeasible".to_owned(), None, Vec::new(), true,
-            Some(status_name(report.problem_status)), None, None),
+            "Infeasible".to_owned(),
+            None,
+            Vec::new(),
+            true,
+            Some(status_name(report.problem_status)),
+            None,
+            None,
+        ),
         ConstraintProgrammingSubproblemResult::Incomplete { report, incumbent } => (
-            "Incomplete".to_owned(), incumbent.as_ref().map(|value| value.assignment.len() as u64),
-            incumbent.as_ref().map(|value| value.assignment.keys().map(|id| id.0.clone())
-                .collect()).unwrap_or_default(), true,
-            Some(status_name(report.problem_status)), None, None),
+            "Incomplete".to_owned(),
+            incumbent
+                .as_ref()
+                .map(|value| value.assignment.len() as u64),
+            incumbent
+                .as_ref()
+                .map(|value| value.assignment.keys().map(|id| id.0.clone()).collect())
+                .unwrap_or_default(),
+            true,
+            Some(status_name(report.problem_status)),
+            None,
+            None,
+        ),
         ConstraintProgrammingSubproblemResult::Failed { issue } => (
-            "Failed".to_owned(), None, Vec::new(), false, None,
-            Some(issue.code.clone()), Some(issue.message.clone())),
+            "Failed".to_owned(),
+            None,
+            Vec::new(),
+            false,
+            None,
+            Some(issue.code.clone()),
+            Some(issue.message.clone()),
+        ),
     }
 }
 
 /// `model_fingerprint()` 是否有值。 / Whether `model_fingerprint()` has a value.
 fn result_fingerprint_present(result: &ConstraintProgrammingSubproblemResult) -> bool {
     match result {
-        ConstraintProgrammingSubproblemResult::Feasible { assignment_proof, .. } => {
-            assignment_proof.is_some()
-        }
+        ConstraintProgrammingSubproblemResult::Feasible {
+            assignment_proof, ..
+        } => assignment_proof.is_some(),
         ConstraintProgrammingSubproblemResult::Infeasible { snapshot_proof, .. } => {
             snapshot_proof.is_some()
         }
@@ -356,7 +477,9 @@ fn feasible_report() -> SolveReport<i64> {
     let mut solution = SolveSolution::<i64>::vector(Vec::new());
     solution.stable_values = BTreeMap::from([(StableVariableId("x".to_owned()), 3)]);
     SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
-        .solution(solution).build().expect("feasible report")
+        .solution(solution)
+        .build()
+        .expect("feasible report")
 }
 
 /// 一份带证书的不可行报告。 / An infeasible report with a certificate.
@@ -364,7 +487,9 @@ fn infeasible_report(reference: Option<&str>) -> SolveReport<i64> {
     let mut proof = SolveProof::infeasibility();
     proof.reference = reference.map(|value| value.to_owned());
     SolveReport::builder(ProblemStatus::Infeasible, TerminationReason::Completed)
-        .proof(proof).build().expect("infeasible report")
+        .proof(proof)
+        .build()
+        .expect("infeasible report")
 }
 
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
@@ -375,7 +500,10 @@ fn canonical_findings() -> Findings {
         let blank = ConstraintProgrammingSubproblemResult::failed("", "");
         let anything = ConstraintProgrammingSubproblemResult::failed("anything", "at all");
         matches!(blank, ConstraintProgrammingSubproblemResult::Failed { .. })
-            && matches!(anything, ConstraintProgrammingSubproblemResult::Failed { .. })
+            && matches!(
+                anything,
+                ConstraintProgrammingSubproblemResult::Failed { .. }
+            )
     };
     // 2) 只有 snapshot 入口发证明。 / Only the snapshot constructors issue proofs.
     let only_the_snapshot_constructors_issue_proofs = {
@@ -386,22 +514,39 @@ fn canonical_findings() -> Findings {
         solution.stable_values = BTreeMap::from([(StableVariableId("x".to_owned()), 3)]);
         let bound = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
             .solution(solution)
-            .fingerprints(SolveFingerprints { model: Some(snapshot.fingerprint.clone()),
-                ..Default::default() }).build().expect("bound report");
-        let verified = ConstraintProgrammingSubproblemResult::feasible_from_snapshot(bound,
-            &snapshot, None, None).expect("verified feasible");
+            .fingerprints(SolveFingerprints {
+                model: Some(snapshot.fingerprint.clone()),
+                ..Default::default()
+            })
+            .build()
+            .expect("bound report");
+        let verified = ConstraintProgrammingSubproblemResult::feasible_from_snapshot(
+            bound, &snapshot, None, None,
+        )
+        .expect("verified feasible");
         // 朴素入口没有证明；snapshot 入口有。 / The plain entry has none; the snapshot entry does.
-        matches!(&plain, ConstraintProgrammingSubproblemResult::Feasible {
-            assignment_proof: None, .. })
-            && matches!(&verified, ConstraintProgrammingSubproblemResult::Feasible {
-                assignment_proof: Some(_), .. })
+        matches!(
+            &plain,
+            ConstraintProgrammingSubproblemResult::Feasible {
+                assignment_proof: None,
+                ..
+            }
+        ) && matches!(
+            &verified,
+            ConstraintProgrammingSubproblemResult::Feasible {
+                assignment_proof: Some(_),
+                ..
+            }
+        )
     };
     // 3) `feasible` 要 `Feasible` 状态。 / `feasible` demands the `Feasible` status.
     let feasible_demands_the_feasible_status = {
         let mut solution = SolveSolution::<i64>::vector(Vec::new());
         solution.stable_values = BTreeMap::from([(StableVariableId("x".to_owned()), 3)]);
         let unknown = SolveReport::builder(ProblemStatus::Unknown, TerminationReason::Completed)
-            .solution(solution).build().expect("unknown report");
+            .solution(solution)
+            .build()
+            .expect("unknown report");
         // 有完整解也不行：判据还要求 `Feasible`。 / Even a complete solution is refused: the status must be Feasible.
         ConstraintProgrammingSubproblemResult::feasible(unknown).is_err()
             && ConstraintProgrammingSubproblemResult::feasible(feasible_report()).is_ok()
@@ -409,13 +554,17 @@ fn canonical_findings() -> Findings {
     // 4) `infeasible` 要真证书。 / `infeasible` demands a genuine certificate.
     let infeasible_demands_a_genuine_certificate = {
         let bare = SolveReport::builder(ProblemStatus::Infeasible, TerminationReason::Completed)
-            .build().expect("bare infeasible");
+            .build()
+            .expect("bare infeasible");
         // **报告层先拒**：`Unknown` 状态挂不可行证明连 `build()` 都过不去，所以"假证书"根本到不了
-        // 结果层——这条闸门在更下面一层。 
+        // 结果层——这条闸门在更下面一层。
         // **The report layer refuses first**: an `Unknown` status with an infeasibility proof fails `build()`, so a
         // fake certificate never reaches the result layer — that gate lives one layer down.
-        let fake_is_unrepresentable = SolveReport::<i64>::builder(ProblemStatus::Unknown,
-            TerminationReason::Completed).proof(SolveProof::infeasibility()).build().is_err();
+        let fake_is_unrepresentable =
+            SolveReport::<i64>::builder(ProblemStatus::Unknown, TerminationReason::Completed)
+                .proof(SolveProof::infeasibility())
+                .build()
+                .is_err();
         ConstraintProgrammingSubproblemResult::infeasible(bare, None).is_err()
             && fake_is_unrepresentable
             && ConstraintProgrammingSubproblemResult::infeasible(infeasible_report(None), None)
@@ -427,27 +576,46 @@ fn canonical_findings() -> Findings {
             .expect("conflict");
         let wrong = VerifiedMasterConflict::new([StableVariableId("x".to_owned())], "proof-2")
             .expect("conflict");
-        // 报告侧没有引用 → 任何 conflict 都对不上。 
+        // 报告侧没有引用 → 任何 conflict 都对不上。
         // A report without a reference matches no conflict at all.
-        ConstraintProgrammingSubproblemResult::infeasible(infeasible_report(None),
-            Some(matched.clone())).is_err()
+        ConstraintProgrammingSubproblemResult::infeasible(
+            infeasible_report(None),
+            Some(matched.clone()),
+        )
+        .is_err()
             && ConstraintProgrammingSubproblemResult::infeasible(
-                infeasible_report(Some("proof-1")), Some(matched)).is_ok()
+                infeasible_report(Some("proof-1")),
+                Some(matched),
+            )
+            .is_ok()
             && ConstraintProgrammingSubproblemResult::infeasible(
-                infeasible_report(Some("proof-1")), Some(wrong)).is_err()
+                infeasible_report(Some("proof-1")),
+                Some(wrong),
+            )
+            .is_err()
     };
     // 6) `incomplete` 连最优都拒。 / `incomplete` refuses even an optimal report.
     let incomplete_refuses_even_an_optimal_report = {
         let mut solution = SolveSolution::<i64>::vector(Vec::new());
         solution.stable_values = BTreeMap::from([(StableVariableId("x".to_owned()), 3)]);
         let optimal = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
-            .solution(solution).proof(SolveProof::optimality()).build().expect("optimal");
+            .solution(solution)
+            .proof(SolveProof::optimality())
+            .build()
+            .expect("optimal");
         let unknown = SolveReport::builder(ProblemStatus::Unknown, TerminationReason::Completed)
-            .build().expect("unknown");
-        let terminal = [ProblemStatus::Infeasible, ProblemStatus::Unbounded,
-            ProblemStatus::InfeasibleOrUnbounded].iter().all(|status| {
+            .build()
+            .expect("unknown");
+        let terminal = [
+            ProblemStatus::Infeasible,
+            ProblemStatus::Unbounded,
+            ProblemStatus::InfeasibleOrUnbounded,
+        ]
+        .iter()
+        .all(|status| {
             let report = SolveReport::builder(*status, TerminationReason::Completed)
-                .build().expect("terminal report");
+                .build()
+                .expect("terminal report");
             ConstraintProgrammingSubproblemResult::incomplete(report, None).is_err()
         });
         optimal.is_optimal()
@@ -457,34 +625,53 @@ fn canonical_findings() -> Findings {
     };
     // 7) `incomplete` 的 incumbent 两条闸门。 / The incomplete incumbent's two gates.
     let the_incomplete_incumbent_has_two_value_gates = {
-        let unknown = || SolveReport::builder(ProblemStatus::Unknown, TerminationReason::Completed)
-            .build().expect("unknown");
+        let unknown = || {
+            SolveReport::builder(ProblemStatus::Unknown, TerminationReason::Completed)
+                .build()
+                .expect("unknown")
+        };
         let incumbent = |value: i64, objective: Option<f64>| {
             Some(ConstraintProgrammingSubproblemIncumbent {
                 assignment: BTreeMap::from([(StableVariableId("x".to_owned()), value)]),
-                objective })
+                objective,
+            })
         };
-        ConstraintProgrammingSubproblemResult::incomplete(unknown(),
-            incumbent(i64::MIN, None)).is_err()
-            && ConstraintProgrammingSubproblemResult::incomplete(unknown(),
-                incumbent(1, Some(f64::INFINITY))).is_err()
-            && ConstraintProgrammingSubproblemResult::incomplete(unknown(),
-                incumbent(i64::MAX, Some(-2.5))).is_ok()
-            && ConstraintProgrammingSubproblemResult::incomplete(unknown(),
-                incumbent(-4, None)).is_ok()
+        ConstraintProgrammingSubproblemResult::incomplete(unknown(), incumbent(i64::MIN, None))
+            .is_err()
+            && ConstraintProgrammingSubproblemResult::incomplete(
+                unknown(),
+                incumbent(1, Some(f64::INFINITY)),
+            )
+            .is_err()
+            && ConstraintProgrammingSubproblemResult::incomplete(
+                unknown(),
+                incumbent(i64::MAX, Some(-2.5)),
+            )
+            .is_ok()
+            && ConstraintProgrammingSubproblemResult::incomplete(unknown(), incumbent(-4, None))
+                .is_ok()
     };
     // 8) `feasible` 的 assignment 是报告副本。 / The feasible assignment is a copy of the report's.
     let the_feasible_assignment_is_a_copy_of_the_report = {
         let mut solution = SolveSolution::<i64>::vector(Vec::new());
-        solution.stable_values = BTreeMap::from([(StableVariableId("b".to_owned()), 2),
-            (StableVariableId("a".to_owned()), 1)]);
+        solution.stable_values = BTreeMap::from([
+            (StableVariableId("b".to_owned()), 2),
+            (StableVariableId("a".to_owned()), 1),
+        ]);
         let report = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
-            .solution(solution).build().expect("report");
-        let expected = report.solution.as_ref().expect("solution").stable_values.clone();
+            .solution(solution)
+            .build()
+            .expect("report");
+        let expected = report
+            .solution
+            .as_ref()
+            .expect("solution")
+            .stable_values
+            .clone();
         let result = ConstraintProgrammingSubproblemResult::feasible(report).expect("feasible");
         match result {
             ConstraintProgrammingSubproblemResult::Feasible { assignment, .. } => {
-                // `BTreeMap` 的键序由 ID 决定，与插入顺序无关。 
+                // `BTreeMap` 的键序由 ID 决定，与插入顺序无关。
                 // The key order comes from the IDs, not the insertion order.
                 assignment == expected
                     && assignment.keys().map(|id| id.0.clone()).collect::<Vec<_>>()
@@ -493,10 +680,16 @@ fn canonical_findings() -> Findings {
             _ => false,
         }
     };
-    Findings { failed_never_validates_anything, only_the_snapshot_constructors_issue_proofs,
-        feasible_demands_the_feasible_status, infeasible_demands_a_genuine_certificate,
-        the_conflict_reference_must_match_the_report, incomplete_refuses_even_an_optimal_report,
-        the_incomplete_incumbent_has_two_value_gates, the_feasible_assignment_is_a_copy_of_the_report }
+    Findings {
+        failed_never_validates_anything,
+        only_the_snapshot_constructors_issue_proofs,
+        feasible_demands_the_feasible_status,
+        infeasible_demands_a_genuine_certificate,
+        the_conflict_reference_must_match_the_report,
+        incomplete_refuses_even_an_optimal_report,
+        the_incomplete_incumbent_has_two_value_gates,
+        the_feasible_assignment_is_a_copy_of_the_report,
+    }
 }
 
 #[cfg(test)]
@@ -504,11 +697,22 @@ mod tests {
     use super::*;
 
     fn request(variant: &str) -> SubproblemResultRequest {
-        SubproblemResultRequest { variant: variant.to_owned(), status: Some("Feasible".to_owned()),
-            assignment: vec![SubproblemValueSpec { id: "x".to_owned(), value: 3 }],
-            with_solution: None, with_proof: None, proof_reference: None,
-            conflict_members: Vec::new(), conflict_reference: None, incumbent_objective: None,
-            issue_code: None, issue_message: None }
+        SubproblemResultRequest {
+            variant: variant.to_owned(),
+            status: Some("Feasible".to_owned()),
+            assignment: vec![SubproblemValueSpec {
+                id: "x".to_owned(),
+                value: 3,
+            }],
+            with_solution: None,
+            with_proof: None,
+            proof_reference: None,
+            conflict_members: Vec::new(),
+            conflict_reference: None,
+            incumbent_objective: None,
+            issue_code: None,
+            issue_message: None,
+        }
     }
 
     #[test]
@@ -542,34 +746,60 @@ mod tests {
     #[test]
     fn the_unknown_status_is_refused_even_with_a_full_solution() {
         let report = verify_subproblem_result(&SubproblemResultRequest {
-            status: Some("Unknown".to_owned()), ..request("feasible") }).unwrap();
+            status: Some("Unknown".to_owned()),
+            ..request("feasible")
+        })
+        .unwrap();
         assert!(!report.accepted);
-        assert!(report.refusal.as_deref().unwrap().contains("feasible incumbent report"));
+        assert!(
+            report
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("feasible incumbent report")
+        );
         assert!(report.state.is_none());
     }
 
     #[test]
     fn infeasible_needs_a_certificate_and_a_matching_reference() {
         let bare = verify_subproblem_result(&SubproblemResultRequest {
-            status: Some("Infeasible".to_owned()), with_solution: Some(false),
-            ..request("infeasible") }).unwrap();
+            status: Some("Infeasible".to_owned()),
+            with_solution: Some(false),
+            ..request("infeasible")
+        })
+        .unwrap();
         assert!(!bare.accepted);
         let good = verify_subproblem_result(&SubproblemResultRequest {
-            status: Some("Infeasible".to_owned()), with_solution: Some(false),
-            with_proof: Some(true), ..request("infeasible") }).unwrap();
+            status: Some("Infeasible".to_owned()),
+            with_solution: Some(false),
+            with_proof: Some(true),
+            ..request("infeasible")
+        })
+        .unwrap();
         assert!(good.accepted);
         assert_eq!(good.state.as_deref(), Some("Infeasible"));
         let matched = verify_subproblem_result(&SubproblemResultRequest {
-            status: Some("Infeasible".to_owned()), with_solution: Some(false),
-            with_proof: Some(true), proof_reference: Some("proof-1".to_owned()),
+            status: Some("Infeasible".to_owned()),
+            with_solution: Some(false),
+            with_proof: Some(true),
+            proof_reference: Some("proof-1".to_owned()),
             conflict_members: vec!["x".to_owned()],
-            conflict_reference: Some("proof-1".to_owned()), ..request("infeasible") }).unwrap();
+            conflict_reference: Some("proof-1".to_owned()),
+            ..request("infeasible")
+        })
+        .unwrap();
         assert!(matched.accepted);
         let wrong = verify_subproblem_result(&SubproblemResultRequest {
-            status: Some("Infeasible".to_owned()), with_solution: Some(false),
-            with_proof: Some(true), proof_reference: Some("proof-1".to_owned()),
+            status: Some("Infeasible".to_owned()),
+            with_solution: Some(false),
+            with_proof: Some(true),
+            proof_reference: Some("proof-1".to_owned()),
             conflict_members: vec!["x".to_owned()],
-            conflict_reference: Some("proof-2".to_owned()), ..request("infeasible") }).unwrap();
+            conflict_reference: Some("proof-2".to_owned()),
+            ..request("infeasible")
+        })
+        .unwrap();
         assert!(!wrong.accepted);
         assert!(wrong.refusal.as_deref().unwrap().contains("does not match"));
     }
@@ -577,30 +807,48 @@ mod tests {
     #[test]
     fn incomplete_refuses_terminal_statuses_and_gates_the_incumbent() {
         let unknown = verify_subproblem_result(&SubproblemResultRequest {
-            status: Some("Unknown".to_owned()), ..request("incomplete") }).unwrap();
+            status: Some("Unknown".to_owned()),
+            ..request("incomplete")
+        })
+        .unwrap();
         assert!(unknown.accepted);
         assert_eq!(unknown.state.as_deref(), Some("Incomplete"));
-        // 终态报告**不能带 incumbent**，否则连 `build()` 都过不去——所以这里必须先去掉 solution。 
+        // 终态报告**不能带 incumbent**，否则连 `build()` 都过不去——所以这里必须先去掉 solution。
         // A terminal report **cannot carry an incumbent**, so the solution must be dropped first or `build()` fails.
         let terminal = verify_subproblem_result(&SubproblemResultRequest {
-            status: Some("Infeasible".to_owned()), with_solution: Some(false),
-            ..request("incomplete") }).unwrap();
+            status: Some("Infeasible".to_owned()),
+            with_solution: Some(false),
+            ..request("incomplete")
+        })
+        .unwrap();
         assert!(!terminal.accepted);
         let floor = verify_subproblem_result(&SubproblemResultRequest {
             status: Some("Unknown".to_owned()),
-            assignment: vec![SubproblemValueSpec { id: "x".to_owned(), value: i64::MIN }],
-            ..request("incomplete") }).unwrap();
+            assignment: vec![SubproblemValueSpec {
+                id: "x".to_owned(),
+                value: i64::MIN,
+            }],
+            ..request("incomplete")
+        })
+        .unwrap();
         assert!(!floor.accepted);
         let infinite = verify_subproblem_result(&SubproblemResultRequest {
             status: Some("Unknown".to_owned()),
-            incumbent_objective: Some(f64::INFINITY), ..request("incomplete") }).unwrap();
+            incumbent_objective: Some(f64::INFINITY),
+            ..request("incomplete")
+        })
+        .unwrap();
         assert!(!infinite.accepted);
     }
 
     #[test]
     fn failed_accepts_anything_and_carries_no_report() {
-        let report = verify_subproblem_result(&SubproblemResultRequest { issue_code: Some(String::new()),
-            issue_message: Some(String::new()), ..request("failed") }).unwrap();
+        let report = verify_subproblem_result(&SubproblemResultRequest {
+            issue_code: Some(String::new()),
+            issue_message: Some(String::new()),
+            ..request("failed")
+        })
+        .unwrap();
         assert!(report.accepted);
         assert_eq!(report.state.as_deref(), Some("Failed"));
         assert!(!report.has_report);
@@ -611,26 +859,70 @@ mod tests {
     #[test]
     fn a_blank_conflict_member_set_is_refused_by_the_conflict_constructor() {
         let report = verify_subproblem_result(&SubproblemResultRequest {
-            status: Some("Infeasible".to_owned()), with_solution: Some(false),
-            with_proof: Some(true), conflict_members: vec!["x".to_owned()],
-            conflict_reference: Some("   ".to_owned()), ..request("infeasible") }).unwrap();
+            status: Some("Infeasible".to_owned()),
+            with_solution: Some(false),
+            with_proof: Some(true),
+            conflict_members: vec!["x".to_owned()],
+            conflict_reference: Some("   ".to_owned()),
+            ..request("infeasible")
+        })
+        .unwrap();
         assert!(!report.accepted);
-        assert!(report.refusal.as_deref().unwrap().contains("proof reference"));
+        assert!(
+            report
+                .refusal
+                .as_deref()
+                .unwrap()
+                .contains("proof reference")
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_subproblem_result(&SubproblemResultRequest { variant: "nope".to_owned(),
-            ..request("feasible") }).unwrap_err().message.contains("unknown variant"));
-        assert!(verify_subproblem_result(&SubproblemResultRequest { status: Some("Maybe".to_owned()),
-            ..request("feasible") }).unwrap_err().message.contains("unknown status"));
-        assert!(verify_subproblem_result(&SubproblemResultRequest {
-            assignment: (0..17).map(|index| SubproblemValueSpec { id: format!("x{index}"),
-                value: 0 }).collect(), ..request("feasible") }).unwrap_err().message
-            .contains("at most 16 entries"));
-        assert!(verify_subproblem_result(&SubproblemResultRequest { assignment: vec![
-            SubproblemValueSpec { id: "  ".to_owned(), value: 0 }], ..request("feasible") })
-            .unwrap_err().message.contains("stable IDs must not be blank"));
+        assert!(
+            verify_subproblem_result(&SubproblemResultRequest {
+                variant: "nope".to_owned(),
+                ..request("feasible")
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown variant")
+        );
+        assert!(
+            verify_subproblem_result(&SubproblemResultRequest {
+                status: Some("Maybe".to_owned()),
+                ..request("feasible")
+            })
+            .unwrap_err()
+            .message
+            .contains("unknown status")
+        );
+        assert!(
+            verify_subproblem_result(&SubproblemResultRequest {
+                assignment: (0..17)
+                    .map(|index| SubproblemValueSpec {
+                        id: format!("x{index}"),
+                        value: 0
+                    })
+                    .collect(),
+                ..request("feasible")
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 entries")
+        );
+        assert!(
+            verify_subproblem_result(&SubproblemResultRequest {
+                assignment: vec![SubproblemValueSpec {
+                    id: "  ".to_owned(),
+                    value: 0
+                }],
+                ..request("feasible")
+            })
+            .unwrap_err()
+            .message
+            .contains("stable IDs must not be blank")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

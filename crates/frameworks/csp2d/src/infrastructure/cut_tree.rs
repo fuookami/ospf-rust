@@ -19,8 +19,8 @@ use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::concept::UnitTrait;
 use ospf_rust_quantities::unit::physical_unit::CTUnit;
 
-use crate::infrastructure::error::validation_error;
 use crate::infrastructure::cutting_process::CuttingProcess2;
+use crate::infrastructure::error::validation_error;
 use crate::infrastructure::region::{CutOrientation2, Region2};
 
 // ============================================================================
@@ -207,7 +207,8 @@ where
                 // Region split consistency: cutting again must reproduce the child regions **exactly**. A mere
                 // containment check would accept a tree whose subtree is smaller than the split region.
                 let (lower_region, upper_region) =
-                    node.region.cut(node.line.orientation, &node.line.position, &node.kerf)?;
+                    node.region
+                        .cut(node.line.orientation, &node.line.position, &node.kerf)?;
                 if !same_region(&lower_region, node.lower.region()) {
                     return Err(validation_error(
                         "下侧子树区域与切分结果不一致 / The lower subtree region does not match the split result",

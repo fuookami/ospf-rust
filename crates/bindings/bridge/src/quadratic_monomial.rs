@@ -87,8 +87,9 @@ const MAX_INDEX: u32 = u32::MAX;
 /// 造一个单项式。 / Build one monomial.
 fn build(spec: &MonomialSpec) -> QuadraticMonomial<f64> {
     match spec.second {
-        Some(second) => QuadraticMonomial::new_quadratic(spec.coefficient, spec.first as usize,
-            second as usize),
+        Some(second) => {
+            QuadraticMonomial::new_quadratic(spec.coefficient, spec.first as usize, second as usize)
+        }
         None => QuadraticMonomial::new_linear(spec.coefficient, spec.first as usize),
     }
 }
@@ -104,12 +105,18 @@ fn kind_name(kind: QuadraticMonomialKind) -> &'static str {
 /// 走一遍二次单项式。非法输入是**错误**。 / Walk the quadratic monomial.
 pub fn verify_quadratic_monomial(spec: &MonomialSpec) -> Result<MonomialReport> {
     if !spec.coefficient.is_finite() {
-        return Err(BridgeError::new("InvalidInput",
-            "quadratic monomial failed validation: the coefficient must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "quadratic monomial failed validation: the coefficient must be finite",
+        ));
     }
     if spec.first > MAX_INDEX || spec.second.is_some_and(|second| second > MAX_INDEX) {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "quadratic monomial failed validation: variable indices must not exceed {MAX_INDEX}")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "quadratic monomial failed validation: variable indices must not exceed {MAX_INDEX}"
+            ),
+        ));
     }
     let monomial = build(spec);
     // 同一对象两次取 key 稳定；克隆后换 key（内层 `Box` 的地址）。
@@ -120,7 +127,9 @@ pub fn verify_quadratic_monomial(spec: &MonomialSpec) -> Result<MonomialReport> 
     Ok(MonomialReport {
         coefficient: *monomial.coefficient(),
         first: u32::try_from(monomial.var_index1()).unwrap_or(u32::MAX),
-        second: monomial.var_index2().map(|index| u32::try_from(index).unwrap_or(u32::MAX)),
+        second: monomial
+            .var_index2()
+            .map(|index| u32::try_from(index).unwrap_or(u32::MAX)),
         kind: kind_name(monomial.kind()).to_owned(),
         key_is_stable,
         clone_gets_a_fresh_key,
@@ -149,20 +158,20 @@ fn canonical_findings() -> Findings {
     let linear = QuadraticMonomial::new_linear(1.0, 3);
     let quadratic = QuadraticMonomial::new_quadratic(2.0, 5, 2);
     let square = QuadraticMonomial::new_quadratic(4.0, 7, 7);
-    // 1) kind 是推导的：线性项没有第二序号，二次项有。 
+    // 1) kind 是推导的：线性项没有第二序号，二次项有。
     // 1) The kind is derived: a linear term has no second index and a quadratic one does.
     let kind_is_derived = linear.kind() == QuadraticMonomialKind::Linear
         && quadratic.kind() == QuadraticMonomialKind::Quadratic
         && linear.var_index2().is_some() == (linear.kind() == QuadraticMonomialKind::Quadratic);
-    let linear_never_has_a_second_index = linear.var_index2().is_none()
-        && quadratic.var_index2().is_some();
+    let linear_never_has_a_second_index =
+        linear.var_index2().is_none() && quadratic.var_index2().is_some();
     // 2) 序号不给排序：`(5, 2)` 原样保留。 / 2) Indices stay unsorted: `(5, 2)` survives.
-    let indices_are_not_normalised = quadratic.var_index1() == 5
-        && quadratic.var_index2() == Some(2);
+    let indices_are_not_normalised =
+        quadratic.var_index1() == 5 && quadratic.var_index2() == Some(2);
     // 3) 平方仍是二次项。 / 3) A square stays quadratic.
     let squares_are_quadratic = square.kind() == QuadraticMonomialKind::Quadratic
         && square.var_index1() == square.var_index2().unwrap_or(usize::MAX);
-    // 4) 只有两项相等才算平方：`(2, 5)` 与 `(5, 2)` 都不是平方。 
+    // 4) 只有两项相等才算平方：`(2, 5)` 与 `(5, 2)` 都不是平方。
     // 4) Only equal indices count as a square: neither `(2, 5)` nor `(5, 2)` is one.
     let is_square_only_when_equal = {
         let reversed = QuadraticMonomial::new_quadratic(2.0, 2, 5);
@@ -172,14 +181,25 @@ fn canonical_findings() -> Findings {
     };
     // 5) `fromLinear` 的每一项都不带第二序号。 / 5) Every `fromLinear` term has no second index.
     let source = ospf_rust_core::model::flatten::inner_box::Linear::new(
-        vec![ospf_rust_core::model::flatten::inner_box::LinearMonomial::new(1.0, 0),
-            ospf_rust_core::model::flatten::inner_box::LinearMonomial::new(2.0, 4)], 0.0);
+        vec![
+            ospf_rust_core::model::flatten::inner_box::LinearMonomial::new(1.0, 0),
+            ospf_rust_core::model::flatten::inner_box::LinearMonomial::new(2.0, 4),
+        ],
+        0.0,
+    );
     let lifted: Quadratic<f64> = Quadratic::from_linear(&source);
     let from_linear_has_no_second_index = !lifted.monomials().is_empty()
-        && lifted.monomials().iter().all(|monomial| monomial.var_index2().is_none()
-            && monomial.kind() == QuadraticMonomialKind::Linear);
-    Findings { kind_is_derived, linear_never_has_a_second_index, indices_are_not_normalised,
-        squares_are_quadratic, is_square_only_when_equal, from_linear_has_no_second_index }
+        && lifted.monomials().iter().all(|monomial| {
+            monomial.var_index2().is_none() && monomial.kind() == QuadraticMonomialKind::Linear
+        });
+    Findings {
+        kind_is_derived,
+        linear_never_has_a_second_index,
+        indices_are_not_normalised,
+        squares_are_quadratic,
+        is_square_only_when_equal,
+        from_linear_has_no_second_index,
+    }
 }
 
 #[cfg(test)]
@@ -187,7 +207,11 @@ mod tests {
     use super::*;
 
     fn spec() -> MonomialSpec {
-        MonomialSpec { coefficient: 2.5, first: 5, second: Some(2) }
+        MonomialSpec {
+            coefficient: 2.5,
+            first: 5,
+            second: Some(2),
+        }
     }
 
     #[test]
@@ -199,8 +223,12 @@ mod tests {
         assert!(report.kind_is_derived);
         assert!(report.linear_never_has_a_second_index);
         // 线性项：不给第二序号。 / A linear term: no second index.
-        let linear = verify_quadratic_monomial(&MonomialSpec { coefficient: 1.0, first: 3,
-            second: None }).unwrap();
+        let linear = verify_quadratic_monomial(&MonomialSpec {
+            coefficient: 1.0,
+            first: 3,
+            second: None,
+        })
+        .unwrap();
         assert_eq!(linear.kind, "linear");
         assert_eq!(linear.second, None);
     }
@@ -213,18 +241,26 @@ mod tests {
         assert_eq!(report.second, Some(2));
         assert!(report.indices_are_not_normalised);
         assert!(report.is_square_only_when_equal);
-        // 反序的同一对索引也是二次项，但不是平方。 
+        // 反序的同一对索引也是二次项，但不是平方。
         // The reversed pair is still a quadratic term but not a square.
-        let reversed = verify_quadratic_monomial(&MonomialSpec { coefficient: 2.0, first: 2,
-            second: Some(5) }).unwrap();
+        let reversed = verify_quadratic_monomial(&MonomialSpec {
+            coefficient: 2.0,
+            first: 2,
+            second: Some(5),
+        })
+        .unwrap();
         assert_eq!(reversed.kind, "quadratic");
         assert_eq!(reversed.first, 2);
     }
 
     #[test]
     fn a_square_is_still_quadratic() {
-        let report = verify_quadratic_monomial(&MonomialSpec { coefficient: 4.0, first: 7,
-            second: Some(7) }).unwrap();
+        let report = verify_quadratic_monomial(&MonomialSpec {
+            coefficient: 4.0,
+            first: 7,
+            second: Some(7),
+        })
+        .unwrap();
         assert_eq!(report.kind, "quadratic");
         assert_eq!(report.first, report.second.unwrap());
         assert!(report.squares_are_quadratic);
@@ -240,8 +276,12 @@ mod tests {
 
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
-        let report = verify_quadratic_monomial(&MonomialSpec { coefficient: -1.0, first: 0,
-            second: None }).unwrap();
+        let report = verify_quadratic_monomial(&MonomialSpec {
+            coefficient: -1.0,
+            first: 0,
+            second: None,
+        })
+        .unwrap();
         assert!(report.kind_is_derived);
         assert!(report.linear_never_has_a_second_index);
         assert!(report.indices_are_not_normalised);
@@ -255,8 +295,12 @@ mod tests {
     fn bad_input_is_refused() {
         let mut infinite = spec();
         infinite.coefficient = f64::NAN;
-        assert!(verify_quadratic_monomial(&infinite).unwrap_err().message
-            .contains("coefficient must be finite"));
+        assert!(
+            verify_quadratic_monomial(&infinite)
+                .unwrap_err()
+                .message
+                .contains("coefficient must be finite")
+        );
         let mut overflow = spec();
         overflow.first = u32::MAX;
         // `u32::MAX` 本身是允许的上限（用严格大于判定）。 / `u32::MAX` is the allowed cap (strictly greater is refused).

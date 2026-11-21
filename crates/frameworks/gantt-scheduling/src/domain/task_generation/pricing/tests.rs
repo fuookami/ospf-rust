@@ -1,51 +1,81 @@
 use super::*;
-use std::sync::Mutex;
-use ospf_rust_core::error::Result as CoreResult;
-use ospf_rust_core::model::{ConstraintRelation, ObjectiveCategory};
-use ospf_rust_core::model::intermediate::LinearTriadModel;
-use ospf_rust_core::solver::{ProblemStatus, SolveFingerprints, SolveProof, SolveSolution, TerminationReason};
-use ospf_rust_core::variable::{Binary, Continuous, VariableRange};
-use ospf_rust_framework::solver::column_generation_solver::{ColumnGenerationSolver, FeasibleSolution};
-use ospf_rust_framework::solver::framework_solve_options::FrameworkSolveOptions;
 use crate::application::algorithm::policy::ColumnGenerationPolicy;
 use crate::application::algorithm::task_column_generation::TaskColumnGenerationAlgorithm;
 use crate::domain::task::CostItem;
 use crate::domain::task_compilation::context::BasicTaskCompilationContext;
+use ospf_rust_core::error::Result as CoreResult;
+use ospf_rust_core::model::intermediate::LinearTriadModel;
+use ospf_rust_core::model::{ConstraintRelation, ObjectiveCategory};
+use ospf_rust_core::solver::{
+    ProblemStatus, SolveFingerprints, SolveProof, SolveSolution, TerminationReason,
+};
+use ospf_rust_core::variable::{Binary, Continuous, VariableRange};
+use ospf_rust_framework::solver::column_generation_solver::{
+    ColumnGenerationSolver, FeasibleSolution,
+};
+use ospf_rust_framework::solver::framework_solve_options::FrameworkSolveOptions;
+use std::sync::Mutex;
 
 struct Solver(SolveReport<f64>);
 
 #[cfg_attr(feature = "async", async_trait::async_trait)]
 impl ColumnGenerationSolver for Solver {
-    fn name(&self) -> &str { "task-pricing-fixture" }
+    fn name(&self) -> &str {
+        "task-pricing-fixture"
+    }
 
     #[cfg(not(feature = "async"))]
-    fn solve_milp_with_options(&self, _: &LinearTriadModel, _: FrameworkSolveOptions) -> CoreResult<FeasibleSolution> {
+    fn solve_milp_with_options(
+        &self,
+        _: &LinearTriadModel,
+        _: FrameworkSolveOptions,
+    ) -> CoreResult<FeasibleSolution> {
         FeasibleSolution::try_from_report(&self.0)
     }
 
     #[cfg(feature = "async")]
-    async fn solve_milp_with_options(&self, _: &LinearTriadModel, _: FrameworkSolveOptions) -> CoreResult<FeasibleSolution> {
+    async fn solve_milp_with_options(
+        &self,
+        _: &LinearTriadModel,
+        _: FrameworkSolveOptions,
+    ) -> CoreResult<FeasibleSolution> {
         FeasibleSolution::try_from_report(&self.0)
     }
 
     #[cfg(not(feature = "async"))]
-    fn solve_lp_with_options(&self, _: &LinearTriadModel, _: FrameworkSolveOptions) -> CoreResult<LPResult> {
+    fn solve_lp_with_options(
+        &self,
+        _: &LinearTriadModel,
+        _: FrameworkSolveOptions,
+    ) -> CoreResult<LPResult> {
         LPResult::try_from_solve_report(&self.0)
     }
 
     #[cfg(feature = "async")]
-    async fn solve_lp_with_options(&self, _: &LinearTriadModel, _: FrameworkSolveOptions) -> CoreResult<LPResult> {
+    async fn solve_lp_with_options(
+        &self,
+        _: &LinearTriadModel,
+        _: FrameworkSolveOptions,
+    ) -> CoreResult<LPResult> {
         LPResult::try_from_solve_report(&self.0)
     }
 
     #[cfg(not(feature = "async"))]
-    fn solve_lp_report_with_options(&self, model: &LinearTriadModel, _: FrameworkSolveOptions) -> CoreResult<SolveReport<f64>> {
+    fn solve_lp_report_with_options(
+        &self,
+        model: &LinearTriadModel,
+        _: FrameworkSolveOptions,
+    ) -> CoreResult<SolveReport<f64>> {
         assert!(!model.has_integer_variables());
         Ok(self.0.clone())
     }
 
     #[cfg(feature = "async")]
-    async fn solve_lp_report_with_options(&self, model: &LinearTriadModel, _: FrameworkSolveOptions) -> CoreResult<SolveReport<f64>> {
+    async fn solve_lp_report_with_options(
+        &self,
+        model: &LinearTriadModel,
+        _: FrameworkSolveOptions,
+    ) -> CoreResult<SolveReport<f64>> {
         assert!(!model.has_integer_variables());
         Ok(self.0.clone())
     }
@@ -53,30 +83,74 @@ impl ColumnGenerationSolver for Solver {
 
 type Algorithm = TaskColumnGenerationAlgorithm<BasicTaskCompilationContext, Solver>;
 
-fn report(model: &MetaModel<f64>, values: Vec<f64>, duals: Vec<f64>, objective: f64) -> SolveReport<f64> {
+fn report(
+    model: &MetaModel<f64>,
+    values: Vec<f64>,
+    duals: Vec<f64>,
+    objective: f64,
+) -> SolveReport<f64> {
     let mut current = model.try_to_linear_triad_model().unwrap();
     current.linear_relax();
     SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
-        .solution(SolveSolution { value: None, values, stable_values: Default::default(),
-            objective: Some(objective), objective_value: Some(objective), dual_solution: Some(duals),
-            quadratic_dual_solution: None, pool: Vec::new() })
+        .solution(SolveSolution {
+            value: None,
+            values,
+            stable_values: Default::default(),
+            objective: Some(objective),
+            objective_value: Some(objective),
+            dual_solution: Some(duals),
+            quadratic_dual_solution: None,
+            pool: Vec::new(),
+        })
         .proof(SolveProof::optimality())
-        .fingerprints(SolveFingerprints { model: Some(linear_model_fingerprint(&current).unwrap()), ..Default::default() })
-        .build().unwrap()
+        .fingerprints(SolveFingerprints {
+            model: Some(linear_model_fingerprint(&current).unwrap()),
+            ..Default::default()
+        })
+        .build()
+        .unwrap()
 }
 
 fn fixture() -> (MetaModel<f64>, Algorithm) {
     let mut model = MetaModel::new("task-pricing");
     let mut context = BasicTaskCompilationContext::new(2, 2, false, false);
     context.register(&mut model).unwrap();
-    let x = model.register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 10.0)).unwrap();
-    model.register_auto_variable::<Binary>("extra-binary").unwrap();
-    model.add_linear_constraint(&[(x, 1.0)], ConstraintRelation::LessEqual, 2.0, "task_compilation_0").unwrap();
-    model.add_linear_constraint(&[(x, 1.0)], ConstraintRelation::LessEqual, 3.0, "task_compilation_1").unwrap();
-    model.add_linear_constraint(&[(x, 1.0)], ConstraintRelation::GreaterEqual, 0.0, "extension").unwrap();
+    let x = model
+        .register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 10.0))
+        .unwrap();
+    model
+        .register_auto_variable::<Binary>("extra-binary")
+        .unwrap();
+    model
+        .add_linear_constraint(
+            &[(x, 1.0)],
+            ConstraintRelation::LessEqual,
+            2.0,
+            "task_compilation_0",
+        )
+        .unwrap();
+    model
+        .add_linear_constraint(
+            &[(x, 1.0)],
+            ConstraintRelation::LessEqual,
+            3.0,
+            "task_compilation_1",
+        )
+        .unwrap();
+    model
+        .add_linear_constraint(
+            &[(x, 1.0)],
+            ConstraintRelation::GreaterEqual,
+            0.0,
+            "extension",
+        )
+        .unwrap();
     model.set_linear_objective(vec![-1.0, 0.0], ObjectiveCategory::Minimum);
     let solver = Solver(report(&model, vec![2.0, 0.0], vec![-1.0, 0.0, 0.0], -2.0));
-    (model, Algorithm::new(context, solver, ColumnGenerationPolicy::default()))
+    (
+        model,
+        Algorithm::new(context, solver, ColumnGenerationPolicy::default()),
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -86,32 +160,62 @@ struct ExpansionProbe {
 }
 
 impl std::fmt::Display for ExpansionProbe {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("expansion-probe") }
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("expansion-probe")
+    }
 }
 
 impl ospf_rust_math::symbol::DynSymbol for ExpansionProbe {
-    fn name(&self) -> &str { "expansion-probe" }
-    fn display_name(&self) -> &str { "expansion-probe" }
-    fn dyn_id(&self) -> ospf_rust_math::symbol::SymbolDynId<'_> { ospf_rust_math::symbol::SymbolDynId::standalone(900_101) }
-    fn as_any(&self) -> &dyn std::any::Any { self }
+    fn name(&self) -> &str {
+        "expansion-probe"
+    }
+    fn display_name(&self) -> &str {
+        "expansion-probe"
+    }
+    fn dyn_id(&self) -> ospf_rust_math::symbol::SymbolDynId<'_> {
+        ospf_rust_math::symbol::SymbolDynId::standalone(900_101)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 impl ospf_rust_math::symbol::Symbol for ExpansionProbe {
     type Id = ospf_rust_core::symbol::IntermediateSymbolId;
-    fn id(&self) -> Self::Id { Self::Id::new(900_101, "expansion-probe") }
+    fn id(&self) -> Self::Id {
+        Self::Id::new(900_101, "expansion-probe")
+    }
 }
 
 impl ospf_rust_core::symbol::IntermediateSymbol for ExpansionProbe {
-    fn category(&self) -> ospf_rust_core::symbol::Category { ospf_rust_core::symbol::Category::Linear }
-    fn cached(&self) -> bool { false }
-    fn dependencies(&self) -> HashSet<std::sync::Arc<dyn ospf_rust_core::symbol::IntermediateSymbol>> { HashSet::new() }
+    fn category(&self) -> ospf_rust_core::symbol::Category {
+        ospf_rust_core::symbol::Category::Linear
+    }
+    fn cached(&self) -> bool {
+        false
+    }
+    fn dependencies(
+        &self,
+    ) -> HashSet<std::sync::Arc<dyn ospf_rust_core::symbol::IntermediateSymbol>> {
+        HashSet::new()
+    }
     fn flush(&self, _: bool) {}
-    fn prepare(&self, _: &HashMap<usize, f64>) -> Option<f64> { None }
-    fn to_raw_string(&self, _: u64) -> String { "expansion-probe".into() }
-    fn mechanism_constraints(&self, _: &HashMap<usize, usize>) -> CoreResult<Vec<ospf_rust_core::model::LinearConstraint>> {
+    fn prepare(&self, _: &HashMap<usize, f64>) -> Option<f64> {
+        None
+    }
+    fn to_raw_string(&self, _: u64) -> String {
+        "expansion-probe".into()
+    }
+    fn mechanism_constraints(
+        &self,
+        _: &HashMap<usize, usize>,
+    ) -> CoreResult<Vec<ospf_rust_core::model::LinearConstraint>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.changed.load(Ordering::SeqCst) {
-            return Err(ospf_rust_core::error::ModelError::InvalidConstraint("共享策略状态已改变 / shared policy state changed".into()).into());
+            return Err(ospf_rust_core::error::ModelError::InvalidConstraint(
+                "共享策略状态已改变 / shared policy state changed".into(),
+            )
+            .into());
         }
         Ok(Vec::new())
     }
@@ -119,11 +223,19 @@ impl ospf_rust_core::symbol::IntermediateSymbol for ExpansionProbe {
 
 #[test]
 fn pricing_reuses_only_same_phase_expansion_and_rechecks_after_external_callback() {
-    use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize}};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize},
+    };
     let (mut model, mut algorithm) = fixture();
     let calls = Arc::new(AtomicUsize::new(0));
     let changed = Arc::new(AtomicBool::new(false));
-    model.add_symbol(Arc::new(ExpansionProbe { calls: calls.clone(), changed: changed.clone() })).unwrap();
+    model
+        .add_symbol(Arc::new(ExpansionProbe {
+            calls: calls.clone(),
+            changed: changed.clone(),
+        }))
+        .unwrap();
     let evidence = PricingEvidence::new(&model, &algorithm.solver.0).unwrap();
     calls.store(0, Ordering::SeqCst);
     assert_eq!(evidence.lower_bound(&model).unwrap(), Some(-2.0));
@@ -143,7 +255,11 @@ fn pricing_reuses_only_same_phase_expansion_and_rechecks_after_external_callback
         changed.store(true, Ordering::SeqCst);
         complete(request)
     });
-    assert!(algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).is_err());
+    assert!(
+        algorithm
+            .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+            .is_err()
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
 }
@@ -155,8 +271,20 @@ fn pricing_snapshot_timing() {
     use std::time::Instant;
     let (mut model, mut algorithm) = fixture();
     for index in 0..126 {
-        let x = model.register_auto_variable_with_range::<Continuous>(&format!("extra-{index}"), VariableRange::bounded(0.0, 10.0)).unwrap();
-        model.add_linear_constraint(&[(x, 1.0)], ConstraintRelation::LessEqual, 10.0, &format!("extra-row-{index}")).unwrap();
+        let x = model
+            .register_auto_variable_with_range::<Continuous>(
+                &format!("extra-{index}"),
+                VariableRange::bounded(0.0, 10.0),
+            )
+            .unwrap();
+        model
+            .add_linear_constraint(
+                &[(x, 1.0)],
+                ConstraintRelation::LessEqual,
+                10.0,
+                &format!("extra-row-{index}"),
+            )
+            .unwrap();
     }
     let mut values = vec![0.0; 128];
     values[0] = 2.0;
@@ -170,41 +298,81 @@ fn pricing_snapshot_timing() {
         for _ in 0..20 {
             evidence.validate_for(black_box(&model)).unwrap();
             let current = model.try_to_linear_triad_model().unwrap();
-            let value: f64 = current.c.iter().zip(&evidence.certificate.report().solution.as_ref().unwrap().values).map(|(cost, value)| cost * value).sum();
+            let value: f64 = current
+                .c
+                .iter()
+                .zip(
+                    &evidence
+                        .certificate
+                        .report()
+                        .solution
+                        .as_ref()
+                        .unwrap()
+                        .values,
+                )
+                .map(|(cost, value)| cost * value)
+                .sum();
             black_box(value);
         }
         let reference = start.elapsed();
         let start = Instant::now();
-        for _ in 0..20 { black_box(evidence.lower_bound(black_box(&model)).unwrap()); }
-        println!("pricing lower_bound sample={sample} twenty_reference={reference:?} twenty_shared={:?}", start.elapsed());
+        for _ in 0..20 {
+            black_box(evidence.lower_bound(black_box(&model)).unwrap());
+        }
+        println!(
+            "pricing lower_bound sample={sample} twenty_reference={reference:?} twenty_shared={:?}",
+            start.elapsed()
+        );
         let start = Instant::now();
         for _ in 0..20 {
             let mut session = TaskPricingSession::default();
-            for report in source.report.iter().chain(source.result.source_report.iter()) {
+            for report in source
+                .report
+                .iter()
+                .chain(source.result.source_report.iter())
+            {
                 report.validate().unwrap();
                 let solution = report.solution.as_ref().unwrap();
                 assert_eq!(solution.values, source.result.solution);
-                assert_eq!(solution.objective_value.or(solution.objective), Some(source.result.obj));
-                assert_eq!(solution.dual_solution.as_ref(), Some(&source.dual_solution.constraints));
+                assert_eq!(
+                    solution.objective_value.or(solution.objective),
+                    Some(source.result.obj)
+                );
+                assert_eq!(
+                    solution.dual_solution.as_ref(),
+                    Some(&source.dual_solution.constraints)
+                );
                 black_box(PricingEvidence::new(black_box(&model), report).unwrap());
             }
-            session.accept_report(&model, &algorithm.context, source.report.as_ref().unwrap()).unwrap();
+            session
+                .accept_report(&model, &algorithm.context, source.report.as_ref().unwrap())
+                .unwrap();
             black_box(session);
         }
         let reference = start.elapsed();
         let start = Instant::now();
         for _ in 0..20 {
             let mut session = TaskPricingSession::default();
-            session.accept_result(black_box(&model), &algorithm.context, &source).unwrap();
+            session
+                .accept_result(black_box(&model), &algorithm.context, &source)
+                .unwrap();
             black_box(session);
         }
-        println!("pricing accept_result sample={sample} twenty_reference={reference:?} twenty_shared={:?}", start.elapsed());
+        println!(
+            "pricing accept_result sample={sample} twenty_reference={reference:?} twenty_shared={:?}",
+            start.elapsed()
+        );
     }
 }
 
 fn exhausted(scope: ColumnGenerationScope) -> ColumnGenerationBatch<TaskPricingColumn> {
-    ColumnGenerationBatch { columns: Vec::new(), completion: ColumnGenerationCompletion::Exhausted,
-        scope: Some(scope), no_improving_columns: Some(true), children: Vec::new() }
+    ColumnGenerationBatch {
+        columns: Vec::new(),
+        completion: ColumnGenerationCompletion::Exhausted,
+        scope: Some(scope),
+        no_improving_columns: Some(true),
+        children: Vec::new(),
+    }
 }
 
 struct Policy<F>(F);
@@ -213,9 +381,14 @@ impl<F> TaskCGPolicy for Policy<F>
 where
     F: Fn(&TaskPricingRequest) -> ColumnGenerationBatch<TaskPricingColumn> + Send + Sync,
 {
-    fn generate_tasks(&self, _: &TaskPricingRequest) -> GanttResult<Vec<TaskPricingColumn>> { Ok(Vec::new()) }
+    fn generate_tasks(&self, _: &TaskPricingRequest) -> GanttResult<Vec<TaskPricingColumn>> {
+        Ok(Vec::new())
+    }
 
-    fn generate_task_batch(&self, request: &TaskPricingRequest) -> GanttResult<ColumnGenerationBatch<TaskPricingColumn>> {
+    fn generate_task_batch(
+        &self,
+        request: &TaskPricingRequest,
+    ) -> GanttResult<ColumnGenerationBatch<TaskPricingColumn>> {
         Ok((self.0)(request))
     }
 }
@@ -224,7 +397,10 @@ fn complete(request: &TaskPricingRequest) -> ColumnGenerationBatch<TaskPricingCo
     exhausted(request.scope.clone())
 }
 
-fn generate(algorithm: &mut Algorithm, model: &MetaModel<f64>) -> GanttResult<ColumnGenerationBatch<TaskPricingColumn>> {
+fn generate(
+    algorithm: &mut Algorithm,
+    model: &MetaModel<f64>,
+) -> GanttResult<ColumnGenerationBatch<TaskPricingColumn>> {
     algorithm.generate_task_batch(model, TaskPricingDomain::unslotted(2, 2), &Policy(complete))
 }
 
@@ -242,16 +418,24 @@ fn verified_current_lp_and_complete_no_improvement_produce_only_an_lp_bound() {
         assert!(request.scope.global);
         complete(request)
     });
-    algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).unwrap();
+    algorithm
+        .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+        .unwrap();
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), Some(-2.0));
-    assert_eq!(algorithm.pricing_completion(), Some(ColumnGenerationCompletion::Exhausted));
+    assert_eq!(
+        algorithm.pricing_completion(),
+        Some(ColumnGenerationCompletion::Exhausted)
+    );
 }
 
 #[test]
 fn legacy_empty_generation_and_bare_duals_remain_heuristic() {
     struct Legacy;
     impl TaskCGPolicy for Legacy {
-        fn generate_tasks(&self, request: &TaskPricingRequest) -> GanttResult<Vec<TaskPricingColumn>> {
+        fn generate_tasks(
+            &self,
+            request: &TaskPricingRequest,
+        ) -> GanttResult<Vec<TaskPricingColumn>> {
             assert!(request.verified_duals.is_none());
             assert!(!request.scope.global);
             Ok(Vec::new())
@@ -260,7 +444,9 @@ fn legacy_empty_generation_and_bare_duals_remain_heuristic() {
     let (model, mut algorithm) = fixture();
     let result = algorithm.solve_rmp_lp(&model).unwrap();
     algorithm.extract_shadow_prices(&result, &[("task_compilation_0".into(), 0)].into());
-    let batch = algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &Legacy).unwrap();
+    let batch = algorithm
+        .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &Legacy)
+        .unwrap();
     assert_eq!(batch.completion, ColumnGenerationCompletion::Heuristic);
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
     let mut raw = result;
@@ -271,7 +457,11 @@ fn legacy_empty_generation_and_bare_duals_remain_heuristic() {
 
 #[test]
 fn budgets_interruptions_and_missing_no_improvement_do_not_certify() {
-    for completion in [ColumnGenerationCompletion::BudgetLimit, ColumnGenerationCompletion::Interrupted, ColumnGenerationCompletion::Heuristic] {
+    for completion in [
+        ColumnGenerationCompletion::BudgetLimit,
+        ColumnGenerationCompletion::Interrupted,
+        ColumnGenerationCompletion::Heuristic,
+    ] {
         let (model, mut algorithm) = fixture();
         algorithm.solve_rmp_lp(&model).unwrap();
         let policy = Policy(|request: &TaskPricingRequest| {
@@ -279,7 +469,9 @@ fn budgets_interruptions_and_missing_no_improvement_do_not_certify() {
             batch.completion = completion;
             batch
         });
-        algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).unwrap();
+        algorithm
+            .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+            .unwrap();
         assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
     }
     let (model, mut algorithm) = fixture();
@@ -289,7 +481,9 @@ fn budgets_interruptions_and_missing_no_improvement_do_not_certify() {
         batch.no_improving_columns = None;
         batch
     });
-    algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).unwrap();
+    algorithm
+        .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+        .unwrap();
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
 }
 
@@ -297,10 +491,21 @@ fn budgets_interruptions_and_missing_no_improvement_do_not_certify() {
 fn restricted_domains_fixing_and_retained_columns_do_not_certify_global_bounds() {
     let (model, mut algorithm) = fixture();
     algorithm.solve_rmp_lp(&model).unwrap();
-    algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(1, 2), &Policy(complete)).unwrap();
+    algorithm
+        .generate_task_batch(
+            &model,
+            TaskPricingDomain::unslotted(1, 2),
+            &Policy(complete),
+        )
+        .unwrap();
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
     for fixed in [true, false] {
-        if fixed { algorithm.fixed_columns.insert(0); } else { algorithm.fixed_columns.clear(); algorithm.kept_columns.insert(0); }
+        if fixed {
+            algorithm.fixed_columns.insert(0);
+        } else {
+            algorithm.fixed_columns.clear();
+            algorithm.kept_columns.insert(0);
+        }
         generate(&mut algorithm, &model).unwrap();
         assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
     }
@@ -316,8 +521,26 @@ fn lp_projection_tampering_is_not_hidden_by_compatibility_conversion() {
             1 => result.result.solution[0] = 1.0,
             2 => result.result.obj = -1.0,
             3 => result.dual_solution.constraints[0] = f64::NAN,
-            4 => result.result.source_report.as_mut().unwrap().solution.as_mut().unwrap().dual_solution = Some(vec![0.0; 3]),
-            _ => result.result.source_report.as_mut().unwrap().fingerprints.model = None,
+            4 => {
+                result
+                    .result
+                    .source_report
+                    .as_mut()
+                    .unwrap()
+                    .solution
+                    .as_mut()
+                    .unwrap()
+                    .dual_solution = Some(vec![0.0; 3])
+            }
+            _ => {
+                result
+                    .result
+                    .source_report
+                    .as_mut()
+                    .unwrap()
+                    .fingerprints
+                    .model = None
+            }
         }
         assert!(algorithm.accept_pricing_lp(&model, &result).is_err());
         assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
@@ -332,9 +555,24 @@ fn changed_objective_bounds_rows_and_columns_reject_stale_certificates() {
         generate(&mut algorithm, &model).unwrap();
         match mutation {
             0 => model.set_linear_objective(vec![-2.0, 0.0], ObjectiveCategory::Minimum),
-            1 => model.set_variable_range_by_index(0, VariableRange::bounded(0.0, 1.0)).unwrap(),
-            2 => { model.add_linear_constraint(&[(0, 1.0)], ConstraintRelation::LessEqual, 1.0, "downstream").unwrap(); },
-            _ => { model.register_auto_variable::<Continuous>("downstream").unwrap(); },
+            1 => model
+                .set_variable_range_by_index(0, VariableRange::bounded(0.0, 1.0))
+                .unwrap(),
+            2 => {
+                model
+                    .add_linear_constraint(
+                        &[(0, 1.0)],
+                        ConstraintRelation::LessEqual,
+                        1.0,
+                        "downstream",
+                    )
+                    .unwrap();
+            }
+            _ => {
+                model
+                    .register_auto_variable::<Continuous>("downstream")
+                    .unwrap();
+            }
         }
         assert!(algorithm.certified_lower_bound(&model).is_err());
         assert!(generate(&mut algorithm, &model).is_err());
@@ -352,7 +590,9 @@ fn identical_compiled_models_cannot_replay_certificates_across_meta_identities()
 #[test]
 fn task_context_changes_invalidate_provenance_even_without_model_mutation() {
     let (mut model, mut algorithm) = fixture();
-    algorithm.add_initial_columns(vec![(0, 0, Cost::empty())], &mut model).unwrap();
+    algorithm
+        .add_initial_columns(vec![(0, 0, Cost::empty())], &mut model)
+        .unwrap();
     let values = vec![2.0, 0.0, 0.0];
     algorithm.solver.0 = report(&model, values, vec![-1.0, 0.0, 0.0], -2.0);
     algorithm.solve_rmp_lp(&model).unwrap();
@@ -373,13 +613,20 @@ fn child_batches_must_cover_task_executor_pairs_not_only_each_axis() {
                 let mut scope = request.scope.clone();
                 scope.request = format!("{}:{task}", scope.request);
                 scope.groups = [format!("task:{task}")].into();
-                if !full { scope.executor_slots = [format!("{task}:0")].into(); }
+                if !full {
+                    scope.executor_slots = [format!("{task}:0")].into();
+                }
                 parent.children.push(exhausted(scope));
             }
             parent
         });
-        algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).unwrap();
-        assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), if full { Some(-2.0) } else { None });
+        algorithm
+            .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+            .unwrap();
+        assert_eq!(
+            algorithm.certified_lower_bound(&model).unwrap(),
+            if full { Some(-2.0) } else { None }
+        );
     }
 }
 
@@ -390,11 +637,21 @@ fn wrong_scope_and_previous_request_replays_are_rejected() {
     algorithm.solve_rmp_lp(&model).unwrap();
     let policy = Policy(|request: &TaskPricingRequest| {
         let mut old = previous.lock().unwrap();
-        if let Some(scope) = old.clone() { exhausted(scope) }
-        else { *old = Some(request.scope.clone()); complete(request) }
+        if let Some(scope) = old.clone() {
+            exhausted(scope)
+        } else {
+            *old = Some(request.scope.clone());
+            complete(request)
+        }
     });
-    algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).unwrap();
-    assert!(algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).is_err());
+    algorithm
+        .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+        .unwrap();
+    assert!(
+        algorithm
+            .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+            .is_err()
+    );
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
     for mismatch in 0..4 {
         let policy = Policy(|request: &TaskPricingRequest| {
@@ -408,7 +665,11 @@ fn wrong_scope_and_previous_request_replays_are_rejected() {
             }
             batch
         });
-        assert!(algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).is_err());
+        assert!(
+            algorithm
+                .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+                .is_err()
+        );
     }
 }
 
@@ -417,24 +678,53 @@ fn malformed_candidates_are_rejected_before_model_or_context_mutation() {
     let (mut model, mut algorithm) = fixture();
     let count = model.try_to_linear_triad_model().unwrap().num_variables();
     for mutation in 0..6 {
-        let mut column = TaskPricingColumn { task_index: 0, executor_index: 0, cost: Cost::empty() };
+        let mut column = TaskPricingColumn {
+            task_index: 0,
+            executor_index: 0,
+            cost: Cost::empty(),
+        };
         match mutation {
             0 => column.task_index = 2,
             1 => column.executor_index = 2,
             2 => column.cost.cost_sum = Some(f64::INFINITY),
-            3 => column.cost.items.push(CostItem::with_quantity("invalid", f64::NAN)),
+            3 => column
+                .cost
+                .items
+                .push(CostItem::with_quantity("invalid", f64::NAN)),
             4 => column.cost.cost_sum = Some(f64::NEG_INFINITY),
             _ => column.cost.items.push(CostItem::new("missing", None, None)),
         }
-        let policy = Policy(|_: &TaskPricingRequest| ColumnGenerationBatch::heuristic(vec![column.clone()]));
-        assert!(algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).is_err());
-        assert!(algorithm.add_priced_columns(vec![column], &mut model).is_err());
+        let policy =
+            Policy(|_: &TaskPricingRequest| ColumnGenerationBatch::heuristic(vec![column.clone()]));
+        assert!(
+            algorithm
+                .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+                .is_err()
+        );
+        assert!(
+            algorithm
+                .add_priced_columns(vec![column], &mut model)
+                .is_err()
+        );
         assert_eq!(algorithm.context.column_count(), 0);
-        assert_eq!(model.try_to_linear_triad_model().unwrap().num_variables(), count);
+        assert_eq!(
+            model.try_to_linear_triad_model().unwrap().num_variables(),
+            count
+        );
     }
-    assert!(algorithm.add_initial_columns(vec![(0, 0, Cost::empty()), (9, 0, Cost::empty())], &mut model).is_err());
+    assert!(
+        algorithm
+            .add_initial_columns(
+                vec![(0, 0, Cost::empty()), (9, 0, Cost::empty())],
+                &mut model
+            )
+            .is_err()
+    );
     assert_eq!(algorithm.context.column_count(), 0);
-    assert_eq!(model.try_to_linear_triad_model().unwrap().num_variables(), count);
+    assert_eq!(
+        model.try_to_linear_triad_model().unwrap().num_variables(),
+        count
+    );
 }
 
 #[test]
@@ -445,10 +735,15 @@ fn signed_greater_equal_and_equality_duals_are_folded_once() {
         (ConstraintRelation::Equal, 1.0, vec![0.0, -1.0], 1.0),
     ] {
         let mut model = MetaModel::new("signed-task-rows");
-        let x = model.register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 10.0)).unwrap();
-        model.add_linear_constraint(&[(x, 1.0)], relation, 2.0, "task").unwrap();
+        let x = model
+            .register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 10.0))
+            .unwrap();
+        model
+            .add_linear_constraint(&[(x, 1.0)], relation, 2.0, "task")
+            .unwrap();
         model.set_linear_objective(vec![cost], ObjectiveCategory::Minimum);
-        let evidence = PricingEvidence::new(&model, &report(&model, vec![2.0], duals, 2.0 * cost)).unwrap();
+        let evidence =
+            PricingEvidence::new(&model, &report(&model, vec![2.0], duals, 2.0 * cost)).unwrap();
         assert_eq!(evidence.row_duals["task"], expected);
     }
 }
@@ -459,7 +754,11 @@ fn duplicate_row_names_and_missing_duals_cannot_create_pricing_evidence() {
     let mut source = algorithm.solver.0.clone();
     source.solution.as_mut().unwrap().dual_solution = None;
     assert!(PricingEvidence::new(&model, &source).is_err());
-    assert!(model.add_linear_constraint(&[(0, 1.0)], ConstraintRelation::LessEqual, 9.0, "extension").is_err());
+    assert!(
+        model
+            .add_linear_constraint(&[(0, 1.0)], ConstraintRelation::LessEqual, 9.0, "extension")
+            .is_err()
+    );
     assert!(PricingEvidence::new(&model, &algorithm.solver.0).is_ok());
 }
 
@@ -518,17 +817,32 @@ fn task_add_remove_readd_uses_new_variables_and_preserves_downstream_model_terms
     let (mut model, mut algorithm) = fixture();
     algorithm.solve_rmp_lp(&model).unwrap();
     generate(&mut algorithm, &model).unwrap();
-    let column = TaskPricingColumn { task_index: 0, executor_index: 0, cost: Cost::empty() };
-    let first = algorithm.add_priced_columns(vec![column.clone()], &mut model).unwrap().remove(0);
+    let column = TaskPricingColumn {
+        task_index: 0,
+        executor_index: 0,
+        cost: Cost::empty(),
+    };
+    let first = algorithm
+        .add_priced_columns(vec![column.clone()], &mut model)
+        .unwrap()
+        .remove(0);
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
     algorithm.context.remove_columns(&[first.index]);
-    let second = algorithm.add_priced_columns(vec![column], &mut model).unwrap().remove(0);
+    let second = algorithm
+        .add_priced_columns(vec![column], &mut model)
+        .unwrap()
+        .remove(0);
     assert_ne!(first.index, second.index);
     assert_ne!(first.x_model_index, second.x_model_index);
     assert_eq!(algorithm.context.column_count(), 1);
     let current = model.try_to_linear_triad_model().unwrap();
     assert_eq!(current.c[0], -1.0);
-    assert!(model.constraints().iter().any(|row| row.name == "extension"));
+    assert!(
+        model
+            .constraints()
+            .iter()
+            .any(|row| row.name == "extension")
+    );
 }
 
 #[test]
@@ -538,27 +852,40 @@ fn maximization_certificates_do_not_become_minimization_lower_bounds() {
     algorithm.solver.0 = report(&model, vec![2.0, 0.0], vec![1.0, 0.0, 0.0], 2.0);
     algorithm.solve_rmp_lp(&model).unwrap();
     generate(&mut algorithm, &model).unwrap();
-    assert_eq!(algorithm.pricing_completion(), Some(ColumnGenerationCompletion::Exhausted));
+    assert_eq!(
+        algorithm.pricing_completion(),
+        Some(ColumnGenerationCompletion::Exhausted)
+    );
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
 }
 
 #[test]
 fn hidden_compiled_function_rows_do_not_silently_disappear_from_pricing() {
-    use std::sync::Arc;
     use ospf_rust_core::model::FunctionExpansionPolicy;
     use ospf_rust_core::symbol::flatten::{Linear, LinearMonomial};
     use ospf_rust_core::symbol::function::NotFunction;
+    use std::sync::Arc;
 
     let mut model = MetaModel::new("hidden-pricing-rows");
     model.set_function_expansion_policy(FunctionExpansionPolicy::DeferredNativeFirst);
     let x = model.register_auto_variable::<Binary>("x").unwrap();
-    model.add_symbol(Arc::new(NotFunction::new(900_001, "hidden-not",
-        Linear::new(vec![LinearMonomial::new(1.0, x)], 0.0)))).unwrap();
+    model
+        .add_symbol(Arc::new(NotFunction::new(
+            900_001,
+            "hidden-not",
+            Linear::new(vec![LinearMonomial::new(1.0, x)], 0.0),
+        )))
+        .unwrap();
     let mut current = model.try_to_linear_triad_model().unwrap();
     current.linear_relax();
     assert!(model.constraints().is_empty());
     assert_eq!(current.num_variables(), 2);
-    let source = report(&model, vec![0.0, 1.0], vec![0.0; current.num_constraints()], 0.0);
+    let source = report(
+        &model,
+        vec![0.0, 1.0],
+        vec![0.0; current.num_constraints()],
+        0.0,
+    );
     assert!(VerifiedPricingDuals::new(&current, &source).is_ok());
     assert!(PricingEvidence::new(&model, &source).is_err());
 }
@@ -568,8 +895,13 @@ fn hidden_compiled_function_rows_do_not_silently_disappear_from_pricing() {
 #[ignore = "需要真实 SCIP 运行时 / requires the actual SCIP runtime"]
 fn native_scip_task_lp_supplies_current_model_bound_pricing_evidence() {
     let (model, previous) = fixture();
-    let solver = ospf_rust_core_plugin_scip::ScipColumnGenerationSolver::new().with_lp_subproblem_defaults();
-    let mut algorithm = TaskColumnGenerationAlgorithm::new(previous.context, solver, ColumnGenerationPolicy::default());
+    let solver =
+        ospf_rust_core_plugin_scip::ScipColumnGenerationSolver::new().with_lp_subproblem_defaults();
+    let mut algorithm = TaskColumnGenerationAlgorithm::new(
+        previous.context,
+        solver,
+        ColumnGenerationPolicy::default(),
+    );
     let report = algorithm.solve_rmp_lp_report(&model).unwrap();
     assert!(report.is_optimal());
     let policy = Policy(|request: &TaskPricingRequest| {
@@ -578,7 +910,9 @@ fn native_scip_task_lp_supplies_current_model_bound_pricing_evidence() {
         assert!(request.verified_duals.is_some());
         complete(request)
     });
-    algorithm.generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy).unwrap();
+    algorithm
+        .generate_task_batch(&model, TaskPricingDomain::unslotted(2, 2), &policy)
+        .unwrap();
     assert!((algorithm.certified_lower_bound(&model).unwrap().unwrap() + 2.0).abs() < 1e-8);
 }
 

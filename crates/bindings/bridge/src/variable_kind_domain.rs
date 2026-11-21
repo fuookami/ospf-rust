@@ -102,13 +102,19 @@ pub fn verify_variable_kind_domain(
     request: &VariableKindDomainRequest,
 ) -> Result<VariableKindDomainReport> {
     if request.probes.len() > MAX_PROBES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "variable kind domain failed validation: at most {MAX_PROBES} probes are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "variable kind domain failed validation: at most {MAX_PROBES} probes are accepted"
+            ),
+        ));
     }
     for probe in &request.probes {
         if !probe.is_finite() {
-            return Err(BridgeError::new("InvalidInput",
-                "variable kind domain failed validation: every probe must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "variable kind domain failed validation: every probe must be finite",
+            ));
         }
     }
     let kinds = vec![
@@ -124,24 +130,30 @@ pub fn verify_variable_kind_domain(
     // 枚举名与 `type_name()` 必须一致，否则"类型"和"名字"两套源头会分叉。
     // The enum name must match `type_name()`, or the type and the name diverge.
     let kind_matches_type_name = kinds.iter().all(|row| row.kind == row.type_name);
-    let bounds_are_ordered = kinds.iter()
-        .all(|row| match (row.min, row.max) { (Some(min), Some(max)) => min <= max, _ => true });
+    let bounds_are_ordered = kinds.iter().all(|row| match (row.min, row.max) {
+        (Some(min), Some(max)) => min <= max,
+        _ => true,
+    });
     // 按实测纠正：整数性**根本没被校验**——`Binary` / `Ternary` / `BalancedTernary` / `Integer` 都放行 `0.5`。
     // Corrected by measurement: integrality is **not enforced at all**; the discrete kinds all accept `0.5`.
-    let integrality_is_not_enforced = kinds.iter()
+    let integrality_is_not_enforced = kinds
+        .iter()
         .filter(|row| row.is_integer)
         .all(|row| row.half_valid);
     // `Percentage` 的上界是 1（比例），不是 100。 / `Percentage` is bounded by 1, not 100.
-    let percentage_upper_is_one = kinds.iter()
+    let percentage_upper_is_one = kinds
+        .iter()
         .find(|row| row.kind == "Percentage")
         .is_some_and(|row| row.max == Some(1.0));
     // 上界无界的类型接受 1e9。 / Kinds unbounded above accept 1e9.
-    let unbounded_kinds_accept_large = kinds.iter()
+    let unbounded_kinds_accept_large = kinds
+        .iter()
         .filter(|row| row.max.is_none())
         .all(|row| row.large_valid);
     // `is_signed()` 与下界是两套信息：存在"下界 0 却声明有符号"或"无下界却声明无符号"的类型。
     // Signedness and the lower bound are independent.
-    let signedness_is_independent = kinds.iter()
+    let signedness_is_independent = kinds
+        .iter()
         .any(|row| row.min == Some(0.0) && row.is_signed)
         || kinds.iter().any(|row| row.min.is_none() && !row.is_signed);
     Ok(VariableKindDomainReport {
@@ -170,7 +182,10 @@ where
         is_signed: T::is_signed(),
         half_valid: T::is_valid_value(&HALF),
         large_valid: T::is_valid_value(&LARGE),
-        validity: probes.iter().map(|value| T::is_valid_value(value)).collect(),
+        validity: probes
+            .iter()
+            .map(|value| T::is_valid_value(value))
+            .collect(),
     }
 }
 
@@ -180,11 +195,16 @@ mod tests {
 
     fn report() -> VariableKindDomainReport {
         verify_variable_kind_domain(&VariableKindDomainRequest {
-            probes: vec![-1.0, 0.0, 0.5, 1.0, 2.0, 100.0, 101.0] }).unwrap()
+            probes: vec![-1.0, 0.0, 0.5, 1.0, 2.0, 100.0, 101.0],
+        })
+        .unwrap()
     }
 
     fn row<'a>(report: &'a VariableKindDomainReport, kind: &str) -> &'a VariableKindRow {
-        report.kinds.iter().find(|row| row.kind == kind)
+        report
+            .kinds
+            .iter()
+            .find(|row| row.kind == kind)
             .unwrap_or_else(|| panic!("kind {kind}"))
     }
 
@@ -209,17 +229,29 @@ mod tests {
         // Only the bounds are checked: `Binary` is bounded by [0,1], so `0.5` passes — integrality is not enforced.
         let report = report();
         assert!(report.integrality_is_not_enforced);
-        for kind in ["Binary", "Ternary", "BalancedTernary", "Integer", "UInteger"] {
+        for kind in [
+            "Binary",
+            "Ternary",
+            "BalancedTernary",
+            "Integer",
+            "UInteger",
+        ] {
             assert!(row(&report, kind).is_integer, "{kind}");
             assert!(row(&report, kind).half_valid, "{kind}");
         }
         // `Binary` 拒 -1 与 2（界外），但放行 0.5。 / `Binary` rejects -1 and 2 (out of bounds) yet accepts 0.5.
-        assert_eq!(row(&report, "Binary").validity,
-            vec![false, true, true, true, false, false, false]);
-        assert_eq!(row(&report, "Ternary").validity,
-            vec![false, true, true, true, true, false, false]);
-        assert_eq!(row(&report, "BalancedTernary").validity,
-            vec![true, true, true, true, false, false, false]);
+        assert_eq!(
+            row(&report, "Binary").validity,
+            vec![false, true, true, true, false, false, false]
+        );
+        assert_eq!(
+            row(&report, "Ternary").validity,
+            vec![false, true, true, true, true, false, false]
+        );
+        assert_eq!(
+            row(&report, "BalancedTernary").validity,
+            vec![true, true, true, true, false, false, false]
+        );
     }
 
     #[test]
@@ -230,7 +262,10 @@ mod tests {
         assert_eq!(percentage.max, Some(1.0));
         assert!(!percentage.is_integer);
         // `100` 与 `101` 都非法，`1` 合法。 / `100` and `101` are both invalid; `1` is valid.
-        assert_eq!(percentage.validity, vec![false, true, true, true, false, false, false]);
+        assert_eq!(
+            percentage.validity,
+            vec![false, true, true, true, false, false, false]
+        );
     }
 
     #[test]
@@ -256,13 +291,26 @@ mod tests {
 
     #[test]
     fn probe_limits_and_bad_input() {
-        let report = verify_variable_kind_domain(&VariableKindDomainRequest {
-            probes: Vec::new() }).unwrap();
+        let report =
+            verify_variable_kind_domain(&VariableKindDomainRequest { probes: Vec::new() }).unwrap();
         assert!(report.kinds.iter().all(|row| row.validity.is_empty()));
-        assert!(verify_variable_kind_domain(&VariableKindDomainRequest {
-            probes: vec![f64::NAN] }).unwrap_err().message.contains("must be finite"));
-        let many = VariableKindDomainRequest { probes: vec![0.0; MAX_PROBES + 1] };
-        assert!(verify_variable_kind_domain(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_variable_kind_domain(&VariableKindDomainRequest {
+                probes: vec![f64::NAN]
+            })
+            .unwrap_err()
+            .message
+            .contains("must be finite")
+        );
+        let many = VariableKindDomainRequest {
+            probes: vec![0.0; MAX_PROBES + 1],
+        };
+        assert!(
+            verify_variable_kind_domain(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

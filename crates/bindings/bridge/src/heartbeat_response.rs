@@ -48,18 +48,32 @@ impl ResponseEnvelope {
     pub fn ok(data: impl Into<String>) -> Result<Self> {
         let data = data.into();
         if data.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "a successful response requires non-blank data"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "a successful response requires non-blank data",
+            ));
         }
-        Ok(Self { success: true, message: None, data: Some(data) })
+        Ok(Self {
+            success: true,
+            message: None,
+            data: Some(data),
+        })
     }
 
     /// 构造失败信封；`message` 不得为空。 / Build a failure envelope; `message` must not be blank.
     pub fn fail(message: impl Into<String>) -> Result<Self> {
         let message = message.into();
         if message.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "a failed response requires a non-blank message"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "a failed response requires a non-blank message",
+            ));
         }
-        Ok(Self { success: false, message: Some(message), data: None })
+        Ok(Self {
+            success: false,
+            message: Some(message),
+            data: None,
+        })
     }
 
     /// 复核信封自洽性；外部报告同样走这条路径。 / Recheck envelope self-consistency; external reports use this path too.
@@ -67,14 +81,22 @@ impl ResponseEnvelope {
         match (self.success, self.message.as_deref(), self.data.as_deref()) {
             (true, None, Some(data)) if !data.trim().is_empty() => Ok(()),
             (false, Some(message), None) if !message.trim().is_empty() => Ok(()),
-            (true, Some(_), _) => Err(BridgeError::new("InvalidReport",
-                "a successful response must not carry a message")),
-            (false, _, Some(_)) => Err(BridgeError::new("InvalidReport",
-                "a failed response must not carry data")),
-            (true, None, _) => Err(BridgeError::new("InvalidReport",
-                "a successful response requires non-blank data")),
-            (false, _, None) => Err(BridgeError::new("InvalidReport",
-                "a failed response requires a non-blank message")),
+            (true, Some(_), _) => Err(BridgeError::new(
+                "InvalidReport",
+                "a successful response must not carry a message",
+            )),
+            (false, _, Some(_)) => Err(BridgeError::new(
+                "InvalidReport",
+                "a failed response must not carry data",
+            )),
+            (true, None, _) => Err(BridgeError::new(
+                "InvalidReport",
+                "a successful response requires non-blank data",
+            )),
+            (false, _, None) => Err(BridgeError::new(
+                "InvalidReport",
+                "a failed response requires a non-blank message",
+            )),
         }
     }
 }
@@ -95,7 +117,10 @@ impl HeartBeatRequest {
     /// 校验心跳次数。 / Validate the tick count.
     pub fn validate(&self) -> Result<()> {
         if self.ticks > Self::MAX_TICKS {
-            return Err(BridgeError::new("InvalidInput", "heartbeat tick count exceeds the supported bound"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "heartbeat tick count exceeds the supported bound",
+            ));
         }
         Ok(())
     }
@@ -110,7 +135,8 @@ pub fn observe_heartbeat(request: &HeartBeatRequest) -> Result<HeartBeatSnapshot
     }
     Ok(HeartBeatSnapshot {
         uptime_ms: u64::try_from(heartbeat.uptime().as_millis()).unwrap_or(u64::MAX),
-        tick_count: u64::try_from(heartbeat.tick_count()).map_err(|_| BridgeError::new("InvalidInput", "tick count overflow"))?,
+        tick_count: u64::try_from(heartbeat.tick_count())
+            .map_err(|_| BridgeError::new("InvalidInput", "tick count overflow"))?,
     })
 }
 
@@ -126,7 +152,12 @@ mod tests {
         assert!(snapshot.uptime_ms < 60_000);
         let zero = observe_heartbeat(&HeartBeatRequest { ticks: 0 }).unwrap();
         assert_eq!(zero.tick_count, 0);
-        assert!(observe_heartbeat(&HeartBeatRequest { ticks: HeartBeatRequest::MAX_TICKS + 1 }).is_err());
+        assert!(
+            observe_heartbeat(&HeartBeatRequest {
+                ticks: HeartBeatRequest::MAX_TICKS + 1
+            })
+            .is_err()
+        );
     }
 
     #[test]
@@ -142,14 +173,38 @@ mod tests {
         assert!(ResponseEnvelope::fail("  ").is_err());
         // 自相矛盾的形态在复核时被拒。 / Self-contradictory shapes are refused on recheck.
         let broken = vec![
-            ResponseEnvelope { success: true, message: Some("why".into()), data: Some("payload".into()) },
-            ResponseEnvelope { success: true, message: None, data: None },
-            ResponseEnvelope { success: true, message: None, data: Some("  ".into()) },
-            ResponseEnvelope { success: false, message: None, data: Some("payload".into()) },
-            ResponseEnvelope { success: false, message: Some("  ".into()), data: None },
+            ResponseEnvelope {
+                success: true,
+                message: Some("why".into()),
+                data: Some("payload".into()),
+            },
+            ResponseEnvelope {
+                success: true,
+                message: None,
+                data: None,
+            },
+            ResponseEnvelope {
+                success: true,
+                message: None,
+                data: Some("  ".into()),
+            },
+            ResponseEnvelope {
+                success: false,
+                message: None,
+                data: Some("payload".into()),
+            },
+            ResponseEnvelope {
+                success: false,
+                message: Some("  ".into()),
+                data: None,
+            },
         ];
         for case in broken {
-            assert_eq!(case.validate().unwrap_err().code, "InvalidReport", "{case:?}");
+            assert_eq!(
+                case.validate().unwrap_err().code,
+                "InvalidReport",
+                "{case:?}"
+            );
         }
     }
 }

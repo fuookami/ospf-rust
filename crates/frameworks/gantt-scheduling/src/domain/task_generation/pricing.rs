@@ -1,16 +1,18 @@
 //! 任务列定价请求和模型绑定证据。 / Task-column pricing requests and model-bound evidence.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
-use ospf_rust_core::model::MetaModel;
-use ospf_rust_core::solver::{SolveReport, linear_model_fingerprint};
-use ospf_rust_core::solver::value::SolveValue;
-use ospf_rust_framework::model::{ColumnGenerationBatch, ColumnGenerationCompletion, ColumnGenerationScope, VerifiedPricingDuals};
-use ospf_rust_framework::solver::column_generation_solver::LPResult;
-use crate::{GanttError, GanttResult};
 use crate::domain::common::{PricingEvidence, PricingSnapshot};
 use crate::domain::task::Cost;
 use crate::domain::task_compilation::context::IterativeTaskCompilationContext;
+use crate::{GanttError, GanttResult};
+use ospf_rust_core::model::MetaModel;
+use ospf_rust_core::solver::value::SolveValue;
+use ospf_rust_core::solver::{SolveReport, linear_model_fingerprint};
+use ospf_rust_framework::model::{
+    ColumnGenerationBatch, ColumnGenerationCompletion, ColumnGenerationScope, VerifiedPricingDuals,
+};
+use ospf_rust_framework::solver::column_generation_solver::LPResult;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// 声明的任务/执行器时隙域；非时隙上下文使用时隙零。 / Declared task/executor-slot domain; unslotted contexts use slot zero.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,7 +26,10 @@ pub struct TaskPricingDomain {
 impl TaskPricingDomain {
     /// 创建无时隙的完整矩形域。 / Create a complete unslotted rectangular domain.
     pub fn unslotted(tasks: usize, executors: usize) -> Self {
-        Self { tasks: (0..tasks).collect(), executor_slots: (0..executors).map(|executor| (executor, 0)).collect() }
+        Self {
+            tasks: (0..tasks).collect(),
+            executor_slots: (0..executors).map(|executor| (executor, 0)).collect(),
+        }
     }
 
     pub(crate) fn covers(&self, other: &Self) -> bool {
@@ -70,13 +75,19 @@ pub trait TaskCGPolicy: Send + Sync {
     fn generate_tasks(&self, request: &TaskPricingRequest) -> GanttResult<Vec<TaskPricingColumn>>;
 
     /// 返回真实完成度与独立无改进证据。 / Return actual completion and independent no-improvement evidence.
-    fn generate_task_batch(&self, request: &TaskPricingRequest) -> GanttResult<ColumnGenerationBatch<TaskPricingColumn>> {
-        self.generate_tasks(request).map(ColumnGenerationBatch::heuristic)
+    fn generate_task_batch(
+        &self,
+        request: &TaskPricingRequest,
+    ) -> GanttResult<ColumnGenerationBatch<TaskPricingColumn>> {
+        self.generate_tasks(request)
+            .map(ColumnGenerationBatch::heuristic)
     }
 }
 
 fn calculation(error: impl std::fmt::Display) -> GanttError {
-    GanttError::Calculation { message: error.to_string() }
+    GanttError::Calculation {
+        message: error.to_string(),
+    }
 }
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
@@ -96,9 +107,13 @@ impl PricingState {
         fixed: &HashSet<usize>,
         kept: &HashSet<usize>,
     ) -> Self {
-        Self { domain: context.pricing_domain(), rows: context.task_pricing_rows(),
+        Self {
+            domain: context.pricing_domain(),
+            rows: context.task_pricing_rows(),
             revision: context.pricing_revision(),
-            fixed: fixed.iter().copied().collect(), kept: kept.iter().copied().collect() }
+            fixed: fixed.iter().copied().collect(),
+            kept: kept.iter().copied().collect(),
+        }
     }
 }
 
@@ -128,7 +143,8 @@ impl TaskPricingSession {
         report.validate().map_err(calculation)?;
         if report.is_optimal() {
             self.evidence = Some(PricingEvidence::new(model, report)?);
-            self.source_context = Some(PricingState::new(context, &HashSet::new(), &HashSet::new()));
+            self.source_context =
+                Some(PricingState::new(context, &HashSet::new(), &HashSet::new()));
         }
         Ok(())
     }
@@ -145,24 +161,40 @@ impl TaskPricingSession {
         // 不使用会改写原报告对偶的兼容转换。 / Do not use compatibility conversion that overwrites source duals.
         let mut snapshot = None;
         let mut selected_evidence = None;
-        for source in result.report.iter().chain(result.result.source_report.iter()) {
+        for source in result
+            .report
+            .iter()
+            .chain(result.result.source_report.iter())
+        {
             source.validate().map_err(calculation)?;
-            let solution = source.solution.as_ref().ok_or_else(|| calculation("LP 投影缺少 incumbent / LP projection lacks an incumbent"))?;
+            let solution = source.solution.as_ref().ok_or_else(|| {
+                calculation("LP 投影缺少 incumbent / LP projection lacks an incumbent")
+            })?;
             if solution.values != result.result.solution
                 || solution.objective_value.or(solution.objective) != Some(result.result.obj)
                 || solution.dual_solution.as_ref() != Some(&result.dual_solution.constraints)
             {
-                return Err(calculation("LP primal、目标或对偶投影已改变 / LP primal, objective or dual projection was changed"));
+                return Err(calculation(
+                    "LP primal、目标或对偶投影已改变 / LP primal, objective or dual projection was changed",
+                ));
             }
             if source.is_optimal() {
-                if snapshot.is_none() { snapshot = Some(PricingSnapshot::new(model)?); }
-                let evidence = PricingEvidence::from_snapshot(snapshot.as_ref().expect("snapshot initialized"), source)?;
-                if std::ptr::eq(source, report) { selected_evidence = Some(evidence); }
+                if snapshot.is_none() {
+                    snapshot = Some(PricingSnapshot::new(model)?);
+                }
+                let evidence = PricingEvidence::from_snapshot(
+                    snapshot.as_ref().expect("snapshot initialized"),
+                    source,
+                )?;
+                if std::ptr::eq(source, report) {
+                    selected_evidence = Some(evidence);
+                }
             }
         }
         self.evidence = selected_evidence;
         if self.evidence.is_some() {
-            self.source_context = Some(PricingState::new(context, &HashSet::new(), &HashSet::new()));
+            self.source_context =
+                Some(PricingState::new(context, &HashSet::new(), &HashSet::new()));
         }
         Ok(())
     }
@@ -180,52 +212,115 @@ impl TaskPricingSession {
         if self.evidence.is_some() {
             // 仅在上下文明示只读投影稳定时复用，绝不跨策略回调或请求缓存。 / Reuse only explicitly stable read-only projections, never across policy callbacks or requests.
             let matches_source = if context.pricing_state_is_stable() {
-                self.source_context.as_ref().is_some_and(|source| source.domain == state.domain
-                    && source.rows == state.rows && source.revision == state.revision
-                    && source.fixed.is_empty() && source.kept.is_empty())
+                self.source_context.as_ref().is_some_and(|source| {
+                    source.domain == state.domain
+                        && source.rows == state.rows
+                        && source.revision == state.revision
+                        && source.fixed.is_empty()
+                        && source.kept.is_empty()
+                })
             } else {
-                self.source_context.as_ref() == Some(&PricingState::new(context, &HashSet::new(), &HashSet::new()))
+                self.source_context.as_ref()
+                    == Some(&PricingState::new(
+                        context,
+                        &HashSet::new(),
+                        &HashSet::new(),
+                    ))
             };
             if !matches_source {
-                return Err(calculation("任务业务域或注册状态已改变 / task business domain or registration state changed"));
+                return Err(calculation(
+                    "任务业务域或注册状态已改变 / task business domain or registration state changed",
+                ));
             }
         }
-        if state.domain.as_ref().is_some_and(|domain| !domain.covers(&request.domain))
-            || request.domain.executor_slots.iter().any(|(_, slot)| *slot != 0)
-            || request.domain.tasks.iter().any(|task| *task >= context.task_count_for_shadow_price())
+        if state
+            .domain
+            .as_ref()
+            .is_some_and(|domain| !domain.covers(&request.domain))
+            || request
+                .domain
+                .executor_slots
+                .iter()
+                .any(|(_, slot)| *slot != 0)
+            || request
+                .domain
+                .tasks
+                .iter()
+                .any(|task| *task >= context.task_count_for_shadow_price())
         {
-            return Err(calculation("任务定价域超出上下文或包含不支持的时隙 / task-pricing domain exceeds context or contains unsupported slots"));
+            return Err(calculation(
+                "任务定价域超出上下文或包含不支持的时隙 / task-pricing domain exceeds context or contains unsupported slots",
+            ));
         }
         let snapshot = PricingSnapshot::new(model)?;
-        request.scope.model = format!("{}:{:?}", model.model_identity(), linear_model_fingerprint(snapshot.current()).map_err(calculation)?);
-        request.scope.request = format!("task-pricing-{}", NEXT_REQUEST.fetch_add(1, Ordering::Relaxed));
+        request.scope.model = format!(
+            "{}:{:?}",
+            model.model_identity(),
+            linear_model_fingerprint(snapshot.current()).map_err(calculation)?
+        );
+        request.scope.request = format!(
+            "task-pricing-{}",
+            NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
+        );
         request.scope.branch = format!("fixed={:?};kept={:?}", state.fixed, state.kept);
-        request.scope.groups = request.domain.tasks.iter().map(|task| format!("task:{task}")).collect();
-        request.scope.executor_slots = request.domain.executor_slots.iter().map(|(executor, slot)| format!("{executor}:{slot}")).collect();
-        request.scope.global = self.evidence.is_some() && state.domain.as_ref() == Some(&request.domain)
-            && state.revision.is_some() && state.fixed.is_empty() && state.kept.is_empty();
+        request.scope.groups = request
+            .domain
+            .tasks
+            .iter()
+            .map(|task| format!("task:{task}"))
+            .collect();
+        request.scope.executor_slots = request
+            .domain
+            .executor_slots
+            .iter()
+            .map(|(executor, slot)| format!("{executor}:{slot}"))
+            .collect();
+        request.scope.global = self.evidence.is_some()
+            && state.domain.as_ref() == Some(&request.domain)
+            && state.revision.is_some()
+            && state.fixed.is_empty()
+            && state.kept.is_empty();
         if let Some(evidence) = &self.evidence {
             evidence.validate_snapshot(&snapshot)?;
             request.row_duals = evidence.row_duals.clone();
-            request.shadow_prices = request.domain.tasks.iter().map(|task| {
-                let row = state.rows.get(task).ok_or_else(|| calculation("缺少任务行映射 / missing task-row mapping"))?;
-                let price = evidence.row_duals.get(row).ok_or_else(|| calculation("缺少任务行对偶 / missing task-row dual"))?;
-                Ok((*task, *price))
-            }).collect::<GanttResult<_>>()?;
+            request.shadow_prices = request
+                .domain
+                .tasks
+                .iter()
+                .map(|task| {
+                    let row = state
+                        .rows
+                        .get(task)
+                        .ok_or_else(|| calculation("缺少任务行映射 / missing task-row mapping"))?;
+                    let price = evidence
+                        .row_duals
+                        .get(row)
+                        .ok_or_else(|| calculation("缺少任务行对偶 / missing task-row dual"))?;
+                    Ok((*task, *price))
+                })
+                .collect::<GanttResult<_>>()?;
             request.verified_duals = Some(evidence.certificate.clone());
             request.scope.dual = format!("{:?}", evidence.certificate.duals());
         } else {
             request.verified_duals = None;
             request.row_duals.clear();
             request.scope.dual = "heuristic-unverified".into();
-            if request.shadow_prices.values().any(|price| !price.is_finite()) {
-                return Err(calculation("启发式任务价格非有限 / non-finite heuristic task price"));
+            if request
+                .shadow_prices
+                .values()
+                .any(|price| !price.is_finite())
+            {
+                return Err(calculation(
+                    "启发式任务价格非有限 / non-finite heuristic task price",
+                ));
             }
         }
         drop(snapshot);
         let batch = policy.generate_task_batch(&request)?;
         validate_batch(&batch, &request.scope, &request.domain)?;
-        if batch.certifies_no_improving_columns(&request.scope) && let Some(evidence) = &self.evidence {
+        if batch.certifies_no_improving_columns(&request.scope)
+            && let Some(evidence) = &self.evidence
+        {
             self.bound = evidence.lower_bound(model)?.map(|value| (value, state));
         }
         self.completion = Some(batch.completion);
@@ -239,9 +334,16 @@ impl TaskPricingSession {
         fixed: &HashSet<usize>,
         kept: &HashSet<usize>,
     ) -> GanttResult<Option<f64>> {
-        let Some((value, state)) = &self.bound else { return Ok(None); };
-        if *state != PricingState::new(context, fixed, kept) { return Ok(None); }
-        self.evidence.as_ref().ok_or_else(|| calculation("缺少任务 LP 来源 / missing task LP provenance"))?.validate_for(model)?;
+        let Some((value, state)) = &self.bound else {
+            return Ok(None);
+        };
+        if *state != PricingState::new(context, fixed, kept) {
+            return Ok(None);
+        }
+        self.evidence
+            .as_ref()
+            .ok_or_else(|| calculation("缺少任务 LP 来源 / missing task LP provenance"))?
+            .validate_for(model)?;
         Ok(Some(*value))
     }
 
@@ -256,37 +358,70 @@ fn validate_batch(
     domain: &TaskPricingDomain,
 ) -> GanttResult<()> {
     if batch.scope.as_ref().is_some_and(|scope| scope != expected) {
-        return Err(calculation("任务批次作用域不匹配 / task-batch scope mismatch"));
+        return Err(calculation(
+            "任务批次作用域不匹配 / task-batch scope mismatch",
+        ));
     }
     for column in &batch.columns {
         validate_column(column, domain)?;
     }
     let mut requests = BTreeSet::new();
     for child in &batch.children {
-        let scope = child.scope.as_ref().ok_or_else(|| calculation("子批次缺少作用域 / child batch lacks a scope"))?;
+        let scope = child
+            .scope
+            .as_ref()
+            .ok_or_else(|| calculation("子批次缺少作用域 / child batch lacks a scope"))?;
         if !requests.insert(&scope.request)
-            || !(scope.request == expected.request || scope.request.starts_with(&format!("{}:", expected.request)))
-            || scope.model != expected.model || scope.dual != expected.dual || scope.branch != expected.branch
-            || !scope.groups.is_subset(&expected.groups) || !scope.executor_slots.is_subset(&expected.executor_slots)
+            || !(scope.request == expected.request
+                || scope.request.starts_with(&format!("{}:", expected.request)))
+            || scope.model != expected.model
+            || scope.dual != expected.dual
+            || scope.branch != expected.branch
+            || !scope.groups.is_subset(&expected.groups)
+            || !scope.executor_slots.is_subset(&expected.executor_slots)
         {
-            return Err(calculation("任务子批次作用域不匹配 / task child-batch scope mismatch"));
+            return Err(calculation(
+                "任务子批次作用域不匹配 / task child-batch scope mismatch",
+            ));
         }
         let child_domain = TaskPricingDomain {
-            tasks: domain.tasks.iter().copied().filter(|task| scope.groups.contains(&format!("task:{task}"))).collect(),
-            executor_slots: domain.executor_slots.iter().copied().filter(|(executor, slot)| scope.executor_slots.contains(&format!("{executor}:{slot}"))).collect(),
+            tasks: domain
+                .tasks
+                .iter()
+                .copied()
+                .filter(|task| scope.groups.contains(&format!("task:{task}")))
+                .collect(),
+            executor_slots: domain
+                .executor_slots
+                .iter()
+                .copied()
+                .filter(|(executor, slot)| {
+                    scope.executor_slots.contains(&format!("{executor}:{slot}"))
+                })
+                .collect(),
         };
         validate_batch(child, scope, &child_domain)?;
     }
     Ok(())
 }
 
-pub(crate) fn validate_column(column: &TaskPricingColumn, domain: &TaskPricingDomain) -> GanttResult<()> {
-    if !domain.tasks.contains(&column.task_index) || !domain.executor_slots.contains(&(column.executor_index, 0))
+pub(crate) fn validate_column(
+    column: &TaskPricingColumn,
+    domain: &TaskPricingDomain,
+) -> GanttResult<()> {
+    if !domain.tasks.contains(&column.task_index)
+        || !domain.executor_slots.contains(&(column.executor_index, 0))
         || (column.cost.cost_sum.is_none() && !column.cost.items.is_empty())
         || column.cost.cost_sum.is_some_and(|value| !value.is_finite())
-        || column.cost.items.iter().any(|item| item.cost_quantity.is_some_and(|value| !value.is_finite()))
+        || column
+            .cost
+            .items
+            .iter()
+            .any(|item| item.cost_quantity.is_some_and(|value| !value.is_finite()))
     {
-        return Err(calculation("任务列索引或成本非法 / invalid task-column indices or costs"));
+        return Err(calculation(
+            "任务列索引或成本非法 / invalid task-column indices or costs",
+        ));
     }
     Ok(())
 }

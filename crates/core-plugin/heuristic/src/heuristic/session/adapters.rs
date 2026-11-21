@@ -4,14 +4,16 @@
 //! The generic session only knows `SessionHooks`; this module wraps skeletons into those hooks so population and
 //! multi-objective (NSGA) skeletons both run under one session.
 
-use std::cell::RefCell;
 use ospf_rust_core::model::callback::Solution;
 use ospf_rust_core::variable::VariableId;
+use std::cell::RefCell;
 
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::individual::Individual;
 use crate::heuristic::iteration::Iteration;
-use crate::heuristic::model::{HeuristicValue, LocalEvaluation, ObjectiveModel, VariableModel, to_f64};
+use crate::heuristic::model::{
+    HeuristicValue, LocalEvaluation, ObjectiveModel, VariableModel, to_f64,
+};
 use crate::heuristic::operator::multi_objective::{
     CrowdingDistance, Dominance, FastNonDominatedSort, ReferencePoints,
 };
@@ -69,7 +71,10 @@ where
         slice: &'p SearchSlice,
         candidates: &'p RefCell<Vec<Individual<f64, V>>>,
     ) -> Self {
-        Self { meter: Some((slice, candidates)), ..Self::new(problem) }
+        Self {
+            meter: Some((slice, candidates)),
+            ..Self::new(problem)
+        }
     }
 
     /// 收集统一评估返回的错误，交由会话边界传播 / Collect metered evaluation errors for propagation at the session boundary
@@ -83,7 +88,9 @@ where
     P: SearchProblem<f64, V>,
     V: HeuristicValue,
 {
-    fn local_evaluation(&self) -> Option<&dyn LocalEvaluation<V>> { self.meter.is_some().then_some(self) }
+    fn local_evaluation(&self) -> Option<&dyn LocalEvaluation<V>> {
+        self.meter.is_some().then_some(self)
+    }
 
     fn num_variables(&self) -> usize {
         self.order.len()
@@ -115,29 +122,50 @@ where
 }
 
 impl<P: SearchProblem<f64, V>, V: HeuristicValue> LocalEvaluation<V> for ProblemModel<'_, P, V> {
-    fn remaining(&self) -> u64 { self.meter.map_or(0, |(slice, _)| slice.remaining()) }
+    fn remaining(&self) -> u64 {
+        self.meter.map_or(0, |(slice, _)| slice.remaining())
+    }
 
     fn evaluate(&self, solution: &Solution<V>) -> Option<usize> {
-        if self.errors.is_some_and(|errors| !errors.borrow().is_empty()) { return None; }
+        if self
+            .errors
+            .is_some_and(|errors| !errors.borrow().is_empty())
+        {
+            return None;
+        }
         let (slice, candidates) = self.meter?;
         let evaluated = match self.problem.evaluate(solution.clone(), slice) {
             Ok(result) => result.candidate?,
-            Err(error) => { if let Some(errors) = self.errors { errors.borrow_mut().push(error.to_string()); } return None; }
+            Err(error) => {
+                if let Some(errors) = self.errors {
+                    errors.borrow_mut().push(error.to_string());
+                }
+                return None;
+            }
         };
-        if !evaluated.fitness.is_finite() { return None; }
+        if !evaluated.fitness.is_finite() {
+            return None;
+        }
         let mut entries = candidates.borrow_mut();
-        let key = entries.len(); entries.push(evaluated);
+        let key = entries.len();
+        entries.push(evaluated);
         Some(key)
     }
 
     fn compare(&self, lhs: usize, rhs: usize) -> Option<std::cmp::Ordering> {
         let entries = self.meter?.1.borrow();
-        Some(self.problem.compare_individuals(entries.get(lhs)?, entries.get(rhs)?))
+        Some(
+            self.problem
+                .compare_individuals(entries.get(lhs)?, entries.get(rhs)?),
+        )
     }
 
     fn rank(&self, indices: &[usize]) -> Option<Vec<usize>> {
         let entries = self.meter?.1.borrow();
-        let values = indices.iter().map(|index| entries.get(*index).cloned()).collect::<Option<Vec<_>>>()?;
+        let values = indices
+            .iter()
+            .map(|index| entries.get(*index).cloned())
+            .collect::<Option<Vec<_>>>()?;
         Some(self.problem.rank_indices(&values))
     }
 }
@@ -152,7 +180,12 @@ where
     }
 
     fn objective(&self, solution: &Solution<V>) -> Option<V> {
-        if self.errors.is_some_and(|errors| !errors.borrow().is_empty()) { return None; }
+        if self
+            .errors
+            .is_some_and(|errors| !errors.borrow().is_empty())
+        {
+            return None;
+        }
         let objective = if let Some((_, candidates)) = self.meter {
             let key = LocalEvaluation::evaluate(self, solution)?;
             Some(candidates.borrow().get(key)?.fitness)
@@ -174,7 +207,11 @@ where
         }
     }
 
-    fn compare_individuals(&self, lhs: &Individual<V, V>, rhs: &Individual<V, V>) -> std::cmp::Ordering {
+    fn compare_individuals(
+        &self,
+        lhs: &Individual<V, V>,
+        rhs: &Individual<V, V>,
+    ) -> std::cmp::Ordering {
         self.problem.compare_individuals(
             &Individual::new(lhs.solution.clone(), to_f64(&lhs.fitness)),
             &Individual::new(rhs.solution.clone(), to_f64(&rhs.fitness)),
@@ -182,14 +219,22 @@ where
     }
 
     fn rank_indices(&self, entries: &[Individual<V, V>]) -> Vec<usize> {
-        let entries: Vec<_> = entries.iter().map(|entry| Individual::new(entry.solution.clone(), to_f64(&entry.fitness))).collect();
+        let entries: Vec<_> = entries
+            .iter()
+            .map(|entry| Individual::new(entry.solution.clone(), to_f64(&entry.fitness)))
+            .collect();
         self.problem.rank_indices(&entries)
     }
 
-    fn stochastic_constraints(&self) -> bool { self.problem.stochastic_constraints() }
+    fn stochastic_constraints(&self) -> bool {
+        self.problem.stochastic_constraints()
+    }
 
     fn compare_constraint_tiers(&self, lhs: &Solution<V>, rhs: &Solution<V>) -> std::cmp::Ordering {
-        match (self.problem.constraint_tier(lhs), self.problem.constraint_tier(rhs)) {
+        match (
+            self.problem.constraint_tier(lhs),
+            self.problem.constraint_tier(rhs),
+        ) {
             (Some(a), Some(b)) => a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)),
             _ => std::cmp::Ordering::Equal,
         }
@@ -230,10 +275,18 @@ where
         problem: &'p P,
         slice: &'p SearchSlice,
         candidates: &'p RefCell<Vec<Individual<Vec<f64>, V>>>,
-    ) -> Self { Self { meter: Some((slice, candidates)), ..Self::new(problem) } }
+    ) -> Self {
+        Self {
+            meter: Some((slice, candidates)),
+            ..Self::new(problem)
+        }
+    }
 
     /// 共享原生会话错误通道 / Share the native session error channel
-    pub fn with_errors(mut self, errors: &'p RefCell<Vec<String>>) -> Self { self.errors = Some(errors); self }
+    pub fn with_errors(mut self, errors: &'p RefCell<Vec<String>>) -> Self {
+        self.errors = Some(errors);
+        self
+    }
 }
 
 impl<'p, P, V> VariableModel<V> for MultiObjectiveProblemModel<'p, P, V>
@@ -241,7 +294,9 @@ where
     P: SearchProblem<Vec<f64>, V>,
     V: HeuristicValue,
 {
-    fn local_evaluation(&self) -> Option<&dyn LocalEvaluation<V>> { self.meter.is_some().then_some(self) }
+    fn local_evaluation(&self) -> Option<&dyn LocalEvaluation<V>> {
+        self.meter.is_some().then_some(self)
+    }
 
     fn num_variables(&self) -> usize {
         self.order.len()
@@ -272,30 +327,54 @@ where
     }
 }
 
-impl<P: SearchProblem<Vec<f64>, V>, V: HeuristicValue> LocalEvaluation<V> for MultiObjectiveProblemModel<'_, P, V> {
-    fn remaining(&self) -> u64 { self.meter.map_or(0, |(slice, _)| slice.remaining()) }
+impl<P: SearchProblem<Vec<f64>, V>, V: HeuristicValue> LocalEvaluation<V>
+    for MultiObjectiveProblemModel<'_, P, V>
+{
+    fn remaining(&self) -> u64 {
+        self.meter.map_or(0, |(slice, _)| slice.remaining())
+    }
 
     fn evaluate(&self, solution: &Solution<V>) -> Option<usize> {
-        if self.errors.is_some_and(|errors| !errors.borrow().is_empty()) { return None; }
+        if self
+            .errors
+            .is_some_and(|errors| !errors.borrow().is_empty())
+        {
+            return None;
+        }
         let (slice, candidates) = self.meter?;
         let evaluated = match self.problem.evaluate(solution.clone(), slice) {
             Ok(result) => result.candidate?,
-            Err(error) => { if let Some(errors) = self.errors { errors.borrow_mut().push(error.to_string()); } return None; }
+            Err(error) => {
+                if let Some(errors) = self.errors {
+                    errors.borrow_mut().push(error.to_string());
+                }
+                return None;
+            }
         };
-        if evaluated.fitness.is_empty() || evaluated.fitness.iter().any(|value| !value.is_finite()) { return None; }
+        if evaluated.fitness.is_empty() || evaluated.fitness.iter().any(|value| !value.is_finite())
+        {
+            return None;
+        }
         let mut entries = candidates.borrow_mut();
-        let key = entries.len(); entries.push(evaluated);
+        let key = entries.len();
+        entries.push(evaluated);
         Some(key)
     }
 
     fn compare(&self, lhs: usize, rhs: usize) -> Option<std::cmp::Ordering> {
         let entries = self.meter?.1.borrow();
-        Some(self.problem.compare_individuals(entries.get(lhs)?, entries.get(rhs)?))
+        Some(
+            self.problem
+                .compare_individuals(entries.get(lhs)?, entries.get(rhs)?),
+        )
     }
 
     fn rank(&self, indices: &[usize]) -> Option<Vec<usize>> {
         let entries = self.meter?.1.borrow();
-        let values = indices.iter().map(|index| entries.get(*index).cloned()).collect::<Option<Vec<_>>>()?;
+        let values = indices
+            .iter()
+            .map(|index| entries.get(*index).cloned())
+            .collect::<Option<Vec<_>>>()?;
         Some(self.problem.rank_indices(&values))
     }
 }
@@ -313,7 +392,9 @@ where
         if let Some((_, candidates)) = self.meter {
             let key = LocalEvaluation::evaluate(self, solution)?;
             Some(candidates.borrow().get(key)?.fitness.clone())
-        } else { self.problem.objective(solution) }
+        } else {
+            self.problem.objective(solution)
+        }
     }
 
     fn compare_objective(&self, lhs: &Vec<f64>, rhs: &Vec<f64>) -> Option<std::cmp::Ordering> {
@@ -326,16 +407,27 @@ where
         }
     }
 
-    fn compare_individuals(&self, lhs: &Individual<Vec<f64>, V>, rhs: &Individual<Vec<f64>, V>) -> std::cmp::Ordering {
+    fn compare_individuals(
+        &self,
+        lhs: &Individual<Vec<f64>, V>,
+        rhs: &Individual<Vec<f64>, V>,
+    ) -> std::cmp::Ordering {
         self.problem.compare_individuals(lhs, rhs)
     }
 
-    fn rank_indices(&self, entries: &[Individual<Vec<f64>, V>]) -> Vec<usize> { self.problem.rank_indices(entries) }
+    fn rank_indices(&self, entries: &[Individual<Vec<f64>, V>]) -> Vec<usize> {
+        self.problem.rank_indices(entries)
+    }
 
-    fn stochastic_constraints(&self) -> bool { self.problem.stochastic_constraints() }
+    fn stochastic_constraints(&self) -> bool {
+        self.problem.stochastic_constraints()
+    }
 
     fn compare_constraint_tiers(&self, lhs: &Solution<V>, rhs: &Solution<V>) -> std::cmp::Ordering {
-        match (self.problem.constraint_tier(lhs), self.problem.constraint_tier(rhs)) {
+        match (
+            self.problem.constraint_tier(lhs),
+            self.problem.constraint_tier(rhs),
+        ) {
             (Some(a), Some(b)) => a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)),
             _ => std::cmp::Ordering::Equal,
         }
@@ -394,10 +486,9 @@ where
     V: HeuristicValue,
 {
     fn initialize(&mut self, problem: &P, slice: &SearchSlice) -> Result<Population<V>> {
-        let model = ProblemModel::<P, V>::metered(problem, slice, &self.candidates).with_errors(&self.errors);
-        let population = self
-            .runner
-            .initialize_island(&model, self.entropy.as_mut());
+        let model = ProblemModel::<P, V>::metered(problem, slice, &self.candidates)
+            .with_errors(&self.errors);
+        let population = self.runner.initialize_island(&model, self.entropy.as_mut());
         if population.is_empty() {
             return Err(HeuristicError::NoIndividual);
         }
@@ -412,10 +503,11 @@ where
         state: &Population<V>,
         slice: &SearchSlice,
     ) -> Result<Population<V>> {
-        let model = ProblemModel::<P, V>::metered(problem, slice, &self.candidates).with_errors(&self.errors);
-        let advanced =
-            self.runner
-                .step_island(&model, iteration, state, self.entropy.as_mut());
+        let model = ProblemModel::<P, V>::metered(problem, slice, &self.candidates)
+            .with_errors(&self.errors);
+        let advanced = self
+            .runner
+            .step_island(&model, iteration, state, self.entropy.as_mut());
         if advanced.is_empty() {
             return Err(HeuristicError::NoIndividual);
         }
@@ -427,7 +519,9 @@ where
         self.candidates.replace(Vec::new())
     }
 
-    fn drain_errors(&mut self) -> Vec<String> { self.errors.replace(Vec::new()) }
+    fn drain_errors(&mut self) -> Vec<String> {
+        self.errors.replace(Vec::new())
+    }
 
     fn members(&self, state: &Population<V>) -> Vec<Individual<f64, V>> {
         state
@@ -553,21 +647,46 @@ where
     P: SearchProblem<Vec<f64>, V>,
     V: HeuristicValue,
 {
-    if !problem.has_constraints() { return select_front(candidates, amount, dominance, divisions); }
-    if problem.stochastic_constraints() {
-        return problem.rank_indices(&candidates).into_iter().take(amount).map(|index| candidates[index].clone()).collect();
+    if !problem.has_constraints() {
+        return select_front(candidates, amount, dominance, divisions);
     }
-    let mut tiers: Vec<_> = candidates.into_iter().map(|individual| {
-        (problem.constraint_tier(&individual.solution).unwrap_or((1, f64::INFINITY)), individual)
-    }).collect();
+    if problem.stochastic_constraints() {
+        return problem
+            .rank_indices(&candidates)
+            .into_iter()
+            .take(amount)
+            .map(|index| candidates[index].clone())
+            .collect();
+    }
+    let mut tiers: Vec<_> = candidates
+        .into_iter()
+        .map(|individual| {
+            (
+                problem
+                    .constraint_tier(&individual.solution)
+                    .unwrap_or((1, f64::INFINITY)),
+                individual,
+            )
+        })
+        .collect();
     tiers.sort_by(|a, b| a.0.0.cmp(&b.0.0).then_with(|| a.0.1.total_cmp(&b.0.1)));
     let mut selected = Vec::new();
     let mut offset = 0;
     while offset < tiers.len() && selected.len() < amount {
         let mut end = offset + 1;
-        while end < tiers.len() && tiers[end].0 == tiers[offset].0 { end += 1; }
-        let group = tiers[offset..end].iter().map(|(_, individual)| individual.clone()).collect();
-        selected.extend(select_front(group, amount - selected.len(), dominance, divisions));
+        while end < tiers.len() && tiers[end].0 == tiers[offset].0 {
+            end += 1;
+        }
+        let group = tiers[offset..end]
+            .iter()
+            .map(|(_, individual)| individual.clone())
+            .collect();
+        selected.extend(select_front(
+            group,
+            amount - selected.len(),
+            dominance,
+            divisions,
+        ));
         offset = end;
     }
     selected
@@ -738,13 +857,24 @@ where
         self.state.as_deref()
     }
 
-    fn evaluate(&self, problem: &P, solution: Solution<V>, slice: &SearchSlice) -> Option<Individual<Vec<f64>, V>> {
-        if !self.errors.borrow().is_empty() { return None; }
+    fn evaluate(
+        &self,
+        problem: &P,
+        solution: Solution<V>,
+        slice: &SearchSlice,
+    ) -> Option<Individual<Vec<f64>, V>> {
+        if !self.errors.borrow().is_empty() {
+            return None;
+        }
         let evaluated = match problem.evaluate(solution, slice) {
             Ok(result) => result.candidate?,
-            Err(error) => { self.errors.borrow_mut().push(error.to_string()); return None; }
+            Err(error) => {
+                self.errors.borrow_mut().push(error.to_string());
+                return None;
+            }
         };
-        if evaluated.fitness.is_empty() || evaluated.fitness.iter().any(|value| !value.is_finite()) {
+        if evaluated.fitness.is_empty() || evaluated.fitness.iter().any(|value| !value.is_finite())
+        {
             return None;
         }
         self.candidates.borrow_mut().push(evaluated.clone());
@@ -767,7 +897,9 @@ where
                 population[index].solution.clone(),
                 population[(index + 1) % population.len()].solution.clone(),
             ];
-            let model = MultiObjectiveProblemModel::<P, V>::metered(problem, slice, &self.candidates).with_errors(&self.errors);
+            let model =
+                MultiObjectiveProblemModel::<P, V>::metered(problem, slice, &self.candidates)
+                    .with_errors(&self.errors);
             for solution in self
                 .update
                 .update(&model, iteration, &parents, self.entropy.as_mut())
@@ -779,7 +911,9 @@ where
         }
 
         for individual in population {
-            let model = MultiObjectiveProblemModel::<P, V>::metered(problem, slice, &self.candidates).with_errors(&self.errors);
+            let model =
+                MultiObjectiveProblemModel::<P, V>::metered(problem, slice, &self.candidates)
+                    .with_errors(&self.errors);
             let solution = self.mutation.mutate(
                 &model,
                 iteration,
@@ -796,8 +930,7 @@ where
     }
 }
 
-impl<P, V> SessionHooks<P, Vec<f64>, V, Vec<Individual<Vec<f64>, V>>>
-    for NsgaSessionHooks<P, V>
+impl<P, V> SessionHooks<P, Vec<f64>, V, Vec<Individual<Vec<f64>, V>>> for NsgaSessionHooks<P, V>
 where
     P: SearchProblem<Vec<f64>, V>,
     V: HeuristicValue,
@@ -855,7 +988,9 @@ where
         self.candidates.replace(Vec::new())
     }
 
-    fn drain_errors(&mut self) -> Vec<String> { self.errors.replace(Vec::new()) }
+    fn drain_errors(&mut self) -> Vec<String> {
+        self.errors.replace(Vec::new())
+    }
 
     fn members(&self, state: &Vec<Individual<Vec<f64>, V>>) -> Vec<Individual<Vec<f64>, V>> {
         state.clone()

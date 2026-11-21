@@ -134,21 +134,43 @@ fn base_snapshot() -> ConstraintProgrammingSnapshot {
     let x = IntegerVariable::new("x");
     let y = IntegerVariable::new("y");
     let mut model = ConstraintProgrammingModel::new("snapshot-gate");
-    model.register_variable(x.clone(), IntegerDomain::range(0, 4).expect("domain"))
+    model
+        .register_variable(x.clone(), IntegerDomain::range(0, 4).expect("domain"))
         .expect("variable");
-    model.register_variable(y.clone(), IntegerDomain::range(0, 4).expect("domain"))
+    model
+        .register_variable(y.clone(), IntegerDomain::range(0, 4).expect("domain"))
         .expect("variable");
-    model.add_constraint(ConstraintDefinition::new("capacity",
-        ConstraintProgrammingConstraint::integer(
-            IntegerExpression::variable(x.clone()), IntegerRelation::LessOrEqual, 4))
-        .with_group("capacity")).expect("constraint");
-    model.add_constraint(ConstraintDefinition::new("floor",
-        ConstraintProgrammingConstraint::integer(
-            IntegerExpression::variable(y.clone()), IntegerRelation::GreaterOrEqual, 0))
-        .with_group("capacity")).expect("constraint");
+    model
+        .add_constraint(
+            ConstraintDefinition::new(
+                "capacity",
+                ConstraintProgrammingConstraint::integer(
+                    IntegerExpression::variable(x.clone()),
+                    IntegerRelation::LessOrEqual,
+                    4,
+                ),
+            )
+            .with_group("capacity"),
+        )
+        .expect("constraint");
+    model
+        .add_constraint(
+            ConstraintDefinition::new(
+                "floor",
+                ConstraintProgrammingConstraint::integer(
+                    IntegerExpression::variable(y.clone()),
+                    IntegerRelation::GreaterOrEqual,
+                    0,
+                ),
+            )
+            .with_group("capacity"),
+        )
+        .expect("constraint");
     model.ensure_constraint_group(1, "capacity").expect("group");
-    model.set_objective(IntegerObjective::maximize_with_id("profit",
-        IntegerExpression::variable(x)));
+    model.set_objective(IntegerObjective::maximize_with_id(
+        "profit",
+        IntegerExpression::variable(x),
+    ));
     model.freeze().expect("snapshot")
 }
 
@@ -188,8 +210,12 @@ fn mutate(snapshot: &mut ConstraintProgrammingSnapshot, mutation: &str) -> Resul
                 variable.variable = IntegerVariable::with_ids(variable.variable.id.clone(), "  ");
             }
         }
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "snapshot gate failed validation: unknown mutation `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("snapshot gate failed validation: unknown mutation `{other}`"),
+            ));
+        }
     }
     Ok(())
 }
@@ -199,12 +225,19 @@ fn values_of(entries: &[SnapshotValueSpec]) -> Result<BTreeMap<StableVariableId,
     let mut values = BTreeMap::new();
     for entry in entries {
         if entry.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "snapshot gate failed validation: assignment IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "snapshot gate failed validation: assignment IDs must not be blank",
+            ));
         }
-        if values.insert(StableVariableId(entry.id.clone()), entry.value).is_some() {
-            return Err(BridgeError::new("InvalidInput",
-                "snapshot gate failed validation: the assignment repeats a stable ID"));
+        if values
+            .insert(StableVariableId(entry.id.clone()), entry.value)
+            .is_some()
+        {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "snapshot gate failed validation: the assignment repeats a stable ID",
+            ));
         }
     }
     Ok(values)
@@ -213,8 +246,10 @@ fn values_of(entries: &[SnapshotValueSpec]) -> Result<BTreeMap<StableVariableId,
 /// 走一遍快照读侧闸门探针。非法输入是**错误**。 / Walk the snapshot read-gate probe.
 pub fn verify_snapshot_gates(request: &SnapshotGateRequest) -> Result<SnapshotGateReport> {
     if request.mutations.len() > 16 || request.hint.len() > 16 || request.evaluation.len() > 16 {
-        return Err(BridgeError::new("InvalidInput",
-            "snapshot gate failed validation: at most 16 entries are accepted"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "snapshot gate failed validation: at most 16 entries are accepted",
+        ));
     }
     let mut snapshot = base_snapshot();
     for mutation in &request.mutations {
@@ -235,7 +270,11 @@ pub fn verify_snapshot_gates(request: &SnapshotGateRequest) -> Result<SnapshotGa
         None
     } else {
         let values = values_of(&request.hint)?;
-        Some(snapshot.validate_hint(&values).map_err(|error| error.to_string()))
+        Some(
+            snapshot
+                .validate_hint(&values)
+                .map_err(|error| error.to_string()),
+        )
     };
     let (hint_accepted, hint_refusal) = match &hint {
         Some(Ok(())) => (Some(true), None),
@@ -245,8 +284,11 @@ pub fn verify_snapshot_gates(request: &SnapshotGateRequest) -> Result<SnapshotGa
     let evaluation = if request.evaluation.is_empty() {
         None
     } else {
-        Some(snapshot.objective_value(&values_of(&request.evaluation)?)
-            .map_err(|error| error.to_string()))
+        Some(
+            snapshot
+                .objective_value(&values_of(&request.evaluation)?)
+                .map_err(|error| error.to_string()),
+        )
     };
     let (objective_value, objective_value_refusal) = match &evaluation {
         Some(Ok(value)) => (*value, None),
@@ -255,16 +297,16 @@ pub fn verify_snapshot_gates(request: &SnapshotGateRequest) -> Result<SnapshotGa
     };
 
     // artifact codec：只在快照本身合法时才有意义。 / The artifact codec only means something on a legal snapshot.
-    let (artifact_encoded, artifact_digest, artifact_round_trips) =
-        match snapshot.to_artifact() {
-            Ok(artifact) => {
-                let digest = artifact.artifact_digest.value.clone();
-                let round_trips = artifact.to_canonical_json().is_ok_and(|bytes|
-                    ConstraintProgrammingSnapshot::from_canonical_json(&bytes).is_ok());
-                (true, Some(digest), round_trips)
-            }
-            Err(_) => (false, None, false),
-        };
+    let (artifact_encoded, artifact_digest, artifact_round_trips) = match snapshot.to_artifact() {
+        Ok(artifact) => {
+            let digest = artifact.artifact_digest.value.clone();
+            let round_trips = artifact.to_canonical_json().is_ok_and(|bytes| {
+                ConstraintProgrammingSnapshot::from_canonical_json(&bytes).is_ok()
+            });
+            (true, Some(digest), round_trips)
+        }
+        Err(_) => (false, None, false),
+    };
 
     Ok(SnapshotGateReport {
         mutations: request.mutations.clone(),
@@ -273,16 +315,33 @@ pub fn verify_snapshot_gates(request: &SnapshotGateRequest) -> Result<SnapshotGa
         identity_is_idempotent,
         model_name: snapshot.name.clone(),
         fingerprint: snapshot.fingerprint.value.clone(),
-        variable_ids: snapshot.variables.iter()
-            .map(|entry| entry.variable.stable_id.0.clone()).collect(),
-        constraint_ids: snapshot.constraints.iter().map(|entry| entry.id.0.clone()).collect(),
-        constraint_names: snapshot.constraints.iter().map(|entry| entry.name.clone()).collect(),
-        groups: snapshot.constraint_groups.iter()
-            .map(|(id, name)| format!("{id}:{name}")).collect(),
+        variable_ids: snapshot
+            .variables
+            .iter()
+            .map(|entry| entry.variable.stable_id.0.clone())
+            .collect(),
+        constraint_ids: snapshot
+            .constraints
+            .iter()
+            .map(|entry| entry.id.0.clone())
+            .collect(),
+        constraint_names: snapshot
+            .constraints
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect(),
+        groups: snapshot
+            .constraint_groups
+            .iter()
+            .map(|(id, name)| format!("{id}:{name}"))
+            .collect(),
         hint_accepted,
         hint_refusal,
-        objective_variables: snapshot.objective_variables().into_iter()
-            .map(|id| id.0).collect(),
+        objective_variables: snapshot
+            .objective_variables()
+            .into_iter()
+            .map(|id| id.0)
+            .collect(),
         objective_value,
         objective_value_refusal,
         artifact_encoded,
@@ -290,14 +349,14 @@ pub fn verify_snapshot_gates(request: &SnapshotGateRequest) -> Result<SnapshotGa
         artifact_round_trips,
         a_frozen_snapshot_always_validates: findings.a_frozen_snapshot_always_validates,
         a_blank_identity_is_the_first_gate: findings.a_blank_identity_is_the_first_gate,
-        the_collection_order_gate_shadows_the_sort_gate:
-            findings.the_collection_order_gate_shadows_the_sort_gate,
-        the_model_name_is_outside_the_fingerprint_but_constraint_names_are_inside:
-            findings.the_model_name_is_outside_the_fingerprint_but_constraint_names_are_inside,
-        a_blank_group_name_is_refused_before_the_fingerprint:
-            findings.a_blank_group_name_is_refused_before_the_fingerprint,
-        a_hint_may_cover_less_than_every_variable:
-            findings.a_hint_may_cover_less_than_every_variable,
+        the_collection_order_gate_shadows_the_sort_gate: findings
+            .the_collection_order_gate_shadows_the_sort_gate,
+        the_model_name_is_outside_the_fingerprint_but_constraint_names_are_inside: findings
+            .the_model_name_is_outside_the_fingerprint_but_constraint_names_are_inside,
+        a_blank_group_name_is_refused_before_the_fingerprint: findings
+            .a_blank_group_name_is_refused_before_the_fingerprint,
+        a_hint_may_cover_less_than_every_variable: findings
+            .a_hint_may_cover_less_than_every_variable,
         objective_variables_ignore_constraints: findings.objective_variables_ignore_constraints,
         the_artifact_codec_checks_three_things: findings.the_artifact_codec_checks_three_things,
     })
@@ -331,12 +390,16 @@ fn canonical_findings() -> Findings {
         namespace.identity_namespace = "  ".to_owned();
         namespace.identity_schema_version = "  ".to_owned();
         // 两者都空时先报 namespace。 / With both blank, the namespace message wins.
-        let namespace_wins = namespace.validate_identity()
+        let namespace_wins = namespace
+            .validate_identity()
             .is_err_and(|error| error.to_string().contains("namespace must not be blank"));
         let mut schema = base_snapshot();
         schema.identity_schema_version = "  ".to_owned();
-        let schema_alone = schema.validate_identity()
-            .is_err_and(|error| error.to_string().contains("schema version must not be blank"));
+        let schema_alone = schema.validate_identity().is_err_and(|error| {
+            error
+                .to_string()
+                .contains("schema version must not be blank")
+        });
         namespace_wins && schema_alone
     };
     // 3) 顺序闸门遮蔽排序闸门。 / The collection-order gate shadows the sort gate.
@@ -344,8 +407,11 @@ fn canonical_findings() -> Findings {
         let mut shuffled = base_snapshot();
         shuffled.variables.reverse();
         shuffled.constraints.reverse();
-        let message = shuffled.validate_identity()
-            .err().map(|error| error.to_string()).unwrap_or_default();
+        let message = shuffled
+            .validate_identity()
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
         // 前一道闸门报的是整结构不一致；逐集合的 "not in canonical stable-ID order" **观察不到**。
         // The first gate reports a whole-structure mismatch; the per-collection
         // "not in canonical stable-ID order" message is **unobservable**.
@@ -359,7 +425,8 @@ fn canonical_findings() -> Findings {
         let model_ok = renamed_model.validate_identity().is_ok();
         let mut renamed_constraint = base_snapshot();
         renamed_constraint.constraints[0].name = "renamed".to_owned();
-        let constraint_refused = renamed_constraint.validate_identity()
+        let constraint_refused = renamed_constraint
+            .validate_identity()
             .is_err_and(|error| error.to_string().contains("fingerprint does not match"));
         model_ok && constraint_refused
     };
@@ -371,7 +438,8 @@ fn canonical_findings() -> Findings {
         }
         // 改组名同时也会改指纹；报出来的必须是组名那条。
         // Changing the group name also changes the fingerprint; the group message must win.
-        snapshot.validate_identity()
+        snapshot
+            .validate_identity()
             .is_err_and(|error| error.to_string().contains("group name must not be blank"))
     };
     // 6) hint 可以只覆盖一部分。 / A hint may cover less than every variable.
@@ -396,7 +464,10 @@ fn canonical_findings() -> Findings {
         let objective = snapshot.objective_variables();
         let mut without = snapshot.clone();
         without.objective = None;
-        objective == BTreeMap::from([(StableVariableId("x".to_owned()), ())]).into_keys().collect()
+        objective
+            == BTreeMap::from([(StableVariableId("x".to_owned()), ())])
+                .into_keys()
+                .collect()
             && without.objective_variables().is_empty()
     };
     // 8) artifact codec 三道关。 / The artifact codec checks three things.
@@ -407,15 +478,22 @@ fn canonical_findings() -> Findings {
         let round_trips = ConstraintProgrammingSnapshot::from_canonical_json(&bytes).is_ok();
         let mut wrong_schema = artifact.clone();
         wrong_schema.schema_version = "9.9".to_owned();
-        let schema_refused = wrong_schema.validate()
-            .is_err_and(|error| error.to_string().contains("unsupported CP snapshot codec schema"));
+        let schema_refused = wrong_schema.validate().is_err_and(|error| {
+            error
+                .to_string()
+                .contains("unsupported CP snapshot codec schema")
+        });
         let mut wrong_kind = artifact.clone();
         wrong_kind.kind = "something-else".to_owned();
-        let kind_refused = wrong_kind.validate()
-            .is_err_and(|error| error.to_string().contains("unexpected CP snapshot artifact kind"));
+        let kind_refused = wrong_kind.validate().is_err_and(|error| {
+            error
+                .to_string()
+                .contains("unexpected CP snapshot artifact kind")
+        });
         let mut tampered = artifact;
         tampered.artifact_digest.value = "0".repeat(64);
-        let digest_refused = tampered.validate()
+        let digest_refused = tampered
+            .validate()
             .is_err_and(|error| error.to_string().contains("artifact digest does not match"));
         round_trips && schema_refused && kind_refused && digest_refused
     };
@@ -436,11 +514,18 @@ mod tests {
     use super::*;
 
     fn request() -> SnapshotGateRequest {
-        SnapshotGateRequest { mutations: Vec::new(), hint: Vec::new(), evaluation: Vec::new() }
+        SnapshotGateRequest {
+            mutations: Vec::new(),
+            hint: Vec::new(),
+            evaluation: Vec::new(),
+        }
     }
 
     fn with_mutation(name: &str) -> SnapshotGateRequest {
-        SnapshotGateRequest { mutations: vec![name.to_owned()], ..request() }
+        SnapshotGateRequest {
+            mutations: vec![name.to_owned()],
+            ..request()
+        }
     }
 
     #[test]
@@ -450,8 +535,14 @@ mod tests {
         assert!(report.identity_is_idempotent);
         assert_eq!(report.model_name, "snapshot-gate");
         assert_eq!(report.variable_ids, vec!["x".to_owned(), "y".to_owned()]);
-        assert_eq!(report.constraint_ids, vec!["capacity".to_owned(), "floor".to_owned()]);
-        assert_eq!(report.constraint_names, vec!["capacity".to_owned(), "floor".to_owned()]);
+        assert_eq!(
+            report.constraint_ids,
+            vec!["capacity".to_owned(), "floor".to_owned()]
+        );
+        assert_eq!(
+            report.constraint_names,
+            vec!["capacity".to_owned(), "floor".to_owned()]
+        );
         assert_eq!(report.groups, vec!["1:capacity".to_owned()]);
         // 目标只引用 x。 / The objective only references x.
         assert_eq!(report.objective_variables, vec!["x".to_owned()]);
@@ -475,11 +566,21 @@ mod tests {
     fn a_blank_identity_is_refused_with_the_namespace_first() {
         let both = verify_snapshot_gates(&with_mutation("blankNamespace")).unwrap();
         assert!(!both.identity_accepted);
-        assert!(both.identity_refusal.as_deref().unwrap().contains("namespace must not be blank"));
+        assert!(
+            both.identity_refusal
+                .as_deref()
+                .unwrap()
+                .contains("namespace must not be blank")
+        );
         assert!(!both.artifact_encoded);
         let schema = verify_snapshot_gates(&with_mutation("blankSchemaVersion")).unwrap();
-        assert!(schema.identity_refusal.as_deref().unwrap()
-            .contains("schema version must not be blank"));
+        assert!(
+            schema
+                .identity_refusal
+                .as_deref()
+                .unwrap()
+                .contains("schema version must not be blank")
+        );
     }
 
     #[test]
@@ -487,8 +588,14 @@ mod tests {
         let report = verify_snapshot_gates(&with_mutation("reverseVariables")).unwrap();
         assert!(!report.identity_accepted);
         let message = report.identity_refusal.unwrap();
-        assert!(message.contains("non-canonical collection order"), "{message}");
-        assert!(!message.contains("not in canonical stable-ID order"), "{message}");
+        assert!(
+            message.contains("non-canonical collection order"),
+            "{message}"
+        );
+        assert!(
+            !message.contains("not in canonical stable-ID order"),
+            "{message}"
+        );
         // 顺序被如实反映。 / The order is reported verbatim.
         assert_eq!(report.variable_ids, vec!["y".to_owned(), "x".to_owned()]);
     }
@@ -500,46 +607,99 @@ mod tests {
         assert_eq!(model.model_name, "renamed");
         let constraint = verify_snapshot_gates(&with_mutation("renameConstraint")).unwrap();
         assert!(!constraint.identity_accepted);
-        assert!(constraint.identity_refusal.as_deref().unwrap()
-            .contains("fingerprint does not match canonical content"));
+        assert!(
+            constraint
+                .identity_refusal
+                .as_deref()
+                .unwrap()
+                .contains("fingerprint does not match canonical content")
+        );
     }
 
     #[test]
     fn a_blank_group_name_wins_over_the_fingerprint() {
         let report = verify_snapshot_gates(&with_mutation("blankGroupName")).unwrap();
         assert!(!report.identity_accepted);
-        assert!(report.identity_refusal.as_deref().unwrap()
-            .contains("group name must not be blank"));
+        assert!(
+            report
+                .identity_refusal
+                .as_deref()
+                .unwrap()
+                .contains("group name must not be blank")
+        );
         assert_eq!(report.groups, vec!["1:  ".to_owned()]);
     }
 
     #[test]
     fn a_hint_is_a_partial_assignment_gate() {
         let empty = verify_snapshot_gates(&SnapshotGateRequest {
-            hint: Vec::new(), ..request() }).unwrap();
+            hint: Vec::new(),
+            ..request()
+        })
+        .unwrap();
         // 空 hint 列表 → 不调用；给一条合法值 → 通过。
         // An empty list means "skip"; one legal value passes.
         assert_eq!(empty.hint_accepted, None);
         let partial = verify_snapshot_gates(&SnapshotGateRequest {
-            hint: vec![SnapshotValueSpec { id: "x".to_owned(), value: 2 }], ..request() }).unwrap();
+            hint: vec![SnapshotValueSpec {
+                id: "x".to_owned(),
+                value: 2,
+            }],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(partial.hint_accepted, Some(true));
         assert_eq!(partial.hint_refusal, None);
         // 超域与未注册都拒，且文案不同。 / Out-of-domain and unregistered are refused with different messages.
         let outside = verify_snapshot_gates(&SnapshotGateRequest {
-            hint: vec![SnapshotValueSpec { id: "x".to_owned(), value: 9 }], ..request() }).unwrap();
+            hint: vec![SnapshotValueSpec {
+                id: "x".to_owned(),
+                value: 9,
+            }],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(outside.hint_accepted, Some(false));
-        assert!(outside.hint_refusal.as_deref().unwrap().contains("outside the variable domain"));
+        assert!(
+            outside
+                .hint_refusal
+                .as_deref()
+                .unwrap()
+                .contains("outside the variable domain")
+        );
         let unknown = verify_snapshot_gates(&SnapshotGateRequest {
-            hint: vec![SnapshotValueSpec { id: "ghost".to_owned(), value: 0 }],
-            ..request() }).unwrap();
-        assert!(unknown.hint_refusal.as_deref().unwrap().contains("unknown variable"));
+            hint: vec![SnapshotValueSpec {
+                id: "ghost".to_owned(),
+                value: 0,
+            }],
+            ..request()
+        })
+        .unwrap();
+        assert!(
+            unknown
+                .hint_refusal
+                .as_deref()
+                .unwrap()
+                .contains("unknown variable")
+        );
     }
 
     #[test]
     fn the_objective_value_reads_the_target_expression() {
         let report = verify_snapshot_gates(&SnapshotGateRequest {
-            evaluation: vec![SnapshotValueSpec { id: "x".to_owned(), value: 3 },
-                SnapshotValueSpec { id: "y".to_owned(), value: 1 }], ..request() }).unwrap();
+            evaluation: vec![
+                SnapshotValueSpec {
+                    id: "x".to_owned(),
+                    value: 3,
+                },
+                SnapshotValueSpec {
+                    id: "y".to_owned(),
+                    value: 1,
+                },
+            ],
+            ..request()
+        })
+        .unwrap();
         // 目标是 maximize x，所以读数就是 x。 / The objective maximizes x, so the reading is x.
         assert_eq!(report.objective_value, Some(3));
         assert_eq!(report.objective_value_refusal, None);
@@ -547,16 +707,32 @@ mod tests {
         // **Corrected by measurement**: `objective_value` only evaluates the objective expression and never checks
         // coverage, so omitting `y` still reads 3.
         let partial = verify_snapshot_gates(&SnapshotGateRequest {
-            evaluation: vec![SnapshotValueSpec { id: "x".to_owned(), value: 3 }],
-            ..request() }).unwrap();
+            evaluation: vec![SnapshotValueSpec {
+                id: "x".to_owned(),
+                value: 3,
+            }],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(partial.objective_value, Some(3));
         assert_eq!(partial.objective_value_refusal, None);
         // 少给**目标引用**的变量才拒。 / Only omitting a variable the objective references is refused.
         let missing = verify_snapshot_gates(&SnapshotGateRequest {
-            evaluation: vec![SnapshotValueSpec { id: "y".to_owned(), value: 1 }],
-            ..request() }).unwrap();
+            evaluation: vec![SnapshotValueSpec {
+                id: "y".to_owned(),
+                value: 1,
+            }],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(missing.objective_value, None);
-        assert!(missing.objective_value_refusal.as_deref().unwrap().contains("missing assignment"));
+        assert!(
+            missing
+                .objective_value_refusal
+                .as_deref()
+                .unwrap()
+                .contains("missing assignment")
+        );
     }
 
     #[test]
@@ -568,8 +744,13 @@ mod tests {
         // **Corrected by measurement**: a duplicate stable ID also hits the whole-structure gate first, because
         // `canonicalized()` rebinds local IDs by index, so the duplicate shows up as a structural mismatch before the
         // duplicate check runs.
-        assert!(report.identity_refusal.as_deref().unwrap()
-            .contains("non-canonical collection order"));
+        assert!(
+            report
+                .identity_refusal
+                .as_deref()
+                .unwrap()
+                .contains("non-canonical collection order")
+        );
         let dropped = verify_snapshot_gates(&with_mutation("dropVariable")).unwrap();
         assert!(!dropped.identity_accepted);
         let blank = verify_snapshot_gates(&with_mutation("blankStableId")).unwrap();
@@ -578,18 +759,51 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_snapshot_gates(&with_mutation("nope")).unwrap_err().message
-            .contains("unknown mutation"));
-        assert!(verify_snapshot_gates(&SnapshotGateRequest {
-            hint: vec![SnapshotValueSpec { id: "  ".to_owned(), value: 0 }], ..request() })
-            .unwrap_err().message.contains("assignment IDs must not be blank"));
-        assert!(verify_snapshot_gates(&SnapshotGateRequest {
-            hint: vec![SnapshotValueSpec { id: "x".to_owned(), value: 0 },
-                SnapshotValueSpec { id: "x".to_owned(), value: 1 }], ..request() })
-            .unwrap_err().message.contains("repeats a stable ID"));
-        assert!(verify_snapshot_gates(&SnapshotGateRequest {
-            mutations: (0..17).map(|index| format!("m{index}")).collect(), ..request() })
-            .unwrap_err().message.contains("at most 16 entries"));
+        assert!(
+            verify_snapshot_gates(&with_mutation("nope"))
+                .unwrap_err()
+                .message
+                .contains("unknown mutation")
+        );
+        assert!(
+            verify_snapshot_gates(&SnapshotGateRequest {
+                hint: vec![SnapshotValueSpec {
+                    id: "  ".to_owned(),
+                    value: 0
+                }],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("assignment IDs must not be blank")
+        );
+        assert!(
+            verify_snapshot_gates(&SnapshotGateRequest {
+                hint: vec![
+                    SnapshotValueSpec {
+                        id: "x".to_owned(),
+                        value: 0
+                    },
+                    SnapshotValueSpec {
+                        id: "x".to_owned(),
+                        value: 1
+                    }
+                ],
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("repeats a stable ID")
+        );
+        assert!(
+            verify_snapshot_gates(&SnapshotGateRequest {
+                mutations: (0..17).map(|index| format!("m{index}")).collect(),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most 16 entries")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -599,7 +813,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"identityAccepted\""), "{json}");
         assert!(json.contains("\"objectiveVariables\""), "{json}");
-        assert!(json.contains("\"theArtifactCodecChecksThreeThings\""), "{json}");
+        assert!(
+            json.contains("\"theArtifactCodecChecksThreeThings\""),
+            "{json}"
+        );
         assert!(json.contains("\"artifactRoundTrips\""), "{json}");
         assert!(!json.contains("identity_accepted"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();

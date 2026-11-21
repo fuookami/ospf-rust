@@ -89,7 +89,15 @@
             require_optimal_lp_certificate_for_linear_model(&record.report, &record.model).unwrap();
         }
         assert_eq!(reports[2].stage, MetaModelStage::FinalMilp); assert!(reports[2].model.has_integer_variables());
-        assert_eq!(result.final_execution.objective, reports[2].report.solution.as_ref().unwrap().objective_value.map(|value| value + reports[2].objective_constant));
+        assert_eq!(
+            result.final_execution.objective,
+            reports[2]
+                .report
+                .solution
+                .as_ref()
+                .unwrap()
+                .objective_value
+        );
         assert!(result.final_execution.final_solved); assert!(!result.final_execution.layers.is_empty());
         assert!(!result.result.render_loading_plans.is_empty()); assert!(backend.remaining_time() < Duration::from_secs(30));
     }

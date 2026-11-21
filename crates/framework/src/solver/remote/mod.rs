@@ -3,10 +3,10 @@
 
 #[cfg(feature = "remote-solver")]
 pub mod client;
+pub mod compiled_linear;
 #[cfg(feature = "remote-solver")]
 pub mod cp;
 pub mod domain;
-pub mod compiled_linear;
 pub mod error;
 #[cfg(feature = "remote-solver")]
 pub mod http;
@@ -16,10 +16,10 @@ pub mod storage;
 
 #[cfg(feature = "remote-solver")]
 pub use client::*;
+pub use compiled_linear::*;
 #[cfg(feature = "remote-solver")]
 pub use cp::*;
 pub use domain::*;
-pub use compiled_linear::*;
 pub use error::*;
 #[cfg(feature = "remote-solver")]
 pub use http::*;

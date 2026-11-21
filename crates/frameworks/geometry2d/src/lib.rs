@@ -37,7 +37,8 @@ pub mod sheet;
 
 pub use box_geometry::Box2Geometry;
 pub use extensions::{
-    area_of, bounding_area, bounding_height, bounding_width, inside_sheet, max_x, max_y, min_x, min_y,
+    area_of, bounding_area, bounding_height, bounding_width, inside_sheet, max_x, max_y, min_x,
+    min_y,
 };
 pub use kerf::{inflated_by_placement, inflated_by_shape, pitch_of, zero_spacing_of};
 pub use placement::Placement2;

@@ -21,6 +21,7 @@
 | `exp_log` | 指数和对数运算（`Exp`, `Log`, `ExpWithPrecision`, `LogWithPrecision`） |
 | `exponent` | 指数标记 trait（`Exponent`） |
 | `power` | 幂运算（`Pow`, `PowF`, `PowFWithPrecision`） |
+| `range` | 整数半开范围构造（`range_to`） |
 | `reciprocal` | 倒数运算（`Reciprocal`, `ReciprocalRef`） |
 | `ref_additive` | 引用加减运算（`AddRef`, `SubRef`, `NegRef`） |
 | `ref_multiplicative` | 引用乘除运算（`MulRef`, `DivRef`） |

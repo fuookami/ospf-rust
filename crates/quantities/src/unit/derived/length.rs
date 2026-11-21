@@ -249,7 +249,11 @@ mod tests {
     #[test]
     fn test_nautical_mile_units() {
         // 各国海里的符号与名称 / Symbols and names of national nautical miles
-        assert_symbol_and_name::<NauticalMile>("nmi", "nautical mile", "国际海里 / international nautical mile");
+        assert_symbol_and_name::<NauticalMile>(
+            "nmi",
+            "nautical mile",
+            "国际海里 / international nautical mile",
+        );
         assert_symbol_and_name::<FRNauticalMile>(
             "fr.nmi",
             "french nautical mile",
@@ -275,11 +279,30 @@ mod tests {
     #[test]
     fn test_nautical_mile_conversion_to_meter() {
         // 各国海里到米的换算系数 / Conversion factors of national nautical miles to meter
-        assert_factor_exact::<NauticalMile, Meter>("1852", "国际海里到米 / international nautical mile to meter");
-        assert_factor_relative::<FRNauticalMile, Meter>("1853.27", FUZZ, "法国海里到米 / french nautical mile to meter");
-        assert_factor_relative::<UKNauticalMile, Meter>("1854.55", FUZZ, "英国海里到米 / uk nautical mile to meter");
-        assert_factor_relative::<RUNauticalMile, Meter>("1855.78", FUZZ, "俄罗斯海里到米 / russian nautical mile to meter");
-        assert_factor_relative::<USNauticalMile, Meter>("1851.01", FUZZ, "美国海里到米 / us nautical mile to meter");
+        assert_factor_exact::<NauticalMile, Meter>(
+            "1852",
+            "国际海里到米 / international nautical mile to meter",
+        );
+        assert_factor_relative::<FRNauticalMile, Meter>(
+            "1853.27",
+            FUZZ,
+            "法国海里到米 / french nautical mile to meter",
+        );
+        assert_factor_relative::<UKNauticalMile, Meter>(
+            "1854.55",
+            FUZZ,
+            "英国海里到米 / uk nautical mile to meter",
+        );
+        assert_factor_relative::<RUNauticalMile, Meter>(
+            "1855.78",
+            FUZZ,
+            "俄罗斯海里到米 / russian nautical mile to meter",
+        );
+        assert_factor_relative::<USNauticalMile, Meter>(
+            "1851.01",
+            FUZZ,
+            "美国海里到米 / us nautical mile to meter",
+        );
     }
 
     #[test]
@@ -325,7 +348,11 @@ mod tests {
     #[test]
     fn test_astronomical_length_symbols_and_names() {
         // 天文长度单位的符号与名称 / Symbols and names of astronomical length units
-        assert_symbol_and_name::<AstronomicalUnit>("au", "astronomical unit", "天文单位 / astronomical unit");
+        assert_symbol_and_name::<AstronomicalUnit>(
+            "au",
+            "astronomical unit",
+            "天文单位 / astronomical unit",
+        );
         assert_symbol_and_name::<LightSecond>("lsc", "light second", "光秒 / light second");
         assert_symbol_and_name::<LightMinute>("lmn", "light minute", "光分 / light minute");
         assert_symbol_and_name::<LightHour>("lhr", "light hour", "光时 / light hour");
@@ -341,17 +368,29 @@ mod tests {
     fn test_light_travel_distance_conversion_to_meter() {
         // 光速行程单位到米的换算系数 / Conversion factors of light travel units to meter
         assert_factor_exact::<LightSecond, Meter>("299792458", "光秒到米 / light second to meter");
-        assert_factor_exact::<LightMinute, Meter>("17987547480", "光分到米 / light minute to meter");
+        assert_factor_exact::<LightMinute, Meter>(
+            "17987547480",
+            "光分到米 / light minute to meter",
+        );
         assert_factor_exact::<LightHour, Meter>("1079252848800", "光时到米 / light hour to meter");
         assert_factor_exact::<LightDay, Meter>("25902068371200", "光日到米 / light day to meter");
-        assert_factor_exact::<LightYear, Meter>("9460730472580800", "光年到米 / light year to meter");
+        assert_factor_exact::<LightYear, Meter>(
+            "9460730472580800",
+            "光年到米 / light year to meter",
+        );
     }
 
     #[test]
     fn test_light_travel_distance_is_sixty_based() {
         // 光分、光时、光日为 60 进制递进 / Light minute, hour and day advance in base 60
-        assert_factor_exact::<LightMinute, LightSecond>("60", "光分到光秒 / light minute to light second");
-        assert_factor_exact::<LightHour, LightMinute>("60", "光时到光分 / light hour to light minute");
+        assert_factor_exact::<LightMinute, LightSecond>(
+            "60",
+            "光分到光秒 / light minute to light second",
+        );
+        assert_factor_exact::<LightHour, LightMinute>(
+            "60",
+            "光时到光分 / light hour to light minute",
+        );
         assert_factor_exact::<LightDay, LightHour>("24", "光日到光时 / light day to light hour");
     }
 
@@ -359,9 +398,21 @@ mod tests {
     fn test_parsec_series_ratio_is_one_thousand() {
         // 千秒差距、百万秒差距、十亿秒差距之间为 1000 倍关系
         // Kiloparsec, megaparsec and gigaparsec are related by a factor of 1000
-        assert_factor_relative::<Kiloparsec, Parsec>("1000", FUZZ, "千秒差距到秒差距 / kiloparsec to parsec");
-        assert_factor_relative::<Megaparsec, Kiloparsec>("1000", FUZZ, "百万秒差距到千秒差距 / megaparsec to kiloparsec");
-        assert_factor_relative::<Gigaparsec, Megaparsec>("1000", FUZZ, "十亿秒差距到百万秒差距 / gigaparsec to megaparsec");
+        assert_factor_relative::<Kiloparsec, Parsec>(
+            "1000",
+            FUZZ,
+            "千秒差距到秒差距 / kiloparsec to parsec",
+        );
+        assert_factor_relative::<Megaparsec, Kiloparsec>(
+            "1000",
+            FUZZ,
+            "百万秒差距到千秒差距 / megaparsec to kiloparsec",
+        );
+        assert_factor_relative::<Gigaparsec, Megaparsec>(
+            "1000",
+            FUZZ,
+            "十亿秒差距到百万秒差距 / gigaparsec to megaparsec",
+        );
     }
 
     #[test]
@@ -390,8 +441,12 @@ mod tests {
         // 所有长度单位共享长度量纲 / All length units share the length dimension
         assert_same_dimension::<Meter, Mile>("米与英里 / meter vs mile");
         assert_same_dimension::<Meter, Parsec>("米与秒差距 / meter vs parsec");
-        assert_different_dimension::<Meter, crate::unit::derived::Second>("米与秒 / meter vs second");
-        assert_different_dimension::<Meter, crate::unit::derived::Kilogram>("米与千克 / meter vs kilogram");
+        assert_different_dimension::<Meter, crate::unit::derived::Second>(
+            "米与秒 / meter vs second",
+        );
+        assert_different_dimension::<Meter, crate::unit::derived::Kilogram>(
+            "米与千克 / meter vs kilogram",
+        );
     }
 
     #[test]
@@ -407,7 +462,15 @@ mod tests {
     #[test]
     fn test_length_unit_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<Kilometer>("km", "kilometer", "千米实例 / kilometer instance");
-        assert_instance_symbol_and_name::<Nanometer>("nm", "nanometer", "纳米实例 / nanometer instance");
+        assert_instance_symbol_and_name::<Kilometer>(
+            "km",
+            "kilometer",
+            "千米实例 / kilometer instance",
+        );
+        assert_instance_symbol_and_name::<Nanometer>(
+            "nm",
+            "nanometer",
+            "纳米实例 / nanometer instance",
+        );
     }
 }

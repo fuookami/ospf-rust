@@ -315,7 +315,10 @@ fn process_capabilities() {
     assert!(CuttingProcess2::GuillotineTwoStage.allows_stage(2));
     assert!(!CuttingProcess2::GuillotineTwoStage.allows_stage(3));
     assert!(!CuttingProcess2::GuillotineThreeStage.allows_stage(0));
-    assert_eq!(CuttingProcess2::GuillotineThreeStage.stage_label(2), "切块 / block");
+    assert_eq!(
+        CuttingProcess2::GuillotineThreeStage.stage_label(2),
+        "切块 / block"
+    );
 }
 
 /// 叶子总面积等于根区域面积（无刀缝）/ Leaf area equals the root area when there is no kerf

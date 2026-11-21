@@ -85,7 +85,11 @@ where
 
     /// 成品件占用面积 / Area occupied by finished parts
     pub fn used_area(&self) -> Quantity<V, ospf_rust_quantities::unit::Unit> {
-        let areas: Vec<_> = self.placements.iter().map(|placement| placement.area()).collect();
+        let areas: Vec<_> = self
+            .placements
+            .iter()
+            .map(|placement| placement.area())
+            .collect();
         quantity_sum(areas).unwrap_or_else(|| quantity_zero_of(&self.region.width).to_runtime())
     }
 
@@ -104,7 +108,10 @@ where
     pub fn waste_area(&self) -> Quantity<V, ospf_rust_quantities::unit::Unit> {
         let region_area = self.region.area();
         let occupied = self.used_area().value + self.costar_area().value;
-        if quantity_greater(&region_area, &Quantity::new(occupied, region_area.unit.clone())) {
+        if quantity_greater(
+            &region_area,
+            &Quantity::new(occupied, region_area.unit.clone()),
+        ) {
             Quantity::new(region_area.value - occupied, region_area.unit)
         } else {
             quantity_zero_of(&self.region.width).to_runtime()
@@ -118,7 +125,9 @@ where
             let Some(product_id) = &placement.item_id else {
                 continue;
             };
-            *result.entry(ProductId2::new(product_id.clone())).or_insert(0) += 1;
+            *result
+                .entry(ProductId2::new(product_id.clone()))
+                .or_insert(0) += 1;
         }
         result
     }

@@ -1,24 +1,36 @@
 #![allow(clippy::borrow_interior_mutable_const)]
 
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-use ospf_rust_core::model::{ConstraintRelation, MetaModel};
-use ospf_rust_quantities::Quantity;
-use ospf_rust_quantities::unit::{CTUnit, Celsius, Kelvin, Kilogram, Kilometer, Meter, NoneUnit, Unit};
+use super::*;
 use crate::error::{NetworkSchedulingError, Result};
 use crate::infrastructure::{CapacityBounds, NetworkCost};
-use super::*;
+use ospf_rust_core::model::{ConstraintRelation, MetaModel};
+use ospf_rust_quantities::Quantity;
+use ospf_rust_quantities::unit::{
+    CTUnit, Celsius, Kelvin, Kilogram, Kilometer, Meter, NoneUnit, Unit,
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 fn node(id: &str, supply: f64, unit: &Unit) -> GeneralizedFlowNode<f64> {
-    GeneralizedFlowNode { id: id.into(), net_supply: Quantity::new(supply, unit.clone()) }
+    GeneralizedFlowNode {
+        id: id.into(),
+        net_supply: Quantity::new(supply, unit.clone()),
+    }
 }
 
 fn arc(id: &str, from: &str, to: &str, unit: &Unit) -> GeneralizedFlowArc<f64> {
     let cost = NoneUnit::INSTANT.clone();
     GeneralizedFlowArc {
-        id: id.into(), from: from.into(), to: to.into(),
+        id: id.into(),
+        from: from.into(),
+        to: to.into(),
         input_capacity: CapacityBounds::try_new(
-            Quantity::new(0.0, unit.clone()), Quantity::new(10.0, unit.clone()),
-        ).unwrap(),
+            Quantity::new(0.0, unit.clone()),
+            Quantity::new(10.0, unit.clone()),
+        )
+        .unwrap(),
         cost: NetworkCost::new(Quantity::new(3.0, (&cost / unit).build())),
         production_yield: Quantity::new(1.0, cost),
         input_to_output_factor: None,
@@ -39,9 +51,14 @@ fn physical_conversion_and_yield_are_separate_and_production_extraction_checks_b
     let mut service = arc("service", "source", "destination", &source);
     service.production_yield.value = 0.8;
     let problem = GeneralizedFlowProblem::new(
-        vec![node("source", 2.0, &source), node("destination", -1600.0, &destination)],
-        vec![service], NoneUnit::INSTANT.clone(),
-    ).unwrap();
+        vec![
+            node("source", 2.0, &source),
+            node("destination", -1600.0, &destination),
+        ],
+        vec![service],
+        NoneUnit::INSTANT.clone(),
+    )
+    .unwrap();
     let (context, mut model) = context(problem);
     model.set_solution(&[2.0]);
     let solution = context.extract_solution(&model).unwrap();
@@ -60,12 +77,30 @@ fn cross_dimension_requires_explicit_factor_and_normalizes_its_scale() {
     let destination = Meter::INSTANT.clone();
     let mut service = arc("service", "a", "b", &source);
     let nodes = vec![node("a", 2.0, &source), node("b", -6.0, &destination)];
-    assert!(GeneralizedFlowProblem::new(nodes.clone(), vec![service.clone()], NoneUnit::INSTANT.clone()).is_err());
-    service.input_to_output_factor = Some(Quantity::new(0.003, (&Kilometer::INSTANT.clone() / &source).build()));
-    let problem = GeneralizedFlowProblem::new(nodes, vec![service], NoneUnit::INSTANT.clone()).unwrap();
+    assert!(
+        GeneralizedFlowProblem::new(
+            nodes.clone(),
+            vec![service.clone()],
+            NoneUnit::INSTANT.clone()
+        )
+        .is_err()
+    );
+    service.input_to_output_factor = Some(Quantity::new(
+        0.003,
+        (&Kilometer::INSTANT.clone() / &source).build(),
+    ));
+    let problem =
+        GeneralizedFlowProblem::new(nodes, vec![service], NoneUnit::INSTANT.clone()).unwrap();
     let (context, mut model) = context(problem);
     model.set_solution(&[2.0]);
-    assert!((context.extract_solution(&model).unwrap().arcs[&"service".into()].output.value - 6.0).abs() < 1e-9);
+    assert!(
+        (context.extract_solution(&model).unwrap().arcs[&"service".into()]
+            .output
+            .value
+            - 6.0)
+            .abs()
+            < 1e-9
+    );
 }
 
 #[test]
@@ -73,17 +108,33 @@ fn illegal_incumbents_are_rejected_by_the_production_entry() {
     let unit = Kilogram::INSTANT.clone();
     let problem = GeneralizedFlowProblem::new(
         vec![node("a", 2.0, &unit), node("b", -2.0, &unit)],
-        vec![arc("ab", "a", "b", &unit)], NoneUnit::INSTANT.clone(),
-    ).unwrap();
+        vec![arc("ab", "a", "b", &unit)],
+        NoneUnit::INSTANT.clone(),
+    )
+    .unwrap();
     let (context, mut model) = context(problem);
     assert!(context.extract_solution(&model).is_err());
-    for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1e-12, 10.1, 1.0] {
+    for invalid in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        -1e-12,
+        10.1,
+        1.0,
+    ] {
         model.set_solution(&[invalid]);
-        assert!(context.extract_solution(&model).is_err(), "accepted {invalid}");
+        assert!(
+            context.extract_solution(&model).is_err(),
+            "accepted {invalid}"
+        );
     }
     model.set_solution(&[2.0]);
     assert!(context.extract_solution(&model).is_ok());
-    assert!(context.extract_solution(&MetaModel::new("different")).is_err());
+    assert!(
+        context
+            .extract_solution(&MetaModel::new("different"))
+            .is_err()
+    );
 }
 
 #[test]
@@ -95,19 +146,38 @@ fn tolerance_uses_actual_net_supply_not_gross_circulating_flow() {
     ba.input_capacity.upper.value = 1e9;
     let problem = GeneralizedFlowProblem::new(
         vec![node("a", 0.0, &unit), node("b", 0.0, &unit)],
-        vec![ab, ba], NoneUnit::INSTANT.clone(),
-    ).unwrap();
+        vec![ab, ba],
+        NoneUnit::INSTANT.clone(),
+    )
+    .unwrap();
     let (context, mut model) = context(problem);
     model.set_solution(&[1e9, 1e9 - 1.0]);
     assert!(context.extract_solution(&model).is_err());
     model.set_solution(&[1e9, 1e9]);
     assert!(context.extract_solution(&model).is_ok());
-    assert_eq!(GeneralizedFlowSolverTolerance::default().for_values(&[2.0]).unwrap(), 3e-7);
+    assert_eq!(
+        GeneralizedFlowSolverTolerance::default()
+            .for_values(&[2.0])
+            .unwrap(),
+        3e-7
+    );
     for tolerance in [
-        GeneralizedFlowSolverTolerance { absolute: -1.0, relative: 0.0 },
-        GeneralizedFlowSolverTolerance { absolute: f64::NAN, relative: 0.0 },
-        GeneralizedFlowSolverTolerance { absolute: 0.0, relative: f64::INFINITY },
-        GeneralizedFlowSolverTolerance { absolute: f64::MAX, relative: f64::MAX },
+        GeneralizedFlowSolverTolerance {
+            absolute: -1.0,
+            relative: 0.0,
+        },
+        GeneralizedFlowSolverTolerance {
+            absolute: f64::NAN,
+            relative: 0.0,
+        },
+        GeneralizedFlowSolverTolerance {
+            absolute: 0.0,
+            relative: f64::INFINITY,
+        },
+        GeneralizedFlowSolverTolerance {
+            absolute: f64::MAX,
+            relative: f64::MAX,
+        },
     ] {
         assert!(tolerance.for_values(&[2.0]).is_err());
     }
@@ -128,12 +198,16 @@ fn affine_inputs_fail_without_panicking_but_linear_temperature_differences_work(
             2 => invalid.input_capacity.lower.unit = Celsius::INSTANT.clone(),
             3 => invalid.input_capacity.upper.unit = Celsius::INSTANT.clone(),
             4 => invalid.production_yield.unit = Celsius::INSTANT.clone(),
-            5 => invalid.input_to_output_factor = Some(Quantity::new(1.0, Celsius::INSTANT.clone())),
+            5 => {
+                invalid.input_to_output_factor = Some(Quantity::new(1.0, Celsius::INSTANT.clone()))
+            }
             _ => cost = Celsius::INSTANT.clone(),
         }
         assert!(GeneralizedFlowProblem::new(nodes, vec![invalid], cost).is_err());
     }
-    let (context, mut model) = context(GeneralizedFlowProblem::new(nodes, vec![valid], NoneUnit::INSTANT.clone()).unwrap());
+    let (context, mut model) = context(
+        GeneralizedFlowProblem::new(nodes, vec![valid], NoneUnit::INSTANT.clone()).unwrap(),
+    );
     model.set_solution(&[2.0]);
     assert!(context.extract_solution(&model).is_ok());
 }
@@ -144,10 +218,19 @@ struct Downstream {
 }
 
 impl GeneralizedFlowPipeline for Downstream {
-    fn register(&self, model: &mut MetaModel<f64>, expressions: &GeneralizedFlowExpressions) -> Result<()> {
-        model.add_linear_constraint(
-            &expressions.outputs[&"ab".into()], ConstraintRelation::LessEqual, 8.0, "downstream",
-        ).map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
+    fn register(
+        &self,
+        model: &mut MetaModel<f64>,
+        expressions: &GeneralizedFlowExpressions,
+    ) -> Result<()> {
+        model
+            .add_linear_constraint(
+                &expressions.outputs[&"ab".into()],
+                ConstraintRelation::LessEqual,
+                8.0,
+                "downstream",
+            )
+            .map_err(|error| NetworkSchedulingError::model(error.to_string()))?;
         model.add_linear_objective(&expressions.cost, "downstream_cost");
         if self.fail.load(Ordering::SeqCst) {
             return Err(NetworkSchedulingError::contract("测试失败 / test failure"));
@@ -161,9 +244,13 @@ fn downstream_extension_is_transactional_registration_is_bound_and_idempotent() 
     let unit = Kilogram::INSTANT.clone();
     let problem = GeneralizedFlowProblem::new(
         vec![node("a", 2.0, &unit), node("b", -2.0, &unit)],
-        vec![arc("ab", "a", "b", &unit)], NoneUnit::INSTANT.clone(),
-    ).unwrap();
-    let pipeline = Arc::new(Downstream { fail: AtomicBool::new(true) });
+        vec![arc("ab", "a", "b", &unit)],
+        NoneUnit::INSTANT.clone(),
+    )
+    .unwrap();
+    let pipeline = Arc::new(Downstream {
+        fail: AtomicBool::new(true),
+    });
     let mut context = GeneralizedFlowContext::new(problem.clone(), "test").unwrap();
     context.add_pipeline(pipeline.clone()).unwrap();
     let mut model = MetaModel::new("extended");
@@ -176,11 +263,29 @@ fn downstream_extension_is_transactional_registration_is_bound_and_idempotent() 
     assert_eq!(compiled.c, vec![6.0]);
     let rows = compiled.num_constraints();
     context.register(&mut model, Default::default()).unwrap();
-    assert_eq!(model.try_to_linear_triad_model().unwrap().num_constraints(), rows);
-    assert!(context.register(&mut model, GeneralizedFlowRegistration { minimize_cost: false }).is_err());
-    assert!(context.register(&mut MetaModel::new("foreign"), Default::default()).is_err());
+    assert_eq!(
+        model.try_to_linear_triad_model().unwrap().num_constraints(),
+        rows
+    );
+    assert!(
+        context
+            .register(
+                &mut model,
+                GeneralizedFlowRegistration {
+                    minimize_cost: false
+                }
+            )
+            .is_err()
+    );
+    assert!(
+        context
+            .register(&mut MetaModel::new("foreign"), Default::default())
+            .is_err()
+    );
     let mut independent = GeneralizedFlowContext::new(problem, "independent").unwrap();
-    independent.register(&mut MetaModel::new("independent"), Default::default()).unwrap();
+    independent
+        .register(&mut MetaModel::new("independent"), Default::default())
+        .unwrap();
 }
 
 #[test]
@@ -198,25 +303,48 @@ fn gain_cycle_parallel_arcs_and_self_loop_match_an_independent_exhaustive_oracle
     let mut self_loop = arc("loop", "a", "a", &unit);
     self_loop.cost.quantity.value = 1.0;
     let mut arcs = vec![ab, ba, bs, parallel, self_loop];
-    for arc in &mut arcs { arc.input_capacity.upper.value = 2.0; }
+    for arc in &mut arcs {
+        arc.input_capacity.upper.value = 2.0;
+    }
     let problem = GeneralizedFlowProblem::new(
-        vec![node("a", 0.0, &unit), node("b", 0.0, &unit), node("sink", -1.0, &unit)],
-        arcs, NoneUnit::INSTANT.clone(),
-    ).unwrap();
+        vec![
+            node("a", 0.0, &unit),
+            node("b", 0.0, &unit),
+            node("sink", -1.0, &unit),
+        ],
+        arcs,
+        NoneUnit::INSTANT.clone(),
+    )
+    .unwrap();
     let (context, mut model) = context(problem);
     let compiled = model.try_to_linear_triad_model().unwrap();
     let mut best = f64::INFINITY;
     for code in 0..243 {
         let mut remainder = code;
-        let values = (0..5).map(|_| { let value = (remainder % 3) as f64; remainder /= 3; value }).collect::<Vec<_>>();
-        let [ab, ba, bs, parallel, _self_loop] = values.as_slice() else { unreachable!() };
+        let values = (0..5)
+            .map(|_| {
+                let value = (remainder % 3) as f64;
+                remainder /= 3;
+                value
+            })
+            .collect::<Vec<_>>();
+        let [ab, ba, bs, parallel, _self_loop] = values.as_slice() else {
+            unreachable!()
+        };
         let oracle = ab + parallel == *ba && ba + bs == 2.0 * (ab + parallel) && *bs == 1.0;
-        let feasible = compiled.A.rows.iter().zip(&compiled.b).all(|(row, rhs)|
-            row.entries.iter().map(|(index, coefficient)| values[*index] * coefficient).sum::<f64>() <= rhs + 1e-9);
+        let feasible = compiled.A.rows.iter().zip(&compiled.b).all(|(row, rhs)| {
+            row.entries
+                .iter()
+                .map(|(index, coefficient)| values[*index] * coefficient)
+                .sum::<f64>()
+                <= rhs + 1e-9
+        });
         assert_eq!(feasible, oracle, "{values:?}");
         model.set_solution(&values);
         assert_eq!(context.extract_solution(&model).is_ok(), oracle);
-        if oracle { best = best.min(3.0 * ab + 5.0 * parallel + values[4]); }
+        if oracle {
+            best = best.min(3.0 * ab + 5.0 * parallel + values[4]);
+        }
     }
     assert_eq!(best, 3.0);
 }
@@ -225,8 +353,11 @@ fn gain_cycle_parallel_arcs_and_self_loop_match_an_independent_exhaustive_oracle
 fn disconnected_hard_demand_is_model_infeasibility_not_an_input_error() {
     let unit = Kilogram::INSTANT.clone();
     let problem = GeneralizedFlowProblem::new(
-        vec![node("isolated", -1.0, &unit)], vec![], NoneUnit::INSTANT.clone(),
-    ).unwrap();
+        vec![node("isolated", -1.0, &unit)],
+        vec![],
+        NoneUnit::INSTANT.clone(),
+    )
+    .unwrap();
     let (context, model) = context(problem);
     assert!(model.try_to_linear_triad_model().is_ok());
     assert!(context.extract_solution(&model).is_err());

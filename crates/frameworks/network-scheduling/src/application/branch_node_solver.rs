@@ -339,7 +339,8 @@ where
                         ))
                     })?);
                     if phase == crate::domain::vrp::PricingPhase::PhaseOne
-                        && compilation.is_phase_one_converged(model, self.instance.tolerances.feasibility)?
+                        && compilation
+                            .is_phase_one_converged(model, self.instance.tolerances.feasibility)?
                     {
                         return Ok(PhaseResult::complete(
                             lp,
@@ -490,8 +491,13 @@ where
         let mut model = MetaModel::<f64>::new(&format!("node_{}", node.id));
         let mut compilation = RouteCompilationContext::with_extensions(
             self.instance.clone(),
-            self.config.extension_factories.iter().map(|factory| factory.create()).collect::<Result<_>>()?,
-        ).with_pricing_rows(self.config.pricing_rows.clone())?;
+            self.config
+                .extension_factories
+                .iter()
+                .map(|factory| factory.create())
+                .collect::<Result<_>>()?,
+        )
+        .with_pricing_rows(self.config.pricing_rows.clone())?;
         compilation.register(&mut model)?;
 
         let inherited_columns = inherited_columns

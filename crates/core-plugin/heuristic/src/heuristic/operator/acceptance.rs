@@ -63,8 +63,7 @@ where
         candidate: &Individual<O, V>,
         _entropy: &mut dyn Entropy,
     ) -> bool {
-        compare_individuals(model, candidate, current)
-            != std::cmp::Ordering::Greater
+        compare_individuals(model, candidate, current) != std::cmp::Ordering::Greater
     }
 }
 
@@ -84,7 +83,8 @@ where
         candidate: &Individual<O, V>,
         _entropy: &mut dyn Entropy,
     ) -> bool {
-        model.compare_constraint_tiers(&candidate.solution, &current.solution) != std::cmp::Ordering::Greater
+        model.compare_constraint_tiers(&candidate.solution, &current.solution)
+            != std::cmp::Ordering::Greater
     }
 }
 
@@ -123,10 +123,10 @@ where
         entropy: &mut dyn Entropy,
     ) -> bool {
         let tier = model.compare_constraint_tiers(&candidate.solution, &current.solution);
-        if tier != std::cmp::Ordering::Equal { return tier == std::cmp::Ordering::Less; }
-        if compare_individuals(model, candidate, current)
-            == std::cmp::Ordering::Less
-        {
+        if tier != std::cmp::Ordering::Equal {
+            return tier == std::cmp::Ordering::Less;
+        }
+        if compare_individuals(model, candidate, current) == std::cmp::Ordering::Less {
             return true;
         }
 

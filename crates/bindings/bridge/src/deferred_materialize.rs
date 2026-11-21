@@ -63,7 +63,9 @@ struct ProbeStructure {
 }
 
 impl DeferredFunctionStructure<f64> for ProbeStructure {
-    fn function_name(&self) -> &str { &self.name }
+    fn function_name(&self) -> &str {
+        &self.name
+    }
 
     fn materialize(
         &self,
@@ -73,18 +75,29 @@ impl DeferredFunctionStructure<f64> for ProbeStructure {
         if self.fail {
             return Err(ospf_rust_core::error::CoreError::from(
                 ospf_rust_core::error::ModelError::InvalidConstraint(format!(
-                    "probe structure {} refuses to materialize", self.name))));
+                    "probe structure {} refuses to materialize",
+                    self.name
+                )),
+            ));
         }
         // 每一行都是同一个常数 0 约束：本单只数行数，不看内容。
         // Every row is the same constant-zero constraint: only the row count matters here.
         Ok((0..self.rows)
-            .map(|_| LinearConstraint::new(
-                ospf_rust_core::model::mechanism::constraint::LinearInequality::less_equal(
-                    ospf_rust_core::model::flatten::Linear::zero(0.0), 0.0), ""))
+            .map(|_| {
+                LinearConstraint::new(
+                    ospf_rust_core::model::mechanism::constraint::LinearInequality::less_equal(
+                        ospf_rust_core::model::flatten::Linear::zero(0.0),
+                        0.0,
+                    ),
+                    "",
+                )
+            })
             .collect())
     }
 
-    fn as_any(&self) -> &dyn std::any::Any { self }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }
 
 /// 一个结构的字面量。 / One structure literal.
@@ -161,14 +174,20 @@ pub struct MaterializeReport {
 const MAX_STRUCTURES: usize = 64;
 
 /// 造一个带结构的模型。 / Build a model carrying the structures.
-fn model_with(structures: &[StructureSpec]) -> (BasicMechanismModel<f64>, BTreeMap<String, Arc<AtomicUsize>>) {
+fn model_with(
+    structures: &[StructureSpec],
+) -> (BasicMechanismModel<f64>, BTreeMap<String, Arc<AtomicUsize>>) {
     let mut model = BasicMechanismModel::<f64>::new("probe");
     let mut counters = BTreeMap::new();
     for spec in structures {
         let calls = Arc::new(AtomicUsize::new(0));
         counters.insert(spec.name.clone(), Arc::clone(&calls));
-        model.add_deferred_function(Arc::new(ProbeStructure { name: spec.name.clone(),
-            rows: spec.rows as usize, fail: spec.fail, calls }));
+        model.add_deferred_function(Arc::new(ProbeStructure {
+            name: spec.name.clone(),
+            rows: spec.rows as usize,
+            fail: spec.fail,
+            calls,
+        }));
     }
     (model, counters)
 }
@@ -176,26 +195,40 @@ fn model_with(structures: &[StructureSpec]) -> (BasicMechanismModel<f64>, BTreeM
 /// 走一遍延迟物化。非法输入是**错误**。 / Walk the deferred materialization.
 pub fn verify_materialize(request: &MaterializeRequest) -> Result<MaterializeReport> {
     if request.structures.is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "deferred materialization failed validation: at least one structure is required"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "deferred materialization failed validation: at least one structure is required",
+        ));
     }
     if request.structures.len() > MAX_STRUCTURES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "deferred materialization failed validation: at most {MAX_STRUCTURES} structures are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "deferred materialization failed validation: at most {MAX_STRUCTURES} structures are accepted"
+            ),
+        ));
     }
     let mut names = std::collections::BTreeSet::new();
     for spec in &request.structures {
         if spec.name.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "deferred materialization failed validation: structure names must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "deferred materialization failed validation: structure names must not be blank",
+            ));
         }
         if !names.insert(spec.name.as_str()) {
-            return Err(BridgeError::new("InvalidInput",
-                "deferred materialization failed validation: the request repeats a structure"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "deferred materialization failed validation: the request repeats a structure",
+            ));
         }
     }
     let (mut model, counters) = model_with(&request.structures);
-    let indices: Vec<usize> = request.indices.iter().map(|index| *index as usize).collect();
+    let indices: Vec<usize> = request
+        .indices
+        .iter()
+        .map(|index| *index as usize)
+        .collect();
     let outcome = model.materialize_deferred_functions_at(&indices);
     let (succeeded, error) = match &outcome {
         Ok(()) => (true, None),
@@ -219,14 +252,27 @@ pub fn verify_materialize(request: &MaterializeRequest) -> Result<MaterializeRep
         error,
         constraint_count: model.constraints().len() as u64,
         pending_count: model.deferred_functions().len() as u64,
-        remaining: model.deferred_functions().iter().map(|structure| structure.function_name().to_owned()).collect(),
-        traces: request.structures.iter().map(|spec| StructureTrace { name: spec.name.clone(),
-            calls: counters.get(&spec.name).map(|counter| counter.load(Ordering::SeqCst) as u32)
-                .unwrap_or(0) }).collect(),
+        remaining: model
+            .deferred_functions()
+            .iter()
+            .map(|structure| structure.function_name().to_owned())
+            .collect(),
+        traces: request
+            .structures
+            .iter()
+            .map(|spec| StructureTrace {
+                name: spec.name.clone(),
+                calls: counters
+                    .get(&spec.name)
+                    .map(|counter| counter.load(Ordering::SeqCst) as u32)
+                    .unwrap_or(0),
+            })
+            .collect(),
         failure_writes_nothing: findings.failure_writes_nothing,
         indices_are_sorted_and_deduplicated: findings.indices_are_sorted_and_deduplicated,
         out_of_range_is_refused: findings.out_of_range_is_refused,
-        one_structure_is_never_materialized_twice: findings.one_structure_is_never_materialized_twice,
+        one_structure_is_never_materialized_twice: findings
+            .one_structure_is_never_materialized_twice,
         untouched_structures_keep_their_order: findings.untouched_structures_keep_their_order,
         repeat_is_a_noop: findings.repeat_is_a_noop && !repeat_leaked,
     })
@@ -244,7 +290,12 @@ struct Findings {
 
 /// 四个探针结构。 / Four probe structures.
 fn probe_specs() -> Vec<StructureSpec> {
-    (0..4).map(|index| StructureSpec { name: format!("probe.{index}"), rows: 1, fail: false })
+    (0..4)
+        .map(|index| StructureSpec {
+            name: format!("probe.{index}"),
+            rows: 1,
+            fail: false,
+        })
         .collect()
 }
 
@@ -252,25 +303,44 @@ fn probe_specs() -> Vec<StructureSpec> {
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
     // 1) 失败不写一行、不移除任何结构。 / A failure writes no row and removes nothing.
-    let failing = vec![StructureSpec { name: "probe.fail".to_owned(), rows: 1, fail: true },
-        StructureSpec { name: "probe.ok".to_owned(), rows: 1, fail: false }];
+    let failing = vec![
+        StructureSpec {
+            name: "probe.fail".to_owned(),
+            rows: 1,
+            fail: true,
+        },
+        StructureSpec {
+            name: "probe.ok".to_owned(),
+            rows: 1,
+            fail: false,
+        },
+    ];
     let (mut model, _) = model_with(&failing);
     let before_constraints = model.constraints().len();
     let failed = model.materialize_deferred_functions();
-    let failure_writes_nothing = failed.is_err() && model.constraints().len() == before_constraints
+    let failure_writes_nothing = failed.is_err()
+        && model.constraints().len() == before_constraints
         && model.deferred_functions().len() == failing.len();
     // 2) 索引排序去重：`[2, 0, 2]` 只物化两个。 / Indices dedupe: `[2, 0, 2]` materializes two.
     let (mut model, counters) = model_with(&probe_specs());
     let ok = model.materialize_deferred_functions_at(&[2, 0, 2]).is_ok();
-    let materialized = counters.values().filter(|counter| counter.load(Ordering::SeqCst) == 1).count();
-    let touched_twice = counters.values().any(|counter| counter.load(Ordering::SeqCst) > 1);
-    let indices_are_sorted_and_deduplicated = ok && materialized == 2 && !touched_twice
-        && model.deferred_functions().len() == 2;
+    let materialized = counters
+        .values()
+        .filter(|counter| counter.load(Ordering::SeqCst) == 1)
+        .count();
+    let touched_twice = counters
+        .values()
+        .any(|counter| counter.load(Ordering::SeqCst) > 1);
+    let indices_are_sorted_and_deduplicated =
+        ok && materialized == 2 && !touched_twice && model.deferred_functions().len() == 2;
     // 3) 未处理的结构保持原顺序。 / Untouched structures keep their order.
-    let remaining: Vec<String> = model.deferred_functions().iter()
-        .map(|structure| structure.function_name().to_owned()).collect();
-    let untouched_structures_keep_their_order = remaining == vec!["probe.1".to_owned(),
-        "probe.3".to_owned()];
+    let remaining: Vec<String> = model
+        .deferred_functions()
+        .iter()
+        .map(|structure| structure.function_name().to_owned())
+        .collect();
+    let untouched_structures_keep_their_order =
+        remaining == vec!["probe.1".to_owned(), "probe.3".to_owned()];
     // 4) 越界是错误。 / Out of range is an error.
     let (mut model, _) = model_with(&probe_specs());
     let out_of_range_is_refused = model.materialize_deferred_functions_at(&[9]).is_err()
@@ -282,17 +352,24 @@ fn canonical_findings() -> Findings {
     //    `resolve_deferred_functions` (the drop side is always empty here, and `apply_native_lowering` derives two disjoint
     //    sets), so this layer **cannot** measure that message. Only its observable consequence is measured: one structure is
     //    never materialized twice in a single call.
-    let one_structure_is_never_materialized_twice = !touched_twice && indices_are_sorted_and_deduplicated;
+    let one_structure_is_never_materialized_twice =
+        !touched_twice && indices_are_sorted_and_deduplicated;
     // 6) 重复调用是空操作。 / A repeat call is a no-op.
     let (mut model, _) = model_with(&probe_specs());
     let _ = model.materialize_deferred_functions();
     let after_first = model.constraints().len();
     let repeat = model.materialize_deferred_functions();
-    let repeat_is_a_noop = repeat.is_ok() && model.constraints().len() == after_first
+    let repeat_is_a_noop = repeat.is_ok()
+        && model.constraints().len() == after_first
         && model.deferred_functions().is_empty();
-    Findings { failure_writes_nothing, indices_are_sorted_and_deduplicated,
-        out_of_range_is_refused, one_structure_is_never_materialized_twice,
-        untouched_structures_keep_their_order, repeat_is_a_noop }
+    Findings {
+        failure_writes_nothing,
+        indices_are_sorted_and_deduplicated,
+        out_of_range_is_refused,
+        one_structure_is_never_materialized_twice,
+        untouched_structures_keep_their_order,
+        repeat_is_a_noop,
+    }
 }
 
 #[cfg(test)]
@@ -301,8 +378,13 @@ mod tests {
 
     fn request() -> MaterializeRequest {
         MaterializeRequest {
-            structures: (0..4).map(|index| StructureSpec { name: format!("s.{index}"),
-                rows: 1, fail: false }).collect(),
+            structures: (0..4)
+                .map(|index| StructureSpec {
+                    name: format!("s.{index}"),
+                    rows: 1,
+                    fail: false,
+                })
+                .collect(),
             indices: vec![0, 2],
             // **按实测纠正**：`repeat_after_success` 会把**剩下的**也物化（那正是"全量物化"的含义），
             // 所以想只观察子集效果就必须关掉它。
@@ -336,7 +418,14 @@ mod tests {
         assert_eq!(report.remaining, vec!["s.1".to_owned(), "s.3".to_owned()]);
         assert!(report.untouched_structures_keep_their_order);
         // 每个结构只被物化一次。 / Each structure is materialized at most once.
-        assert_eq!(report.traces.iter().filter(|trace| trace.calls == 1).count(), 2);
+        assert_eq!(
+            report
+                .traces
+                .iter()
+                .filter(|trace| trace.calls == 1)
+                .count(),
+            2
+        );
         assert!(report.traces.iter().all(|trace| trace.calls <= 1));
         assert!(report.repeat_is_a_noop);
     }
@@ -359,7 +448,13 @@ mod tests {
         let report = verify_materialize(&document).unwrap();
         assert!(!report.succeeded);
         // 错误消息原样带出。 / The error message comes through verbatim.
-        assert!(report.error.as_deref().unwrap_or_default().contains("refuses to materialize"));
+        assert!(
+            report
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("refuses to materialize")
+        );
         // 一行都没写、一个都没移除。 / No row written, nothing removed.
         assert_eq!(report.constraint_count, 0);
         assert_eq!(report.pending_count, 4);
@@ -373,7 +468,13 @@ mod tests {
         document.repeat_after_success = false;
         let report = verify_materialize(&document).unwrap();
         assert!(!report.succeeded);
-        assert!(report.error.as_deref().unwrap_or_default().contains("out of range"));
+        assert!(
+            report
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("out of range")
+        );
         assert_eq!(report.constraint_count, 0);
         assert_eq!(report.pending_count, 4);
         assert!(report.out_of_range_is_refused);
@@ -383,7 +484,11 @@ mod tests {
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
         let mut other = request();
-        other.structures = vec![StructureSpec { name: "only".to_owned(), rows: 3, fail: false }];
+        other.structures = vec![StructureSpec {
+            name: "only".to_owned(),
+            rows: 3,
+            fail: false,
+        }];
         other.indices = vec![0];
         let report = verify_materialize(&other).unwrap();
         assert_eq!(report.constraint_count, 3);
@@ -401,16 +506,28 @@ mod tests {
     fn bad_input_is_refused() {
         let mut empty = request();
         empty.structures = Vec::new();
-        assert!(verify_materialize(&empty).unwrap_err().message
-            .contains("at least one structure"));
+        assert!(
+            verify_materialize(&empty)
+                .unwrap_err()
+                .message
+                .contains("at least one structure")
+        );
         let mut blank = request();
         blank.structures[0].name = "  ".to_owned();
-        assert!(verify_materialize(&blank).unwrap_err().message
-            .contains("structure names must not be blank"));
+        assert!(
+            verify_materialize(&blank)
+                .unwrap_err()
+                .message
+                .contains("structure names must not be blank")
+        );
         let mut duplicate = request();
         duplicate.structures[1].name = "s.0".to_owned();
-        assert!(verify_materialize(&duplicate).unwrap_err().message
-            .contains("repeats a structure"));
+        assert!(
+            verify_materialize(&duplicate)
+                .unwrap_err()
+                .message
+                .contains("repeats a structure")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -419,7 +536,10 @@ mod tests {
         let report = verify_materialize(&request()).unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"failureWritesNothing\""), "{json}");
-        assert!(json.contains("\"indicesAreSortedAndDeduplicated\""), "{json}");
+        assert!(
+            json.contains("\"indicesAreSortedAndDeduplicated\""),
+            "{json}"
+        );
         assert!(json.contains("\"constraintCount\""), "{json}");
         assert!(!json.contains("failure_writes"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();

@@ -26,11 +26,11 @@
 
 use ospf_rust_core::model::ConstraintRelation;
 use ospf_rust_core::symbol::function::if_in::{
-    in_values_value_core_relations, STEP_EPSILON, STRICT_BOUNDARY,
+    STEP_EPSILON, STRICT_BOUNDARY, in_values_value_core_relations,
 };
 use ospf_rust_core::symbol::function::imply::imply_coupling_indicators;
 use ospf_rust_core::symbol::function::inequality::{
-    indicator_core_relations, InequalityKind, INDICATOR_TOLERANCE,
+    INDICATOR_TOLERANCE, InequalityKind, indicator_core_relations,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -148,13 +148,21 @@ pub fn verify_symbol_core_relations() -> Result<SymbolCoreRelationsReport> {
     // 顺序与领域枚举声明一致：非严格两型、严格两型、然后 `equal` / `notEqual`。
     // The order matches the domain enum's declaration: the two non-strict kinds, the two strict ones, then
     // `equal` / `notEqual`.
-    let kinds = [InequalityKind::LessEqual, InequalityKind::GreaterEqual, InequalityKind::Less,
-        InequalityKind::Greater, InequalityKind::Equal, InequalityKind::NotEqual];
+    let kinds = [
+        InequalityKind::LessEqual,
+        InequalityKind::GreaterEqual,
+        InequalityKind::Less,
+        InequalityKind::Greater,
+        InequalityKind::Equal,
+        InequalityKind::NotEqual,
+    ];
     let mut inequalities = Vec::with_capacity(kinds.len());
     let mut supported_kind_count = 0u32;
     for kind in kinds {
         let table = indicator_core_relations(kind);
-        if table.is_some() { supported_kind_count = supported_kind_count.saturating_add(1); }
+        if table.is_some() {
+            supported_kind_count = supported_kind_count.saturating_add(1);
+        }
         inequalities.push(SymbolInequalityRow {
             kind: kind_code(kind),
             supported: table.is_some(),
@@ -172,16 +180,22 @@ pub fn verify_symbol_core_relations() -> Result<SymbolCoreRelationsReport> {
         strict_boundary: STRICT_BOUNDARY,
         supported_kind_count,
         inequalities,
-        imply: imply_coupling_indicators().into_iter().map(|coupling| SymbolImplyRow {
-            keyed_on_premise: coupling.keyed_on_premise,
-            indicator_value: coupling.indicator_value,
-            relation: relation_code(coupling.relation),
-            other_coefficient: coupling.other_coefficient,
-            rhs: coupling.rhs,
-        }).collect(),
+        imply: imply_coupling_indicators()
+            .into_iter()
+            .map(|coupling| SymbolImplyRow {
+                keyed_on_premise: coupling.keyed_on_premise,
+                indicator_value: coupling.indicator_value,
+                relation: relation_code(coupling.relation),
+                other_coefficient: coupling.other_coefficient,
+                rhs: coupling.rhs,
+            })
+            .collect(),
         in_values: SymbolInValuesTable {
-            when_indicator_true: in_values.when_indicator_true.iter()
-                .map(|pair| relation(*pair)).collect(),
+            when_indicator_true: in_values
+                .when_indicator_true
+                .iter()
+                .map(|pair| relation(*pair))
+                .collect(),
             when_side_true: relation(in_values.when_side_true),
             when_side_false: relation(in_values.when_side_false),
             relaxed_lower_rhs: in_values.relaxed_lower_rhs,
@@ -194,7 +208,10 @@ pub fn verify_symbol_core_relations() -> Result<SymbolCoreRelationsReport> {
 
 /// 组装一条核心关系。 / Assemble one core relation.
 fn relation(pair: (ConstraintRelation, f64)) -> SymbolCoreRelation {
-    SymbolCoreRelation { relation: relation_code(pair.0), rhs: pair.1 }
+    SymbolCoreRelation {
+        relation: relation_code(pair.0),
+        rhs: pair.1,
+    }
 }
 
 /// 关系种类的线格式代码。 / The wire code of a kind.
@@ -225,17 +242,30 @@ mod tests {
     #[test]
     fn indicator_tables_are_reported_with_the_unsupported_kinds() {
         let report = verify_symbol_core_relations().unwrap();
-        assert_eq!(report.kind_vocabulary,
-            vec!["lessEqual".to_owned(), "greaterEqual".to_owned(), "less".to_owned(),
-                "greater".to_owned(), "equal".to_owned(), "notEqual".to_owned()]);
+        assert_eq!(
+            report.kind_vocabulary,
+            vec![
+                "lessEqual".to_owned(),
+                "greaterEqual".to_owned(),
+                "less".to_owned(),
+                "greater".to_owned(),
+                "equal".to_owned(),
+                "notEqual".to_owned()
+            ]
+        );
         assert_eq!(report.indicator_tolerance, 1.0e-10);
         assert_eq!(report.step_epsilon, 1.0e-8);
         assert_eq!(report.strict_boundary, 2.0e-8);
         // 六种里支持四种：`equal` / `notEqual` 的取假侧是析取。 / Four of six are supported.
         assert_eq!(report.supported_kind_count, 4);
         assert_eq!(report.inequalities.len(), 6);
-        let row = |kind: &str| report.inequalities.iter()
-            .find(|row| row.kind == kind).unwrap_or_else(|| panic!("missing {kind}"));
+        let row = |kind: &str| {
+            report
+                .inequalities
+                .iter()
+                .find(|row| row.kind == kind)
+                .unwrap_or_else(|| panic!("missing {kind}"))
+        };
         // 不支持的两条：没有关系、也没有松弛量。 / The two unsupported kinds carry neither relations nor relaxations.
         for kind in ["equal", "notEqual"] {
             let unsupported = row(kind);
@@ -248,24 +278,57 @@ mod tests {
         // 非严格 `lessEqual`：取真 `s <= 0`，取假外扩 ε 得 `s >= ε`。 / Non-strict lessEqual expands outward.
         let less_equal = row("lessEqual");
         assert!(less_equal.supported);
-        assert_eq!(less_equal.when_true, Some(SymbolCoreRelation {
-            relation: "lessEqual".to_owned(), rhs: 0.0 }));
-        assert_eq!(less_equal.when_false, Some(SymbolCoreRelation {
-            relation: "greaterEqual".to_owned(), rhs: report.indicator_tolerance }));
-        assert_eq!(less_equal.relaxed_lower_rhs, Some(report.indicator_tolerance));
+        assert_eq!(
+            less_equal.when_true,
+            Some(SymbolCoreRelation {
+                relation: "lessEqual".to_owned(),
+                rhs: 0.0
+            })
+        );
+        assert_eq!(
+            less_equal.when_false,
+            Some(SymbolCoreRelation {
+                relation: "greaterEqual".to_owned(),
+                rhs: report.indicator_tolerance
+            })
+        );
+        assert_eq!(
+            less_equal.relaxed_lower_rhs,
+            Some(report.indicator_tolerance)
+        );
         assert_eq!(less_equal.relaxed_upper_rhs, Some(0.0));
         // 严格 `less`：取真**内缩** ε 得 `s <= -ε`，取假为非严格 `s >= 0`。
         // Strict `less` shrinks inward: `s <= -ε` when true and the non-strict `s >= 0` when false.
         let strict_less = row("less");
-        assert_eq!(strict_less.when_true, Some(SymbolCoreRelation {
-            relation: "lessEqual".to_owned(), rhs: -report.indicator_tolerance }));
-        assert_eq!(strict_less.when_false, Some(SymbolCoreRelation {
-            relation: "greaterEqual".to_owned(), rhs: 0.0 }));
+        assert_eq!(
+            strict_less.when_true,
+            Some(SymbolCoreRelation {
+                relation: "lessEqual".to_owned(),
+                rhs: -report.indicator_tolerance
+            })
+        );
+        assert_eq!(
+            strict_less.when_false,
+            Some(SymbolCoreRelation {
+                relation: "greaterEqual".to_owned(),
+                rhs: 0.0
+            })
+        );
         // `greaterEqual` / `greater` 是前两者的镜像。 / The two `greater` kinds mirror them.
-        assert_eq!(row("greaterEqual").when_true, Some(SymbolCoreRelation {
-            relation: "greaterEqual".to_owned(), rhs: 0.0 }));
-        assert_eq!(row("greater").when_true, Some(SymbolCoreRelation {
-            relation: "greaterEqual".to_owned(), rhs: report.indicator_tolerance }));
+        assert_eq!(
+            row("greaterEqual").when_true,
+            Some(SymbolCoreRelation {
+                relation: "greaterEqual".to_owned(),
+                rhs: 0.0
+            })
+        );
+        assert_eq!(
+            row("greater").when_true,
+            Some(SymbolCoreRelation {
+                relation: "greaterEqual".to_owned(),
+                rhs: report.indicator_tolerance
+            })
+        );
     }
 
     #[test]
@@ -273,14 +336,27 @@ mod tests {
         let report = verify_symbol_core_relations().unwrap();
         // 蕴含耦合：前提两条 + 结论一条。 / Implication coupling: two on the premise plus one on the consequence.
         assert_eq!(report.imply.len(), 3);
-        assert_eq!(report.imply.iter().filter(|row| row.keyed_on_premise).count(), 2);
-        let premise_true = report.imply.iter()
-            .find(|row| row.keyed_on_premise && row.indicator_value).unwrap();
+        assert_eq!(
+            report
+                .imply
+                .iter()
+                .filter(|row| row.keyed_on_premise)
+                .count(),
+            2
+        );
+        let premise_true = report
+            .imply
+            .iter()
+            .find(|row| row.keyed_on_premise && row.indicator_value)
+            .unwrap();
         assert_eq!(premise_true.relation, "lessEqual");
         assert_eq!(premise_true.other_coefficient, -1.0);
         assert_eq!(premise_true.rhs, 0.0);
-        let premise_false = report.imply.iter()
-            .find(|row| row.keyed_on_premise && !row.indicator_value).unwrap();
+        let premise_false = report
+            .imply
+            .iter()
+            .find(|row| row.keyed_on_premise && !row.indicator_value)
+            .unwrap();
         assert_eq!(premise_false.relation, "greaterEqual");
         assert_eq!(premise_false.rhs, 1.0);
         // band：取真时是一对关系，两个方向关于 0 对称，容差就是 `STEP_EPSILON`。
@@ -294,10 +370,20 @@ mod tests {
         assert_eq!(band.band_tolerance, report.step_epsilon);
         // side 两个方向用 `STRICT_BOUNDARY`，且它同时是两条松弛的右端。
         // Both side directions use `STRICT_BOUNDARY`, which is also both relaxation right-hand sides.
-        assert_eq!(band.when_side_true, SymbolCoreRelation {
-            relation: "greaterEqual".to_owned(), rhs: report.strict_boundary });
-        assert_eq!(band.when_side_false, SymbolCoreRelation {
-            relation: "lessEqual".to_owned(), rhs: -report.strict_boundary });
+        assert_eq!(
+            band.when_side_true,
+            SymbolCoreRelation {
+                relation: "greaterEqual".to_owned(),
+                rhs: report.strict_boundary
+            }
+        );
+        assert_eq!(
+            band.when_side_false,
+            SymbolCoreRelation {
+                relation: "lessEqual".to_owned(),
+                rhs: -report.strict_boundary
+            }
+        );
         assert_eq!(band.relaxed_lower_rhs, report.strict_boundary);
         assert_eq!(band.relaxed_upper_rhs, report.strict_boundary);
         assert_eq!(band.strict_boundary, report.strict_boundary);

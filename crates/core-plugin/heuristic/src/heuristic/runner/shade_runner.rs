@@ -11,16 +11,12 @@ use crate::heuristic::contract::Runner;
 use crate::heuristic::entropy::{Entropy, unit};
 use crate::heuristic::individual::Individual;
 use crate::heuristic::iteration::Iteration;
-use crate::heuristic::model::{
-    HeuristicValue, ObjectiveModel, from_f64, to_f64,
-};
+use crate::heuristic::model::{HeuristicValue, ObjectiveModel, from_f64, to_f64};
 use crate::heuristic::operator::archive::BestArchive;
 use crate::heuristic::operator::clamped_value;
 use crate::heuristic::operator::compare_individuals;
 use crate::heuristic::operator::evolution::{ConstantSource, ParameterSource};
-use crate::heuristic::operator::fitness::{
-    DefaultOnMissFitnessEvaluator, FitnessEvaluator,
-};
+use crate::heuristic::operator::fitness::{DefaultOnMissFitnessEvaluator, FitnessEvaluator};
 use crate::heuristic::operator::stopping::NeverStop;
 use crate::heuristic::operator::{set_value_at, value_at};
 use crate::heuristic::result::Result;
@@ -38,7 +34,10 @@ pub enum ShadeNumerics {
 
 impl ShadeNumerics {
     fn tangent(self, angle: f64) -> f64 {
-        match self { Self::Native => angle.tan(), Self::FdlibmV1 => libm::tan(angle) }
+        match self {
+            Self::Native => angle.tan(),
+            Self::FdlibmV1 => libm::tan(angle),
+        }
     }
 }
 
@@ -96,8 +95,8 @@ impl ShadeMemory {
         entropy: &mut dyn Entropy,
         numerics: ShadeNumerics,
     ) -> ShadeParameters {
-        let index = ((unit(entropy) * self.memory_f.len() as f64) as usize)
-            .min(self.memory_f.len() - 1);
+        let index =
+            ((unit(entropy) * self.memory_f.len() as f64) as usize).min(self.memory_f.len() - 1);
         let mut differential_weight = self.memory_f[index]
             + 0.1 * numerics.tangent(std::f64::consts::PI * (unit(entropy) - 0.5));
         if differential_weight <= 0.0 {
@@ -106,7 +105,8 @@ impl ShadeMemory {
         let differential_weight = differential_weight.clamp(0.0, 1.0);
 
         let cross_rate = (self.memory_cr[index]
-            + 0.1 * (unit(entropy) + unit(entropy) + unit(entropy) - 1.5) * 2.0).clamp(0.0, 1.0);
+            + 0.1 * (unit(entropy) + unit(entropy) + unit(entropy) - 1.5) * 2.0)
+            .clamp(0.0, 1.0);
         ShadeParameters {
             memory_index: index,
             differential_weight,
@@ -129,8 +129,7 @@ impl ShadeMemory {
         } else {
             self.memory_f[self.cursor]
         };
-        let arithmetic_mean_cr =
-            (cross_rate_sum / successful_cr.len() as f64).clamp(0.0, 1.0);
+        let arithmetic_mean_cr = (cross_rate_sum / successful_cr.len() as f64).clamp(0.0, 1.0);
 
         let mut memory_f = self.memory_f.clone();
         let mut memory_cr = self.memory_cr.clone();
@@ -179,7 +178,12 @@ mod tests {
             (0x0000000000000000, 0x0000000000000000),
             (0x8000000000000000, 0x8000000000000000),
         ] {
-            assert_eq!(ShadeNumerics::FdlibmV1.tangent(f64::from_bits(input)).to_bits(), expected);
+            assert_eq!(
+                ShadeNumerics::FdlibmV1
+                    .tangent(f64::from_bits(input))
+                    .to_bits(),
+                expected
+            );
         }
     }
 }
@@ -280,7 +284,10 @@ where
     V: HeuristicValue,
 {
     if model.stochastic_constraints() {
-        return crate::heuristic::operator::rank_individuals(model, individuals).into_iter().take(amount).collect();
+        return crate::heuristic::operator::rank_individuals(model, individuals)
+            .into_iter()
+            .take(amount)
+            .collect();
     }
     let mut remaining = individuals.to_vec();
     let mut kept = Vec::with_capacity(amount.min(remaining.len()));
@@ -310,7 +317,8 @@ where
             &mut self.entropy,
             Box::new(crate::heuristic::entropy::SeededEntropy::default()),
         );
-        let result = crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
+        let result =
+            crate::heuristic::runner::native::run_native(self, model, iteration, entropy.as_mut());
         self.entropy = entropy;
         result
     }
@@ -397,8 +405,8 @@ where
         for index in 0..state.population.len() {
             let target = &state.population[index];
             let parameters = state.memory.sample_with_numerics(entropy, config.numerics);
-            let p_best_index = ((unit(entropy) * p_best_pool.len() as f64) as usize)
-                .min(p_best_pool.len() - 1);
+            let p_best_index =
+                ((unit(entropy) * p_best_pool.len() as f64) as usize).min(p_best_pool.len() - 1);
             let p_best = &p_best_pool[p_best_index];
 
             // r1 取当前种群，r2 取「种群 + 外部档案」的并集——外部档案保留了已被淘汰的父代位置，
@@ -431,38 +439,26 @@ where
                         .map(|value| to_f64(&value))
                         .unwrap_or(0.0)
                 };
-                let difference = value_at(
-                    &state.population[first].solution,
-                    &order,
-                    dim,
-                )
-                .map(|value| to_f64(&value))
-                .unwrap_or(0.0)
+                let difference = value_at(&state.population[first].solution, &order, dim)
+                    .map(|value| to_f64(&value))
+                    .unwrap_or(0.0)
                     - second_value;
                 let value = base
                     + parameters.differential_weight * toward_best
                     + parameters.differential_weight * difference;
                 let (lower, upper) = model.bounds_at(dim);
-                set_value_at(
-                    &mut mutant,
-                    &order,
-                    dim,
-                    clamped_value(value, lower, upper),
-                );
+                set_value_at(&mut mutant, &order, dim, clamped_value(value, lower, upper));
             }
 
             // 二项式交叉：至少有一个维度取自变异向量。
             // Binomial crossover: at least one dimension must come from the mutant.
             let mut trial = Solution::<V>::new();
-            let forced = ((unit(entropy) * dimension as f64) as usize)
-                .min(dimension.saturating_sub(1));
+            let forced =
+                ((unit(entropy) * dimension as f64) as usize).min(dimension.saturating_sub(1));
             for (dim, id) in order.iter().enumerate() {
-                let take_mutant =
-                    unit(entropy) < parameters.cross_rate || dim == forced;
+                let take_mutant = unit(entropy) < parameters.cross_rate || dim == forced;
                 let value = if take_mutant {
-                    mutant.get(id).copied().unwrap_or_else(|| {
-                        from_f64(0.0)
-                    })
+                    mutant.get(id).copied().unwrap_or_else(|| from_f64(0.0))
                 } else {
                     target
                         .solution
@@ -492,8 +488,7 @@ where
         // L-SHADE：种群规模随迭代线性缩减，缩减时保留最优个体。
         // L-SHADE: the population shrinks linearly with iterations, keeping the best individuals.
         let ratio = size_ratio.value(iteration, entropy);
-        let target_size = ((size as f64 * ratio) as usize)
-            .clamp(minimum_size.min(size), size);
+        let target_size = ((size as f64 * ratio) as usize).clamp(minimum_size.min(size), size);
         let survived = if next_population.len() > target_size {
             keep_best(model, &next_population, target_size)
         } else {

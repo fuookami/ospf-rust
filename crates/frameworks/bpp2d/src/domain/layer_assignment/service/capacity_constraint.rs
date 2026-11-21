@@ -23,11 +23,7 @@ pub struct SheetCapacityConstraint {
 
 impl SheetCapacityConstraint {
     /// 由层列表与板材上限创建 / Create from layers and sheet limits
-    pub fn from_layers<V, U>(
-        layers: &[Layer<V, U>],
-        sheet_area: f64,
-        max_load: f64,
-    ) -> Self
+    pub fn from_layers<V, U>(layers: &[Layer<V, U>], sheet_area: f64, max_load: f64) -> Self
     where
         V: ospf_rust_math::algebra::concept::Field + Clone + PartialOrd + num_traits::Float,
         U: ospf_rust_quantities::unit::concept::UnitTrait

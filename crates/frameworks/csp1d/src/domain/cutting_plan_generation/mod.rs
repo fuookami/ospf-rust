@@ -864,6 +864,7 @@ fn generate_combination_plans<V: SolveValue>(
     collector.finish()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn search_combinations<V: SolveValue>(
     input: &CuttingPlanGenerationInput<V>,
     constraints: &GenerationConstraints<V>,
@@ -1351,10 +1352,9 @@ fn merge_contributions<V: SolveValue>(
             if let (Some(lhs), Some(rhs)) = (
                 to_f64(&existing.quantity.value),
                 to_f64(&contribution.quantity.value),
-            ) {
-                if let Some(value) = from_f64(lhs + rhs) {
-                    existing.quantity.value = value;
-                }
+            ) && let Some(value) = from_f64(lhs + rhs)
+            {
+                existing.quantity.value = value;
             }
         } else {
             merged.push(contribution.clone());
@@ -1645,13 +1645,12 @@ impl<'a, V: SolveValue> PlanCollector<'a, V> {
         }
         if self.dominance_strategy == DominanceStrategy::CrossContribution {
             let relaxed_key = plan_relaxed_dominance_key(plan);
-            if let Some(existing_index) = self.relaxed_dominance_index.get(&relaxed_key).copied() {
-                if let Some(existing_plan) = self.plans.get(existing_index) {
-                    if can_cross_contribution_dominate(plan, existing_plan) {
-                        self.statistics.cross_contribution_dominated += 1;
-                        return DominanceAction::Reject;
-                    }
-                }
+            if let Some(existing_index) = self.relaxed_dominance_index.get(&relaxed_key).copied()
+                && let Some(existing_plan) = self.plans.get(existing_index)
+                && can_cross_contribution_dominate(plan, existing_plan)
+            {
+                self.statistics.cross_contribution_dominated += 1;
+                return DominanceAction::Reject;
             }
         }
         DominanceAction::Accept

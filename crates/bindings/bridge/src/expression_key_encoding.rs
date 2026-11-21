@@ -103,29 +103,45 @@ fn sense(name: &str) -> Result<CutSense> {
         "le" => Ok(CutSense::LessOrEqual),
         "ge" => Ok(CutSense::GreaterOrEqual),
         "eq" => Ok(CutSense::Equal),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "expression key failed validation: unknown sense `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("expression key failed validation: unknown sense `{other}`"),
+        )),
     }
 }
 
 /// 造一个 cut（不归一化，好观察纯粹的编码）。 / Build a cut (unnormalised, to observe the raw encoding).
 fn cut(rhs: f64, terms: &[KeyTerm], sense: CutSense, name: &str) -> MasterCut {
-    MasterCut::new(name, terms.iter().map(|term| {
-        (StableVariableId(term.variable.clone()), term.coefficient)
-    }).collect::<Vec<_>>(), sense, rhs, MasterCutValidity::Global,
-        MasterCutProofStatus::None, None, "probe", "probe")
+    MasterCut::new(
+        name,
+        terms
+            .iter()
+            .map(|term| (StableVariableId(term.variable.clone()), term.coefficient))
+            .collect::<Vec<_>>(),
+        sense,
+        rhs,
+        MasterCutValidity::Global,
+        MasterCutProofStatus::None,
+        None,
+        "probe",
+        "probe",
+    )
 }
 
 /// 走一遍位模式编码。非法输入是**错误**。 / Walk the bit-pattern encoding.
 pub fn verify_expression_key(request: &ExpressionKeyRequest) -> Result<ExpressionKeyReport> {
     if request.terms.len() > MAX_TERMS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "expression key failed validation: at most {MAX_TERMS} terms are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("expression key failed validation: at most {MAX_TERMS} terms are accepted"),
+        ));
     }
     for term in &request.terms {
         if term.variable.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "expression key failed validation: variable IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "expression key failed validation: variable IDs must not be blank",
+            ));
         }
     }
     let mut seen = std::collections::BTreeSet::new();
@@ -133,9 +149,13 @@ pub fn verify_expression_key(request: &ExpressionKeyRequest) -> Result<Expressio
         if !seen.insert(term.variable.as_str()) {
             // 同一变量两次会被 `BTreeMap` 覆盖成一项，所以直接拒绝。
             // The same variable twice is **overwritten** into one entry by the `BTreeMap`, so it is refused.
-            return Err(BridgeError::new("InvalidInput", &format!(
-                "expression key failed validation: the request repeats variable {:?}",
-                term.variable)));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!(
+                    "expression key failed validation: the request repeats variable {:?}",
+                    term.variable
+                ),
+            ));
         }
     }
     let direction = sense(&request.sense)?;
@@ -147,11 +167,16 @@ pub fn verify_expression_key(request: &ExpressionKeyRequest) -> Result<Expressio
         None => forward.clone(),
     };
     // 按 ID 字典序读回的位模式。 / The bit patterns read back in ID order.
-    let mut ordered: Vec<(&str, f64)> = request.terms.iter()
-        .map(|term| (term.variable.as_str(), term.coefficient)).collect();
+    let mut ordered: Vec<(&str, f64)> = request
+        .terms
+        .iter()
+        .map(|term| (term.variable.as_str(), term.coefficient))
+        .collect();
     ordered.sort_by_key(|(variable, _)| *variable);
-    let coefficient_bits: Vec<String> = ordered.iter()
-        .map(|(_, coefficient)| format!("{:016x}", coefficient.to_bits())).collect();
+    let coefficient_bits: Vec<String> = ordered
+        .iter()
+        .map(|(_, coefficient)| format!("{:016x}", coefficient.to_bits()))
+        .collect();
     let findings = canonical_findings();
     Ok(ExpressionKeyReport {
         key: forward,
@@ -183,8 +208,10 @@ struct Findings {
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings() -> Findings {
-    let term = |variable: &str, coefficient: f64| KeyTerm { variable: variable.to_owned(),
-        coefficient };
+    let term = |variable: &str, coefficient: f64| KeyTerm {
+        variable: variable.to_owned(),
+        coefficient,
+    };
     let probe = [term("x", 1.0), term("y", -2.0)];
     let positive_zero_key = cut(0.0, &probe, CutSense::LessOrEqual, "pz").expression_key();
     let negative_zero_key = cut(-0.0, &probe, CutSense::LessOrEqual, "nz").expression_key();
@@ -194,8 +221,7 @@ fn canonical_findings() -> Findings {
         && positive_zero_key.contains("rhs=0000000000000000;")
         && negative_zero_key.contains("rhs=8000000000000000;");
     // 2) `0.0` 与 `-0.0` 的 key 不同。 / `0.0` and `-0.0` key differently.
-    let zeros_differ_by_sign = positive_zero_key != negative_zero_key
-        && 0.0f64 == -0.0f64;
+    let zeros_differ_by_sign = positive_zero_key != negative_zero_key && 0.0f64 == -0.0f64;
     // 3) 项顺序不影响 key。 / The term order does not matter.
     let reversed = [term("y", -2.0), term("x", 1.0)];
     let order_does_not_matter = cut(3.0, &probe, CutSense::GreaterOrEqual, "a").expression_key()
@@ -203,16 +229,24 @@ fn canonical_findings() -> Findings {
     // 4) 长度前缀：`1:x` 与 `2:xy` 不会混淆。 / Length prefixes keep `1:x` and `2:xy` apart.
     let single = cut(0.0, &[term("x", 1.0)], CutSense::Equal, "s").expression_key();
     let double = cut(0.0, &[term("xy", 1.0)], CutSense::Equal, "d").expression_key();
-    let id_is_length_prefixed = single.contains("1:x=") && double.contains("2:xy=")
-        && single != double;
+    let id_is_length_prefixed =
+        single.contains("1:x=") && double.contains("2:xy=") && single != double;
     // 5) 不同 NaN payload 的 key 不同。 / Different NaN payloads key differently.
     let one_nan = f64::from_bits(0x7ff8_0000_0000_0001);
     let another_nan = f64::from_bits(0x7ff8_0000_0000_0002);
-    let nan_payloads_differ = one_nan.is_nan() && another_nan.is_nan()
+    let nan_payloads_differ = one_nan.is_nan()
+        && another_nan.is_nan()
         && cut(0.0, &[term("x", one_nan)], CutSense::Equal, "n1").expression_key()
             != cut(0.0, &[term("x", another_nan)], CutSense::Equal, "n2").expression_key();
-    Findings { negative_zero_key, positive_zero_key, bit_pattern_is_fixed_width,
-        zeros_differ_by_sign, order_does_not_matter, id_is_length_prefixed, nan_payloads_differ }
+    Findings {
+        negative_zero_key,
+        positive_zero_key,
+        bit_pattern_is_fixed_width,
+        zeros_differ_by_sign,
+        order_does_not_matter,
+        id_is_length_prefixed,
+        nan_payloads_differ,
+    }
 }
 
 #[cfg(test)]
@@ -223,8 +257,16 @@ mod tests {
         ExpressionKeyRequest {
             sense: "le".to_owned(),
             rhs: 7.0,
-            terms: vec![KeyTerm { variable: "x".to_owned(), coefficient: 1.5 },
-                KeyTerm { variable: "y".to_owned(), coefficient: -2.0 }],
+            terms: vec![
+                KeyTerm {
+                    variable: "x".to_owned(),
+                    coefficient: 1.5,
+                },
+                KeyTerm {
+                    variable: "y".to_owned(),
+                    coefficient: -2.0,
+                },
+            ],
             compare_rhs: None,
         }
     }
@@ -238,7 +280,10 @@ mod tests {
         assert!(report.key.contains(&format!("rhs={};", report.rhs_bits)));
         // 系数位模式按 ID 字典序回。 / The coefficient bits come back in ID order.
         assert_eq!(report.coefficient_bits.len(), 2);
-        assert_eq!(report.coefficient_bits[0], format!("{:016x}", 1.5f64.to_bits()));
+        assert_eq!(
+            report.coefficient_bits[0],
+            format!("{:016x}", 1.5f64.to_bits())
+        );
         assert!(report.bit_pattern_is_fixed_width);
     }
 
@@ -275,9 +320,16 @@ mod tests {
 
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
-        let report = verify_expression_key(&ExpressionKeyRequest { sense: "eq".to_owned(),
-            rhs: 0.5, terms: vec![KeyTerm { variable: "z".to_owned(), coefficient: 0.0 }],
-            compare_rhs: None }).unwrap();
+        let report = verify_expression_key(&ExpressionKeyRequest {
+            sense: "eq".to_owned(),
+            rhs: 0.5,
+            terms: vec![KeyTerm {
+                variable: "z".to_owned(),
+                coefficient: 0.0,
+            }],
+            compare_rhs: None,
+        })
+        .unwrap();
         assert!(report.bit_pattern_is_fixed_width);
         assert!(report.zeros_differ_by_sign);
         assert!(report.order_does_not_matter);
@@ -289,21 +341,45 @@ mod tests {
     fn bad_input_is_refused() {
         let mut unknown = request();
         unknown.sense = "lt".to_owned();
-        assert!(verify_expression_key(&unknown).unwrap_err().message
-            .contains("unknown sense"));
+        assert!(
+            verify_expression_key(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown sense")
+        );
         let mut blank = request();
         blank.terms[0].variable = "  ".to_owned();
-        assert!(verify_expression_key(&blank).unwrap_err().message
-            .contains("variable IDs must not be blank"));
+        assert!(
+            verify_expression_key(&blank)
+                .unwrap_err()
+                .message
+                .contains("variable IDs must not be blank")
+        );
         let mut repeated = request();
         repeated.terms[1].variable = "x".to_owned();
-        assert!(verify_expression_key(&repeated).unwrap_err().message
-            .contains("repeats variable"));
-        let too_many = ExpressionKeyRequest { sense: "le".to_owned(), rhs: 0.0,
-            terms: (0..257).map(|index| KeyTerm { variable: format!("v{index}"),
-                coefficient: 1.0 }).collect(), compare_rhs: None };
-        assert!(verify_expression_key(&too_many).unwrap_err().message
-            .contains("at most 256 terms"));
+        assert!(
+            verify_expression_key(&repeated)
+                .unwrap_err()
+                .message
+                .contains("repeats variable")
+        );
+        let too_many = ExpressionKeyRequest {
+            sense: "le".to_owned(),
+            rhs: 0.0,
+            terms: (0..257)
+                .map(|index| KeyTerm {
+                    variable: format!("v{index}"),
+                    coefficient: 1.0,
+                })
+                .collect(),
+            compare_rhs: None,
+        };
+        assert!(
+            verify_expression_key(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 256 terms")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

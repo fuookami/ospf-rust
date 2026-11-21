@@ -70,9 +70,11 @@ fn masking_range_registers_signed_lower_and_upper_rows() {
     ]);
     let constraints = function.mechanism_constraints(&symbol_to_index).unwrap();
     assert_eq!(constraints.len(), 2);
-    assert!(constraints
-        .iter()
-        .any(|row| row.name == "signed_range_rows_masking_range_ub"));
+    assert!(
+        constraints
+            .iter()
+            .any(|row| row.name == "signed_range_rows_masking_range_ub")
+    );
     let lower = constraints
         .iter()
         .find(|row| row.name == "signed_range_rows_masking_range_lb")

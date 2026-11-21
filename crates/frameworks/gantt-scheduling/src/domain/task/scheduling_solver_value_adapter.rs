@@ -3,9 +3,9 @@
 //! 桥接泛型数值类型 V 与求解器 f64 边界。
 //! Bridges generic numeric type V with solver f64 boundary.
 
+use crate::{GanttError, GanttResult};
 use ospf_rust_core::solver::value::SolveValue;
 use ospf_rust_core::solver::value::SolveValueConversionPolicy;
-use crate::{GanttError, GanttResult};
 
 /// 调度求解器值适配器 trait / Scheduling solver value adapter trait
 ///
@@ -63,7 +63,10 @@ pub struct F64SolverValueAdapter;
 
 impl SchedulingSolverValueAdapter<f64> for F64SolverValueAdapter {
     fn try_into_value(&self, value: f64) -> GanttResult<f64> {
-        checked_conversion(f64::from_f64_with_policy(value, SolveValueConversionPolicy::AllowRounding))
+        checked_conversion(f64::from_f64_with_policy(
+            value,
+            SolveValueConversionPolicy::AllowRounding,
+        ))
     }
 
     fn try_from_value(&self, value: &f64) -> GanttResult<f64> {
@@ -129,7 +132,10 @@ impl<V: SolveValue> Default for SolverValueAdapter<V> {
 
 impl<V: SolveValue> SchedulingSolverValueAdapter<V> for SolverValueAdapter<V> {
     fn try_into_value(&self, value: f64) -> GanttResult<V> {
-        checked_conversion(V::from_f64_with_policy(value, SolveValueConversionPolicy::AllowRounding))
+        checked_conversion(V::from_f64_with_policy(
+            value,
+            SolveValueConversionPolicy::AllowRounding,
+        ))
     }
 
     fn try_from_value(&self, value: &V) -> GanttResult<f64> {
@@ -173,5 +179,7 @@ impl<V: SolveValue> SchedulingSolverValueAdapter<V> for SolverValueAdapter<V> {
 }
 
 fn checked_conversion<T>(result: ospf_rust_core::error::Result<T>) -> GanttResult<T> {
-    result.map_err(|error| GanttError::Conversion { message: error.to_string() })
+    result.map_err(|error| GanttError::Conversion {
+        message: error.to_string(),
+    })
 }

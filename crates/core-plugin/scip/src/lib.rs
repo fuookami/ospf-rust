@@ -12,14 +12,17 @@ use ospf_rust_core::error::{CoreError, Result, SolverError};
 use ospf_rust_core::model::ConstraintRelation;
 use ospf_rust_core::model::ObjectiveCategory;
 use ospf_rust_core::model::intermediate::{LinearTriadModel, QuadraticTetradModel};
-use ospf_rust_core::solver::solver::{emit_progress_start, emit_progress_terminal, emit_progress_update};
+use ospf_rust_core::solver::solver::{
+    emit_progress_start, emit_progress_terminal, emit_progress_update,
+};
 use ospf_rust_core::solver::{
-    CapabilitySupport, LinearSolver, QuadraticSolver, SolveHandle, SolveOptions, SolveProgressReporter, SolveReport,
-    SolveWarning, SolverCapabilities, SolverCapability, SolverDescriptor, SolverInfo, SolverOutput,
-    SolverProvenance, SolverStatus, SolvingStatus, attach_linear_solution_audit,
-    attach_quadratic_model_mapping, cancelled_solve_report, linear_dual_certificate_is_valid,
-    solver_output_to_report_with_cancellation, solver_output_to_report_with_provenance,
-    validate_per_solve_limits, verify_native_terminal_proof,
+    CapabilitySupport, LinearSolver, QuadraticSolver, SolveHandle, SolveOptions,
+    SolveProgressReporter, SolveReport, SolveWarning, SolverCapabilities, SolverCapability,
+    SolverDescriptor, SolverInfo, SolverOutput, SolverProvenance, SolverStatus, SolvingStatus,
+    attach_linear_solution_audit, attach_quadratic_model_mapping, cancelled_solve_report,
+    linear_dual_certificate_is_valid, solver_output_to_report_with_cancellation,
+    solver_output_to_report_with_provenance, validate_per_solve_limits,
+    verify_native_terminal_proof,
 };
 use ospf_rust_core::solver::{
     configuration_fingerprint, linear_model_fingerprint, quadratic_model_fingerprint,
@@ -54,6 +57,25 @@ pub use callbacks::{
 pub use config::{PresolvingMode, SCIPConfig, ScipConfig};
 pub use constraint_programming::*;
 pub use extension::*;
+
+enum LinearSolveError {
+    Other(CoreError),
+    Callback(CoreError),
+}
+
+impl From<CoreError> for LinearSolveError {
+    fn from(error: CoreError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl LinearSolveError {
+    fn into_inner(self) -> CoreError {
+        match self {
+            Self::Other(error) | Self::Callback(error) => error,
+        }
+    }
+}
 
 #[derive(Clone)]
 struct SCIPTelemetryRuntime {
@@ -154,12 +176,15 @@ impl SCIPTelemetryEventHandler {
         // Model<Solving> events can occur during presolve, where this statistics API is invalid.
         // SCIP 指针在借用的 Model 生命周期内有效 / The SCIP pointer is valid for the borrowed Model lifetime.
         let stage = unsafe { russcip::ffi::SCIPgetStage(model.scip_ptr()) };
-        let iterations = if Self::can_read_lp_iterations(stage) { Some(model.n_lp_iterations()) } else { None };
+        let iterations = if Self::can_read_lp_iterations(stage) {
+            Some(model.n_lp_iterations())
+        } else {
+            None
+        };
         let best_solution = model.best_sol();
-        let objective_value = best_solution
-            .as_ref()
-            .map(|sol| sol.obj_val())
-            .filter(|v| v.is_finite() && unsafe { russcip::ffi::SCIPisInfinity(model.scip_ptr(), v.abs()) == 0 });
+        let objective_value = best_solution.as_ref().map(|sol| sol.obj_val()).filter(|v| {
+            v.is_finite() && unsafe { russcip::ffi::SCIPisInfinity(model.scip_ptr(), v.abs()) == 0 }
+        });
         if self.initial_objective_value.is_none() {
             self.initial_objective_value = objective_value;
         }
@@ -180,7 +205,9 @@ impl SCIPTelemetryEventHandler {
         });
         let best_bound = {
             let bound = model.best_bound();
-            if bound.is_finite() && unsafe { russcip::ffi::SCIPisInfinity(model.scip_ptr(), bound.abs()) == 0 } {
+            if bound.is_finite()
+                && unsafe { russcip::ffi::SCIPisInfinity(model.scip_ptr(), bound.abs()) == 0 }
+            {
                 Some(bound)
             } else {
                 None
@@ -203,8 +230,10 @@ impl SCIPTelemetryEventHandler {
     }
 
     fn can_read_lp_iterations(stage: russcip::ffi::SCIP_Stage) -> bool {
-        matches!(stage,
-            russcip::ffi::SCIP_Stage_SCIP_STAGE_SOLVING | russcip::ffi::SCIP_Stage_SCIP_STAGE_SOLVED
+        matches!(
+            stage,
+            russcip::ffi::SCIP_Stage_SCIP_STAGE_SOLVING
+                | russcip::ffi::SCIP_Stage_SCIP_STAGE_SOLVED
         )
     }
 
@@ -304,10 +333,15 @@ impl Eventhdlr for SCIPTelemetryEventHandler {
         }
 
         if let Some(reporter) = self.runtime.progress_reporter.as_ref() {
-            let interval = self.runtime.telemetry_min_interval
+            let interval = self
+                .runtime
+                .telemetry_min_interval
                 .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
                 .unwrap_or(0.1);
-            if self.last_progress_emit.is_none_or(|last| last.elapsed().as_secs_f64() >= interval) {
+            if self
+                .last_progress_emit
+                .is_none_or(|last| last.elapsed().as_secs_f64() >= interval)
+            {
                 if let Err(error) = emit_progress_update(
                     reporter,
                     &self.runtime.solver_name,
@@ -316,12 +350,17 @@ impl Eventhdlr for SCIPTelemetryEventHandler {
                     snapshot.best_bound,
                     snapshot.mip_gap,
                 ) {
-                    let mut callback_error = self.runtime.callback_error.lock()
+                    let mut callback_error = self
+                        .runtime
+                        .callback_error
+                        .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     if callback_error.is_none() {
                         *callback_error = Some(error);
                     }
-                    unsafe { russcip::ffi::SCIPinterruptSolve(model.inner()); }
+                    unsafe {
+                        russcip::ffi::SCIPinterruptSolve(model.inner());
+                    }
                     return;
                 }
                 self.last_progress_emit = Some(Instant::now());
@@ -850,15 +889,26 @@ impl SCIPSolver {
         primal_values: &[f64],
         mut candidate: Vec<f64>,
     ) -> Option<Vec<f64>> {
-        if candidate.len() != model.num_constraints() || candidate.iter().any(|value| !value.is_finite()) { return None; }
+        if candidate.len() != model.num_constraints()
+            || candidate.iter().any(|value| !value.is_finite())
+        {
+            return None;
+        }
         // 求解器舍入可能让无上界列的约化成本略微越界；只尝试有限步向零舍入，每步仍通过原精确证书门禁。
         // Solver rounding can slightly violate reduced-cost signs on unbounded columns; try bounded ULP steps toward zero, retaining the original exact certificate gate at every step.
         for attempt in 0..=8 {
-            if linear_dual_certificate_is_valid(model, primal_values, &candidate) { return Some(candidate); }
-            if attempt == 8 { break; }
+            if linear_dual_certificate_is_valid(model, primal_values, &candidate) {
+                return Some(candidate);
+            }
+            if attempt == 8 {
+                break;
+            }
             for value in &mut candidate {
-                if *value < 0.0 { *value = value.next_up(); }
-                else if *value > 0.0 { *value = value.next_down(); }
+                if *value < 0.0 {
+                    *value = value.next_up();
+                } else if *value > 0.0 {
+                    *value = value.next_down();
+                }
             }
         }
         None
@@ -869,33 +919,83 @@ impl SCIPSolver {
         model: &LinearTriadModel,
         primal_values: &[f64],
         native_dual: Option<Vec<f64>>,
-    ) -> Option<Vec<f64>> {
+        cancellation_handle: Option<&SolveHandle>,
+        deadline: Option<Instant>,
+    ) -> Result<Option<Vec<f64>>> {
+        if cancellation_handle.is_some_and(SolveHandle::is_cancelled) {
+            return Ok(None);
+        }
         if let Some(dual) = native_dual
             && let Some(dual) = Self::verify_linear_dual_candidate(model, primal_values, dual)
         {
-            return Some(dual);
+            return Ok(
+                (!cancellation_handle.is_some_and(SolveHandle::is_cancelled)).then_some(dual),
+            );
         }
         if model.has_integer_variables() || model.num_constraints() == 0 {
-            return None;
+            return Ok(None);
         }
 
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Ok(None);
+        }
         // 原生 dual 不可用时求解显式对偶，并用原模型证书重新校验。
         // Solve the explicit dual when native multipliers are unavailable, then revalidate them against the primal model.
         let dual_model = model.to_dual();
-        let Ok((dual_output, _)) =
-            self.solve_linear_internal(&dual_model, 1, false, None, false, None)
-        else {
-            return None;
-        };
-        if !matches!(dual_output.status, SolverStatus::Optimal) {
-            return None;
+        if cancellation_handle.is_some_and(SolveHandle::is_cancelled) {
+            return Ok(None);
         }
-        let dual_values = dual_output.solution?;
+        let time_limit = match deadline {
+            Some(deadline) => {
+                let Some(remaining) = deadline
+                    .checked_duration_since(Instant::now())
+                    .filter(|time| !time.is_zero())
+                else {
+                    return Ok(None);
+                };
+                Some(remaining)
+            }
+            None => None,
+        };
+        let fallback_options = SolveOptions {
+            time_limit,
+            ..Default::default()
+        };
+        let (dual_output, _) = match self.solve_linear_internal_tracked(
+            &dual_model,
+            1,
+            false,
+            cancellation_handle,
+            false,
+            Some(&fallback_options),
+        ) {
+            Ok(output) => output,
+            // 对偶恢复是尽力而为，但回调错误属于同一次求解。 / Dual recovery is best effort, but callback failures belong to the solve attempt.
+            Err(LinearSolveError::Callback(error)) => return Err(error),
+            Err(LinearSolveError::Other(_)) => return Ok(None),
+        };
+        if cancellation_handle.is_some_and(SolveHandle::is_cancelled)
+            || deadline.is_some_and(|deadline| Instant::now() >= deadline)
+            || !matches!(dual_output.status, SolverStatus::Optimal)
+        {
+            return Ok(None);
+        }
+        let Some(dual_values) = dual_output.solution else {
+            return Ok(None);
+        };
         let row_count = model.num_constraints();
         if dual_values.len() < row_count {
-            return None;
+            return Ok(None);
         }
-        Self::verify_linear_dual_candidate(model, primal_values, dual_values[..row_count].to_vec())
+        let verified = Self::verify_linear_dual_candidate(
+            model,
+            primal_values,
+            dual_values[..row_count].to_vec(),
+        );
+        Ok(verified.filter(|_| {
+            !cancellation_handle.is_some_and(SolveHandle::is_cancelled)
+                && !deadline.is_some_and(|deadline| Instant::now() >= deadline)
+        }))
     }
 
     fn relative_gap(objective_value: f64, best_bound: f64) -> Option<f64> {
@@ -1109,18 +1209,52 @@ impl SCIPSolver {
         output: SolverOutput,
         cancellation_handle: Option<&SolveHandle>,
     ) -> Result<SolveReport<f64>> {
+        self.report_from_output_with_provenance(output, cancellation_handle, self.provenance())
+    }
+
+    fn provenance_with_time_limit(&self, time_limit: Option<Duration>) -> SolverProvenance {
+        let mut provenance = self.provenance();
+        if let Some(time_limit) = time_limit {
+            let value = format!("{:?}", Some(time_limit.as_secs_f64()));
+            provenance
+                .requested_configuration
+                .insert("time_limit".to_owned(), value.clone());
+            provenance
+                .effective_configuration
+                .insert("time_limit".to_owned(), value);
+        }
+        provenance
+    }
+
+    fn report_from_output_with_options(
+        &self,
+        output: SolverOutput,
+        options: &SolveOptions<'_>,
+    ) -> Result<SolveReport<f64>> {
+        self.report_from_output_with_provenance(
+            output,
+            options.cancellation_handle,
+            self.provenance_with_time_limit(options.time_limit),
+        )
+    }
+
+    fn report_from_output_with_provenance(
+        &self,
+        output: SolverOutput,
+        cancellation_handle: Option<&SolveHandle>,
+        provenance: SolverProvenance,
+    ) -> Result<SolveReport<f64>> {
         let native_status = output.status;
         if let Some(handle) = cancellation_handle {
             handle.mark_completed();
         }
         let mut report = match cancellation_handle {
             Some(handle) => {
-                solver_output_to_report_with_cancellation(output, self.provenance(), handle)
+                solver_output_to_report_with_cancellation(output, provenance.clone(), handle)
             }
-            None => solver_output_to_report_with_provenance(output, self.provenance()),
+            None => solver_output_to_report_with_provenance(output, provenance.clone()),
         }?;
         verify_native_terminal_proof(&mut report, native_status)?;
-        let provenance = self.provenance();
         report.fingerprints.configuration = Some(configuration_fingerprint(
             &provenance.effective_configuration,
         ));
@@ -1198,10 +1332,41 @@ impl SCIPSolver {
         allow_explicit_dual_fallback: bool,
         per_solve_options: Option<&SolveOptions<'_>>,
     ) -> Result<(SolverOutput, Vec<Vec<f64>>)> {
+        self.solve_linear_internal_tracked(
+            model,
+            solution_amount,
+            collect_solution_pool,
+            cancellation_handle,
+            allow_explicit_dual_fallback,
+            per_solve_options,
+        )
+        .map_err(LinearSolveError::into_inner)
+    }
+
+    fn solve_linear_internal_tracked(
+        &self,
+        model: &LinearTriadModel,
+        solution_amount: usize,
+        collect_solution_pool: bool,
+        cancellation_handle: Option<&SolveHandle>,
+        allow_explicit_dual_fallback: bool,
+        per_solve_options: Option<&SolveOptions<'_>>,
+    ) -> std::result::Result<(SolverOutput, Vec<Vec<f64>>), LinearSolveError> {
         ospf_rust_core::solver::audit::validate_linear_model_for_backend(model)?;
         let start_time = Instant::now();
 
         let mut scip = self.create_problem(model.objective_category)?;
+        if model.objective_constant != 0.0 {
+            // 建模阶段必须写入原始问题目标偏移，`SCIPaddObjoffset` 仅允许在预求解阶段调用。
+            // During modeling, the original objective offset is required;
+            // `SCIPaddObjoffset` is only valid during presolving.
+            let retcode = Retcode::from(unsafe {
+                russcip::ffi::SCIPaddOrigObjoffset(scip.inner(), model.objective_constant)
+            });
+            if retcode != Retcode::Okay {
+                return Err(Self::map_scip_error("set linear objective constant", retcode).into());
+            }
+        }
         if collect_solution_pool && solution_amount > 1 {
             scip = scip
                 .set_int_param("limits/solutions", solution_amount as i32)
@@ -1268,7 +1433,8 @@ impl SCIPSolver {
             linear_constraints.push(constraint);
         }
 
-        self.emit_stage_status(SCIPStage::AfterModeling, None, start_time.elapsed(), None)?;
+        self.emit_stage_status(SCIPStage::AfterModeling, None, start_time.elapsed(), None)
+            .map_err(LinearSolveError::Callback)?;
         let callback_error = Arc::new(Mutex::new(None::<CoreError>));
         let iteration_limit_reached = self.install_telemetry_handler(
             &mut scip,
@@ -1278,15 +1444,51 @@ impl SCIPSolver {
             per_solve_options.and_then(|options| options.progress_reporter),
             Arc::clone(&callback_error),
         );
-        self.emit_stage_status(SCIPStage::Configuration, None, start_time.elapsed(), None)?;
+        self.emit_stage_status(SCIPStage::Configuration, None, start_time.elapsed(), None)
+            .map_err(LinearSolveError::Callback)?;
 
+        if cancellation_handle.is_some_and(SolveHandle::is_cancelled) {
+            let mut output = SolverOutput::new(SolverStatus::UserInterrupt);
+            output.solve_time = start_time.elapsed();
+            self.emit_stage_status(
+                SCIPStage::AfterFailure,
+                Some(output.status),
+                output.solve_time,
+                Some(&output),
+            )
+            .map_err(LinearSolveError::Callback)?;
+            return Ok((output, Vec::new()));
+        }
+        if !allow_explicit_dual_fallback
+            && let Some(time_limit) = per_solve_options.and_then(|options| options.time_limit)
+        {
+            let remaining = time_limit
+                .checked_sub(start_time.elapsed())
+                .filter(|time| !time.is_zero());
+            let Some(remaining) = remaining else {
+                let mut output = SolverOutput::new(SolverStatus::TimeLimit);
+                output.solve_time = start_time.elapsed();
+                self.emit_stage_status(
+                    SCIPStage::AfterFailure,
+                    Some(output.status),
+                    output.solve_time,
+                    Some(&output),
+                )
+                .map_err(LinearSolveError::Callback)?;
+                return Ok((output, Vec::new()));
+            };
+            scip = scip
+                .set_real_param("limits/time", remaining.as_secs_f64())
+                .map_err(|error| Self::map_scip_error("set remaining dual time limit", error))?;
+        }
+        let backend_start = Instant::now();
         let solved = scip.solve();
         if let Some(error) = callback_error
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take()
         {
-            return Err(error);
+            return Err(LinearSolveError::Callback(error));
         }
         let solution = solved.best_sol();
         let mut solver_status = Self::refine_status_with_solution(
@@ -1305,7 +1507,9 @@ impl SCIPSolver {
         output.solution_count = Some(solved.n_sols());
 
         let best_bound = solved.best_bound();
-        if best_bound.is_finite() && unsafe { russcip::ffi::SCIPisInfinity(solved.scip_ptr(), best_bound.abs()) == 0 } {
+        if best_bound.is_finite()
+            && unsafe { russcip::ffi::SCIPisInfinity(solved.scip_ptr(), best_bound.abs()) == 0 }
+        {
             output.best_bound = Some(best_bound);
         }
 
@@ -1326,11 +1530,23 @@ impl SCIPSolver {
             && matches!(solver_status, SolverStatus::Optimal)
             && let Some(primal_values) = output.solution.as_deref()
         {
+            // 主模型装配不占后端时限；显式对偶只能使用主求解后的剩余预算。 /
+            // Primary modeling is outside the backend limit; explicit dual recovery uses the remaining budget.
+            let deadline = per_solve_options
+                .and_then(|options| options.time_limit)
+                .or_else(|| {
+                    self.config
+                        .time_limit
+                        .and_then(|time| Duration::try_from_secs_f64(time).ok())
+                })
+                .and_then(|time| backend_start.checked_add(time));
             let dual_solution = self.resolve_verified_linear_dual(
                 model,
                 primal_values,
                 Self::collect_dual_solution(&linear_constraints, model.objective_category),
-            );
+                cancellation_handle,
+                deadline,
+            )?;
             if let Some(dual_solution) = dual_solution
                 && !dual_solution.is_empty()
             {
@@ -1360,7 +1576,8 @@ impl SCIPSolver {
             Some(output.status),
             output.solve_time,
             Some(&output),
-        )?;
+        )
+        .map_err(LinearSolveError::Callback)?;
         Ok((output, solutions))
     }
 
@@ -1644,7 +1861,9 @@ impl SCIPSolver {
         output.solution_count = Some(solved.n_sols());
 
         let best_bound = solved.best_bound();
-        if best_bound.is_finite() && unsafe { russcip::ffi::SCIPisInfinity(solved.scip_ptr(), best_bound.abs()) == 0 } {
+        if best_bound.is_finite()
+            && unsafe { russcip::ffi::SCIPisInfinity(solved.scip_ptr(), best_bound.abs()) == 0 }
+        {
             output.best_bound = Some(best_bound);
         }
 
@@ -1757,7 +1976,10 @@ impl LinearSolver for SCIPSolver {
         if let Some(handle) = options.cancellation_handle
             && handle.is_cancelled()
         {
-            let report = cancelled_solve_report(self.provenance(), handle)?;
+            let report = cancelled_solve_report(
+                self.provenance_with_time_limit(options.time_limit),
+                handle,
+            )?;
             emit_progress_terminal(options.progress_reporter, self.name(), &report)?;
             return Ok(report);
         }
@@ -1776,7 +1998,7 @@ impl LinearSolver for SCIPSolver {
         {
             let final_status = SolvingStatus::from_output(self.name(), &output);
             let mut report = self.attach_model_fingerprint(
-                self.report_from_output(output, options.cancellation_handle)?,
+                self.report_from_output_with_options(output, options)?,
                 model,
             )?;
             if let Some(solution) = report.solution.as_mut() {
@@ -1791,7 +2013,7 @@ impl LinearSolver for SCIPSolver {
         let output = self.solve_linear_with_options(model, options)?;
         let final_status = SolvingStatus::from_output(self.name(), &output);
         let report = self.attach_model_fingerprint(
-            self.report_from_output(output, options.cancellation_handle)?,
+            self.report_from_output_with_options(output, options)?,
             model,
         )?;
         if let Some(callback) = options.solving_status_callback {
@@ -1855,7 +2077,10 @@ impl QuadraticSolver for SCIPSolver {
         if let Some(handle) = options.cancellation_handle
             && handle.is_cancelled()
         {
-            let report = cancelled_solve_report(self.provenance(), handle)?;
+            let report = cancelled_solve_report(
+                self.provenance_with_time_limit(options.time_limit),
+                handle,
+            )?;
             emit_progress_terminal(options.progress_reporter, self.name(), &report)?;
             return Ok(report);
         }
@@ -1873,7 +2098,7 @@ impl QuadraticSolver for SCIPSolver {
         {
             let final_status = SolvingStatus::from_output(self.name(), &output);
             let mut report = self.attach_quadratic_model_fingerprint(
-                self.report_from_output(output, options.cancellation_handle)?,
+                self.report_from_output_with_options(output, options)?,
                 model,
             )?;
             if let Some(solution) = report.solution.as_mut() {
@@ -1888,7 +2113,7 @@ impl QuadraticSolver for SCIPSolver {
         let output = self.solve_quadratic_with_options(model, options)?;
         let final_status = SolvingStatus::from_output(self.name(), &output);
         let report = self.attach_quadratic_model_fingerprint(
-            self.report_from_output(output, options.cancellation_handle)?,
+            self.report_from_output_with_options(output, options)?,
             model,
         )?;
         if let Some(callback) = options.solving_status_callback {
@@ -1940,34 +2165,603 @@ pub type ScipSolver = SCIPSolver;
 mod tests {
     use super::*;
     use ospf_rust_core::error::SolverErrorClass;
-    use ospf_rust_core::model::intermediate::{BasicQuadraticTetradModel, SparseMatrix, SparseVector};
+    use ospf_rust_core::model::intermediate::{
+        BasicQuadraticTetradModel, SparseMatrix, SparseVector,
+    };
     use ospf_rust_core::model::{ConstraintRelation, ObjectiveCategory};
+    use ospf_rust_core::solver::CancellationOrigin;
     use ospf_rust_core::symbol::flatten::{Quadratic, QuadraticMonomial};
     use ospf_rust_core::token::Token;
     use ospf_rust_core::variable::{BinaryVariableItem, UContinuousVariableItem};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    fn explicit_dual_fallback_test_model() -> LinearTriadModel {
+        use ospf_rust_core::model::{LinearObjectiveInput, MetaModel};
+        use ospf_rust_core::variable::UContinuous;
+
+        let mut model = MetaModel::new("dual-fallback-cancel");
+        let x = model.register_auto_variable::<UContinuous>("x").unwrap();
+        model
+            .add_ge_constraint(&[(x, 1.0)], 1.0, "minimum")
+            .unwrap();
+        model.add_linear_objective_input(LinearObjectiveInput::minimize("cost").term(x, 1.0));
+        model
+            .linear_model_snapshot()
+            .unwrap()
+            .compile_flt64()
+            .unwrap()
+            .model
+    }
+
+    #[test]
+    fn per_solve_time_limit_is_recorded_in_scip_reports() {
+        let model = explicit_dual_fallback_test_model();
+        let solver =
+            SCIPSolver::with_config(SCIPConfig::new().with_output(false).with_time_limit(30.5));
+        let solve = |seconds: Option<f64>, pool: bool| {
+            let options = SolveOptions::new()
+                .with_time_limit(seconds.map(Duration::from_secs_f64))
+                .with_solution_amount(if pool { 2 } else { 1 });
+            solver
+                .solve_linear_report_with_options(&model, &options)
+                .unwrap()
+        };
+        let baseline = solve(None, false);
+        let same = solve(Some(30.5), false);
+        let first = solve(Some(10.25), false);
+        let second = solve(Some(20.5), false);
+        let repeated = solve(Some(10.25), false);
+        let pool = solve(Some(10.25), true);
+        for (report, expected) in [
+            (&baseline, "Some(30.5)"),
+            (&same, "Some(30.5)"),
+            (&first, "Some(10.25)"),
+            (&second, "Some(20.5)"),
+            (&repeated, "Some(10.25)"),
+            (&pool, "Some(10.25)"),
+        ] {
+            assert_eq!(
+                report.provenance.requested_configuration["time_limit"],
+                expected
+            );
+            assert_eq!(
+                report.provenance.effective_configuration["time_limit"],
+                expected
+            );
+            assert_eq!(
+                report.fingerprints.configuration,
+                Some(configuration_fingerprint(
+                    &report.provenance.effective_configuration
+                ))
+            );
+            assert_eq!(
+                report.fingerprints.solver,
+                Some(solver_provenance_fingerprint(&report.provenance))
+            );
+        }
+        assert_eq!(
+            baseline.fingerprints.configuration,
+            same.fingerprints.configuration
+        );
+        assert_eq!(
+            first.fingerprints.configuration,
+            repeated.fingerprints.configuration
+        );
+        assert_ne!(
+            first.fingerprints.configuration,
+            second.fingerprints.configuration
+        );
+        assert_ne!(
+            baseline.fingerprints.configuration,
+            first.fingerprints.configuration
+        );
+        assert_eq!(solver.config.time_limit, Some(30.5));
+
+        let quadratic = build_single_var_quadratic_model("scip-time-report");
+        let options = SolveOptions::new().with_time_limit(Some(Duration::from_secs_f64(10.25)));
+        let report = solver
+            .solve_quadratic_report_with_options(&quadratic, &options)
+            .unwrap();
+        assert_eq!(
+            report.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_eq!(
+            report.fingerprints.configuration,
+            first.fingerprints.configuration
+        );
+        let pooled_options = options.with_solution_amount(2);
+        let pooled = solver
+            .solve_quadratic_report_with_options(&quadratic, &pooled_options)
+            .unwrap();
+        assert_eq!(
+            pooled.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+
+        let unset = SCIPSolver::with_config(SCIPConfig::new().with_output(false));
+        let unlimited = unset
+            .solve_linear_report_with_options(&model, &SolveOptions::new())
+            .unwrap();
+        let report = unset
+            .solve_linear_report_with_options(&model, &options)
+            .unwrap();
+        assert_eq!(
+            unlimited.provenance.effective_configuration["time_limit"],
+            "None"
+        );
+        assert_eq!(
+            report.provenance.requested_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_eq!(
+            report.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_ne!(
+            unlimited.fingerprints.configuration,
+            report.fingerprints.configuration
+        );
+        assert!(unset.config.time_limit.is_none());
+
+        let handle = SolveHandle::new();
+        handle.cancel(CancellationOrigin::User);
+        let options = options.with_cancellation_handle(Some(&handle));
+        let cancelled = solver
+            .solve_linear_report_with_options(&model, &options)
+            .unwrap();
+        assert_eq!(
+            cancelled.provenance.requested_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_eq!(
+            cancelled.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert!(cancelled.fingerprints.configuration.is_none());
+        assert!(cancelled.fingerprints.solver.is_none());
+
+        let during_handle = SolveHandle::new();
+        let callback_handle = during_handle.clone();
+        let callback: SCIPStageCallback = Arc::new(move |status| {
+            if status.stage == SCIPStage::Configuration {
+                callback_handle.cancel(CancellationOrigin::Callback);
+            }
+            Ok(())
+        });
+        let during_solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_stage_callback(Some(callback)),
+        );
+        let during_options = SolveOptions::new()
+            .with_time_limit(Some(Duration::from_secs_f64(10.25)))
+            .with_cancellation_handle(Some(&during_handle));
+        let during = during_solver
+            .solve_linear_report_with_options(&model, &during_options)
+            .unwrap();
+        assert_eq!(
+            during.termination_reason,
+            ospf_rust_core::solver::TerminationReason::Cancelled
+        );
+        assert_eq!(
+            during.provenance.effective_configuration["time_limit"],
+            "Some(10.25)"
+        );
+        assert_eq!(
+            during.fingerprints.configuration,
+            Some(configuration_fingerprint(
+                &during.provenance.effective_configuration
+            ))
+        );
+    }
+
+    #[test]
+    fn explicit_dual_fallback_observes_cancellation_during_modeling() {
+        let compiled = explicit_dual_fallback_test_model();
+        let handle = SolveHandle::new();
+        let callback_handle = handle.clone();
+        let failures = Arc::new(AtomicUsize::new(0));
+        let callback_failures = Arc::clone(&failures);
+        let callback: SCIPStageCallback = Arc::new(move |status| {
+            if status.stage == SCIPStage::Configuration {
+                callback_handle.cancel(CancellationOrigin::Callback);
+            } else if status.stage == SCIPStage::AfterFailure {
+                assert_eq!(status.solver_status, Some(SolverStatus::UserInterrupt));
+                callback_failures.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_stage_callback(Some(callback)),
+        );
+
+        let dual = solver
+            .resolve_verified_linear_dual(&compiled, &[1.0], None, Some(&handle), None)
+            .unwrap();
+
+        assert!(handle.is_cancelled());
+        assert!(
+            dual.is_none(),
+            "cancelled fallback returned a dual certificate"
+        );
+        assert_eq!(failures.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn explicit_dual_fallback_skips_already_cancelled_attempt() {
+        let compiled = explicit_dual_fallback_test_model();
+        let handle = SolveHandle::new();
+        handle.cancel(CancellationOrigin::User);
+        let stages = Arc::new(AtomicUsize::new(0));
+        let callback_stages = Arc::clone(&stages);
+        let callback: SCIPStageCallback = Arc::new(move |_| {
+            callback_stages.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_stage_callback(Some(callback)),
+        );
+
+        assert!(
+            solver
+                .resolve_verified_linear_dual(&compiled, &[1.0], None, Some(&handle), None)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(stages.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn explicit_dual_fallback_keeps_valid_uncancelled_certificate() {
+        let compiled = explicit_dual_fallback_test_model();
+        let handle = SolveHandle::new();
+        let solver = SCIPSolver::with_config(SCIPConfig::new().with_output(false));
+
+        let dual = solver
+            .resolve_verified_linear_dual(&compiled, &[1.0], None, Some(&handle), None)
+            .unwrap()
+            .expect("uncancelled fallback must recover a verified dual");
+
+        assert!(linear_dual_certificate_is_valid(&compiled, &[1.0], &dual));
+        assert!(!handle.is_cancelled());
+    }
+
+    #[test]
+    fn explicit_dual_fallback_propagates_stage_callback_error() {
+        let compiled = explicit_dual_fallback_test_model();
+        let configurations = Arc::new(AtomicUsize::new(0));
+        let callback_configurations = Arc::clone(&configurations);
+        let callback: SCIPStageCallback = Arc::new(move |status| {
+            if status.stage == SCIPStage::Configuration
+                && callback_configurations.fetch_add(1, Ordering::SeqCst) == 1
+            {
+                return Err(CoreError::Internal("dual callback failure".to_owned()));
+            }
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_stage_callback(Some(callback)),
+        );
+
+        let error = solver
+            .solve_linear_report_with_options(&compiled, &SolveOptions::new())
+            .expect_err("a fallback callback failure must reach the caller");
+
+        assert_eq!(configurations.load(Ordering::SeqCst), 2);
+        assert!(
+            matches!(error, CoreError::Internal(message) if message == "dual callback failure")
+        );
+    }
+
+    #[test]
+    fn explicit_dual_fallback_propagates_telemetry_callback_error() {
+        let compiled = explicit_dual_fallback_test_model();
+        let events = Arc::new(AtomicUsize::new(0));
+        let callback_events = Arc::clone(&events);
+        let telemetry: SCIPTelemetryCallback = Arc::new(move |_| {
+            callback_events.fetch_add(1, Ordering::SeqCst);
+            Err(CoreError::Internal("dual telemetry failure".to_owned()))
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_presolving(PresolvingMode::Off)
+                .with_telemetry_callback(Some(telemetry)),
+        );
+
+        let error = solver
+            .resolve_verified_linear_dual(&compiled, &[1.0], None, None, None)
+            .expect_err("a fallback telemetry failure must reach the caller");
+
+        assert!(events.load(Ordering::SeqCst) > 0);
+        assert_eq!(error.solver_error_class(), SolverErrorClass::Callback);
+        assert!(error.to_string().contains("dual telemetry failure"));
+    }
+
+    #[test]
+    fn explicit_dual_fallback_keeps_backend_errors_best_effort() {
+        let compiled = explicit_dual_fallback_test_model();
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_solution_limit(i64::MAX),
+        );
+        let error = solver
+            .solve_linear_internal(&compiled.to_dual(), 1, false, None, false, None)
+            .expect_err("the fallback configuration must fail");
+        assert_eq!(error.solver_error_class(), SolverErrorClass::Input);
+
+        let dual = solver
+            .resolve_verified_linear_dual(&compiled, &[1.0], None, None, None)
+            .unwrap();
+
+        assert!(dual.is_none());
+    }
+
+    #[test]
+    fn explicit_dual_fallback_interrupts_during_native_solve() {
+        let compiled = explicit_dual_fallback_test_model();
+        let handle = SolveHandle::new();
+        let callback_handle = handle.clone();
+        let events = Arc::new(AtomicUsize::new(0));
+        let callback_events = Arc::clone(&events);
+        let telemetry: SCIPTelemetryCallback = Arc::new(move |_| {
+            callback_events.fetch_add(1, Ordering::SeqCst);
+            callback_handle.cancel(CancellationOrigin::Callback);
+            Ok(())
+        });
+        let statuses = Arc::new(Mutex::new(Vec::new()));
+        let callback_statuses = Arc::clone(&statuses);
+        let callback: SCIPStageCallback = Arc::new(move |status| {
+            if let Some(solver_status) = status.solver_status {
+                callback_statuses.lock().unwrap().push(solver_status);
+            }
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_presolving(PresolvingMode::Off)
+                .with_telemetry_callback(Some(telemetry))
+                .with_stage_callback(Some(callback)),
+        );
+
+        let dual = solver
+            .resolve_verified_linear_dual(&compiled, &[1.0], None, Some(&handle), None)
+            .unwrap();
+
+        assert!(events.load(Ordering::SeqCst) > 0);
+        assert!(handle.is_cancelled());
+        assert!(dual.is_none());
+        assert_eq!(*statuses.lock().unwrap(), [SolverStatus::UserInterrupt]);
+    }
+
+    #[test]
+    fn explicit_dual_fallback_does_not_start_after_its_time_budget() {
+        let compiled = explicit_dual_fallback_test_model();
+        let statuses = Arc::new(Mutex::new(Vec::new()));
+        let callback_statuses = Arc::clone(&statuses);
+        let callback: SCIPStageCallback = Arc::new(move |status| {
+            if status.stage == SCIPStage::Configuration {
+                std::thread::sleep(Duration::from_millis(350));
+            } else if status.stage == SCIPStage::AfterFailure {
+                callback_statuses.lock().unwrap().push(status.solver_status);
+            }
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_time_limit(0.25)
+                .with_stage_callback(Some(callback)),
+        );
+
+        let deadline = Instant::now()
+            .checked_add(Duration::from_millis(250))
+            .unwrap();
+        let dual = solver
+            .resolve_verified_linear_dual(&compiled, &[1.0], None, None, Some(deadline))
+            .unwrap();
+
+        assert!(dual.is_none(), "fallback exceeded the time budget");
+        assert_eq!(*statuses.lock().unwrap(), [Some(SolverStatus::TimeLimit)]);
+    }
+
+    #[test]
+    fn explicit_dual_fallback_skips_expired_time_budget() {
+        let compiled = explicit_dual_fallback_test_model();
+        let stages = Arc::new(AtomicUsize::new(0));
+        let callback_stages = Arc::clone(&stages);
+        let callback: SCIPStageCallback = Arc::new(move |_| {
+            callback_stages.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_stage_callback(Some(callback)),
+        );
+
+        assert!(
+            solver
+                .resolve_verified_linear_dual(&compiled, &[1.0], None, None, Some(Instant::now()))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(stages.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn expired_budget_keeps_an_already_available_native_dual() {
+        let compiled = explicit_dual_fallback_test_model();
+        let solver = SCIPSolver::with_config(SCIPConfig::new().with_output(false));
+        let dual = solver
+            .resolve_verified_linear_dual(&compiled, &[1.0], None, None, None)
+            .unwrap()
+            .unwrap();
+
+        let verified = solver
+            .resolve_verified_linear_dual(
+                &compiled,
+                &[1.0],
+                Some(dual.clone()),
+                None,
+                Some(Instant::now()),
+            )
+            .unwrap();
+
+        assert_eq!(verified, Some(dual));
+    }
+
+    #[test]
+    fn per_solve_time_limit_overrides_shorter_config_for_dual_recovery() {
+        let compiled = explicit_dual_fallback_test_model();
+        let stages = Arc::new(AtomicUsize::new(0));
+        let callback_stages = Arc::clone(&stages);
+        let callback: SCIPStageCallback = Arc::new(move |status| {
+            if status.stage == SCIPStage::Configuration
+                && callback_stages.fetch_add(1, Ordering::SeqCst) == 0
+            {
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_time_limit(0.05)
+                .with_stage_callback(Some(callback)),
+        );
+        let options = SolveOptions::new().with_time_limit(Some(Duration::from_secs(2)));
+
+        let (output, _) = solver
+            .solve_linear_internal(&compiled, 1, false, None, true, Some(&options))
+            .unwrap();
+
+        assert_eq!(output.status, SolverStatus::Optimal);
+        let dual = output
+            .dual_solution
+            .expect("per-solve budget permits recovery");
+        assert!(linear_dual_certificate_is_valid(&compiled, &[1.0], &dual));
+        assert_eq!(stages.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn primal_modeling_time_does_not_consume_backend_budget() {
+        let compiled = explicit_dual_fallback_test_model();
+        let stages = Arc::new(AtomicUsize::new(0));
+        let callback_stages = Arc::clone(&stages);
+        let callback: SCIPStageCallback = Arc::new(move |status| {
+            if status.stage == SCIPStage::Configuration
+                && callback_stages.fetch_add(1, Ordering::SeqCst) == 0
+            {
+                std::thread::sleep(Duration::from_millis(3200));
+            }
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_stage_callback(Some(callback)),
+        );
+        let options = SolveOptions::new().with_time_limit(Some(Duration::from_secs(3)));
+
+        let (output, _) = solver
+            .solve_linear_internal(&compiled, 1, false, None, true, Some(&options))
+            .unwrap();
+
+        assert_eq!(output.status, SolverStatus::Optimal);
+        let dual = output
+            .dual_solution
+            .expect("modeling must not consume backend budget");
+        assert!(linear_dual_certificate_is_valid(&compiled, &[1.0], &dual));
+        assert_eq!(stages.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn cancellation_during_modeling_returns_cancelled_report() {
+        use ospf_rust_core::solver::TerminationReason;
+
+        let compiled = explicit_dual_fallback_test_model();
+        let handle = SolveHandle::new();
+        let callback_handle = handle.clone();
+        let callback: SCIPStageCallback = Arc::new(move |status| {
+            if status.stage == SCIPStage::Configuration {
+                callback_handle.cancel(CancellationOrigin::Callback);
+            }
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_stage_callback(Some(callback)),
+        );
+        let options = SolveOptions::new().with_cancellation_handle(Some(&handle));
+
+        let report = solver
+            .solve_linear_report_with_options(&compiled, &options)
+            .unwrap();
+
+        assert_eq!(report.termination_reason, TerminationReason::Cancelled);
+        assert!(report.solution.is_none());
+        assert!(handle.cancellation_preceded_completion());
+        report.validate().unwrap();
+    }
+
     #[test]
     fn bounded_dual_rounding_preserves_exact_feasibility_gates() {
         use ospf_rust_core::model::{LinearObjectiveInput, MetaModel};
         use ospf_rust_core::variable::UContinuous;
         let mut model = MetaModel::new("irrational-area-dual");
-        let x = model.register_auto_variable::<UContinuous>("copies").unwrap();
+        let x = model
+            .register_auto_variable::<UContinuous>("copies")
+            .unwrap();
         let area = std::f64::consts::PI / 2.0;
         model.add_ge_constraint(&[(x, 2.0)], 3.0, "count").unwrap();
-        model.add_ge_constraint(&[(x, area)], 1.5 * area, "area").unwrap();
+        model
+            .add_ge_constraint(&[(x, area)], 1.5 * area, "area")
+            .unwrap();
         model.add_linear_objective_input(LinearObjectiveInput::minimize("cost").term(x, 2.0));
-        let compiled = model.linear_model_snapshot().unwrap().compile_flt64().unwrap().model;
+        let compiled = model
+            .linear_model_snapshot()
+            .unwrap()
+            .compile_flt64()
+            .unwrap()
+            .model;
         let candidate = vec![0.0, -(2.0 / area).next_up()];
-        assert!(!linear_dual_certificate_is_valid(&compiled, &[1.5], &candidate));
-        let verified = SCIPSolver::verify_linear_dual_candidate(&compiled, &[1.5], candidate.clone()).unwrap();
+        assert!(!linear_dual_certificate_is_valid(
+            &compiled,
+            &[1.5],
+            &candidate
+        ));
+        let verified =
+            SCIPSolver::verify_linear_dual_candidate(&compiled, &[1.5], candidate.clone()).unwrap();
         assert!(verified[1] > candidate[1]);
-        assert!(linear_dual_certificate_is_valid(&compiled, &[1.5], &verified));
-        for bad in [vec![], vec![0.0, f64::NAN], vec![0.0, -2.0], vec![0.0, 2.0], vec![0.0, 0.0]] {
+        assert!(linear_dual_certificate_is_valid(
+            &compiled,
+            &[1.5],
+            &verified
+        ));
+        for bad in [
+            vec![],
+            vec![0.0, f64::NAN],
+            vec![0.0, -2.0],
+            vec![0.0, 2.0],
+            vec![0.0, 0.0],
+        ] {
             assert!(SCIPSolver::verify_linear_dual_candidate(&compiled, &[1.5], bad).is_none());
         }
-        assert!(SCIPSolver::verify_linear_dual_candidate(&compiled, &[0.0], vec![-1.0, 0.0]).is_none());
+        assert!(
+            SCIPSolver::verify_linear_dual_candidate(&compiled, &[0.0], vec![-1.0, 0.0]).is_none()
+        );
     }
 
     #[test]
@@ -1978,16 +2772,29 @@ mod tests {
         let x = model.register_auto_variable::<Continuous>("free").unwrap();
         model.add_le_constraint(&[], 0.0, "empty").unwrap();
         model.add_linear_objective_input(LinearObjectiveInput::minimize("cost").term(x, 1e-8));
-        let compiled = model.linear_model_snapshot().unwrap().compile_flt64().unwrap().model;
+        let compiled = model
+            .linear_model_snapshot()
+            .unwrap()
+            .compile_flt64()
+            .unwrap()
+            .model;
         assert!(SCIPSolver::verify_linear_dual_candidate(&compiled, &[0.0], vec![0.0]).is_none());
     }
 
     #[test]
     fn telemetry_skips_lp_statistics_outside_solving_stages() {
-        assert!(!SCIPTelemetryEventHandler::can_read_lp_iterations(russcip::ffi::SCIP_Stage_SCIP_STAGE_PRESOLVING));
-        assert!(!SCIPTelemetryEventHandler::can_read_lp_iterations(russcip::ffi::SCIP_Stage_SCIP_STAGE_EXITPRESOLVE));
-        assert!(SCIPTelemetryEventHandler::can_read_lp_iterations(russcip::ffi::SCIP_Stage_SCIP_STAGE_SOLVING));
-        assert!(SCIPTelemetryEventHandler::can_read_lp_iterations(russcip::ffi::SCIP_Stage_SCIP_STAGE_SOLVED));
+        assert!(!SCIPTelemetryEventHandler::can_read_lp_iterations(
+            russcip::ffi::SCIP_Stage_SCIP_STAGE_PRESOLVING
+        ));
+        assert!(!SCIPTelemetryEventHandler::can_read_lp_iterations(
+            russcip::ffi::SCIP_Stage_SCIP_STAGE_EXITPRESOLVE
+        ));
+        assert!(SCIPTelemetryEventHandler::can_read_lp_iterations(
+            russcip::ffi::SCIP_Stage_SCIP_STAGE_SOLVING
+        ));
+        assert!(SCIPTelemetryEventHandler::can_read_lp_iterations(
+            russcip::ffi::SCIP_Stage_SCIP_STAGE_SOLVED
+        ));
     }
 
     #[test]
@@ -2221,6 +3028,49 @@ mod tests {
         assert!(solver.supports(SolverCapability::Mip));
         assert!(solver.supports(SolverCapability::NativeIndicator));
         assert!(solver.supports(SolverCapability::NativeSOS1));
+    }
+
+    #[test]
+    fn scip_linear_report_preserves_a_nonzero_objective_constant() {
+        use ospf_rust_core::model::{LinearObjectiveInput, MetaModel};
+        use ospf_rust_core::variable::{Continuous, VariableRange};
+
+        let mut source = MetaModel::new("scip-objective-constant");
+        let x = source
+            .register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 2.0))
+            .unwrap();
+        source.set_linear_objective_input(
+            LinearObjectiveInput::maximize("reward")
+                .term(x, 1.0)
+                .constant(5.0),
+        );
+        let model = source.try_into_linear_triad_model().unwrap();
+        let telemetry = Arc::new(Mutex::new(Vec::<SCIPTelemetryStatus>::new()));
+        let telemetry_sink = Arc::clone(&telemetry);
+        let callback: SCIPTelemetryCallback = Arc::new(move |status| {
+            telemetry_sink.lock().unwrap().push(status.clone());
+            Ok(())
+        });
+        let solver = SCIPSolver::with_config(
+            SCIPConfig::new()
+                .with_output(false)
+                .with_telemetry_callback(Some(callback)),
+        );
+
+        let report = solver.solve_linear_report(&model).unwrap();
+        let solution = report.solution.as_ref().unwrap();
+        assert_eq!(solution.values, vec![2.0]);
+        assert_eq!(solution.objective_value, Some(7.0));
+        assert_eq!(report.statistics.best_bound_value, Some(7.0));
+        assert_eq!(report.statistics.absolute_gap, Some(0.0));
+        assert_eq!(report.statistics.relative_gap, Some(0.0));
+        let telemetry = telemetry.lock().unwrap();
+        assert!(
+            telemetry
+                .iter()
+                .any(|status| status.objective_value == Some(7.0)),
+            "telemetry did not include the full objective: {telemetry:?}"
+        );
     }
 
     #[test]

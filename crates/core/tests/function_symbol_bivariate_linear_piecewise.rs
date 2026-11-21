@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use ospf_rust_core::symbol::flatten::{Linear, LinearMonomial};
-use ospf_rust_core::symbol::function::{BivariateLinearPiecewiseFunction, Point3, Triangle3};
 use ospf_rust_core::symbol::FunctionSymbol;
 use ospf_rust_core::symbol::IntermediateSymbol;
+use ospf_rust_core::symbol::flatten::{Linear, LinearMonomial};
+use ospf_rust_core::symbol::function::{BivariateLinearPiecewiseFunction, Point3, Triangle3};
 use ospf_rust_core::token::{MutableTokenList, Token, VecTokenList};
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId};
 

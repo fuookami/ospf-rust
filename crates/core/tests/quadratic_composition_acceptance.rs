@@ -64,9 +64,7 @@ fn quadratic_lhs(inequality: &QuadraticInequality<f64>, values: &HashMap<usize, 
         let coefficient = *monomial.coefficient();
         let first = values.get(&monomial.var_index1()).copied().unwrap_or(0.0);
         value += match monomial.var_index2() {
-            Some(second) => {
-                coefficient * first * values.get(&second).copied().unwrap_or(0.0)
-            }
+            Some(second) => coefficient * first * values.get(&second).copied().unwrap_or(0.0),
             None => coefficient * first,
         };
     }
@@ -145,7 +143,10 @@ fn quadratic_input_produces_one_quadratic_bridge_and_linear_branch_rows() {
     function.register_tokens(&mut tokens).unwrap();
     // 桥接列 + 结果列 + 分支指示列 / bridge column + result column + branch indicator column
     assert_eq!(tokens.len(), 3);
-    let names: Vec<String> = tokens.iter().map(|token| token.name().to_string()).collect();
+    let names: Vec<String> = tokens
+        .iter()
+        .map(|token| token.name().to_string())
+        .collect();
     assert!(names.contains(&"abs_xy_bridge_lin_y".to_string()));
     assert!(names.contains(&"abs_xy_abs".to_string()));
     assert!(names.contains(&"abs_xy_side".to_string()));
@@ -165,12 +166,17 @@ fn quadratic_input_produces_one_quadratic_bridge_and_linear_branch_rows() {
     assert_eq!(bridge_row.inequality.relation, ConstraintRelation::Equal);
     assert_eq!(bridge_row.inequality.rhs, 0.0);
     let polynomial = &bridge_row.inequality.polynomial;
-    assert!(has_quadratic_monomials(polynomial), "bridge equality keeps the x*y term");
+    assert!(
+        has_quadratic_monomials(polynomial),
+        "bridge equality keeps the x*y term"
+    );
     assert_eq!(polynomial.constant(), &3.0);
-    assert!(polynomial
-        .monomials()
-        .iter()
-        .any(|monomial| monomial.var_index2() == Some(1) && monomial.var_index1() == 0));
+    assert!(
+        polynomial
+            .monomials()
+            .iter()
+            .any(|monomial| monomial.var_index2() == Some(1) && monomial.var_index1() == 0)
+    );
     // 桥接列以 -1 的一次项进入桥接等式 / the bridge column enters with the linear coefficient -1
     let bridge_linear_coefficient = polynomial
         .monomials()
@@ -195,7 +201,10 @@ fn quadratic_input_produces_one_quadratic_bridge_and_linear_branch_rows() {
 
     // 分支行仍是四条线性行 / the branch rows remain four linear rows
     assert_eq!(
-        function.mechanism_constraints(&symbol_to_index).unwrap().len(),
+        function
+            .mechanism_constraints(&symbol_to_index)
+            .unwrap()
+            .len(),
         4
     );
 
@@ -220,13 +229,18 @@ fn lifting_a_linear_input_stays_degenerate_without_quadratic_helper_columns() {
     let linear = Linear::new(vec![LinearMonomial::new(2.0, 0)], 1.0);
 
     let lifted = lift_linear_input(&linear);
-    assert!(!has_quadratic_monomials(&lifted), "lifted input keeps no quadratic monomial");
+    assert!(
+        !has_quadratic_monomials(&lifted),
+        "lifted input keeps no quadratic monomial"
+    );
     assert_eq!(lifted.len(), 1);
     assert_eq!(lifted.constant(), &1.0);
-    assert!(lifted
-        .monomials()
-        .iter()
-        .all(|monomial| monomial.var_index2().is_none()));
+    assert!(
+        lifted
+            .monomials()
+            .iter()
+            .all(|monomial| monomial.var_index2().is_none())
+    );
     let checked = lift_linear_input_checked(&linear).unwrap();
     assert_eq!(checked.monomials().len(), lifted.monomials().len());
     assert_eq!(checked.constant(), lifted.constant());
@@ -237,7 +251,11 @@ fn lifting_a_linear_input_stays_degenerate_without_quadratic_helper_columns() {
     assert!(!function.has_quadratic_input());
     let mut tokens = Vec::new();
     function.register_tokens(&mut tokens).unwrap();
-    assert_eq!(tokens.len(), 2, "only the result and the branch indicator column");
+    assert_eq!(
+        tokens.len(),
+        2,
+        "only the result and the branch indicator column"
+    );
     let symbol_to_index: HashMap<usize, usize> = tokens
         .iter()
         .enumerate()
@@ -254,7 +272,10 @@ fn lifting_a_linear_input_stays_degenerate_without_quadratic_helper_columns() {
             .is_empty()
     );
     assert_eq!(
-        function.mechanism_constraints(&symbol_to_index).unwrap().len(),
+        function
+            .mechanism_constraints(&symbol_to_index)
+            .unwrap()
+            .len(),
         4
     );
 }
@@ -306,10 +327,12 @@ fn constant_terms_flow_into_the_branch_rows_with_consistent_signs() {
         .enumerate()
         .map(|(index, token)| (token.id().unique_id() as usize, index + 1))
         .collect();
-    assert!(outer
-        .quadratic_mechanism_constraints(&outer_indices)
-        .unwrap()
-        .is_empty());
+    assert!(
+        outer
+            .quadratic_mechanism_constraints(&outer_indices)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         outer.mechanism_constraints(&outer_indices).unwrap().len(),
         4
@@ -390,10 +413,7 @@ fn explicit_branch_big_m_overrides_inference_and_is_validated() {
     );
     let indices = symbol_indices(&asymmetric);
     let rows = asymmetric.mechanism_constraints(&indices).unwrap();
-    assert_eq!(
-        row(&rows, "abs_asymmetric_config_abs_pos_branch").rhs,
-        12.0
-    );
+    assert_eq!(row(&rows, "abs_asymmetric_config_abs_pos_branch").rhs, 12.0);
     assert_eq!(
         column_coefficient(row(&rows, "abs_asymmetric_config_abs_neg_branch"), 6),
         -30.0
@@ -467,12 +487,10 @@ fn branch_rows_are_exactly_feasible_only_at_the_absolute_value() {
             // The branch indicator may be 0 or 1; all four rows can hold only when the result
             // column equals |q|.
             let feasible = [0.0_f64, 1.0].iter().any(|side| {
-                let values = HashMap::from([
-                    (0usize, x_value),
-                    (1usize, candidate),
-                    (2usize, *side),
-                ]);
-                rows.iter().all(|constraint| linear_holds(&constraint.inequality, &values))
+                let values =
+                    HashMap::from([(0usize, x_value), (1usize, candidate), (2usize, *side)]);
+                rows.iter()
+                    .all(|constraint| linear_holds(&constraint.inequality, &values))
             });
             assert_eq!(
                 feasible,
@@ -518,7 +536,13 @@ fn quadratic_bridge_and_branch_rows_are_jointly_exact_for_a_quadratic_input() {
         .unwrap()
         .remove(0);
 
-    for (x_value, y_value) in [(-3.0_f64, 2.0_f64), (-1.0, 4.0), (0.0, 3.0), (2.0, 2.0), (7.0, 4.0)] {
+    for (x_value, y_value) in [
+        (-3.0_f64, 2.0_f64),
+        (-1.0, 4.0),
+        (0.0, 3.0),
+        (2.0, 2.0),
+        (7.0, 4.0),
+    ] {
         let q = x_value * y_value + 1.0;
         let expected = q.abs();
         for candidate in [expected, (expected - 2.0).max(0.0), expected + 1.0] {
@@ -531,7 +555,9 @@ fn quadratic_bridge_and_branch_rows_are_jointly_exact_for_a_quadratic_input() {
                     (7usize, q),
                 ]);
                 quadratic_holds(&bridge_row.inequality, &values)
-                    && rows.iter().all(|constraint| linear_holds(&constraint.inequality, &values))
+                    && rows
+                        .iter()
+                        .all(|constraint| linear_holds(&constraint.inequality, &values))
             });
             assert_eq!(
                 feasible,
@@ -741,12 +767,16 @@ fn deferred_native_first_materializes_pending_structures_before_the_quadratic_mo
     // The deferred structure must be materialized into the generic fallback: the four linear ABS
     // branch rows appear in the quadratic model.
     assert_eq!(eager_rows.len(), 8, "two ABS wrappers with four rows each");
-    assert!(eager_rows
-        .iter()
-        .any(|row| row.starts_with("abs_lifecycle_linear_abs_pos_branch|")));
-    assert!(eager_rows
-        .iter()
-        .any(|row| row.starts_with("abs_lifecycle_quadratic_abs_pos_branch|")));
+    assert!(
+        eager_rows
+            .iter()
+            .any(|row| row.starts_with("abs_lifecycle_linear_abs_pos_branch|"))
+    );
+    assert!(
+        eager_rows
+            .iter()
+            .any(|row| row.starts_with("abs_lifecycle_quadratic_abs_pos_branch|"))
+    );
 
     // 物化后的行与 EAGER 路径逐行一致（名称、右端项与稀疏系数全部相同）。
     // The materialized rows match the EAGER path row by row (name, right-hand side and sparse
@@ -837,6 +867,11 @@ fn quadratic_abs_function_satisfies_the_quadratic_contract() {
     // 结果列的一阶表达：1 * y / the first-order expression of the result column: 1 * y
     let linear = function.to_linear_polynomial();
     assert_eq!(linear.monomials().len(), 1);
-    assert_eq!(linear.monomials()[0].var_index(), function.result_variable().index());
-    assert!(!has_quadratic_monomials(&function.to_quadratic_polynomial()));
+    assert_eq!(
+        linear.monomials()[0].var_index(),
+        function.result_variable().index()
+    );
+    assert!(!has_quadratic_monomials(
+        &function.to_quadratic_polynomial()
+    ));
 }

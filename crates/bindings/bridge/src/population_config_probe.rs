@@ -109,42 +109,71 @@ pub struct PopulationConfigReport {
 }
 
 /// 造一套配置（算子槽位用 crate 自己的默认组合）。 / Build a config set, filling operator slots with the crate defaults.
-fn config_of(size: usize, mutation_rate: f64, archive_amount: usize, use_builders: bool)
-    -> PopulationConfig<f64>
-{
-    let base = PopulationConfig::new(size, Box::new(IterationLimit::new(10)),
-        Box::new(SeededEntropy::new(7)), Box::new(SinglePointCrossover),
-        Box::new(GaussianMutation::default()), Box::new(ElitistSurvivor),
-        Box::new(GlobalTopology), Box::new(ModelInitializer));
+fn config_of(
+    size: usize,
+    mutation_rate: f64,
+    archive_amount: usize,
+    use_builders: bool,
+) -> PopulationConfig<f64> {
+    let base = PopulationConfig::new(
+        size,
+        Box::new(IterationLimit::new(10)),
+        Box::new(SeededEntropy::new(7)),
+        Box::new(SinglePointCrossover),
+        Box::new(GaussianMutation::default()),
+        Box::new(ElitistSurvivor),
+        Box::new(GlobalTopology),
+        Box::new(ModelInitializer),
+    );
     if use_builders {
-        base.with_mutation_rate(mutation_rate).with_archive_amount(archive_amount)
+        base.with_mutation_rate(mutation_rate)
+            .with_archive_amount(archive_amount)
     } else {
-        // 结构体字面量：`archive_amount` 与 `mutation_rate` 原样写入，绕开 builder。 
+        // 结构体字面量：`archive_amount` 与 `mutation_rate` 原样写入，绕开 builder。
         // A struct literal writes both fields verbatim and bypasses the builders.
-        PopulationConfig { size, mutation_rate, archive_amount, ..base }
+        PopulationConfig {
+            size,
+            mutation_rate,
+            archive_amount,
+            ..base
+        }
     }
 }
 
 /// 走一遍配置探针。非法输入是**错误**。 / Walk the config probe.
-pub fn verify_population_config(request: &PopulationConfigRequest)
-    -> Result<PopulationConfigReport>
-{
-    let size = usize::try_from(request.size).map_err(|_| BridgeError::new("InvalidInput",
-        "population config failed validation: population size overflow"))?;
-    let archive_amount = usize::try_from(request.archive_amount.unwrap_or(1))
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "population config failed validation: archive capacity overflow"))?;
-    let swarm_size = usize::try_from(request.swarm_size.unwrap_or(1))
-        .map_err(|_| BridgeError::new("InvalidInput",
-            "population config failed validation: swarm size overflow"))?;
+pub fn verify_population_config(
+    request: &PopulationConfigRequest,
+) -> Result<PopulationConfigReport> {
+    let size = usize::try_from(request.size).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "population config failed validation: population size overflow",
+        )
+    })?;
+    let archive_amount = usize::try_from(request.archive_amount.unwrap_or(1)).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "population config failed validation: archive capacity overflow",
+        )
+    })?;
+    let swarm_size = usize::try_from(request.swarm_size.unwrap_or(1)).map_err(|_| {
+        BridgeError::new(
+            "InvalidInput",
+            "population config failed validation: swarm size overflow",
+        )
+    })?;
     let migration_period = request.migration_period.unwrap_or(0);
-    // 四个数值全部压在百万以内，跨层就走 `u32`，精确无争议。 
+    // 四个数值全部压在百万以内，跨层就走 `u32`，精确无争议。
     // All four numbers stay below one million, so they cross as `u32` and remain exact.
-    if size > 1_000_000 || archive_amount > 1_000_000 || swarm_size > 1_000_000
+    if size > 1_000_000
+        || archive_amount > 1_000_000
+        || swarm_size > 1_000_000
         || migration_period > 1_000_000
     {
-        return Err(BridgeError::new("InvalidInput",
-            "population config failed validation: sizes must stay below one million"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "population config failed validation: sizes must stay below one million",
+        ));
     }
     let findings = canonical_findings();
     let mutation_rate = request.mutation_rate.unwrap_or(0.1);
@@ -152,20 +181,33 @@ pub fn verify_population_config(request: &PopulationConfigRequest)
     // A `NaN` request cannot cross JSON, so only finite values arrive here and the non-finite semantics come from the
     // internal probes.
     if !mutation_rate.is_finite() {
-        return Err(BridgeError::new("InvalidInput", "population config failed validation: \
-            a non-finite mutation rate cannot cross the boundary"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "population config failed validation: \
+            a non-finite mutation rate cannot cross the boundary",
+        ));
     }
     let used_builders = request.use_builders.unwrap_or(true);
     let config = config_of(size, mutation_rate, archive_amount, used_builders);
-    let swarm = SwarmConfig::<f64>::new(swarm_size, Box::new(IterationLimit::new(10)),
-        Box::new(SeededEntropy::new(7)), Box::new(ModelInitializer));
-    let island = IslandConfig::<f64> { islands: Vec::new(),
+    let swarm = SwarmConfig::<f64>::new(
+        swarm_size,
+        Box::new(IterationLimit::new(10)),
+        Box::new(SeededEntropy::new(7)),
+        Box::new(ModelInitializer),
+    );
+    let island = IslandConfig::<f64> {
+        islands: Vec::new(),
         migration_period,
-        migration: Box::new(NoMigration), stopping: Box::new(IterationLimit::new(10)),
-        entropy: Box::new(SeededEntropy::new(7)) };
+        migration: Box::new(NoMigration),
+        stopping: Box::new(IterationLimit::new(10)),
+        entropy: Box::new(SeededEntropy::new(7)),
+    };
     Ok(PopulationConfigReport {
         size: u32::try_from(config.size).unwrap_or(u32::MAX),
-        mutation_rate: config.mutation_rate.is_finite().then_some(config.mutation_rate),
+        mutation_rate: config
+            .mutation_rate
+            .is_finite()
+            .then_some(config.mutation_rate),
         mutation_rate_infinite: !config.mutation_rate.is_finite(),
         archive_amount: u32::try_from(config.archive_amount).unwrap_or(u32::MAX),
         used_builders,
@@ -173,17 +215,17 @@ pub fn verify_population_config(request: &PopulationConfigRequest)
         swarm_has_evaluator: swarm.fitness_evaluator.is_some(),
         migration_period: u32::try_from(island.migration_period).unwrap_or(u32::MAX),
         island_count: u32::try_from(island.islands.len()).unwrap_or(u32::MAX),
-        the_constructor_defaults_are_point_one_and_one:
-            findings.the_constructor_defaults_are_point_one_and_one,
-        the_mutation_rate_builder_validates_nothing:
-            findings.the_mutation_rate_builder_validates_nothing,
-        the_archive_amount_builder_clamps_zero_to_one:
-            findings.the_archive_amount_builder_clamps_zero_to_one,
+        the_constructor_defaults_are_point_one_and_one: findings
+            .the_constructor_defaults_are_point_one_and_one,
+        the_mutation_rate_builder_validates_nothing: findings
+            .the_mutation_rate_builder_validates_nothing,
+        the_archive_amount_builder_clamps_zero_to_one: findings
+            .the_archive_amount_builder_clamps_zero_to_one,
         the_size_is_never_clamped: findings.the_size_is_never_clamped,
         the_builder_returns_the_same_config: findings.the_builder_returns_the_same_config,
         a_struct_literal_bypasses_the_clamp: findings.a_struct_literal_bypasses_the_clamp,
-        the_swarm_config_starts_without_an_evaluator:
-            findings.the_swarm_config_starts_without_an_evaluator,
+        the_swarm_config_starts_without_an_evaluator: findings
+            .the_swarm_config_starts_without_an_evaluator,
         the_island_config_has_no_constructor: findings.the_island_config_has_no_constructor,
     })
 }
@@ -207,12 +249,20 @@ fn canonical_findings() -> Findings {
     let the_constructor_defaults_are_point_one_and_one = {
         let config = config_of(3, 0.1, 1, true);
         // 直接看 `new` 出来的那三个字段。 / Look at the three fields straight out of `new`.
-        let fresh = PopulationConfig::<f64>::new(3, Box::new(IterationLimit::new(10)),
-            Box::new(SeededEntropy::new(7)), Box::new(SinglePointCrossover),
-            Box::new(GaussianMutation::default()), Box::new(ElitistSurvivor),
-            Box::new(GlobalTopology), Box::new(ModelInitializer));
-        config.mutation_rate == 0.1 && config.archive_amount == 1
-            && fresh.mutation_rate == 0.1 && fresh.archive_amount == 1
+        let fresh = PopulationConfig::<f64>::new(
+            3,
+            Box::new(IterationLimit::new(10)),
+            Box::new(SeededEntropy::new(7)),
+            Box::new(SinglePointCrossover),
+            Box::new(GaussianMutation::default()),
+            Box::new(ElitistSurvivor),
+            Box::new(GlobalTopology),
+            Box::new(ModelInitializer),
+        );
+        config.mutation_rate == 0.1
+            && config.archive_amount == 1
+            && fresh.mutation_rate == 0.1
+            && fresh.archive_amount == 1
     };
     // 2) `with_mutation_rate` 一点都不校验。 / `with_mutation_rate` validates nothing.
     let the_mutation_rate_builder_validates_nothing = {
@@ -220,12 +270,14 @@ fn canonical_findings() -> Findings {
         let negative = config_of(3, -5.0, 1, true).mutation_rate == -5.0;
         let nan = config_of(3, f64::NAN, 1, true).mutation_rate.is_nan();
         let above = config_of(3, 7.5, 1, true).mutation_rate == 7.5;
-        let infinite = config_of(3, f64::INFINITY, 1, true).mutation_rate.is_infinite();
+        let infinite = config_of(3, f64::INFINITY, 1, true)
+            .mutation_rate
+            .is_infinite();
         negative && nan && above && infinite
     };
     // 3) `with_archive_amount` 把 0 抬成 1。 / The archive builder lifts zero to one.
     let the_archive_amount_builder_clamps_zero_to_one = {
-        // 0 是**唯一**被改写的值：其余原样保留。 
+        // 0 是**唯一**被改写的值：其余原样保留。
         // Zero is the **only** rewritten value; every other value passes through.
         config_of(3, 0.1, 0, true).archive_amount == 1
             && config_of(3, 0.1, 1, true).archive_amount == 1
@@ -245,41 +297,60 @@ fn canonical_findings() -> Findings {
     let the_builder_returns_the_same_config = {
         // 两个字段的链序无关。 / Chain order does not matter for the two fields.
         let forward = config_of(4, 0.3, 2, true);
-        let backward = PopulationConfig::<f64>::new(4, Box::new(IterationLimit::new(10)),
-            Box::new(SeededEntropy::new(7)), Box::new(SinglePointCrossover),
-            Box::new(GaussianMutation::default()), Box::new(ElitistSurvivor),
-            Box::new(GlobalTopology), Box::new(ModelInitializer))
-            .with_archive_amount(2).with_mutation_rate(0.3);
+        let backward = PopulationConfig::<f64>::new(
+            4,
+            Box::new(IterationLimit::new(10)),
+            Box::new(SeededEntropy::new(7)),
+            Box::new(SinglePointCrossover),
+            Box::new(GaussianMutation::default()),
+            Box::new(ElitistSurvivor),
+            Box::new(GlobalTopology),
+            Box::new(ModelInitializer),
+        )
+        .with_archive_amount(2)
+        .with_mutation_rate(0.3);
         forward.mutation_rate == backward.mutation_rate
             && forward.archive_amount == backward.archive_amount
             && forward.size == backward.size
     };
     // 6) 结构体字面量直接绕过那个钳制。 / A struct literal bypasses the clamp.
     let a_struct_literal_bypasses_the_clamp = {
-        // 同一份 `archive_amount: 0` 走 builder 变 1、走字面量仍是 0。 
+        // 同一份 `archive_amount: 0` 走 builder 变 1、走字面量仍是 0。
         // The same `archive_amount: 0` becomes 1 through the builder and stays 0 through a literal.
         config_of(3, 0.1, 0, true).archive_amount == 1
             && config_of(3, 0.1, 0, false).archive_amount == 0
     };
     // 7) `SwarmConfig` 的 `fitness_evaluator` 默认 `None`。 / The swarm config starts without an evaluator.
     let the_swarm_config_starts_without_an_evaluator = {
-        let swarm = SwarmConfig::<f64>::new(5, Box::new(IterationLimit::new(10)),
-            Box::new(SeededEntropy::new(7)), Box::new(ModelInitializer));
+        let swarm = SwarmConfig::<f64>::new(
+            5,
+            Box::new(IterationLimit::new(10)),
+            Box::new(SeededEntropy::new(7)),
+            Box::new(ModelInitializer),
+        );
         swarm.fitness_evaluator.is_none() && swarm.size == 5
     };
     // 8) `IslandConfig` 没有构造器。 / The island config has no constructor.
     let the_island_config_has_no_constructor = {
-        // 只能字面量构造，`migration_period: 0` 照收（没有任何校验路径）。 
+        // 只能字面量构造，`migration_period: 0` 照收（没有任何校验路径）。
         // It can only be built from a literal, and a zero migration period passes because no validation path exists.
-        let island = IslandConfig::<f64> { islands: Vec::new(), migration_period: 0,
-            migration: Box::new(NoMigration), stopping: Box::new(IterationLimit::new(10)),
-            entropy: Box::new(SeededEntropy::new(7)) };
-        island.migration_period == 0 && island.islands.is_empty()
-            && { let other = IslandConfig::<f64> { islands: Vec::new(),
-                migration_period: u64::MAX, migration: Box::new(NoMigration),
+        let island = IslandConfig::<f64> {
+            islands: Vec::new(),
+            migration_period: 0,
+            migration: Box::new(NoMigration),
+            stopping: Box::new(IterationLimit::new(10)),
+            entropy: Box::new(SeededEntropy::new(7)),
+        };
+        island.migration_period == 0 && island.islands.is_empty() && {
+            let other = IslandConfig::<f64> {
+                islands: Vec::new(),
+                migration_period: u64::MAX,
+                migration: Box::new(NoMigration),
                 stopping: Box::new(IterationLimit::new(10)),
-                entropy: Box::new(SeededEntropy::new(7)) };
-                other.migration_period == u64::MAX }
+                entropy: Box::new(SeededEntropy::new(7)),
+            };
+            other.migration_period == u64::MAX
+        }
     };
     Findings {
         the_constructor_defaults_are_point_one_and_one,
@@ -298,14 +369,24 @@ mod tests {
     use super::*;
 
     fn request() -> PopulationConfigRequest {
-        PopulationConfigRequest { size: 4, mutation_rate: Some(0.1), archive_amount: Some(1),
-            use_builders: Some(true), swarm_size: Some(5), migration_period: Some(3) }
+        PopulationConfigRequest {
+            size: 4,
+            mutation_rate: Some(0.1),
+            archive_amount: Some(1),
+            use_builders: Some(true),
+            swarm_size: Some(5),
+            migration_period: Some(3),
+        }
     }
 
     #[test]
     fn the_defaults_survive_the_constructor() {
         let report = verify_population_config(&PopulationConfigRequest {
-            mutation_rate: None, archive_amount: None, ..request() }).unwrap();
+            mutation_rate: None,
+            archive_amount: None,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.mutation_rate, Some(0.1));
         assert_eq!(report.archive_amount, 1);
         assert_eq!(report.size, 4);
@@ -328,16 +409,28 @@ mod tests {
     fn the_archive_builder_lifts_zero_but_a_literal_does_not() {
         // 走 builder：0 → 1。 / Through the builder zero becomes one.
         let built = verify_population_config(&PopulationConfigRequest {
-            archive_amount: Some(0), use_builders: Some(true), ..request() }).unwrap();
+            archive_amount: Some(0),
+            use_builders: Some(true),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(built.archive_amount, 1);
         // 走字面量：0 原样保留。 / Through a literal zero stays zero.
         let literal = verify_population_config(&PopulationConfigRequest {
-            archive_amount: Some(0), use_builders: Some(false), ..request() }).unwrap();
+            archive_amount: Some(0),
+            use_builders: Some(false),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(literal.archive_amount, 0);
         assert!(!literal.used_builders);
         // 非零值两条路一样。 / A non-zero value is identical on both paths.
-        let five = verify_population_config(&PopulationConfigRequest { archive_amount: Some(5),
-            use_builders: Some(false), ..request() }).unwrap();
+        let five = verify_population_config(&PopulationConfigRequest {
+            archive_amount: Some(5),
+            use_builders: Some(false),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(five.archive_amount, 5);
     }
 
@@ -345,31 +438,59 @@ mod tests {
     fn the_mutation_rate_is_stored_verbatim() {
         // 越界的变异率照收（builder 不校验）。 / An out-of-range rate is stored verbatim; the builder never validates.
         let negative = verify_population_config(&PopulationConfigRequest {
-            mutation_rate: Some(-5.0), ..request() }).unwrap();
+            mutation_rate: Some(-5.0),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(negative.mutation_rate, Some(-5.0));
         let above = verify_population_config(&PopulationConfigRequest {
-            mutation_rate: Some(7.5), ..request() }).unwrap();
+            mutation_rate: Some(7.5),
+            ..request()
+        })
+        .unwrap();
         assert_eq!(above.mutation_rate, Some(7.5));
         assert!(!negative.mutation_rate_infinite);
     }
 
     #[test]
     fn the_size_is_never_clamped() {
-        let zero = verify_population_config(&PopulationConfigRequest { size: 0, ..request() })
-            .unwrap();
+        let zero = verify_population_config(&PopulationConfigRequest {
+            size: 0,
+            ..request()
+        })
+        .unwrap();
         assert_eq!(zero.size, 0);
     }
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_population_config(&PopulationConfigRequest { size: 2_000_000,
-            ..request() }).unwrap_err().message.contains("below one million"));
-        assert!(verify_population_config(&PopulationConfigRequest {
-            mutation_rate: Some(f64::NAN), ..request() }).unwrap_err()
-            .message.contains("non-finite mutation rate"));
-        assert!(verify_population_config(&PopulationConfigRequest {
-            mutation_rate: Some(f64::INFINITY), ..request() }).unwrap_err()
-            .message.contains("non-finite mutation rate"));
+        assert!(
+            verify_population_config(&PopulationConfigRequest {
+                size: 2_000_000,
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("below one million")
+        );
+        assert!(
+            verify_population_config(&PopulationConfigRequest {
+                mutation_rate: Some(f64::NAN),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite mutation rate")
+        );
+        assert!(
+            verify_population_config(&PopulationConfigRequest {
+                mutation_rate: Some(f64::INFINITY),
+                ..request()
+            })
+            .unwrap_err()
+            .message
+            .contains("non-finite mutation rate")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -379,7 +500,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"mutationRateInfinite\""), "{json}");
         assert!(json.contains("\"archiveAmount\""), "{json}");
-        assert!(json.contains("\"aStructLiteralBypassesTheClamp\""), "{json}");
+        assert!(
+            json.contains("\"aStructLiteralBypassesTheClamp\""),
+            "{json}"
+        );
         assert!(!json.contains("mutation_rate_infinite"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

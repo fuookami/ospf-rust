@@ -37,9 +37,15 @@ struct LpRound<V: SolveValue> {
     shadow_prices: Option<crate::domain::material::ShadowPriceMap<V>>,
 }
 
+/// 初始方案生成回调 / Initial cutting-plan generator callback
+pub type Csp1dInitialPlanGeneratorCallback<V> =
+    dyn Fn(&CuttingPlanGenerationInput<V>) -> Vec<CuttingPlan<V>> + Send + Sync;
+
 impl<V: SolveValue> std::ops::Deref for LpRound<V> {
     type Target = crate::application::lp_solver::LpMasterSolution;
-    fn deref(&self) -> &Self::Target { &self.solution }
+    fn deref(&self) -> &Self::Target {
+        &self.solution
+    }
 }
 
 /// 列生成终止原因 / Column generation termination reason
@@ -256,8 +262,7 @@ impl<V: SolveValue> Default for Csp1dWarmStartAdapterInput<V> {
 /// warm start adapter 结果 / Warm start adapter result
 pub struct Csp1dWarmStartAdapterResult<V: SolveValue> {
     /// 初始生成器 / Initial generator
-    pub initial_generator:
-        Option<Box<dyn Fn(&CuttingPlanGenerationInput<V>) -> Vec<CuttingPlan<V>> + Send + Sync>>,
+    pub initial_generator: Option<Box<Csp1dInitialPlanGeneratorCallback<V>>>,
     /// 初始方案使用量 / Initial plan usages
     pub initial_plan_usages: Vec<crate::domain::produce::CuttingPlanUsage<V>>,
     /// 已应用方案数 / Applied plan count
@@ -430,7 +435,8 @@ pub struct Csp1dColumnGeneration<V: SolveValue> {
     /// / Real LP solver; when absent the heuristic shadow-price path is kept
     pub lp_solver: Option<std::sync::Arc<dyn crate::application::lp_solver::Csp1dLpSolver<V>>>,
     /// 真实 MILP 报告后端；未注入时保留旧启发式行为。 / Actual MILP-report backend; absent preserves legacy heuristic behavior.
-    pub milp_solver: Option<std::sync::Arc<dyn crate::application::report_solver::Csp1dMilpBackend>>,
+    pub milp_solver:
+        Option<std::sync::Arc<dyn crate::application::report_solver::Csp1dMilpBackend>>,
 }
 
 impl<V: SolveValue> std::fmt::Debug for Csp1dColumnGeneration<V> {
@@ -500,9 +506,7 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
         &self,
         problem: Csp1dProblem<V>,
         solve_config: Option<Csp1dSolveConfig<V>>,
-        initial_generator: Option<
-            &(dyn Fn(&CuttingPlanGenerationInput<V>) -> Vec<CuttingPlan<V>> + Send + Sync),
-        >,
+        initial_generator: Option<&Csp1dInitialPlanGeneratorCallback<V>>,
         warm_start_plan_usages: &[crate::domain::produce::CuttingPlanUsage<V>],
     ) -> Csp1dColumnGenerationResult<V> {
         let resolved_config = self.resolve_solve_config(&problem, solve_config);
@@ -678,14 +682,12 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                                             "可行性已恢复但原始主问题重建后仍不可行 / Feasibility was restored but the rebuilt business master is still infeasible"
                                                 .to_string(),
                                         );
-                                        termination_reason =
-                                            Csp1dTerminationReason::LpInfeasible;
+                                        termination_reason = Csp1dTerminationReason::LpInfeasible;
                                         break;
                                     }
                                     Err(error) => {
                                         lp_failure_message = Some(error.to_string());
-                                        termination_reason =
-                                            Csp1dTerminationReason::LpSolveFailed;
+                                        termination_reason = Csp1dTerminationReason::LpSolveFailed;
                                         break;
                                     }
                                 }
@@ -714,7 +716,9 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                                 }
                             };
                             match retry {
-                                Some(phase_one) if phase_one.status == LpTerminalStatus::Optimal => {
+                                Some(phase_one)
+                                    if phase_one.status == LpTerminalStatus::Optimal =>
+                                {
                                     // 重试成功只说明可行性 master 可解；必须立刻按它的目标判断短缺是否已
                                     // 消除。若已消除，就丢弃人工短缺并重建原始 master，否则短缺会留在模型里。
                                     // A successful retry only shows the feasibility master is solvable; its
@@ -734,8 +738,7 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                                             &format!("csp1d-restored-{iteration}"),
                                         ) {
                                             Ok(Some(restored))
-                                                if restored.status
-                                                    == LpTerminalStatus::Optimal =>
+                                                if restored.status == LpTerminalStatus::Optimal =>
                                             {
                                                 feasibility_phase = false;
                                                 has_valid_lp_result = true;
@@ -772,9 +775,8 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                                 }
                             }
                         } else {
-                            lp_failure_message = Some(
-                                "LP 主问题不可行 / The LP master is infeasible".to_string(),
-                            );
+                            lp_failure_message =
+                                Some("LP 主问题不可行 / The LP master is infeasible".to_string());
                             termination_reason = Csp1dTerminationReason::LpInfeasible;
                             break;
                         }
@@ -791,7 +793,10 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
             }
             // 对偶必须来自本轮实际注册的 context；不得重建不同模型或退回乐观占位值。
             // Duals must come from this round's actual registered context, never a different rebuild or optimistic placeholders.
-            let pricing_solution = restored_solution.take().or(phase_one_solution.take()).or(effective_solution);
+            let pricing_solution = restored_solution
+                .take()
+                .or(phase_one_solution.take())
+                .or(effective_solution);
             let lp_objective = pricing_solution.as_ref().map(|round| round.objective);
             let shadow_prices = if self.lp_solver.is_some() {
                 match pricing_solution.and_then(|round| round.shadow_prices) {
@@ -803,8 +808,7 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                     }
                 }
             } else {
-                self
-                    .extract_lp_shadow_prices(&problem, &current_plans, &resolved_config)
+                self.extract_lp_shadow_prices(&problem, &current_plans, &resolved_config)
                     .unwrap_or_else(|| optimistic_shadow_prices(&problem))
             };
             let phase_one_zero = if feasibility_phase {
@@ -816,7 +820,9 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                         break;
                     }
                 }
-            } else { None };
+            } else {
+                None
+            };
             let pricing_input = Csp1dPricingInput {
                 generation_input: CuttingPlanGenerationInput {
                     existing_plans: current_plans.clone(),
@@ -825,7 +831,16 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                 shadow_prices,
                 max_generated_plans: resolved_config.column_generation.max_pricing_plans,
                 objective_config: pricing_objective_config(&resolved_config),
-                pricing_cost_modifiers: phase_one_zero.map(|zero| vec![std::sync::Arc::new(move |_: &CuttingPlan<V>, _: V| zero.clone()) as crate::domain::cutting_plan_generation::Csp1dPricingCostModifier<V>]).unwrap_or_default(),
+                pricing_cost_modifiers: phase_one_zero
+                    .map(|zero| {
+                        vec![
+                            std::sync::Arc::new(move |_: &CuttingPlan<V>, _: V| zero.clone())
+                                as crate::domain::cutting_plan_generation::Csp1dPricingCostModifier<
+                                    V,
+                                >,
+                        ]
+                    })
+                    .unwrap_or_default(),
                 pricing_benefit_modifiers: Vec::new(),
                 is_improving_judges: Vec::new(),
                 canonical_key_overrides: Vec::new(),
@@ -836,7 +851,7 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                 merge_generation_statistics(pricing_statistics, pricing_report.statistics.clone());
             let plan_count_before = current_plans.len();
             let flow_context = BasicFlowContext {
-                iteration: iteration as u64,
+                iteration,
                 current_plans: current_plans.clone(),
                 iteration_limit: resolved_config.column_generation.iteration_limit,
                 allow_partial_solution: resolved_config.allow_partial_solution,
@@ -948,12 +963,14 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
         // A failure without business output is a hard failure and is never relaxed to partial: reporting an
         // empty extraction as `Partial` would fabricate a business result.
         let no_extracted_output = final_result.produce.cutting_plans.is_empty()
-            && (self.milp_solver.is_some() || final_result
-                .failure_message
-                .as_deref()
-                .is_some_and(|message| {
-                    message.contains("没有可提取的可行解") || message.contains("no feasible solution")
-                }));
+            && (self.milp_solver.is_some()
+                || final_result
+                    .failure_message
+                    .as_deref()
+                    .is_some_and(|message| {
+                        message.contains("没有可提取的可行解")
+                            || message.contains("no feasible solution")
+                    }));
         let mut base_solution =
             self.analyzer
                 .analyze(&problem, final_result.produce, current_plans.clone());
@@ -961,7 +978,8 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
         base_solution.waste_result = final_result.waste_result;
         base_solution.length_result = final_result.length_result;
         let final_status = final_result.status;
-        let allow_partial = if final_status == Csp1dFinalMilpStatus::Failed && !no_extracted_output {
+        let allow_partial = if final_status == Csp1dFinalMilpStatus::Failed && !no_extracted_output
+        {
             accept_partial_by_policies(&flow_context, &resolved_config.extension_set.flow_policies)
                 && resolved_config.allow_partial_solution
         } else {
@@ -981,7 +999,8 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                 failure_message: final_result.failure_message.clone(),
                 termination_reason: Some(termination_reason),
                 final_milp_status: final_status,
-                partial_solution_available: final_status == Csp1dFinalMilpStatus::Failed && !no_extracted_output,
+                partial_solution_available: final_status == Csp1dFinalMilpStatus::Failed
+                    && !no_extracted_output,
                 initial_statistics: Some(initial_report.statistics.clone()),
                 pricing_statistics: pricing_statistics.clone(),
                 // LP 失败原因必须透传到 trace 与 solution：最终 MILP 可能仍用初始方案成功，
@@ -1008,7 +1027,8 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
                 iterations: iteration_records,
                 initial_generation_statistics: Some(initial_report.statistics),
                 final_milp_status: final_status,
-                partial_solution_available: final_status == Csp1dFinalMilpStatus::Failed && !no_extracted_output,
+                partial_solution_available: final_status == Csp1dFinalMilpStatus::Failed
+                    && !no_extracted_output,
                 failure_message: final_result.failure_message,
                 pricing_generation_statistics: pricing_statistics,
                 lp_failure_message,
@@ -1054,7 +1074,9 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
             for demand in &problem.demands {
                 let key = crate::domain::material::ProductDemandShadowPriceKey {
                     product_id: demand.product.id.clone(),
-                    unit_symbol: crate::domain::material::shadow_price_unit_symbol(&demand.quantity.unit),
+                    unit_symbol: crate::domain::material::shadow_price_unit_symbol(
+                        &demand.quantity.unit,
+                    ),
                 };
                 let sample = demand.quantity.value.clone();
                 under.insert(key, self.domain_unit(&sample));
@@ -1071,30 +1093,40 @@ impl<V: SolveValue> Csp1dColumnGeneration<V> {
         for policy in &solve_config.extension_set.objective_policies {
             builder.objective_policy(policy.clone());
         }
-        let mut context = builder.build().map_err(|error| {
-            crate::Csp1dError::Calculation {
-                message: format!("构建 LP 主问题上下文失败 / Failed to build the LP master context: {error}"),
-            }
-        })?;
+        let mut context = builder
+            .build()
+            .map_err(|error| crate::Csp1dError::Calculation {
+                message: format!(
+                    "构建 LP 主问题上下文失败 / Failed to build the LP master context: {error}"
+                ),
+            })?;
         let mut model = ospf_rust_core::model::MetaModel::<f64>::new(name);
         context
             .register(&mut model)
             .map_err(|error| crate::Csp1dError::Calculation {
                 message: format!("注册 LP 主问题失败 / Failed to register the LP master: {error}"),
             })?;
-        let solution = solver
-            .solve_lp(name, &model)
-            .map_err(|error| crate::Csp1dError::Calculation {
-                message: format!("LP 主问题求解失败 / LP master solve failed: {error}"),
-            })?;
+        let solution =
+            solver
+                .solve_lp(name, &model)
+                .map_err(|error| crate::Csp1dError::Calculation {
+                    message: format!("LP 主问题求解失败 / LP master solve failed: {error}"),
+                })?;
         let shadow_prices = if solution.status.is_optimal() {
             crate::application::lp_solver::require_pricing_ready(&solution)?;
-            if solution.duals.len() != model.constraints().len() || solution.duals.iter().any(|value| !value.is_finite()) {
+            if solution.duals.len() != model.constraints().len()
+                || solution.duals.iter().any(|value| !value.is_finite())
+            {
                 return Err(crate::Csp1dError::Calculation { message: "LP 对偶必须精确覆盖当前模型行 / LP duals must exactly cover current model rows".into() });
             }
             Some(context.extract_shadow_price(&model, &solution.duals)?)
-        } else { None };
-        Ok(Some(LpRound { solution, shadow_prices }))
+        } else {
+            None
+        };
+        Ok(Some(LpRound {
+            solution,
+            shadow_prices,
+        }))
     }
 
     /// 领域单位 1 / The domain unit value 1
@@ -1235,7 +1267,8 @@ pub struct Csp1dMilp<V: SolveValue> {
     /// / Real LP solver; when absent the heuristic shadow-price path is kept
     pub lp_solver: Option<std::sync::Arc<dyn crate::application::lp_solver::Csp1dLpSolver<V>>>,
     /// 真实 MILP 报告后端；未注入时保留旧启发式行为。 / Actual MILP-report backend; absent preserves legacy heuristic behavior.
-    pub milp_solver: Option<std::sync::Arc<dyn crate::application::report_solver::Csp1dMilpBackend>>,
+    pub milp_solver:
+        Option<std::sync::Arc<dyn crate::application::report_solver::Csp1dMilpBackend>>,
 }
 
 impl<V: SolveValue> std::fmt::Debug for Csp1dMilp<V> {
@@ -1388,7 +1421,8 @@ impl<V: SolveValue> Csp1dMilp<V> {
             false,
         );
         let top_plans = top_cutting_plans(&generated_plans, resolved_config.top_k_plan_limit);
-        let no_extracted_output = self.milp_solver.is_some() && milp_result.produce.cutting_plans.is_empty();
+        let no_extracted_output =
+            self.milp_solver.is_some() && milp_result.produce.cutting_plans.is_empty();
         let mut base_solution =
             self.analyzer
                 .analyze(&problem, milp_result.produce, generated_plans.clone());
@@ -1397,7 +1431,9 @@ impl<V: SolveValue> Csp1dMilp<V> {
         base_solution.length_result = milp_result.length_result;
         let status = match milp_result.status {
             Csp1dFinalMilpStatus::Solved => Csp1dSolutionStatus::Feasible,
-            Csp1dFinalMilpStatus::Failed if resolved_config.allow_partial_solution && !no_extracted_output => {
+            Csp1dFinalMilpStatus::Failed
+                if resolved_config.allow_partial_solution && !no_extracted_output =>
+            {
                 Csp1dSolutionStatus::Partial
             }
             Csp1dFinalMilpStatus::Failed => Csp1dSolutionStatus::Failed,
@@ -1411,7 +1447,8 @@ impl<V: SolveValue> Csp1dMilp<V> {
                 failure_message: milp_result.failure_message.clone(),
                 termination_reason: None,
                 final_milp_status: milp_result.status,
-                partial_solution_available: milp_result.status == Csp1dFinalMilpStatus::Failed && !no_extracted_output,
+                partial_solution_available: milp_result.status == Csp1dFinalMilpStatus::Failed
+                    && !no_extracted_output,
                 initial_statistics: Some(initial_report.statistics.clone()),
                 pricing_statistics: None,
                 lp_failure_message: None,
@@ -1433,7 +1470,8 @@ impl<V: SolveValue> Csp1dMilp<V> {
                 iterations: Vec::new(),
                 initial_generation_statistics: Some(initial_report.statistics),
                 final_milp_status: milp_result.status,
-                partial_solution_available: milp_result.status == Csp1dFinalMilpStatus::Failed && !no_extracted_output,
+                partial_solution_available: milp_result.status == Csp1dFinalMilpStatus::Failed
+                    && !no_extracted_output,
                 failure_message: milp_result.failure_message,
                 pricing_generation_statistics: None,
                 lp_failure_message: None,
@@ -1534,6 +1572,7 @@ impl Csp1dMilpSolver {
     }
 
     /// 求解 MILP / Solve MILP
+    #[allow(clippy::too_many_arguments)]
     pub fn solve<V: SolveValue>(
         &self,
         input: ProduceInput<V>,
@@ -1925,15 +1964,14 @@ fn is_warm_start_plan_compatible<V: SolveValue>(
     if !material.enabled(plan, &problem.machines) {
         return false;
     }
-    if let Some(machine_id) = &plan.machine_id {
-        if !problem.machines.is_empty()
-            && !problem
-                .machines
-                .iter()
-                .any(|machine| machine.id == *machine_id)
-        {
-            return false;
-        }
+    if let Some(machine_id) = &plan.machine_id
+        && !problem.machines.is_empty()
+        && !problem
+            .machines
+            .iter()
+            .any(|machine| machine.id == *machine_id)
+    {
+        return false;
     }
     plan.demand_contributions.iter().all(|contribution| {
         problem
@@ -2006,25 +2044,49 @@ fn solve_milp<V: SolveValue>(
     is_final_milp: bool,
 ) -> MilpResult<V> {
     let Some(backend) = backend else {
-        return solve_milp_heuristic(problem, cutting_plans, solve_config, warm_start_plan_usages, is_final_milp);
+        return solve_milp_heuristic(
+            problem,
+            cutting_plans,
+            solve_config,
+            warm_start_plan_usages,
+            is_final_milp,
+        );
     };
     let input = ProduceInput {
-        cutting_plans: cutting_plans.to_vec(), demands: problem.demands.clone(), materials: problem.materials.clone(),
-        machines: problem.machines.clone(), warm_start_plan_usages: warm_start_plan_usages.to_vec(),
+        cutting_plans: cutting_plans.to_vec(),
+        demands: problem.demands.clone(),
+        materials: problem.materials.clone(),
+        machines: problem.machines.clone(),
+        warm_start_plan_usages: warm_start_plan_usages.to_vec(),
     };
-    let result = solve_milp_input_report(backend, input, MilpRegistration {
-        yield_config: solve_config.yield_config.clone(), waste_config: solve_config.waste_config.clone(),
-        length_config: solve_config.length_config.clone(), extensions: solve_config.all_extensions(),
-        objective_policies: solve_config.extension_set.objective_policies.clone(), is_final_milp,
-    });
+    let result = solve_milp_input_report(
+        backend,
+        input,
+        MilpRegistration {
+            yield_config: solve_config.yield_config.clone(),
+            waste_config: solve_config.waste_config.clone(),
+            length_config: solve_config.length_config.clone(),
+            extensions: solve_config.all_extensions(),
+            objective_policies: solve_config.extension_set.objective_policies.clone(),
+            is_final_milp,
+        },
+    );
     match result {
         Ok(result) => MilpResult {
-            status: Csp1dFinalMilpStatus::Solved, produce: result.produce, yield_result: result.yield_result,
-            waste_result: result.waste_result, length_result: result.length_result, failure_message: None,
+            status: Csp1dFinalMilpStatus::Solved,
+            produce: result.produce,
+            yield_result: result.yield_result,
+            waste_result: result.waste_result,
+            length_result: result.length_result,
+            failure_message: None,
         },
         Err(message) => MilpResult {
-            status: Csp1dFinalMilpStatus::Failed, produce: empty_produce(problem), yield_result: None,
-            waste_result: None, length_result: None, failure_message: Some(message),
+            status: Csp1dFinalMilpStatus::Failed,
+            produce: empty_produce(problem),
+            yield_result: None,
+            waste_result: None,
+            length_result: None,
+            failure_message: Some(message),
         },
     }
 }
@@ -2037,56 +2099,119 @@ fn solve_milp_input_report<V: SolveValue>(
     let mut warm_counts = std::collections::BTreeMap::new();
     for usage in &input.warm_start_plan_usages {
         let key = usage.plan.canonical_key();
-        if !input.cutting_plans.iter().any(|plan| plan.canonical_key() == key) {
+        if !input
+            .cutting_plans
+            .iter()
+            .any(|plan| plan.canonical_key() == key)
+        {
             return Err("CSP1D warm start refers to a foreign plan".into());
         }
         let amount = warm_counts.entry(key).or_insert(0u64);
-        *amount = amount.checked_add(usage.amount).ok_or_else(|| "CSP1D warm start usage overflow".to_string())?;
+        *amount = amount
+            .checked_add(usage.amount)
+            .ok_or_else(|| "CSP1D warm start usage overflow".to_string())?;
         if *amount > 9_007_199_254_740_991 {
             return Err("CSP1D warm start usage is not safely representable".into());
         }
     }
     let final_milp = options.is_final_milp;
     let (context, mut model) = register_milp_input(input, options)?;
-    let snapshot = model.linear_model_snapshot().map_err(|error| error.to_string())?;
-    let compiled = snapshot.compile_flt64().map_err(|error| error.to_string())?;
-    let mut report = backend.solve_milp(&model, final_milp).map_err(|error| error.to_string())?;
-    crate::application::report_solver::validate_csp1d_report(&compiled.model, &mut report, FEASIBILITY_TOLERANCE)
+    let snapshot = model
+        .linear_model_snapshot()
         .map_err(|error| error.to_string())?;
-    let solution = report.solution.as_ref().ok_or_else(|| format!("CSP1D MILP has no feasible solution: {:?}/{:?}", report.problem_status, report.termination_reason))?;
-    let values = compiled.model.basic.variables.iter().zip(&solution.values).map(|(token, value)| (token.id(), *value))
+    let compiled = snapshot
+        .compile_flt64()
+        .map_err(|error| error.to_string())?;
+    let mut report = backend
+        .solve_milp(&model, final_milp)
+        .map_err(|error| error.to_string())?;
+    crate::application::report_solver::validate_csp1d_report(
+        &compiled.model,
+        &mut report,
+        FEASIBILITY_TOLERANCE,
+    )
+    .map_err(|error| error.to_string())?;
+    let solution = report.solution.as_ref().ok_or_else(|| {
+        format!(
+            "CSP1D MILP has no feasible solution: {:?}/{:?}",
+            report.problem_status, report.termination_reason
+        )
+    })?;
+    let values = compiled
+        .model
+        .basic
+        .variables
+        .iter()
+        .zip(&solution.values)
+        .map(|(token, value)| (token.id(), *value))
         .collect::<std::collections::BTreeMap<_, _>>();
-    snapshot.validate_solution(&values, &FEASIBILITY_TOLERANCE).map_err(|error| error.to_string())?;
-    snapshot.evaluate_objective_flt64(&values).map_err(|error| error.to_string())?
-        .validate_reported(solution.objective_value.or(solution.objective), FEASIBILITY_TOLERANCE)
+    snapshot
+        .validate_solution(&values, &FEASIBILITY_TOLERANCE)
+        .map_err(|error| error.to_string())?;
+    snapshot
+        .evaluate_objective_flt64(&values)
+        .map_err(|error| error.to_string())?
+        .validate_total_reported(
+            solution.objective_value.or(solution.objective),
+            FEASIBILITY_TOLERANCE,
+        )
         .map_err(|error| error.to_string())?;
     // 领域提取会舍入并饱和；先验证舍入后的完整向量和计数范围，不能让提取悄悄修复非法解。
     // Domain extraction rounds and saturates; first validate the rounded full vector and count ranges, never silently repair an invalid incumbent.
     let mut extracted_values = values.clone();
     let mut total = 0u64;
     for (index, _) in context.produce.cutting_plans.iter().enumerate() {
-        if !context.produce.is_plan_active(index) { continue; }
-        let token = context.produce.plan_variable_index(index).and_then(|index| model.tokens().get(index))
-            .ok_or_else(|| "CSP1D plan lost its registered variable".to_string())?;
-        let value = *values.get(&token.id()).ok_or_else(|| "CSP1D report lost a plan value".to_string())?;
-        let rounded = value.round();
-        if !(0.0..=9_007_199_254_740_991.0).contains(&rounded) || (value - rounded).abs() > FEASIBILITY_TOLERANCE {
-            return Err("CSP1D plan usage must be a nonnegative safely representable integer".into());
+        if !context.produce.is_plan_active(index) {
+            continue;
         }
-        total = total.checked_add(rounded as u64).ok_or_else(|| "CSP1D aggregate plan usage overflow".to_string())?;
+        let token = context
+            .produce
+            .plan_variable_index(index)
+            .and_then(|index| model.tokens().get(index))
+            .ok_or_else(|| "CSP1D plan lost its registered variable".to_string())?;
+        let value = *values
+            .get(&token.id())
+            .ok_or_else(|| "CSP1D report lost a plan value".to_string())?;
+        let rounded = value.round();
+        if !(0.0..=9_007_199_254_740_991.0).contains(&rounded)
+            || (value - rounded).abs() > FEASIBILITY_TOLERANCE
+        {
+            return Err(
+                "CSP1D plan usage must be a nonnegative safely representable integer".into(),
+            );
+        }
+        total = total
+            .checked_add(rounded as u64)
+            .ok_or_else(|| "CSP1D aggregate plan usage overflow".to_string())?;
         extracted_values.insert(token.id(), rounded);
     }
-    snapshot.validate_solution(&extracted_values, &FEASIBILITY_TOLERANCE).map_err(|error| error.to_string())?;
-    snapshot.evaluate_objective_flt64(&extracted_values).map_err(|error| error.to_string())?
-        .validate_reported(solution.objective_value.or(solution.objective), FEASIBILITY_TOLERANCE)
+    snapshot
+        .validate_solution(&extracted_values, &FEASIBILITY_TOLERANCE)
+        .map_err(|error| error.to_string())?;
+    snapshot
+        .evaluate_objective_flt64(&extracted_values)
+        .map_err(|error| error.to_string())?
+        .validate_total_reported(
+            solution.objective_value.or(solution.objective),
+            FEASIBILITY_TOLERANCE,
+        )
         .map_err(|error| error.to_string())?;
     let solution_by_id = extracted_values.into_iter().collect();
     model.set_solution_by_id(&solution_by_id);
-    let produce = context.extract_solution(&model).map_err(|error| error.to_string())?;
+    let produce = context
+        .extract_solution(&model)
+        .map_err(|error| error.to_string())?;
     let yield_result = context.extract_yield_result(&model);
     let waste_result = context.extract_waste_result(&model);
     let length_result = context.extract_length_result(&model);
-    Ok(Csp1dMilpSolveResult { produce, yield_result, waste_result, length_result, model, solution_by_id })
+    Ok(Csp1dMilpSolveResult {
+        produce,
+        yield_result,
+        waste_result,
+        length_result,
+        model,
+        solution_by_id,
+    })
 }
 
 fn solve_milp_heuristic<V: SolveValue>(
@@ -2142,11 +2267,27 @@ struct MilpRegistration<V: SolveValue> {
     is_final_milp: bool,
 }
 
-fn register_milp_input<V>(input: ProduceInput<V>, options: MilpRegistration<V>) -> Result<(Csp1dProduceContext<V>, ospf_rust_core::model::MetaModel<f64>), String>
+fn register_milp_input<V>(
+    input: ProduceInput<V>,
+    options: MilpRegistration<V>,
+) -> Result<
+    (
+        Csp1dProduceContext<V>,
+        ospf_rust_core::model::MetaModel<f64>,
+    ),
+    String,
+>
 where
     V: SolveValue,
 {
-    let MilpRegistration { yield_config, waste_config, length_config, extensions, objective_policies, is_final_milp } = options;
+    let MilpRegistration {
+        yield_config,
+        waste_config,
+        length_config,
+        extensions,
+        objective_policies,
+        is_final_milp,
+    } = options;
     let resolved_length_config = resolve_default_length_bounds(&input, length_config);
     let mut builder = Csp1dProduceContextBuilder::new(input);
     builder
@@ -2193,9 +2334,17 @@ fn solve_milp_input_heuristic<V: SolveValue>(
         return Err("No cutting plans for CSP1D MILP".into());
     }
     let selected = input.warm_start_plan_usages.clone();
-    let (context, mut model) = register_milp_input(input, MilpRegistration {
-        yield_config, waste_config, length_config, extensions, objective_policies, is_final_milp,
-    })?;
+    let (context, mut model) = register_milp_input(
+        input,
+        MilpRegistration {
+            yield_config,
+            waste_config,
+            length_config,
+            extensions,
+            objective_policies,
+            is_final_milp,
+        },
+    )?;
     let mut solution_by_id = std::collections::HashMap::new();
     let usage_by_key = selected
         .iter()
@@ -2238,9 +2387,7 @@ fn resolve_default_length_bounds<V: SolveValue>(
     input: &ProduceInput<V>,
     length_config: Option<crate::domain::length_assignment::LengthAssignmentModelingConfig<V>>,
 ) -> Option<crate::domain::length_assignment::LengthAssignmentModelingConfig<V>> {
-    let Some(mut config) = length_config else {
-        return None;
-    };
+    let mut config = length_config?;
     if config.dynamic_product_ids.is_empty() {
         return Some(config);
     }
@@ -2287,7 +2434,8 @@ fn resolve_default_length_bounds<V: SolveValue>(
             {
                 config
                     .assigned_length_upper_bound
-                    .insert(product_id, max_over_length.value.clone());
+                    .entry(product_id)
+                    .or_insert(max_over_length.value.clone());
             }
         }
     }

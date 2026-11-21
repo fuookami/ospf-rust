@@ -12,12 +12,8 @@ use ospf_rust_framework_csp2d::domain::material::{
 use ospf_rust_framework_csp2d::domain::pattern_generation::{
     CostarFiller, PatternGenerationRequest2, ShelfPatternGenerator2,
 };
-use ospf_rust_framework_csp2d::infrastructure::{
-    CutOrientation2, CuttingProcess2, region2_of,
-};
-use ospf_rust_framework_geometry2d::{
-    PackingShape2, Placement2, QuantityPoint2, rectangle_shape2,
-};
+use ospf_rust_framework_csp2d::infrastructure::{CutOrientation2, CuttingProcess2, region2_of};
+use ospf_rust_framework_geometry2d::{PackingShape2, Placement2, QuantityPoint2, rectangle_shape2};
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::derived::Meter;
 
@@ -26,7 +22,13 @@ fn meters(value: f64) -> Quantity<f64, Meter> {
 }
 
 fn sheet_material(width: f64, height: f64) -> Material2<f64, Meter> {
-    Material2::sheet(material_id2("m1"), "sheet", meters(width), meters(height), 100)
+    Material2::sheet(
+        material_id2("m1"),
+        "sheet",
+        meters(width),
+        meters(height),
+        100,
+    )
 }
 
 fn product(id: &str, width: f64, height: f64) -> Product2<f64, Meter> {
@@ -85,10 +87,14 @@ fn costars_do_not_overlap_parts() {
 
     for placement in &filled.placements {
         for part in &pattern.placements {
-            let overlap_x = placement.position.x.value < part.position.x.value + part.shape.bounding_width().value
-                && placement.position.x.value + placement.shape.bounding_width().value > part.position.x.value;
-            let overlap_y = placement.position.y.value < part.position.y.value + part.shape.bounding_height().value
-                && placement.position.y.value + placement.shape.bounding_height().value > part.position.y.value;
+            let overlap_x = placement.position.x.value
+                < part.position.x.value + part.shape.bounding_width().value
+                && placement.position.x.value + placement.shape.bounding_width().value
+                    > part.position.x.value;
+            let overlap_y = placement.position.y.value
+                < part.position.y.value + part.shape.bounding_height().value
+                && placement.position.y.value + placement.shape.bounding_height().value
+                    > part.position.y.value;
             assert!(!(overlap_x && overlap_y), "副产物与成品件重叠");
         }
     }
@@ -110,10 +116,14 @@ fn costars_do_not_overlap_each_other() {
 
     for (index, left) in filled.placements.iter().enumerate() {
         for right in filled.placements.iter().skip(index + 1) {
-            let overlap_x = left.position.x.value < right.position.x.value + right.shape.bounding_width().value
-                && left.position.x.value + left.shape.bounding_width().value > right.position.x.value;
-            let overlap_y = left.position.y.value < right.position.y.value + right.shape.bounding_height().value
-                && left.position.y.value + left.shape.bounding_height().value > right.position.y.value;
+            let overlap_x = left.position.x.value
+                < right.position.x.value + right.shape.bounding_width().value
+                && left.position.x.value + left.shape.bounding_width().value
+                    > right.position.x.value;
+            let overlap_y = left.position.y.value
+                < right.position.y.value + right.shape.bounding_height().value
+                && left.position.y.value + left.shape.bounding_height().value
+                    > right.position.y.value;
             assert!(!(overlap_x && overlap_y), "副产物互相重叠");
         }
     }
@@ -227,7 +237,9 @@ fn three_stage_emits_block_cuts() {
     let stages: Vec<usize> = tree.cut_lines().iter().map(|line| line.stage).collect();
     assert!(!stages.is_empty());
     assert!(
-        stages.iter().all(|stage| *stage <= CuttingProcess2::GuillotineThreeStage.max_stage()),
+        stages
+            .iter()
+            .all(|stage| *stage <= CuttingProcess2::GuillotineThreeStage.max_stage()),
         "no cut may exceed the three-stage limit: {stages:?}"
     );
     assert!(

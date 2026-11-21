@@ -1,15 +1,24 @@
 //! CSP2D 源目录、平坦切分树及无损问题 codec，数学与物理校验委托原领域。 / CSP2D source catalog, flat cut trees and lossless problem codec, delegating mathematical/physical validation to the original domain.
 
-use std::collections::{BTreeMap, BTreeSet};
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use ospf_rust_quantities::unit::{CTUnit, derived::{Meter, SquareMeter}};
+use crate::{
+    BridgeError, Geometry2d, Geometry2dPlacement, Geometry2dPoint, Geometry2dSheet, ModelArtifact,
+    PhysicalQuantity, QuantityUnit, Result, invalid,
+};
 use ospf_rust_framework_csp2d::application::Csp2dColumnGenerationInput;
-use ospf_rust_framework_csp2d::domain::material::{CuttingPlan2, DemandValue2, Material2, MaterialId2, Pattern2, PatternId2, PlanId2, Product2, ProductId2};
+use ospf_rust_framework_csp2d::domain::material::{
+    CuttingPlan2, DemandValue2, Material2, MaterialId2, Pattern2, PatternId2, PlanId2, Product2,
+    ProductId2,
+};
 use ospf_rust_framework_csp2d::domain::pattern_generation::PatternGenerationRequest2;
 use ospf_rust_framework_csp2d::domain::produce::{Csp2dMasterDemand, ProduceObjective};
 use ospf_rust_framework_csp2d::infrastructure::{CuttingProcess2, Region2};
-use crate::{BridgeError, Geometry2d, Geometry2dPlacement, Geometry2dPoint, Geometry2dSheet, ModelArtifact, PhysicalQuantity, QuantityUnit, Result, invalid};
+use ospf_rust_quantities::unit::{
+    CTUnit,
+    derived::{Meter, SquareMeter},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use ts_rs::TS;
 
 mod tree;
 pub use tree::{Csp2dCutNode, Csp2dCutOrientation, Csp2dCutTree};
@@ -21,25 +30,44 @@ pub(crate) const CSP2D_TOLERANCE: f64 = 1e-6;
 const CSP2D_MAX_TREE_NODES: usize = 65536;
 
 fn identifier(value: &str) -> Result<()> {
-    if value.trim().is_empty() || value.len() > 256 { return Err(invalid("CSP2D identifiers must contain 1..256 UTF-8 bytes")); }
+    if value.trim().is_empty() || value.len() > 256 {
+        return Err(invalid("CSP2D identifiers must contain 1..256 UTF-8 bytes"));
+    }
     Ok(())
 }
 
 fn unique<'a>(values: impl Iterator<Item = &'a str>) -> Result<()> {
     let mut seen = BTreeSet::new();
-    for value in values { identifier(value)?; if !seen.insert(value) { return Err(invalid("duplicate CSP2D identifier")); } }
+    for value in values {
+        identifier(value)?;
+        if !seen.insert(value) {
+            return Err(invalid("duplicate CSP2D identifier"));
+        }
+    }
     Ok(())
 }
 
 pub(crate) fn exact_count_text(value: &str) -> Result<u64> {
     let number = value.parse::<u64>().map_err(invalid)?;
-    if number.to_string() != value || number > 9_007_199_254_740_991 { return Err(invalid("CSP2D count must be canonical decimal text within 0..=2^53-1")); }
+    if number.to_string() != value || number > 9_007_199_254_740_991 {
+        return Err(invalid(
+            "CSP2D count must be canonical decimal text within 0..=2^53-1",
+        ));
+    }
     Ok(number)
 }
 
 fn area(value: &PhysicalQuantity) -> Result<f64> {
-    let converted = value.quantity()?.to_unit(&SquareMeter::INSTANT).map_err(invalid)?.value;
-    if !converted.is_finite() || converted < 0.0 || (value.value != 0.0 && converted == 0.0) { return Err(invalid("CSP2D requires finite nonnegative square area without underflow")); }
+    let converted = value
+        .quantity()?
+        .to_unit(&SquareMeter::INSTANT)
+        .map_err(invalid)?
+        .value;
+    if !converted.is_finite() || converted < 0.0 || (value.value != 0.0 && converted == 0.0) {
+        return Err(invalid(
+            "CSP2D requires finite nonnegative square area without underflow",
+        ));
+    }
     Ok(converted)
 }
 
@@ -71,7 +99,11 @@ pub enum Csp2dCuttingProcess {
 
 impl Csp2dCuttingProcess {
     fn domain(self) -> CuttingProcess2 {
-        match self { Self::Freeform => CuttingProcess2::Freeform, Self::GuillotineTwoStage => CuttingProcess2::GuillotineTwoStage, Self::GuillotineThreeStage => CuttingProcess2::GuillotineThreeStage }
+        match self {
+            Self::Freeform => CuttingProcess2::Freeform,
+            Self::GuillotineTwoStage => CuttingProcess2::GuillotineTwoStage,
+            Self::GuillotineThreeStage => CuttingProcess2::GuillotineThreeStage,
+        }
     }
 }
 
@@ -125,7 +157,12 @@ pub struct Csp2dMaterial {
 
 /// 严格独立的件数／面积需求。 / Strictly distinct count/area demand bases.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum Csp2dDemand {
     /// 精确件数。 / Exact piece count.
     Count {
@@ -159,14 +196,29 @@ pub struct Csp2dRegion {
 
 impl Csp2dRegion {
     fn from_domain(region: &Region2<f64, Meter>) -> Self {
-        let length = |value| PhysicalQuantity { value, unit: QuantityUnit::Meter };
-        Self { origin: Geometry2dPoint { x: length(region.x.value), y: length(region.y.value) },
-            size: Geometry2dSheet { width: length(region.width.value), height: length(region.height.value) } }
+        let length = |value| PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Meter,
+        };
+        Self {
+            origin: Geometry2dPoint {
+                x: length(region.x.value),
+                y: length(region.y.value),
+            },
+            size: Geometry2dSheet {
+                width: length(region.width.value),
+                height: length(region.height.value),
+            },
+        }
     }
 
     fn domain(&self, geometry: &Geometry2d) -> Result<Region2<f64, Meter>> {
-        Ok(Region2::new(geometry.length(&self.origin.x, false)?, geometry.length(&self.origin.y, false)?,
-            geometry.length(&self.size.width, true)?, geometry.length(&self.size.height, true)?))
+        Ok(Region2::new(
+            geometry.length(&self.origin.x, false)?,
+            geometry.length(&self.origin.y, false)?,
+            geometry.length(&self.size.width, true)?,
+            geometry.length(&self.size.height, true)?,
+        ))
     }
 }
 
@@ -201,7 +253,14 @@ pub struct Csp2dObjective {
 }
 
 impl Default for Csp2dObjective {
-    fn default() -> Self { Self { area_weight: 1.0, waste_weight: 0.0, height_weight: 0.0, usage_weight: 0.0 } }
+    fn default() -> Self {
+        Self {
+            area_weight: 1.0,
+            waste_weight: 0.0,
+            height_weight: 0.0,
+            usage_weight: 0.0,
+        }
+    }
 }
 
 /// 有界源问题，整数使用文本；底层求解边界仍是 f64/Meter。 / Bounded source problem with textual integers; the underlying solver boundary remains f64/Meter.
@@ -225,20 +284,39 @@ pub struct Csp2dProblem {
 impl Csp2dProblem {
     /// 通过原领域注册及几何门禁验证，不启动生成器、求解器或宿主时钟。 / Validate through original-domain registration/geometry gates, without generators, solvers or host clocks.
     pub fn domain(&self) -> Result<Csp2dColumnGenerationInput> {
-        if self.products.is_empty() || self.products.len() > 64 || self.materials.is_empty() || self.materials.len() > 16
-            || self.demands.is_empty() || self.demands.len() > 128 || self.initial_columns.len() > 256 {
+        if self.products.is_empty()
+            || self.products.len() > 64
+            || self.materials.is_empty()
+            || self.materials.len() > 16
+            || self.demands.is_empty()
+            || self.demands.len() > 128
+            || self.initial_columns.len() > 256
+        {
             return Err(invalid("invalid CSP2D source shape or size"));
         }
         unique(self.products.iter().map(|product| product.id.as_str()))?;
         unique(self.materials.iter().map(|material| material.id.as_str()))?;
         let geometry = Geometry2d::new(QuantityUnit::Meter)?;
-        let products = self.products.iter().map(|product| {
-            if product.name.len() > 256 { return Err(invalid("CSP2D product name exceeds 256 UTF-8 bytes")); }
-            let value = Product2::new(ProductId2::new(&product.id), &product.name,
-                geometry.length(&product.geometry.width, true)?, geometry.length(&product.geometry.height, true)?).with_allow_rotate(product.allow_rotate);
-            if !value.area().value.is_finite() || value.area().value <= 0.0 { return Err(invalid("CSP2D source product area overflows or underflows")); }
-            Ok((product.id.as_str(), value))
-        }).collect::<Result<BTreeMap<_, _>>>()?;
+        let products = self
+            .products
+            .iter()
+            .map(|product| {
+                if product.name.len() > 256 {
+                    return Err(invalid("CSP2D product name exceeds 256 UTF-8 bytes"));
+                }
+                let value = Product2::new(
+                    ProductId2::new(&product.id),
+                    &product.name,
+                    geometry.length(&product.geometry.width, true)?,
+                    geometry.length(&product.geometry.height, true)?,
+                )
+                .with_allow_rotate(product.allow_rotate);
+                if !value.area().value.is_finite() || value.area().value <= 0.0 {
+                    return Err(invalid("CSP2D source product area overflows or underflows"));
+                }
+                Ok((product.id.as_str(), value))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
         let kerf = geometry.length(&self.kerf, false)?;
         let requests = self.materials.iter().map(|source| {
             if source.name.len() > 256 || source.products.is_empty() || source.products.len() > 64 { return Err(invalid("invalid CSP2D material name or product hints")); }
@@ -265,16 +343,54 @@ impl Csp2dProblem {
             request.max_segment_height = source.max_segment_height.as_ref().map(|height| geometry.length(height, true)).transpose()?;
             Ok(request)
         }).collect::<Result<Vec<_>>>()?;
-        let demands = self.demands.iter().map(|demand| {
-            let (id, value, upper) = match demand {
-                Csp2dDemand::Count { product_id, count: amount, upper_bound } => (product_id, DemandValue2::Amount(exact_count_text(amount)?), upper_bound.as_ref().map(|upper| exact_count_text(upper).map(DemandValue2::Amount)).transpose()?),
-                Csp2dDemand::Area { product_id, area: amount, upper_bound } => (product_id, DemandValue2::Area(area(amount)?), upper_bound.as_ref().map(|upper| area(upper).map(DemandValue2::Area)).transpose()?),
-            };
-            let mut demand = Csp2dMasterDemand::new(ProductId2::new(id), value); demand.upper_bound = upper; Ok(demand)
-        }).collect::<Result<Vec<_>>>()?;
-        let objective = ProduceObjective { area_weight: self.objective.area_weight, waste_weight: self.objective.waste_weight,
-            height_weight: self.objective.height_weight, usage_weight: self.objective.usage_weight };
-        let mut input = Csp2dColumnGenerationInput { requests, demands, initial_columns: Vec::new(), objective, config: Default::default() };
+        let demands = self
+            .demands
+            .iter()
+            .map(|demand| {
+                let (id, value, upper) = match demand {
+                    Csp2dDemand::Count {
+                        product_id,
+                        count: amount,
+                        upper_bound,
+                    } => (
+                        product_id,
+                        DemandValue2::Amount(exact_count_text(amount)?),
+                        upper_bound
+                            .as_ref()
+                            .map(|upper| exact_count_text(upper).map(DemandValue2::Amount))
+                            .transpose()?,
+                    ),
+                    Csp2dDemand::Area {
+                        product_id,
+                        area: amount,
+                        upper_bound,
+                    } => (
+                        product_id,
+                        DemandValue2::Area(area(amount)?),
+                        upper_bound
+                            .as_ref()
+                            .map(|upper| area(upper).map(DemandValue2::Area))
+                            .transpose()?,
+                    ),
+                };
+                let mut demand = Csp2dMasterDemand::new(ProductId2::new(id), value);
+                demand.upper_bound = upper;
+                Ok(demand)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let objective = ProduceObjective {
+            area_weight: self.objective.area_weight,
+            waste_weight: self.objective.waste_weight,
+            height_weight: self.objective.height_weight,
+            usage_weight: self.objective.usage_weight,
+        };
+        let mut input = Csp2dColumnGenerationInput {
+            requests,
+            demands,
+            initial_columns: Vec::new(),
+            objective,
+            config: Default::default(),
+        };
         input.initial_columns = decode_csp2d_columns(&input, &self.initial_columns)?;
         input.validate().map_err(invalid)?;
         Ok(input)
@@ -282,21 +398,56 @@ impl Csp2dProblem {
 }
 
 /// 用已有源目录构造并复验完整物理池；不认证其业务来源或用量可行性。 / Construct/revalidate a complete physical pool against existing sources, without authenticating provenance or usage feasibility.
-pub fn decode_csp2d_columns(input: &Csp2dColumnGenerationInput, columns: &[Csp2dColumn]) -> Result<Vec<CuttingPlan2<f64, Meter>>> {
-    if columns.len() > CSP2D_MAX_POOL || columns.iter().map(|column| column.placements.len()).sum::<usize>() > CSP2D_MAX_PLACEMENTS
-        || columns.iter().filter_map(|column| column.cut_tree.as_ref()).map(|tree| tree.nodes.len()).sum::<usize>() > CSP2D_MAX_TREE_NODES {
-        return Err(invalid("CSP2D pool exceeds column, total-placement or total-tree-node limits"));
+pub fn decode_csp2d_columns(
+    input: &Csp2dColumnGenerationInput,
+    columns: &[Csp2dColumn],
+) -> Result<Vec<CuttingPlan2<f64, Meter>>> {
+    if columns.len() > CSP2D_MAX_POOL
+        || columns
+            .iter()
+            .map(|column| column.placements.len())
+            .sum::<usize>()
+            > CSP2D_MAX_PLACEMENTS
+        || columns
+            .iter()
+            .filter_map(|column| column.cut_tree.as_ref())
+            .map(|tree| tree.nodes.len())
+            .sum::<usize>()
+            > CSP2D_MAX_TREE_NODES
+    {
+        return Err(invalid(
+            "CSP2D pool exceeds column, total-placement or total-tree-node limits",
+        ));
     }
     let geometry = Geometry2d::new(QuantityUnit::Meter)?;
-    let output = columns.iter().map(|column| {
-        identifier(&column.id)?;
-        let request = input.requests.iter().find(|request| request.material.id.as_str() == column.material_id)
-            .ok_or_else(|| invalid("CSP2D column references a foreign material"))?;
-        let mut pattern = Pattern2::new(PatternId2::new(&column.id), request.material.clone(), column.region.domain(&geometry)?,
-            column.placements.iter().map(|placement| geometry.read_placement(placement)).collect::<Result<Vec<_>>>()?, request.process);
-        pattern.cut_tree = column.cut_tree.as_ref().map(|tree| tree.domain(&geometry, &request.kerf)).transpose()?;
-        Ok(CuttingPlan2::new(PlanId2::new(&column.id), pattern))
-    }).collect::<Result<Vec<_>>>()?;
+    let output = columns
+        .iter()
+        .map(|column| {
+            identifier(&column.id)?;
+            let request = input
+                .requests
+                .iter()
+                .find(|request| request.material.id.as_str() == column.material_id)
+                .ok_or_else(|| invalid("CSP2D column references a foreign material"))?;
+            let mut pattern = Pattern2::new(
+                PatternId2::new(&column.id),
+                request.material.clone(),
+                column.region.domain(&geometry)?,
+                column
+                    .placements
+                    .iter()
+                    .map(|placement| geometry.read_placement(placement))
+                    .collect::<Result<Vec<_>>>()?,
+                request.process,
+            );
+            pattern.cut_tree = column
+                .cut_tree
+                .as_ref()
+                .map(|tree| tree.domain(&geometry, &request.kerf))
+                .transpose()?;
+            Ok(CuttingPlan2::new(PlanId2::new(&column.id), pattern))
+        })
+        .collect::<Result<Vec<_>>>()?;
     input.validate_columns(&output).map_err(invalid)?;
     Ok(output)
 }
@@ -305,34 +456,84 @@ pub fn decode_csp2d_columns(input: &Csp2dColumnGenerationInput, columns: &[Csp2d
 pub fn encode_csp2d_column(column: &CuttingPlan2<f64, Meter>) -> Result<Csp2dColumn> {
     identifier(column.id.as_str())?;
     let geometry = Geometry2d::new(QuantityUnit::Meter)?;
-    Ok(Csp2dColumn { id: column.id.as_str().into(), material_id: column.pattern.material.id.as_str().into(),
+    Ok(Csp2dColumn {
+        id: column.id.as_str().into(),
+        material_id: column.pattern.material.id.as_str().into(),
         region: Csp2dRegion::from_domain(&column.pattern.region),
-        placements: column.pattern.placements.iter().cloned().map(|placement| geometry.write_placement(placement)).collect::<Result<_>>()?,
-        cut_tree: column.pattern.cut_tree.as_ref().map(Csp2dCutTree::from_domain).transpose()? })
+        placements: column
+            .pattern
+            .placements
+            .iter()
+            .cloned()
+            .map(|placement| geometry.write_placement(placement))
+            .collect::<Result<_>>()?,
+        cut_tree: column
+            .pattern
+            .cut_tree
+            .as_ref()
+            .map(Csp2dCutTree::from_domain)
+            .transpose()?,
+    })
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ProblemEnvelope { schema_version: String, problem: Csp2dProblem }
+struct ProblemEnvelope {
+    schema_version: String,
+    problem: Csp2dProblem,
+}
 
 /// 编码已验证的 canonical 源问题，整数文本与独立领域指纹无损保留。 / Encode a validated canonical source problem, retaining integer text and a domain-separated fingerprint losslessly.
 pub fn encode_csp2d_problem(problem: Csp2dProblem) -> Result<ModelArtifact> {
     problem.domain()?;
-    let model_json = serde_json::to_string(&ProblemEnvelope { schema_version: "1.0".into(), problem }).map_err(invalid)?;
-    if model_json.len() > CSP2D_MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "CSP2D source exceeds 8 MiB")); }
-    let fingerprint = ospf_rust_core::solver::sha256_fingerprint("ospf.csp2d.problem.v1", model_json.as_bytes()).value;
-    Ok(ModelArtifact { model_json, fingerprint })
+    let model_json = serde_json::to_string(&ProblemEnvelope {
+        schema_version: "1.0".into(),
+        problem,
+    })
+    .map_err(invalid)?;
+    if model_json.len() > CSP2D_MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "CSP2D source exceeds 8 MiB",
+        ));
+    }
+    let fingerprint =
+        ospf_rust_core::solver::sha256_fingerprint("ospf.csp2d.problem.v1", model_json.as_bytes())
+            .value;
+    Ok(ModelArtifact {
+        model_json,
+        fingerprint,
+    })
 }
 
 /// 复验 schema、canonical 原文、指纹及原领域数学／物理契约。 / Revalidate schema, canonical original text, fingerprint and original-domain mathematical/physical contracts.
-pub fn decode_csp2d_problem(artifact: &ModelArtifact) -> Result<(Csp2dProblem, Csp2dColumnGenerationInput)> {
-    if artifact.model_json.len() > CSP2D_MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "CSP2D source exceeds 8 MiB")); }
+pub fn decode_csp2d_problem(
+    artifact: &ModelArtifact,
+) -> Result<(Csp2dProblem, Csp2dColumnGenerationInput)> {
+    if artifact.model_json.len() > CSP2D_MAX_BYTES {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "CSP2D source exceeds 8 MiB",
+        ));
+    }
     let envelope: ProblemEnvelope = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
-    if envelope.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported CSP2D source schema")); }
+    if envelope.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported CSP2D source schema",
+        ));
+    }
     let domain = envelope.problem.domain()?;
     let canonical = serde_json::to_string(&envelope).map_err(invalid)?;
-    let fingerprint = ospf_rust_core::solver::sha256_fingerprint("ospf.csp2d.problem.v1", canonical.as_bytes()).value;
-    if canonical != artifact.model_json || fingerprint != artifact.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "CSP2D canonical source or fingerprint mismatch")); }
+    let fingerprint =
+        ospf_rust_core::solver::sha256_fingerprint("ospf.csp2d.problem.v1", canonical.as_bytes())
+            .value;
+    if canonical != artifact.model_json || fingerprint != artifact.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "CSP2D canonical source or fingerprint mismatch",
+        ));
+    }
     Ok((envelope.problem, domain))
 }
 

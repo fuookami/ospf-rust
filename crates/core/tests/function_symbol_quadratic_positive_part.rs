@@ -1,6 +1,6 @@
+use ospf_rust_core::symbol::FunctionSymbol;
 use ospf_rust_core::symbol::flatten::{Quadratic, QuadraticMonomial};
 use ospf_rust_core::symbol::function::QuadraticPositivePartFunction;
-use ospf_rust_core::symbol::FunctionSymbol;
 use ospf_rust_core::symbol::{Category, IntermediateSymbol};
 use ospf_rust_core::token::{MutableTokenList, Token, VecTokenList};
 use ospf_rust_core::variable::{ContinuousVariableItem, VariableId};
@@ -60,10 +60,12 @@ fn quadratic_positive_part_has_expected_helpers_and_rows() {
         linear.mechanism_constraints(&linear_indices).unwrap().len(),
         5
     );
-    assert!(linear
-        .quadratic_mechanism_constraints(&linear_indices)
-        .unwrap()
-        .is_empty());
+    assert!(
+        linear
+            .quadratic_mechanism_constraints(&linear_indices)
+            .unwrap()
+            .is_empty()
+    );
 
     let quadratic = QuadraticPositivePartFunction::new(
         3,

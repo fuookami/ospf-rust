@@ -10,14 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::Result;
 use crate::model::constraint_programming::ConstraintProgrammingSnapshot;
-use crate::solver::constraint_programming::ConstraintProgrammingSolveOptions;
 use crate::solver::ConstraintProgrammingSolver;
+use crate::solver::constraint_programming::ConstraintProgrammingSolveOptions;
 
 use super::{
-    alternative_improvement_plans_from_conflict, build_criticality_profile,
     AlternativeImprovementPlan, AnalysisStatus, ConflictAnalysisOptions, ConflictAnalyzer,
     ConflictExplanation, CriticalityObservation, CriticalityProfile, ObjectiveTarget,
     RelaxabilityPolicy, RelaxationCost, TargetFeasibilityReport,
+    alternative_improvement_plans_from_conflict, build_criticality_profile,
 };
 
 /// Multi-target report schema / 多 target 报告 schema。
@@ -223,7 +223,11 @@ impl MultiTargetAnalysisReport {
             .map(|result| CriticalityObservation {
                 target: result.target.clone(),
                 status: result.feasibility.status,
-                blocking_constraint_ids: if result.has_verified_conflict() { result.conflict.constraint_ids() } else { BTreeSet::new() },
+                blocking_constraint_ids: if result.has_verified_conflict() {
+                    result.conflict.constraint_ids()
+                } else {
+                    BTreeSet::new()
+                },
             })
             .collect::<Vec<_>>();
         if self.criticality_profile.observations != expected_observations {
@@ -231,8 +235,8 @@ impl MultiTargetAnalysisReport {
                 "criticality observations contain inconsistent evidence",
             ));
         }
-        let expected_classifications = super::build_criticality_profile(expected_observations)?
-            .classifications;
+        let expected_classifications =
+            super::build_criticality_profile(expected_observations)?.classifications;
         if self.criticality_profile.classifications != expected_classifications {
             return Err(super::invalid_analysis(
                 "criticality classifications do not match multi-target results",
@@ -334,7 +338,11 @@ impl MultiTargetAnalyzer {
                 // Only a verified conflict is evidence for a criticality classification.
                 // An unverified/partial conflict remains available in the per-target report,
                 // but must not be promoted into the aggregate bottleneck profile.
-                blocking_constraint_ids: if result.has_verified_conflict() { result.conflict.constraint_ids() } else { BTreeSet::new() },
+                blocking_constraint_ids: if result.has_verified_conflict() {
+                    result.conflict.constraint_ids()
+                } else {
+                    BTreeSet::new()
+                },
             })
             .collect();
         let criticality_profile = build_criticality_profile(observations)?;
@@ -454,10 +462,12 @@ mod tests {
         );
         assert_eq!(report.results[1].improvement_plans.len(), 0);
         assert!(report.verified_conflicts().len() == 1);
-        assert!(report
-            .criticality_profile
-            .constraints(super::super::CriticalityKind::LocalBottleneck)
-            .contains(&crate::solver::StableConstraintId::from("upper")));
+        assert!(
+            report
+                .criticality_profile
+                .constraints(super::super::CriticalityKind::LocalBottleneck)
+                .contains(&crate::solver::StableConstraintId::from("upper"))
+        );
     }
 
     #[test]

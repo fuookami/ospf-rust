@@ -232,8 +232,7 @@ where
                         );
                         if record.fingerprint.is_none() {
                             NativeWriteOutcome::Native(
-                                record
-                                    .with_fingerprint(requests[position].structure.fingerprint()),
+                                record.with_fingerprint(requests[position].structure.fingerprint()),
                             )
                         } else {
                             NativeWriteOutcome::Native(record)
@@ -270,11 +269,14 @@ where
     where
         V: num_traits::ToPrimitive,
     {
-        let mut summary = self
-            .basic
-            .function_usage_summary(source_symbol_id, result_id, helper_ids);
+        let mut summary =
+            self.basic
+                .function_usage_summary(source_symbol_id, result_id, helper_ids);
 
-        let result_index = self.basic.find_token(result_id).map(|token| token.solver_index);
+        let result_index = self
+            .basic
+            .find_token(result_id)
+            .map(|token| token.solver_index);
         let helper_indices: Vec<usize> = helper_ids
             .iter()
             .filter_map(|id| self.basic.find_token(*id).map(|token| token.solver_index))
@@ -320,7 +322,11 @@ where
         if !self.basic.helper_is_omittable(source_symbol_id, helper_id) {
             return false;
         }
-        let Some(index) = self.basic.find_token(helper_id).map(|token| token.solver_index) else {
+        let Some(index) = self
+            .basic
+            .find_token(helper_id)
+            .map(|token| token.solver_index)
+        else {
             return false;
         };
         !self.objective.sub_objectives.iter().any(|sub_objective| {
@@ -1627,6 +1633,7 @@ impl MechanismModel<f64> {
         if !obj.sub_objectives.is_empty() {
             let n = linear_model.basic.num_variables();
             let mut c = vec![0.0; n];
+            let mut objective_constant = 0.0;
 
             for sub_obj in &obj.sub_objectives {
                 let direction = if sub_obj.category == linear_model.objective_category {
@@ -1635,6 +1642,7 @@ impl MechanismModel<f64> {
                     -1.0
                 };
                 let scale = direction * sub_obj.weight;
+                objective_constant += scale * sub_obj.polynomial.constant_term();
 
                 for mono in sub_obj.polynomial.monomials() {
                     let idx = mono.var_index();
@@ -1645,6 +1653,7 @@ impl MechanismModel<f64> {
             }
 
             linear_model.c = c;
+            linear_model.objective_constant = objective_constant;
         }
         Self::emit_model_building_status(
             callback,
@@ -1760,7 +1769,7 @@ mod tests {
     use super::*;
     use crate::model::{
         LinearConstraint, LinearInequality, ModelBuildingStage, ModelBuildingStatusCallback,
-        QuadraticConstraint, QuadraticInequality,
+        QuadraticConstraint, QuadraticInequality, SubObjective,
     };
     use crate::solver::{SolverOutput, SolverStatus};
     use crate::token::Token;
@@ -2228,5 +2237,50 @@ mod tests {
                 .iter()
                 .any(|status| status.stage == ModelBuildingStage::FlattenQuadraticModel)
         );
+    }
+
+    #[test]
+    fn mechanism_linear_objective_preserves_a_same_direction_constant() {
+        let x = ContinuousVariableItem::auto("constant_reward");
+        let mut basic = BasicMechanismModel::new("mechanism_objective_constant");
+        basic.add_token(Token::from_generic(x, 0));
+        let mut objective = Objective::maximize();
+        objective.add_sub_objective(SubObjective::maximize(
+            Linear::new(vec![LinearMonomial::new(1.0, 0)], 5.0),
+            "reward",
+        ));
+        let mut mechanism = MechanismModel::from_basic(basic);
+        mechanism.set_objective(objective);
+
+        let linear = mechanism.into_linear_triad_model();
+        assert_eq!(linear.objective_category, ObjectiveCategory::Maximum);
+        assert_eq!(linear.c, vec![1.0]);
+        assert_eq!(linear.objective_constant, 5.0);
+    }
+
+    #[test]
+    fn mechanism_linear_objective_merges_opposite_direction_weights_and_constants() {
+        let x = ContinuousVariableItem::auto("weighted_constant");
+        let mut basic = BasicMechanismModel::new("mechanism_mixed_objective_constant");
+        basic.add_token(Token::from_generic(x, 0));
+        let mut objective = Objective::maximize();
+        objective.add_sub_objective(SubObjective::new_with_weight(
+            ObjectiveCategory::Maximum,
+            Linear::new(vec![LinearMonomial::new(1.0, 0)], 5.0),
+            "reward",
+            2.0,
+        ));
+        objective.add_sub_objective(SubObjective::new_with_weight(
+            ObjectiveCategory::Minimum,
+            Linear::new(vec![LinearMonomial::new(1.0, 0)], 3.0),
+            "cost",
+            4.0,
+        ));
+        let mut mechanism = MechanismModel::from_basic(basic);
+        mechanism.set_objective(objective);
+
+        let linear = mechanism.into_linear_triad_model();
+        assert_eq!(linear.c, vec![-2.0]);
+        assert_eq!(linear.objective_constant, -2.0);
     }
 }

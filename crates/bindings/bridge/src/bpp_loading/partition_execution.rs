@@ -1,18 +1,23 @@
 //! 原分区 application 的有界证据与无时钟重放，所有迭代仍由原 Rust service 执行。
 //! Bounded evidence and clock-free replay of the original partition application; all iterations stay in the original Rust service.
 
+use super::{
+    BppLoadingApplicationEnvelope, BppLoadingApplicationReport, BppLoadingCertificationEvidence,
+    BppLoadingContext, BppLoadingPartitionOptions, BppLoadingSourceFinishingOptions, MAX_BYTES,
+    TOLERANCE, decode_bpp_loading_application, encode_bpp_loading_application,
+};
+use crate::{BridgeError, ModelArtifact, Result, encode_compiled_model, invalid};
+use ospf_rust_core::solver::{SolveHandle, TerminationReason};
+use ospf_rust_framework_bpp::application::{
+    DiscreteLoadingCertificationResult, PartitionColumnGenerationApplicationService,
+    PartitionColumnGenerationConfig, PartitionColumnGenerationControl,
+    PartitionColumnGenerationResult,
+};
+use ospf_rust_quantities::unit::Unit;
+use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::time::Duration;
-use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use ospf_rust_core::solver::{SolveHandle, TerminationReason};
-use ospf_rust_quantities::unit::Unit;
-use ospf_rust_framework_bpp::application::{PartitionColumnGenerationApplicationService, PartitionColumnGenerationConfig,
-    PartitionColumnGenerationControl, PartitionColumnGenerationResult, DiscreteLoadingCertificationResult};
-use crate::{BridgeError, ModelArtifact, Result, encode_compiled_model, invalid};
-use super::{BppLoadingApplicationEnvelope, BppLoadingApplicationReport, BppLoadingContext, BppLoadingPartitionOptions,
-    BppLoadingCertificationEvidence, BppLoadingSourceFinishingOptions, MAX_BYTES, TOLERANCE,
-    decode_bpp_loading_application, encode_bpp_loading_application};
 
 /// 原生分区根节点列生成的有界配置，与 Benders 互斥。 / Bounded native root-partition CG configuration, exclusive with Benders.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -49,11 +54,18 @@ impl BppLoadingPartitionExecutionOptions {
         self.partition.domain(context)?;
         let columns = self.column_limit.unwrap_or(512);
         let completion = self.completion_column_limit.unwrap_or(128);
-        if !(1..=64).contains(&self.iteration_limit.unwrap_or(64)) || columns > 4096
-            || columns < self.partition.partitions.len() as u32 || completion > 128
-            || (!self.partition.refinable_resources.is_empty() && completion < self.partition.partitions.len() as u32)
+        if !(1..=64).contains(&self.iteration_limit.unwrap_or(64))
+            || columns > 4096
+            || columns < self.partition.partitions.len() as u32
+            || completion > 128
+            || (!self.partition.refinable_resources.is_empty()
+                && completion < self.partition.partitions.len() as u32)
             || !(1..=1024).contains(&self.report_limit.unwrap_or(256))
-            || self.source_milp_finishing.as_ref().is_some_and(|options| options.reserve_time_ms == 0) {
+            || self
+                .source_milp_finishing
+                .as_ref()
+                .is_some_and(|options| options.reserve_time_ms == 0)
+        {
             return Err(invalid("invalid BPP partition application work budgets"));
         }
         Ok(())
@@ -62,14 +74,22 @@ impl BppLoadingPartitionExecutionOptions {
     /// 加速阶段共享总预算扣除显式预留量。 / Accelerator budget after subtracting the explicit reserve from the shared total.
     pub fn accelerator_budget(&self, time_limit_ms: u32) -> Result<Duration> {
         let total = Duration::from_millis(u64::from(time_limit_ms));
-        self.source_milp_finishing.as_ref().map(|options| options.accelerator_budget(total)).transpose().map(|value| value.unwrap_or(total))
+        self.source_milp_finishing
+            .as_ref()
+            .map(|options| options.accelerator_budget(total))
+            .transpose()
+            .map(|value| value.unwrap_or(total))
     }
 
     /// 转换为原配置；总时间由共享执行任务提供。 / Convert to the original configuration; total time comes from the shared execution job.
     pub fn config(&self, time_limit_ms: u32) -> PartitionColumnGenerationConfig {
-        PartitionColumnGenerationConfig { iteration_limit: self.iteration_limit.unwrap_or(64) as usize,
-            column_limit: self.column_limit.unwrap_or(512) as usize, completion_column_limit: self.completion_column_limit.unwrap_or(128) as usize,
-            time_limit: Duration::from_millis(u64::from(time_limit_ms)), tolerance: TOLERANCE }
+        PartitionColumnGenerationConfig {
+            iteration_limit: self.iteration_limit.unwrap_or(64) as usize,
+            column_limit: self.column_limit.unwrap_or(512) as usize,
+            completion_column_limit: self.completion_column_limit.unwrap_or(128) as usize,
+            time_limit: Duration::from_millis(u64::from(time_limit_ms)),
+            tolerance: TOLERANCE,
+        }
     }
 }
 
@@ -166,106 +186,253 @@ pub struct BppLoadingPartitionReport {
     pub summary: BppLoadingPartitionSummary,
 }
 
-fn summary<C: Serialize>(result: &PartitionColumnGenerationResult<C>, calls: &[BppLoadingPartitionCall]) -> Result<BppLoadingPartitionSummary> {
-    let position = |report: &Option<ospf_rust_core::solver::SolveReport<f64, C>>, before: usize| -> Result<Option<u32>> {
-        let Some(report) = report else { return Ok(None); }; let expected = serde_json::to_value(report).map_err(invalid)?;
+fn summary<C: Serialize>(
+    result: &PartitionColumnGenerationResult<C>,
+    calls: &[BppLoadingPartitionCall],
+) -> Result<BppLoadingPartitionSummary> {
+    let position = |report: &Option<ospf_rust_core::solver::SolveReport<f64, C>>,
+                    before: usize|
+     -> Result<Option<u32>> {
+        let Some(report) = report else {
+            return Ok(None);
+        };
+        let expected = serde_json::to_value(report).map_err(invalid)?;
         for (index, call) in calls.iter().take(before).enumerate().rev() {
             if let Some(text) = &call.report_json {
-                if serde_json::from_str::<serde_json::Value>(text).map_err(invalid)? == expected { return Ok(Some(index as u32)); }
+                if serde_json::from_str::<serde_json::Value>(text).map_err(invalid)? == expected {
+                    return Ok(Some(index as u32));
+                }
             }
         }
-        Err(invalid("original partition terminal report is missing from its child evidence"))
+        Err(invalid(
+            "original partition terminal report is missing from its child evidence",
+        ))
     };
     let final_call_index = position(&result.final_report, calls.len())?;
-    let refinement_call_index = position(&result.refinement_report, final_call_index.map_or(calls.len(), |index| index as usize))?;
-    Ok(BppLoadingPartitionSummary { lp_converged: result.lp_converged, root_column_count: result.root_column_count as u32,
-        completion_column_count: result.completion_column_count as u32, trace: result.trace.iter().map(|step| BppLoadingPartitionIteration {
-            phase_one: step.phase_one, objective: step.objective, added_columns: step.added_columns as u32, pricing_proven: step.pricing_proven }).collect(),
-        refinement_call_index, final_call_index })
+    let refinement_call_index = position(
+        &result.refinement_report,
+        final_call_index.map_or(calls.len(), |index| index as usize),
+    )?;
+    Ok(BppLoadingPartitionSummary {
+        lp_converged: result.lp_converged,
+        root_column_count: result.root_column_count as u32,
+        completion_column_count: result.completion_column_count as u32,
+        trace: result
+            .trace
+            .iter()
+            .map(|step| BppLoadingPartitionIteration {
+                phase_one: step.phase_one,
+                objective: step.objective,
+                added_columns: step.added_columns as u32,
+                pricing_proven: step.pricing_proven,
+            })
+            .collect(),
+        refinement_call_index,
+        final_call_index,
+    })
 }
 
-struct Replay<'a> { observations: &'a [BppLoadingPartitionObservation], position: Cell<usize> }
+struct Replay<'a> {
+    observations: &'a [BppLoadingPartitionObservation],
+    position: Cell<usize>,
+}
 
-fn core(error: impl ToString) -> ospf_rust_core::error::CoreError { ospf_rust_core::SolverError::ContractViolation(error.to_string()).into() }
+fn core(error: impl ToString) -> ospf_rust_core::error::CoreError {
+    ospf_rust_core::SolverError::ContractViolation(error.to_string()).into()
+}
 
 impl Replay<'_> {
     fn observe(&self, terminal: bool) -> ospf_rust_core::Result<(Duration, bool)> {
-        let value = self.observations.get(self.position.get()).ok_or_else(|| core("missing partition budget observation"))?;
-        if value.terminal_check != terminal { return Err(core("partition budget call order mismatch")); }
+        let value = self
+            .observations
+            .get(self.position.get())
+            .ok_or_else(|| core("missing partition budget observation"))?;
+        if value.terminal_check != terminal {
+            return Err(core("partition budget call order mismatch"));
+        }
         let nanos = value.remaining_nanos.parse::<u64>().map_err(core)?;
-        self.position.set(self.position.get() + 1); Ok((Duration::from_nanos(nanos), value.cancelled))
+        self.position.set(self.position.get() + 1);
+        Ok((Duration::from_nanos(nanos), value.cancelled))
     }
 }
 
 impl PartitionColumnGenerationControl for Replay<'_> {
-    fn remaining(&self) -> ospf_rust_core::Result<Duration> { Ok(self.observe(false)?.0) }
+    fn remaining(&self) -> ospf_rust_core::Result<Duration> {
+        Ok(self.observe(false)?.0)
+    }
     fn terminal(&self) -> ospf_rust_core::Result<Option<TerminationReason>> {
         let (remaining, cancelled) = self.observe(true)?;
-        Ok(if cancelled { Some(TerminationReason::Cancelled) } else if remaining.is_zero() { Some(TerminationReason::TimeLimit) } else { None })
+        Ok(if cancelled {
+            Some(TerminationReason::Cancelled)
+        } else if remaining.is_zero() {
+            Some(TerminationReason::TimeLimit)
+        } else {
+            None
+        })
     }
 }
 
 fn replay_error(error: &BridgeError) -> ospf_rust_core::Result<ospf_rust_core::error::CoreError> {
     use ospf_rust_core::SolverError;
     Ok(match error.code.as_str() {
-        "UNSUPPORTED" => ospf_rust_core::error::CoreError::NotImplemented("recorded partition work guard or backend limitation".into()),
-        "NUMERICAL" => SolverError::NumericalError("recorded partition numerical failure".into()).into(),
-        "BACKEND" | "ENVIRONMENT" | "LICENSE" => SolverError::SolveFailed("recorded partition backend failure".into()).into(),
+        "UNSUPPORTED" => ospf_rust_core::error::CoreError::NotImplemented(
+            "recorded partition work guard or backend limitation".into(),
+        ),
+        "NUMERICAL" => {
+            SolverError::NumericalError("recorded partition numerical failure".into()).into()
+        }
+        "BACKEND" | "ENVIRONMENT" | "LICENSE" => {
+            SolverError::SolveFailed("recorded partition backend failure".into()).into()
+        }
         _ => return Err(core("unsupported partition failure evidence")),
     })
 }
 
 /// 严格重放原 service 的模型、报告、预算观察与最终选择，不执行 solver 或时钟。
 /// Strictly replay the original service's models, reports, budget observations and final selection, without a solver or clock.
-pub fn decode_bpp_loading_partition(json: &str, source: &ModelArtifact) -> Result<BppLoadingPartitionReport> {
-    if json.len() > MAX_BYTES * 16 + 8192 { return Err(BridgeError::new("PayloadTooLarge", "partition application envelope exceeds 128 MiB + 8 KiB")); }
+pub fn decode_bpp_loading_partition(
+    json: &str,
+    source: &ModelArtifact,
+) -> Result<BppLoadingPartitionReport> {
+    if json.len() > MAX_BYTES * 16 + 8192 {
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "partition application envelope exceeds 128 MiB + 8 KiB",
+        ));
+    }
     let envelope: BppLoadingPartitionEnvelope = serde_json::from_str(json).map_err(invalid)?;
-    if envelope.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP partition application schema")); }
-    if envelope.source_fingerprint != source.fingerprint { return Err(BridgeError::new("FingerprintMismatch", "BPP partition application source mismatch")); }
-    let context = BppLoadingContext::from_artifact(source)?; envelope.options.validate(&context)?;
-    if envelope.time_limit_ms == 0 || envelope.calls.len() > envelope.options.report_limit.unwrap_or(256) as usize + 1 || envelope.observations.len() > 16384 {
+    if envelope.schema_version != "1.0" {
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported BPP partition application schema",
+        ));
+    }
+    if envelope.source_fingerprint != source.fingerprint {
+        return Err(BridgeError::new(
+            "FingerprintMismatch",
+            "BPP partition application source mismatch",
+        ));
+    }
+    let context = BppLoadingContext::from_artifact(source)?;
+    envelope.options.validate(&context)?;
+    if envelope.time_limit_ms == 0
+        || envelope.calls.len() > envelope.options.report_limit.unwrap_or(256) as usize + 1
+        || envelope.observations.len() > 16384
+    {
         return Err(invalid("partition evidence exceeds its work budget"));
     }
-    let accelerator_budget = envelope.options.accelerator_budget(envelope.time_limit_ms)?;
-    let mut remaining = accelerator_budget.as_nanos() as u64; let mut cancelled = false;
+    let accelerator_budget = envelope
+        .options
+        .accelerator_budget(envelope.time_limit_ms)?;
+    let mut remaining = accelerator_budget.as_nanos() as u64;
+    let mut cancelled = false;
     for observation in &envelope.observations {
-        let value = observation.remaining_nanos.parse::<u64>().map_err(invalid)?;
-        if value.to_string() != observation.remaining_nanos || value > remaining || (cancelled && !observation.cancelled) {
-            return Err(invalid("noncanonical or nonmonotonic partition budget evidence"));
+        let value = observation
+            .remaining_nanos
+            .parse::<u64>()
+            .map_err(invalid)?;
+        if value.to_string() != observation.remaining_nanos
+            || value > remaining
+            || (cancelled && !observation.cancelled)
+        {
+            return Err(invalid(
+                "noncanonical or nonmonotonic partition budget evidence",
+            ));
         }
-        remaining = value; cancelled = observation.cancelled;
+        remaining = value;
+        cancelled = observation.cancelled;
     }
     let application = decode_bpp_loading_application(&envelope.application_report_json, source)?;
-    let previous = envelope.certification.as_ref().map(|evidence| decode_bpp_loading_application(&evidence.previous_application_report_json, source)).transpose()?;
+    let previous = envelope
+        .certification
+        .as_ref()
+        .map(|evidence| {
+            decode_bpp_loading_application(&evidence.previous_application_report_json, source)
+        })
+        .transpose()?;
     let acceleration = previous.as_ref().unwrap_or(&application);
     let domain = envelope.options.partition.domain(&context)?;
     let registration = context.into_registration().map_err(invalid)?;
-    let budget = Replay { observations: &envelope.observations, position: Cell::new(0) }; let mut position = 0; let mut bytes = 0usize;
-    let result = PartitionColumnGenerationApplicationService::solve_with_control::<_, u64, _, _>(&registration, domain,
-        envelope.options.config(accelerator_budget.as_millis() as u32), &SolveHandle::new(), &budget, |model, _, _| {
-            let call = envelope.calls.get(position).ok_or_else(|| core("missing partition child call"))?; position += 1;
+    let budget = Replay {
+        observations: &envelope.observations,
+        position: Cell::new(0),
+    };
+    let mut position = 0;
+    let mut bytes = 0usize;
+    let result = PartitionColumnGenerationApplicationService::solve_with_control::<_, u64, _, _>(
+        &registration,
+        domain,
+        envelope
+            .options
+            .config(accelerator_budget.as_millis() as u32),
+        &SolveHandle::new(),
+        &budget,
+        |model, _, _| {
+            let call = envelope
+                .calls
+                .get(position)
+                .ok_or_else(|| core("missing partition child call"))?;
+            position += 1;
             let expected = encode_compiled_model(model).map_err(core)?;
-            if expected.fingerprint != call.model.fingerprint || expected.model_json != call.model.model_json { return Err(core("partition child differs from its actual reconstructed model")); }
-            let guarded = position > envelope.options.report_limit.unwrap_or(256) as usize || bytes.saturating_add(call.model.model_json.len()) > 32 * 1024 * 1024;
-            if guarded && (call.report_json.is_some() || call.error.as_ref().is_none_or(|error| error.code != "UNSUPPORTED")) { return Err(core("partition child bypasses its report work guard")); }
-            bytes = bytes.saturating_add(call.model.model_json.len()).saturating_add(call.report_json.as_ref().map_or(0, String::len));
-            if call.report_json.is_some() && bytes > 32 * 1024 * 1024 { return Err(core("partition child exceeds its accumulated text budget")); }
+            if expected.fingerprint != call.model.fingerprint
+                || expected.model_json != call.model.model_json
+            {
+                return Err(core(
+                    "partition child differs from its actual reconstructed model",
+                ));
+            }
+            let guarded = position > envelope.options.report_limit.unwrap_or(256) as usize
+                || bytes.saturating_add(call.model.model_json.len()) > 32 * 1024 * 1024;
+            if guarded
+                && (call.report_json.is_some()
+                    || call
+                        .error
+                        .as_ref()
+                        .is_none_or(|error| error.code != "UNSUPPORTED"))
+            {
+                return Err(core("partition child bypasses its report work guard"));
+            }
+            bytes = bytes
+                .saturating_add(call.model.model_json.len())
+                .saturating_add(call.report_json.as_ref().map_or(0, String::len));
+            if call.report_json.is_some() && bytes > 32 * 1024 * 1024 {
+                return Err(core("partition child exceeds its accumulated text budget"));
+            }
             match (&call.report_json, &call.error) {
-                (Some(text), None) => crate::linear_report::decode_linear_report(model, text, false).map_err(core),
+                (Some(text), None) => {
+                    crate::linear_report::decode_linear_report(model, text, false).map_err(core)
+                }
                 (None, Some(error)) => Err(replay_error(error)?),
                 _ => Err(core("partition call requires exactly one report or error")),
             }
-        }).map_err(invalid)?;
-    if position != envelope.calls.len() || budget.position.get() != envelope.observations.len()
-        || serde_json::to_value(&result.report).map_err(invalid)? != serde_json::from_str::<serde_json::Value>(&acceleration.envelope.report_json).map_err(invalid)?
-        || result.objective != acceleration.envelope.objective {
-        return Err(invalid("partition evidence or selected source report differs from the original service replay"));
+        },
+    )
+    .map_err(invalid)?;
+    if position != envelope.calls.len()
+        || budget.position.get() != envelope.observations.len()
+        || serde_json::to_value(&result.report).map_err(invalid)?
+            != serde_json::from_str::<serde_json::Value>(&acceleration.envelope.report_json)
+                .map_err(invalid)?
+        || result.objective != acceleration.envelope.objective
+    {
+        return Err(invalid(
+            "partition evidence or selected source report differs from the original service replay",
+        ));
     }
     if let Some(evidence) = &envelope.certification {
-        if envelope.options.source_milp_finishing.is_none() { return Err(invalid("partition source finishing requires explicit configuration")); }
+        if envelope.options.source_milp_finishing.is_none() {
+            return Err(invalid(
+                "partition source finishing requires explicit configuration",
+            ));
+        }
         super::finishing::validate(evidence, acceleration, &application, source)?;
     }
-    Ok(BppLoadingPartitionReport { json: json.into(), summary: summary(&result, &envelope.calls)?, envelope, application })
+    Ok(BppLoadingPartitionReport {
+        json: json.into(),
+        summary: summary(&result, &envelope.calls)?,
+        envelope,
+        application,
+    })
 }
 
 #[cfg(test)]
@@ -277,12 +444,21 @@ pub fn encode_bpp_loading_partition(
     mut envelope: BppLoadingPartitionEnvelope,
     result: &PartitionColumnGenerationResult,
 ) -> Result<String> {
-    let application = BppLoadingApplicationEnvelope { schema_version: "1.0".into(), source_fingerprint: source.fingerprint.clone(),
-        registration_present: result.report.fingerprints.model.is_some(), report_json: serde_json::to_string(&result.report).map_err(invalid)?, objective: result.objective };
+    let application = BppLoadingApplicationEnvelope {
+        schema_version: "1.0".into(),
+        source_fingerprint: source.fingerprint.clone(),
+        registration_present: result.report.fingerprints.model.is_some(),
+        report_json: serde_json::to_string(&result.report).map_err(invalid)?,
+        objective: result.objective,
+    };
     envelope.application_report_json = serde_json::to_string(&application).map_err(invalid)?;
     let text = serde_json::to_string(&envelope).map_err(invalid)?;
     let decoded = decode_bpp_loading_partition(&text, source)?;
-    if decoded.summary != summary(result, &decoded.envelope.calls)? { return Err(invalid("partition summary differs from the original execution")); }
+    if decoded.summary != summary(result, &decoded.envelope.calls)? {
+        return Err(invalid(
+            "partition summary differs from the original execution",
+        ));
+    }
     Ok(text)
 }
 
@@ -295,12 +471,25 @@ pub fn encode_bpp_loading_partition_certification(
 ) -> Result<String> {
     let mut envelope = decode_bpp_loading_partition(accelerator_json, source)?.envelope;
     if envelope.certification.is_some() || envelope.options.source_milp_finishing.is_none() {
-        return Err(invalid("partition finishing requires one explicitly configured accelerator stage"));
+        return Err(invalid(
+            "partition finishing requires one explicitly configured accelerator stage",
+        ));
     }
-    envelope.certification = Some(BppLoadingCertificationEvidence { previous_application_report_json: envelope.application_report_json,
-        report_json: result.certification_report.as_ref().map(serde_json::to_string).transpose().map_err(invalid)?,
-        error: result.certification_error.as_ref().map(|error| BridgeError::new(error.solver_error_class().code(), error)) });
+    envelope.certification = Some(BppLoadingCertificationEvidence {
+        previous_application_report_json: envelope.application_report_json,
+        report_json: result
+            .certification_report
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(invalid)?,
+        error: result
+            .certification_error
+            .as_ref()
+            .map(|error| BridgeError::new(error.solver_error_class().code(), error)),
+    });
     envelope.application_report_json = encode_bpp_loading_application(&result.result, source)?;
     let text = serde_json::to_string(&envelope).map_err(invalid)?;
-    decode_bpp_loading_partition(&text, source)?; Ok(text)
+    decode_bpp_loading_partition(&text, source)?;
+    Ok(text)
 }

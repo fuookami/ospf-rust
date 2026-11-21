@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use ospf_rust_framework::solver::linear_benders_decomposition_solver::{
-    LinearBendersDecompositionSolver, LinearCut, LinearSubResult, QuadraticBendersDecompositionSolver, QuadraticCut,
+    LinearBendersDecompositionSolver, LinearCut, LinearSubResult,
+    QuadraticBendersDecompositionSolver, QuadraticCut,
 };
 use ospf_rust_framework::solver::{CutSense, FrameworkSolveOptions};
 
@@ -82,16 +83,28 @@ pub fn to_linear_cuts(cuts: &[BendersCutSpec], column_count: usize) -> Result<Ve
     let mut built = Vec::with_capacity(cuts.len());
     for cut in cuts {
         if cut.name.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "benders cut names must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders cut names must not be blank",
+            ));
         }
         if !names.insert(cut.name.as_str()) {
-            return Err(BridgeError::new("InvalidInput", "benders cuts repeat a name"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders cuts repeat a name",
+            ));
         }
         if !cut.rhs.is_finite() {
-            return Err(BridgeError::new("InvalidInput", "benders cut right-hand sides must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders cut right-hand sides must be finite",
+            ));
         }
         if cut.coefficients.is_empty() {
-            return Err(BridgeError::new("InvalidInput", "benders cuts require at least one coefficient"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders cuts require at least one coefficient",
+            ));
         }
         let mut coefficients = Vec::with_capacity(cut.coefficients.len());
         let mut seen_columns = std::collections::BTreeSet::new();
@@ -101,22 +114,32 @@ pub fn to_linear_cuts(cuts: &[BendersCutSpec], column_count: usize) -> Result<Ve
             // 越界列索引不能静默丢弃：那会让 cut 变成一条看不见的错约束。
             // An out-of-range column index is never dropped silently: that would turn the cut into an invisible wrong row.
             if column >= column_count {
-                return Err(BridgeError::new("InvalidInput",
-                    "benders cut references a column outside the model"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders cut references a column outside the model",
+                ));
             }
             if !coefficient.coefficient.is_finite() {
-                return Err(BridgeError::new("InvalidInput", "benders cut coefficients must be finite"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders cut coefficients must be finite",
+                ));
             }
             // 同一列重复出现说明调用方搞错了稀疏表示，拒绝而不是自动累加。
             // A repeated column means the caller misused the sparse form; it is refused rather than auto-summed.
             if !seen_columns.insert(column) {
-                return Err(BridgeError::new("InvalidInput", "benders cut repeats a column"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders cut repeats a column",
+                ));
             }
             coefficients.push((column, coefficient.coefficient));
         }
         built.push(match cut.sense {
             BendersCutSense::LessOrEqual => LinearCut::le(cut.name.as_str(), coefficients, cut.rhs),
-            BendersCutSense::GreaterOrEqual => LinearCut::ge(cut.name.as_str(), coefficients, cut.rhs),
+            BendersCutSense::GreaterOrEqual => {
+                LinearCut::ge(cut.name.as_str(), coefficients, cut.rhs)
+            }
             BendersCutSense::Equal => LinearCut::eq(cut.name.as_str(), coefficients, cut.rhs),
         });
     }
@@ -139,12 +162,16 @@ where
     let column_count = model.num_variables();
     let domain_cuts = to_linear_cuts(cuts, column_count)?;
     let options = FrameworkSolveOptions::default();
-    let report = solver.solve_master_report_with_options(&model, &domain_cuts, &options)
+    let report = solver
+        .solve_master_report_with_options(&model, &domain_cuts, &options)
         .map_err(|error| BridgeError::new("ExecutionFailure", &error.to_string()))?;
     // 报告必须自洽才能往外传。 / The report must be self-consistent before it is relayed.
-    report.validate().map_err(|error| BridgeError::new("InvalidReport", &error.to_string()))?;
+    report
+        .validate()
+        .map_err(|error| BridgeError::new("InvalidReport", &error.to_string()))?;
     Ok(BendersMasterReport {
-        report: serde_json::to_string(&report).map_err(|error| BridgeError::new("CodecFailure", error))?,
+        report: serde_json::to_string(&report)
+            .map_err(|error| BridgeError::new("CodecFailure", error))?,
         cut_count: u32::try_from(domain_cuts.len()).unwrap_or(u32::MAX),
     })
 }
@@ -189,13 +216,18 @@ pub struct BendersSubReport {
 
 /// 校验并序列化一份可选报告；报告不自洽时立刻失败。 / Validate and serialize an optional report, failing on
 /// inconsistency.
-fn validated_report(report: Option<&ospf_rust_core::solver::SolveReport<f64>>) -> Result<Option<String>> {
+fn validated_report(
+    report: Option<&ospf_rust_core::solver::SolveReport<f64>>,
+) -> Result<Option<String>> {
     match report {
         None => Ok(None),
         Some(report) => {
-            report.validate().map_err(|error| BridgeError::new("InvalidReport", &error.to_string()))?;
-            Ok(Some(serde_json::to_string(report)
-                .map_err(|error| BridgeError::new("CodecFailure", error))?))
+            report
+                .validate()
+                .map_err(|error| BridgeError::new("InvalidReport", &error.to_string()))?;
+            Ok(Some(serde_json::to_string(report).map_err(|error| {
+                BridgeError::new("CodecFailure", error)
+            })?))
         }
     }
 }
@@ -219,37 +251,52 @@ where
     let model = crate::decode_model(artifact)?;
     let column_count = model.num_variables();
     if master_solution.iter().any(|value| !value.is_finite()) {
-        return Err(BridgeError::new("InvalidInput", "the master solution values must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the master solution values must be finite",
+        ));
     }
     // 解向量比列数还长：说明调用方把子问题的列也塞进来了，那会静默越界固定。
     // A solution longer than the column count means the caller included subproblem columns too, which would silently fix
     // past the end.
     if master_solution.len() > column_count {
-        return Err(BridgeError::new("InvalidInput",
-            "the master solution is longer than the model's column count"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "the master solution is longer than the model's column count",
+        ));
     }
     let options = FrameworkSolveOptions::default();
-    let result = solver.solve_sub_with_options(&model, master_solution, &options)
+    let result = solver
+        .solve_sub_with_options(&model, master_solution, &options)
         .map_err(|error| BridgeError::new("ExecutionFailure", &error.to_string()))?;
     let fixed_columns = u32::try_from(master_solution.len()).unwrap_or(u32::MAX);
     let (outcome, report, constraint_duals, generated_cut_count) = match result {
         LinearSubResult::Feasible(feasible) => {
             let report = validated_report(feasible.report.as_ref())?;
-            (BendersSubOutcome::Feasible, report,
+            (
+                BendersSubOutcome::Feasible,
+                report,
                 feasible.dual_solution.constraints,
-                u32::try_from(feasible.cuts.as_ref().map_or(0, Vec::len)).unwrap_or(u32::MAX))
+                u32::try_from(feasible.cuts.as_ref().map_or(0, Vec::len)).unwrap_or(u32::MAX),
+            )
         }
         LinearSubResult::Infeasible(infeasible) => {
             let report = validated_report(infeasible.report.as_ref())?;
-            (BendersSubOutcome::Infeasible, report,
+            (
+                BendersSubOutcome::Infeasible,
+                report,
                 infeasible.farkas_dual_solution.constraints,
-                u32::try_from(infeasible.cuts.as_ref().map_or(0, Vec::len)).unwrap_or(u32::MAX))
+                u32::try_from(infeasible.cuts.as_ref().map_or(0, Vec::len)).unwrap_or(u32::MAX),
+            )
         }
     };
     // 对偶值必须是有限数：把 NaN 交给调用方去生成 cut，只会得到一条静默错的约束。
     // Duals must be finite: handing NaN to a caller that builds a cut yields a silently wrong row.
     if constraint_duals.iter().any(|value| !value.is_finite()) {
-        return Err(BridgeError::new("InvalidReport", "the subproblem returned a non-finite dual value"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "the subproblem returned a non-finite dual value",
+        ));
     }
     Ok(BendersSubReport {
         outcome,
@@ -292,65 +339,109 @@ pub struct BendersQuadraticCutSpec {
 
 /// 把 DTO 转成二次 cut；越界列、重复列对、空 cut 都在这里拒绝。
 /// Convert the DTOs into quadratic cuts, refusing out-of-range columns, repeated column pairs and empty cuts here.
-pub fn to_quadratic_cuts(cuts: &[BendersQuadraticCutSpec], column_count: usize) -> Result<Vec<QuadraticCut>> {
+pub fn to_quadratic_cuts(
+    cuts: &[BendersQuadraticCutSpec],
+    column_count: usize,
+) -> Result<Vec<QuadraticCut>> {
     let mut names = std::collections::BTreeSet::new();
     let mut built = Vec::with_capacity(cuts.len());
     for cut in cuts {
         if cut.name.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "benders quadratic cut names must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders quadratic cut names must not be blank",
+            ));
         }
         if !names.insert(cut.name.as_str()) {
-            return Err(BridgeError::new("InvalidInput", "benders quadratic cuts repeat a name"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders quadratic cuts repeat a name",
+            ));
         }
         if !cut.rhs.is_finite() {
-            return Err(BridgeError::new("InvalidInput", "benders quadratic cut right-hand sides must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders quadratic cut right-hand sides must be finite",
+            ));
         }
         // 既没有线性项也没有二次项的 cut 是一条空约束，编译它只会得到恒真的行。
         // A cut with neither linear nor quadratic terms is an empty row that compiles to something always true.
         if cut.linear.is_empty() && cut.quadratic.is_empty() {
-            return Err(BridgeError::new("InvalidInput", "benders quadratic cuts require at least one term"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders quadratic cuts require at least one term",
+            ));
         }
         let mut linear = Vec::with_capacity(cut.linear.len());
         let mut seen_columns = std::collections::BTreeSet::new();
         for coefficient in &cut.linear {
-            let column = usize::try_from(coefficient.column)
-                .map_err(|_| BridgeError::new("InvalidInput", "benders quadratic cut column overflow"))?;
+            let column = usize::try_from(coefficient.column).map_err(|_| {
+                BridgeError::new("InvalidInput", "benders quadratic cut column overflow")
+            })?;
             if column >= column_count {
-                return Err(BridgeError::new("InvalidInput",
-                    "benders quadratic cut references a column outside the model"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders quadratic cut references a column outside the model",
+                ));
             }
             if !coefficient.coefficient.is_finite() {
-                return Err(BridgeError::new("InvalidInput", "benders quadratic cut coefficients must be finite"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders quadratic cut coefficients must be finite",
+                ));
             }
             if !seen_columns.insert(column) {
-                return Err(BridgeError::new("InvalidInput", "benders quadratic cut repeats a linear column"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders quadratic cut repeats a linear column",
+                ));
             }
             linear.push((column, coefficient.coefficient));
         }
         let mut quadratic = Vec::with_capacity(cut.quadratic.len());
         let mut seen_pairs = std::collections::BTreeSet::new();
         for term in &cut.quadratic {
-            let left = usize::try_from(term.left)
-                .map_err(|_| BridgeError::new("InvalidInput", "benders quadratic term column overflow"))?;
-            let right = usize::try_from(term.right)
-                .map_err(|_| BridgeError::new("InvalidInput", "benders quadratic term column overflow"))?;
+            let left = usize::try_from(term.left).map_err(|_| {
+                BridgeError::new("InvalidInput", "benders quadratic term column overflow")
+            })?;
+            let right = usize::try_from(term.right).map_err(|_| {
+                BridgeError::new("InvalidInput", "benders quadratic term column overflow")
+            })?;
             if left >= column_count || right >= column_count {
-                return Err(BridgeError::new("InvalidInput",
-                    "benders quadratic term references a column outside the model"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders quadratic term references a column outside the model",
+                ));
             }
             if !term.coefficient.is_finite() {
-                return Err(BridgeError::new("InvalidInput", "benders quadratic term coefficients must be finite"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders quadratic term coefficients must be finite",
+                ));
             }
             // 列对规范成左 <= 右；同一列对重复出现说明调用方搞错了稀疏表示，拒绝而不是自动累加。
             // Pairs are normalised to left <= right; a repeated pair means a misused sparse form and is refused rather
             // than auto-summed.
-            let pair = if left <= right { (left, right) } else { (right, left) };
+            let pair = if left <= right {
+                (left, right)
+            } else {
+                (right, left)
+            };
             if !seen_pairs.insert(pair) {
-                return Err(BridgeError::new("InvalidInput", "benders quadratic cut repeats a column pair"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "benders quadratic cut repeats a column pair",
+                ));
             }
             quadratic.push((pair, term.coefficient));
         }
-        built.push(QuadraticCut::new(cut.name.as_str(), linear, quadratic, cut.rhs, cut.sense.to_domain()));
+        built.push(QuadraticCut::new(
+            cut.name.as_str(),
+            linear,
+            quadratic,
+            cut.rhs,
+            cut.sense.to_domain(),
+        ));
     }
     Ok(built)
 }
@@ -372,11 +463,15 @@ where
     let column_count = model.num_variables();
     let domain_linear = to_linear_cuts(linear_cuts, column_count)?;
     let domain_quadratic = to_quadratic_cuts(quadratic_cuts, column_count)?;
-    let report = solver.solve_master_quadratic_report(&model, &domain_linear, &domain_quadratic)
+    let report = solver
+        .solve_master_quadratic_report(&model, &domain_linear, &domain_quadratic)
         .map_err(|error| BridgeError::new("ExecutionFailure", &error.to_string()))?;
-    report.validate().map_err(|error| BridgeError::new("InvalidReport", &error.to_string()))?;
+    report
+        .validate()
+        .map_err(|error| BridgeError::new("InvalidReport", &error.to_string()))?;
     Ok(BendersMasterReport {
-        report: serde_json::to_string(&report).map_err(|error| BridgeError::new("CodecFailure", error))?,
+        report: serde_json::to_string(&report)
+            .map_err(|error| BridgeError::new("CodecFailure", error))?,
         cut_count: u32::try_from(domain_linear.len() + domain_quadratic.len()).unwrap_or(u32::MAX),
     })
 }
@@ -386,9 +481,15 @@ mod tests {
     use super::*;
 
     fn cut() -> BendersCutSpec {
-        BendersCutSpec { name: "optimality-1".into(),
-            coefficients: vec![BendersCutCoefficient { column: 0, coefficient: 1.0 }],
-            sense: BendersCutSense::GreaterOrEqual, rhs: 0.0 }
+        BendersCutSpec {
+            name: "optimality-1".into(),
+            coefficients: vec![BendersCutCoefficient {
+                column: 0,
+                coefficient: 1.0,
+            }],
+            sense: BendersCutSense::GreaterOrEqual,
+            rhs: 0.0,
+        }
     }
 
     #[test]
@@ -397,50 +498,177 @@ mod tests {
         assert_eq!(cuts.len(), 1);
 
         let broken: Vec<(&str, Vec<BendersCutSpec>, usize)> = vec![
-            ("blank name", vec![BendersCutSpec { name: "  ".into(), ..cut() }], 2),
+            (
+                "blank name",
+                vec![BendersCutSpec {
+                    name: "  ".into(),
+                    ..cut()
+                }],
+                2,
+            ),
             ("repeated name", vec![cut(), cut()], 2),
-            ("no coefficients", vec![BendersCutSpec { coefficients: Vec::new(), ..cut() }], 2),
-            ("non-finite rhs", vec![BendersCutSpec { rhs: f64::NAN, ..cut() }], 2),
+            (
+                "no coefficients",
+                vec![BendersCutSpec {
+                    coefficients: Vec::new(),
+                    ..cut()
+                }],
+                2,
+            ),
+            (
+                "non-finite rhs",
+                vec![BendersCutSpec {
+                    rhs: f64::NAN,
+                    ..cut()
+                }],
+                2,
+            ),
             ("column out of range", vec![cut()], 0),
-            ("repeated column", vec![BendersCutSpec { coefficients: vec![
-                BendersCutCoefficient { column: 0, coefficient: 1.0 },
-                BendersCutCoefficient { column: 0, coefficient: 2.0 }], ..cut() }], 2),
-            ("non-finite coefficient", vec![BendersCutSpec { coefficients: vec![
-                BendersCutCoefficient { column: 0, coefficient: f64::INFINITY }], ..cut() }], 2),
+            (
+                "repeated column",
+                vec![BendersCutSpec {
+                    coefficients: vec![
+                        BendersCutCoefficient {
+                            column: 0,
+                            coefficient: 1.0,
+                        },
+                        BendersCutCoefficient {
+                            column: 0,
+                            coefficient: 2.0,
+                        },
+                    ],
+                    ..cut()
+                }],
+                2,
+            ),
+            (
+                "non-finite coefficient",
+                vec![BendersCutSpec {
+                    coefficients: vec![BendersCutCoefficient {
+                        column: 0,
+                        coefficient: f64::INFINITY,
+                    }],
+                    ..cut()
+                }],
+                2,
+            ),
         ];
         for (label, cuts, column_count) in broken {
-            assert!(to_linear_cuts(&cuts, column_count).is_err(), "{label} must be refused");
+            assert!(
+                to_linear_cuts(&cuts, column_count).is_err(),
+                "{label} must be refused"
+            );
         }
     }
 
     #[test]
     fn quadratic_cuts_are_normalised_and_bad_shapes_are_refused() {
-        let cut = || BendersQuadraticCutSpec { name: "q1".into(),
-            linear: vec![BendersCutCoefficient { column: 0, coefficient: 1.0 }],
-            quadratic: vec![BendersQuadraticTerm { left: 1, right: 0, coefficient: 2.0 }],
-            sense: BendersCutSense::LessOrEqual, rhs: 4.0 };
+        let cut = || BendersQuadraticCutSpec {
+            name: "q1".into(),
+            linear: vec![BendersCutCoefficient {
+                column: 0,
+                coefficient: 1.0,
+            }],
+            quadratic: vec![BendersQuadraticTerm {
+                left: 1,
+                right: 0,
+                coefficient: 2.0,
+            }],
+            sense: BendersCutSense::LessOrEqual,
+            rhs: 4.0,
+        };
         let cuts = to_quadratic_cuts(&[cut()], 2).unwrap();
         assert_eq!(cuts.len(), 1);
         // 列对被规范成左 <= 右，稀疏表示不因下标顺序不同而分裂。
         // The column pair is normalised to left <= right so a sparse form does not split on index order.
         assert_eq!(cuts[0].quadratic_coefficients, vec![((0, 1), 2.0)]);
         let broken: Vec<(&str, Vec<BendersQuadraticCutSpec>, usize)> = vec![
-            ("blank name", vec![BendersQuadraticCutSpec { name: "  ".into(), ..cut() }], 2),
+            (
+                "blank name",
+                vec![BendersQuadraticCutSpec {
+                    name: "  ".into(),
+                    ..cut()
+                }],
+                2,
+            ),
             ("repeated name", vec![cut(), cut()], 2),
-            ("no terms", vec![BendersQuadraticCutSpec { linear: Vec::new(), quadratic: Vec::new(), ..cut() }], 2),
-            ("non-finite rhs", vec![BendersQuadraticCutSpec { rhs: f64::NAN, ..cut() }], 2),
-            ("linear column out of range", vec![BendersQuadraticCutSpec {
-                linear: vec![BendersCutCoefficient { column: 5, coefficient: 1.0 }], ..cut() }], 2),
-            ("quadratic column out of range", vec![BendersQuadraticCutSpec {
-                quadratic: vec![BendersQuadraticTerm { left: 0, right: 9, coefficient: 1.0 }], ..cut() }], 2),
-            ("repeated pair", vec![BendersQuadraticCutSpec { quadratic: vec![
-                BendersQuadraticTerm { left: 0, right: 1, coefficient: 1.0 },
-                BendersQuadraticTerm { left: 1, right: 0, coefficient: 2.0 }], ..cut() }], 2),
-            ("non-finite term", vec![BendersQuadraticCutSpec { quadratic: vec![
-                BendersQuadraticTerm { left: 0, right: 1, coefficient: f64::INFINITY }], ..cut() }], 2),
+            (
+                "no terms",
+                vec![BendersQuadraticCutSpec {
+                    linear: Vec::new(),
+                    quadratic: Vec::new(),
+                    ..cut()
+                }],
+                2,
+            ),
+            (
+                "non-finite rhs",
+                vec![BendersQuadraticCutSpec {
+                    rhs: f64::NAN,
+                    ..cut()
+                }],
+                2,
+            ),
+            (
+                "linear column out of range",
+                vec![BendersQuadraticCutSpec {
+                    linear: vec![BendersCutCoefficient {
+                        column: 5,
+                        coefficient: 1.0,
+                    }],
+                    ..cut()
+                }],
+                2,
+            ),
+            (
+                "quadratic column out of range",
+                vec![BendersQuadraticCutSpec {
+                    quadratic: vec![BendersQuadraticTerm {
+                        left: 0,
+                        right: 9,
+                        coefficient: 1.0,
+                    }],
+                    ..cut()
+                }],
+                2,
+            ),
+            (
+                "repeated pair",
+                vec![BendersQuadraticCutSpec {
+                    quadratic: vec![
+                        BendersQuadraticTerm {
+                            left: 0,
+                            right: 1,
+                            coefficient: 1.0,
+                        },
+                        BendersQuadraticTerm {
+                            left: 1,
+                            right: 0,
+                            coefficient: 2.0,
+                        },
+                    ],
+                    ..cut()
+                }],
+                2,
+            ),
+            (
+                "non-finite term",
+                vec![BendersQuadraticCutSpec {
+                    quadratic: vec![BendersQuadraticTerm {
+                        left: 0,
+                        right: 1,
+                        coefficient: f64::INFINITY,
+                    }],
+                    ..cut()
+                }],
+                2,
+            ),
         ];
         for (label, cuts, column_count) in broken {
-            assert!(to_quadratic_cuts(&cuts, column_count).is_err(), "{label} must be refused");
+            assert!(
+                to_quadratic_cuts(&cuts, column_count).is_err(),
+                "{label} must be refused"
+            );
         }
     }
 }

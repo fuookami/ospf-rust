@@ -34,11 +34,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ospf_rust_core::solver::report::StableVariableId;
-use ospf_rust_framework::solver::logic_based_benders::{
-    binary_assignment_no_good, bounded_integer_assignment_no_good, BoundedIntegerNoGoodRow,
-    MasterAssignment, MasterBinding, MasterCut, MasterCutEncoding, MasterVariableBinding,
-};
 use ospf_rust_framework::solver::CutSense;
+use ospf_rust_framework::solver::logic_based_benders::{
+    BoundedIntegerNoGoodRow, MasterAssignment, MasterBinding, MasterCut, MasterCutEncoding,
+    MasterVariableBinding, binary_assignment_no_good, bounded_integer_assignment_no_good,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -167,37 +167,58 @@ fn sense_name(sense: CutSense) -> &'static str {
 
 /// 把一条 cut 读成闭式。 / Read one cut as a closed form.
 fn form(cut: &MasterCut) -> RowClosedForm {
-    RowClosedForm { id: cut.id.clone(), terms: cut.coefficients.iter()
-        .map(|(variable, coefficient)| SparseTerm { variable: variable.0.clone(),
-            coefficient: *coefficient }).collect(),
-        rhs: cut.rhs, sense: sense_name(cut.sense).to_owned() }
+    RowClosedForm {
+        id: cut.id.clone(),
+        terms: cut
+            .coefficients
+            .iter()
+            .map(|(variable, coefficient)| SparseTerm {
+                variable: variable.0.clone(),
+                coefficient: *coefficient,
+            })
+            .collect(),
+        rhs: cut.rhs,
+        sense: sense_name(cut.sense).to_owned(),
+    }
 }
 
 /// 走一遍极性编码。非法输入是**错误**。 / Walk the polarity encoding.
 pub fn verify_polarity_encoding(request: &PolarityRequest) -> Result<PolarityReport> {
     if request.binary.is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "polarity encoding failed validation: at least one binary variable is required"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "polarity encoding failed validation: at least one binary variable is required",
+        ));
     }
     if request.binary.len() + request.integers.len() > MAX_VARIABLES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "polarity encoding failed validation: at most {MAX_VARIABLES} variables are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "polarity encoding failed validation: at most {MAX_VARIABLES} variables are accepted"
+            ),
+        ));
     }
     if request.proof_reference.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "polarity encoding failed validation: the proof reference must not be blank"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "polarity encoding failed validation: the proof reference must not be blank",
+        ));
     }
     let mut ids = BTreeSet::new();
     let mut bindings = Vec::new();
     let mut values = BTreeMap::new();
     for variable in &request.binary {
         if variable.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "polarity encoding failed validation: variable IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polarity encoding failed validation: variable IDs must not be blank",
+            ));
         }
         if !ids.insert(variable.id.as_str()) {
-            return Err(BridgeError::new("InvalidInput",
-                "polarity encoding failed validation: the request repeats a variable"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polarity encoding failed validation: the request repeats a variable",
+            ));
         }
         bindings.push(MasterVariableBinding::binary(variable.id.as_str()));
         values.insert(StableVariableId(variable.id.clone()), variable.value);
@@ -205,72 +226,140 @@ pub fn verify_polarity_encoding(request: &PolarityRequest) -> Result<PolarityRep
     let mut integer_ids = Vec::new();
     for variable in &request.integers {
         if variable.id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "polarity encoding failed validation: variable IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polarity encoding failed validation: variable IDs must not be blank",
+            ));
         }
         if !ids.insert(variable.id.as_str()) {
-            return Err(BridgeError::new("InvalidInput",
-                "polarity encoding failed validation: the request repeats a variable"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polarity encoding failed validation: the request repeats a variable",
+            ));
         }
         if variable.lower > variable.upper {
-            return Err(BridgeError::new("InvalidInput",
-                "polarity encoding failed validation: a lower bound exceeds its upper bound"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "polarity encoding failed validation: a lower bound exceeds its upper bound",
+            ));
         }
-        bindings.push(MasterVariableBinding::integer(variable.id.as_str(), variable.lower,
-            variable.upper));
+        bindings.push(MasterVariableBinding::integer(
+            variable.id.as_str(),
+            variable.lower,
+            variable.upper,
+        ));
         values.insert(StableVariableId(variable.id.clone()), variable.value);
         integer_ids.push(variable.id.clone());
     }
-    let binding = MasterBinding::new(bindings)
-        .map_err(|error| BridgeError::new("InvalidInput", &error))?;
+    let binding =
+        MasterBinding::new(bindings).map_err(|error| BridgeError::new("InvalidInput", &error))?;
     let assignment = MasterAssignment::new(values, &binding)
         .map_err(|error| BridgeError::new("InvalidInput", &error))?;
-    let binary_ids: BTreeSet<StableVariableId> = request.binary.iter()
-        .map(|variable| StableVariableId(variable.id.clone())).collect();
+    let binary_ids: BTreeSet<StableVariableId> = request
+        .binary
+        .iter()
+        .map(|variable| StableVariableId(variable.id.clone()))
+        .collect();
     let cut = binary_assignment_no_good(&assignment, &binary_ids, request.proof_reference.as_str())
         .map_err(|error| BridgeError::new("InvalidInput", &error))?;
     let encoding_count = match &cut.encoding {
         MasterCutEncoding::BinaryNoGood { assignment } => assignment.len() as u64,
         _ => 0,
     };
-    let ones = request.binary.iter().filter(|variable| variable.value == 1).count() as u64;
+    let ones = request
+        .binary
+        .iter()
+        .filter(|variable| variable.value == 1)
+        .count() as u64;
     // 整数家族：每个变量各出一组三行 + 一条 require-difference。
     // The integer family: three rows per variable plus one require-difference.
     let mut families = Vec::with_capacity(integer_ids.len());
     if !integer_ids.is_empty() {
-        let family_ids: BTreeSet<StableVariableId> = integer_ids.iter()
-            .map(|id| StableVariableId(id.clone())).collect();
-        let cuts = bounded_integer_assignment_no_good(&assignment, &family_ids, &binding,
-            request.proof_reference.as_str())
-            .map_err(|error| BridgeError::new("InvalidInput", &error))?;
+        let family_ids: BTreeSet<StableVariableId> = integer_ids
+            .iter()
+            .map(|id| StableVariableId(id.clone()))
+            .collect();
+        let cuts = bounded_integer_assignment_no_good(
+            &assignment,
+            &family_ids,
+            &binding,
+            request.proof_reference.as_str(),
+        )
+        .map_err(|error| BridgeError::new("InvalidInput", &error))?;
         for id in &integer_ids {
             let pick = |which: &str| -> Option<RowClosedForm> {
-                cuts.iter().find(|cut| match (&cut.encoding, which) {
-                    (MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::LowerSide(candidate), .. }, "lower") =>
-                        &candidate.0 == id,
-                    (MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::UpperSide(candidate), .. }, "upper") =>
-                        &candidate.0 == id,
-                    (MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::AtMostOne(candidate), .. }, "atMostOne") =>
-                        &candidate.0 == id,
-                    (MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::RequireDifference, .. }, "requireDifference") =>
-                        true,
-                    _ => false,
-                }).map(form)
+                cuts.iter()
+                    .find(|cut| match (&cut.encoding, which) {
+                        (
+                            MasterCutEncoding::BoundedIntegerNoGood {
+                                row: BoundedIntegerNoGoodRow::LowerSide(candidate),
+                                ..
+                            },
+                            "lower",
+                        ) => &candidate.0 == id,
+                        (
+                            MasterCutEncoding::BoundedIntegerNoGood {
+                                row: BoundedIntegerNoGoodRow::UpperSide(candidate),
+                                ..
+                            },
+                            "upper",
+                        ) => &candidate.0 == id,
+                        (
+                            MasterCutEncoding::BoundedIntegerNoGood {
+                                row: BoundedIntegerNoGoodRow::AtMostOne(candidate),
+                                ..
+                            },
+                            "atMostOne",
+                        ) => &candidate.0 == id,
+                        (
+                            MasterCutEncoding::BoundedIntegerNoGood {
+                                row: BoundedIntegerNoGoodRow::RequireDifference,
+                                ..
+                            },
+                            "requireDifference",
+                        ) => true,
+                        _ => false,
+                    })
+                    .map(form)
             };
-            let lower_side = pick("lower").ok_or_else(|| BridgeError::new("InternalInvariant",
-                "the bounded family is missing a lower-side row"))?;
-            let upper_side = pick("upper").ok_or_else(|| BridgeError::new("InternalInvariant",
-                "the bounded family is missing an upper-side row"))?;
-            let at_most_one = pick("atMostOne").ok_or_else(|| BridgeError::new("InternalInvariant",
-                "the bounded family is missing an at-most-one row"))?;
-            let require_difference = pick("requireDifference").ok_or_else(|| BridgeError::new(
-                "InternalInvariant", "the bounded family is missing a require-difference row"))?;
-            families.push(FamilyRowForms { lower_side, upper_side, at_most_one,
-                require_difference });
+            let lower_side = pick("lower").ok_or_else(|| {
+                BridgeError::new(
+                    "InternalInvariant",
+                    "the bounded family is missing a lower-side row",
+                )
+            })?;
+            let upper_side = pick("upper").ok_or_else(|| {
+                BridgeError::new(
+                    "InternalInvariant",
+                    "the bounded family is missing an upper-side row",
+                )
+            })?;
+            let at_most_one = pick("atMostOne").ok_or_else(|| {
+                BridgeError::new(
+                    "InternalInvariant",
+                    "the bounded family is missing an at-most-one row",
+                )
+            })?;
+            let require_difference = pick("requireDifference").ok_or_else(|| {
+                BridgeError::new(
+                    "InternalInvariant",
+                    "the bounded family is missing a require-difference row",
+                )
+            })?;
+            families.push(FamilyRowForms {
+                lower_side,
+                upper_side,
+                at_most_one,
+                require_difference,
+            });
         }
     }
     let findings = canonical_findings();
-    Ok(PolarityReport { no_good: form(&cut), encoding_count, ones, families,
+    Ok(PolarityReport {
+        no_good: form(&cut),
+        encoding_count,
+        ones,
+        families,
         coefficients_are_the_negated_bits: findings.coefficients_are_the_negated_bits,
         rhs_is_one_minus_the_ones: findings.rhs_is_one_minus_the_ones,
         all_ones_rhs_is_negative: findings.all_ones_rhs_is_negative,
@@ -279,7 +368,8 @@ pub fn verify_polarity_encoding(request: &PolarityRequest) -> Result<PolarityRep
         side_rows_carry_domain_bounds: findings.side_rows_carry_domain_bounds,
         at_most_one_is_a_pair: findings.at_most_one_is_a_pair,
         require_difference_spans_every_auxiliary: findings.require_difference_spans_every_auxiliary,
-        unit_rows_use_rhs_one: findings.unit_rows_use_rhs_one })
+        unit_rows_use_rhs_one: findings.unit_rows_use_rhs_one,
+    })
 }
 
 /// 九条规则属性的内部固定探针。 / The nine rule properties measured by fixed internal probes.
@@ -304,19 +394,24 @@ fn canonical_findings() -> Findings {
         MasterVariableBinding::binary("probe.c"),
         MasterVariableBinding::integer("probe.i", 0, 4),
         MasterVariableBinding::integer("probe.j", -2, 3),
-    ]).expect("probe binding");
+    ])
+    .expect("probe binding");
     let values: BTreeMap<StableVariableId, i64> = [
         (StableVariableId("probe.a".to_owned()), 1i64),
         (StableVariableId("probe.b".to_owned()), 0),
         (StableVariableId("probe.c".to_owned()), 1),
         (StableVariableId("probe.i".to_owned()), 2),
         (StableVariableId("probe.j".to_owned()), 0),
-    ].into_iter().collect();
+    ]
+    .into_iter()
+    .collect();
     let assignment = MasterAssignment::new(values, &binding).expect("probe assignment");
-    let binary_ids: BTreeSet<StableVariableId> = ["probe.a", "probe.b", "probe.c"].iter()
-        .map(|id| StableVariableId((*id).to_owned())).collect();
-    let cut = binary_assignment_no_good(&assignment, &binary_ids, "probe/proof")
-        .expect("probe no-good");
+    let binary_ids: BTreeSet<StableVariableId> = ["probe.a", "probe.b", "probe.c"]
+        .iter()
+        .map(|id| StableVariableId((*id).to_owned()))
+        .collect();
+    let cut =
+        binary_assignment_no_good(&assignment, &binary_ids, "probe/proof").expect("probe no-good");
     let a = StableVariableId("probe.a".to_owned());
     let b = StableVariableId("probe.b".to_owned());
     let c = StableVariableId("probe.c".to_owned());
@@ -333,15 +428,19 @@ fn canonical_findings() -> Findings {
     // Measured note: `MasterAssignment::new` requires the assignment to cover the binding set **exactly**, so the integer
     // variables must be included too; otherwise it reports "master assignment does not match the stable binding set".
     let all_ones_values: BTreeMap<StableVariableId, i64> = [
-        (a.clone(), 1i64), (b.clone(), 1), (c.clone(), 1),
+        (a.clone(), 1i64),
+        (b.clone(), 1),
+        (c.clone(), 1),
         (StableVariableId("probe.i".to_owned()), 1),
         (StableVariableId("probe.j".to_owned()), 1),
-    ].into_iter().collect();
+    ]
+    .into_iter()
+    .collect();
     let all_ones = MasterAssignment::new(all_ones_values, &binding).expect("probe assignment");
-    let all_ones_cut = binary_assignment_no_good(&all_ones, &binary_ids, "probe/proof")
-        .expect("probe no-good");
+    let all_ones_cut =
+        binary_assignment_no_good(&all_ones, &binary_ids, "probe/proof").expect("probe no-good");
     let all_ones_rhs_is_negative = all_ones_cut.rhs < 0.0 && all_ones_cut.rhs == -2.0;
-    // 4) ID 只取决于被排除的赋值：换证明引用与来源后 ID 不变。 
+    // 4) ID 只取决于被排除的赋值：换证明引用与来源后 ID 不变。
     // 4) The ID depends only on the excluded assignment: another proof reference keeps it.
     let other = binary_assignment_no_good(&assignment, &binary_ids, "another/proof")
         .expect("probe no-good");
@@ -349,25 +448,51 @@ fn canonical_findings() -> Findings {
     // 所以不能直接用原名字面量去查；只比较"换证明引用后 ID 不变"这件事本身。
     // Measured correction: variable names inside the ID are **escaped** (`b.a` becomes `3:622e61`, hex for non-alphanumerics),
     // so the raw name cannot be searched for; only "the ID survives another proof reference" is asserted.
-    let id_is_a_pure_function_of_the_assignment = other.id == cut.id
-        && cut.id.starts_with("logic/no-good/") && cut.id.contains('=');
+    let id_is_a_pure_function_of_the_assignment =
+        other.id == cut.id && cut.id.starts_with("logic/no-good/") && cut.id.contains('=');
     // 5) 编码里存完整赋值。 / The encoding stores the complete assignment.
     let encoding_holds_every_variable = matches!(&cut.encoding,
         MasterCutEncoding::BinaryNoGood { assignment } if assignment.len() == 3);
     // 6-9) 家族三行的闭式。 / The family rows' closed forms.
-    let family_ids: BTreeSet<StableVariableId> = ["probe.i", "probe.j"].iter()
-        .map(|id| StableVariableId((*id).to_owned())).collect();
-    let cuts = bounded_integer_assignment_no_good(&assignment, &family_ids, &binding,
-        "probe/proof").expect("probe family");
+    let family_ids: BTreeSet<StableVariableId> = ["probe.i", "probe.j"]
+        .iter()
+        .map(|id| StableVariableId((*id).to_owned()))
+        .collect();
+    let cuts =
+        bounded_integer_assignment_no_good(&assignment, &family_ids, &binding, "probe/proof")
+            .expect("probe family");
     let aux_of = |cut: &MasterCut, master: &str| -> Option<f64> {
-        cut.coefficients.iter().find(|(id, _)| id.0 != master).map(|(_, value)| *value)
+        cut.coefficients
+            .iter()
+            .find(|(id, _)| id.0 != master)
+            .map(|(_, value)| *value)
     };
-    let find = |master: &str, kind: &str| cuts.iter().find(|cut| match (&cut.encoding, kind) {
-        (MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::LowerSide(id), .. }, "lower") => id.0 == master,
-        (MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::UpperSide(id), .. }, "upper") => id.0 == master,
-        (MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::AtMostOne(id), .. }, "atMostOne") => id.0 == master,
-        _ => false,
-    });
+    let find = |master: &str, kind: &str| {
+        cuts.iter().find(|cut| match (&cut.encoding, kind) {
+            (
+                MasterCutEncoding::BoundedIntegerNoGood {
+                    row: BoundedIntegerNoGoodRow::LowerSide(id),
+                    ..
+                },
+                "lower",
+            ) => id.0 == master,
+            (
+                MasterCutEncoding::BoundedIntegerNoGood {
+                    row: BoundedIntegerNoGoodRow::UpperSide(id),
+                    ..
+                },
+                "upper",
+            ) => id.0 == master,
+            (
+                MasterCutEncoding::BoundedIntegerNoGood {
+                    row: BoundedIntegerNoGoodRow::AtMostOne(id),
+                    ..
+                },
+                "atMostOne",
+            ) => id.0 == master,
+            _ => false,
+        })
+    };
     // probe.i：域 [0,4]、值 2 → lower 行 rhs = 上界 4、辅助系数 = 4 - 2 + 1 = 3；upper 行 rhs = 下界 0、辅助系数 = -3。
     // probe.i: domain [0,4] at value 2 → the lower row's rhs is the upper bound 4 with auxiliary 3; the upper row's rhs
     // is the lower bound 0 with auxiliary -3.
@@ -386,25 +511,54 @@ fn canonical_findings() -> Findings {
         && j_lower == Some((3.0, Some(4.0)))
         && j_upper == Some((-2.0, Some(-3.0)));
     let at_most_one_is_a_pair = find("probe.i", "atMostOne").is_some_and(|cut| {
-        cut.coefficients.len() == 2 && cut.rhs == 1.0
+        cut.coefficients.len() == 2
+            && cut.rhs == 1.0
             && cut.coefficients.values().all(|value| *value == 1.0)
     });
     // 家族 2 个变量 → 7 行；require-difference 系数覆盖全部 4 个辅助变量。
     // Two family variables give seven rows; require-difference spans all four auxiliaries.
     let require_difference_spans_every_auxiliary = cuts.len() == 7
-        && cuts.iter().find(|cut| matches!(&cut.encoding,
-            MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::RequireDifference, .. }))
-            .is_some_and(|cut| cut.coefficients.len() == 4
-                && cut.coefficients.values().all(|value| *value == 1.0)
-                && cut.rhs == 1.0 && cut.sense == CutSense::GreaterOrEqual);
-    let unit_rows_use_rhs_one = cuts.iter().filter(|cut| matches!(&cut.encoding,
-        MasterCutEncoding::BoundedIntegerNoGood { row: BoundedIntegerNoGoodRow::AtMostOne(_)
-            | BoundedIntegerNoGoodRow::RequireDifference, .. }))
+        && cuts
+            .iter()
+            .find(|cut| {
+                matches!(
+                    &cut.encoding,
+                    MasterCutEncoding::BoundedIntegerNoGood {
+                        row: BoundedIntegerNoGoodRow::RequireDifference,
+                        ..
+                    }
+                )
+            })
+            .is_some_and(|cut| {
+                cut.coefficients.len() == 4
+                    && cut.coefficients.values().all(|value| *value == 1.0)
+                    && cut.rhs == 1.0
+                    && cut.sense == CutSense::GreaterOrEqual
+            });
+    let unit_rows_use_rhs_one = cuts
+        .iter()
+        .filter(|cut| {
+            matches!(
+                &cut.encoding,
+                MasterCutEncoding::BoundedIntegerNoGood {
+                    row: BoundedIntegerNoGoodRow::AtMostOne(_)
+                        | BoundedIntegerNoGoodRow::RequireDifference,
+                    ..
+                }
+            )
+        })
         .all(|cut| cut.rhs == 1.0);
-    Findings { coefficients_are_the_negated_bits, rhs_is_one_minus_the_ones,
-        all_ones_rhs_is_negative, id_is_a_pure_function_of_the_assignment,
-        encoding_holds_every_variable, side_rows_carry_domain_bounds, at_most_one_is_a_pair,
-        require_difference_spans_every_auxiliary, unit_rows_use_rhs_one }
+    Findings {
+        coefficients_are_the_negated_bits,
+        rhs_is_one_minus_the_ones,
+        all_ones_rhs_is_negative,
+        id_is_a_pure_function_of_the_assignment,
+        encoding_holds_every_variable,
+        side_rows_carry_domain_bounds,
+        at_most_one_is_a_pair,
+        require_difference_spans_every_auxiliary,
+        unit_rows_use_rhs_one,
+    }
 }
 
 #[cfg(test)]
@@ -414,12 +568,25 @@ mod tests {
     fn request() -> PolarityRequest {
         PolarityRequest {
             binary: vec![
-                BinaryVariableSpec { id: "b.a".to_owned(), value: 1 },
-                BinaryVariableSpec { id: "b.b".to_owned(), value: 0 },
-                BinaryVariableSpec { id: "b.c".to_owned(), value: 1 },
+                BinaryVariableSpec {
+                    id: "b.a".to_owned(),
+                    value: 1,
+                },
+                BinaryVariableSpec {
+                    id: "b.b".to_owned(),
+                    value: 0,
+                },
+                BinaryVariableSpec {
+                    id: "b.c".to_owned(),
+                    value: 1,
+                },
             ],
-            integers: vec![IntegerVariableSpec { id: "i.x".to_owned(), lower: 0, upper: 4,
-                value: 2 }],
+            integers: vec![IntegerVariableSpec {
+                id: "i.x".to_owned(),
+                lower: 0,
+                upper: 4,
+                value: 2,
+            }],
             proof_reference: "probe/proof".to_owned(),
         }
     }
@@ -428,10 +595,17 @@ mod tests {
     fn the_binary_no_good_encodes_the_negated_bits() {
         let report = verify_polarity_encoding(&request()).unwrap();
         assert_eq!(report.ones, 2);
-        // 系数：值为 1 → -1，值为 0 → +1；rhs = 1 - 2 = -1。 
+        // 系数：值为 1 → -1，值为 0 → +1；rhs = 1 - 2 = -1。
         // Coefficients: 1 becomes -1 and 0 becomes +1; the rhs is 1 - 2.
-        let by = |variable: &str| report.no_good.terms.iter()
-            .find(|term| term.variable == variable).map(|term| term.coefficient).unwrap();
+        let by = |variable: &str| {
+            report
+                .no_good
+                .terms
+                .iter()
+                .find(|term| term.variable == variable)
+                .map(|term| term.coefficient)
+                .unwrap()
+        };
         assert_eq!(by("b.a"), -1.0);
         assert_eq!(by("b.b"), 1.0);
         assert_eq!(by("b.c"), -1.0);
@@ -450,18 +624,28 @@ mod tests {
     fn the_side_rows_carry_the_domain_bounds() {
         let report = verify_polarity_encoding(&request()).unwrap();
         let family = &report.families[0];
-        // i.x：域 [0,4]、值 2 → lower rhs 4（上界）、upper rhs 0（下界）。 
+        // i.x：域 [0,4]、值 2 → lower rhs 4（上界）、upper rhs 0（下界）。
         // i.x: domain [0,4] at value 2 → the lower row's rhs is 4 (the upper bound) and the upper row's is 0.
         assert_eq!(family.lower_side.rhs, 4.0);
         assert_eq!(family.lower_side.sense, "lessOrEqual");
         assert_eq!(family.upper_side.rhs, 0.0);
         assert_eq!(family.upper_side.sense, "greaterOrEqual");
         // 主变量系数恒为 1，另一项是 big-M。 / The master coefficient is 1 and the other term is the big-M.
-        let master = family.lower_side.terms.iter()
-            .find(|term| term.variable == "i.x").map(|term| term.coefficient).unwrap();
+        let master = family
+            .lower_side
+            .terms
+            .iter()
+            .find(|term| term.variable == "i.x")
+            .map(|term| term.coefficient)
+            .unwrap();
         assert_eq!(master, 1.0);
-        let aux = family.lower_side.terms.iter()
-            .find(|term| term.variable != "i.x").map(|term| term.coefficient).unwrap();
+        let aux = family
+            .lower_side
+            .terms
+            .iter()
+            .find(|term| term.variable != "i.x")
+            .map(|term| term.coefficient)
+            .unwrap();
         // 4 - 2 + 1 = 3。 / 4 - 2 + 1 = 3.
         assert_eq!(aux, 3.0);
         assert!(report.side_rows_carry_domain_bounds);
@@ -473,7 +657,13 @@ mod tests {
         let family = &report.families[0];
         assert_eq!(family.at_most_one.rhs, 1.0);
         assert_eq!(family.at_most_one.terms.len(), 2);
-        assert!(family.at_most_one.terms.iter().all(|term| term.coefficient == 1.0));
+        assert!(
+            family
+                .at_most_one
+                .terms
+                .iter()
+                .all(|term| term.coefficient == 1.0)
+        );
         assert_eq!(family.require_difference.rhs, 1.0);
         assert_eq!(family.require_difference.sense, "greaterOrEqual");
         // 单变量家族：require-difference 有 2 个辅助项。 / One family variable: two auxiliaries.
@@ -486,9 +676,16 @@ mod tests {
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
         let mut other = request();
-        other.binary = vec![BinaryVariableSpec { id: "only".to_owned(), value: 0 }];
-        other.integers = vec![IntegerVariableSpec { id: "n".to_owned(), lower: -2, upper: 3,
-            value: 0 }];
+        other.binary = vec![BinaryVariableSpec {
+            id: "only".to_owned(),
+            value: 0,
+        }];
+        other.integers = vec![IntegerVariableSpec {
+            id: "n".to_owned(),
+            lower: -2,
+            upper: 3,
+            value: 0,
+        }];
         let report = verify_polarity_encoding(&other).unwrap();
         // 单变量、值为 0：系数 +1、rhs 1 - 0 = 1。 / One variable at 0: coefficient +1 and rhs 1.
         assert_eq!(report.no_good.rhs, 1.0);
@@ -512,20 +709,36 @@ mod tests {
     fn bad_input_is_refused() {
         let mut empty = request();
         empty.binary = Vec::new();
-        assert!(verify_polarity_encoding(&empty).unwrap_err().message
-            .contains("at least one binary variable"));
+        assert!(
+            verify_polarity_encoding(&empty)
+                .unwrap_err()
+                .message
+                .contains("at least one binary variable")
+        );
         let mut blank_proof = request();
         blank_proof.proof_reference = "  ".to_owned();
-        assert!(verify_polarity_encoding(&blank_proof).unwrap_err().message
-            .contains("proof reference must not be blank"));
+        assert!(
+            verify_polarity_encoding(&blank_proof)
+                .unwrap_err()
+                .message
+                .contains("proof reference must not be blank")
+        );
         let mut duplicate = request();
         duplicate.binary[1].id = "b.a".to_owned();
-        assert!(verify_polarity_encoding(&duplicate).unwrap_err().message
-            .contains("repeats a variable"));
+        assert!(
+            verify_polarity_encoding(&duplicate)
+                .unwrap_err()
+                .message
+                .contains("repeats a variable")
+        );
         let mut across = request();
         across.integers[0].id = "b.a".to_owned();
-        assert!(verify_polarity_encoding(&across).unwrap_err().message
-            .contains("repeats a variable"));
+        assert!(
+            verify_polarity_encoding(&across)
+                .unwrap_err()
+                .message
+                .contains("repeats a variable")
+        );
         let mut bad_binary = request();
         bad_binary.binary[0].value = 2;
         assert!(verify_polarity_encoding(&bad_binary).is_err());
@@ -535,8 +748,12 @@ mod tests {
         let mut inverted = request();
         inverted.integers[0].lower = 5;
         inverted.integers[0].upper = 1;
-        assert!(verify_polarity_encoding(&inverted).unwrap_err().message
-            .contains("lower bound exceeds its upper bound"));
+        assert!(
+            verify_polarity_encoding(&inverted)
+                .unwrap_err()
+                .message
+                .contains("lower bound exceeds its upper bound")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

@@ -38,9 +38,15 @@ pub struct LinearPricingDuals {
 /// Nothing is recomputed and no missing evidence is filled in: `VerifiedPricingDuals` re-checks the fingerprint,
 /// dimensions, primal feasibility, dual feasibility and objective agreement against the **current** model, and fails
 /// on any mismatch.
-pub fn verify_pricing_duals(artifact: &ModelArtifact, report_json: &str) -> Result<LinearPricingDuals> {
+pub fn verify_pricing_duals(
+    artifact: &ModelArtifact,
+    report_json: &str,
+) -> Result<LinearPricingDuals> {
     if report_json.len() > 8 * 1024 * 1024 {
-        return Err(BridgeError::new("PayloadTooLarge", "pricing report exceeds 8 MiB"));
+        return Err(BridgeError::new(
+            "PayloadTooLarge",
+            "pricing report exceeds 8 MiB",
+        ));
     }
     let model = crate::decode_model(artifact)?;
     // 传输层报告的计数字段是 u64，本平台 usize 与 u64 同宽，因此可以直接构造证书要求的类型。
@@ -48,7 +54,10 @@ pub fn verify_pricing_duals(artifact: &ModelArtifact, report_json: &str) -> Resu
     // constructs directly.
     let report: SolveReport<f64> = serde_json::from_str(report_json).map_err(invalid)?;
     if report.schema_version != "1.0" {
-        return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported pricing report schema"));
+        return Err(BridgeError::new(
+            "UnsupportedProtocolVersion",
+            "unsupported pricing report schema",
+        ));
     }
     report.validate().map_err(invalid)?;
     let certified = VerifiedPricingDuals::new(&model, &report).map_err(invalid)?;
@@ -58,39 +67,72 @@ pub fn verify_pricing_duals(artifact: &ModelArtifact, report_json: &str) -> Resu
     let mapping = linear_model_mapping(&model).map_err(invalid)?;
     let duals = certified.duals();
     if duals.len() != mapping.constraints_by_row.len() {
-        return Err(BridgeError::new("InvalidReport", "certified duals do not cover every model row"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "certified duals do not cover every model row",
+        ));
     }
-    let rows = duals.iter().zip(mapping.constraints_by_row.iter()).map(|(dual, constraint_id)| {
-        if !dual.is_finite() {
-            return Err(BridgeError::new("InvalidReport", "certified dual is not finite"));
-        }
-        Ok(CertifiedPricingDual { constraint_id: constraint_id.clone(), dual: *dual })
-    }).collect::<Result<Vec<_>>>()?;
-    Ok(LinearPricingDuals { model_fingerprint: certified.fingerprint().value.clone(), duals: rows })
+    let rows = duals
+        .iter()
+        .zip(mapping.constraints_by_row.iter())
+        .map(|(dual, constraint_id)| {
+            if !dual.is_finite() {
+                return Err(BridgeError::new(
+                    "InvalidReport",
+                    "certified dual is not finite",
+                ));
+            }
+            Ok(CertifiedPricingDual {
+                constraint_id: constraint_id.clone(),
+                dual: *dual,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(LinearPricingDuals {
+        model_fingerprint: certified.fingerprint().value.clone(),
+        duals: rows,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ospf_rust_core::model::{ConstraintRelation, MetaModel, ObjectiveCategory};
-    use ospf_rust_core::solver::{ProblemStatus, SolveFingerprints, SolveProof, SolveReport, SolveSolution, TerminationReason, linear_model_fingerprint};
+    use ospf_rust_core::solver::{
+        ProblemStatus, SolveFingerprints, SolveProof, SolveReport, SolveSolution,
+        TerminationReason, linear_model_fingerprint,
+    };
     use ospf_rust_core::variable::{Continuous, VariableRange};
 
     /// 手工构造一个带认证对偶的最优 LP 报告；全部字段都与真实模型一致。
     /// Hand-build an optimal LP report carrying certified duals whose fields all agree with the real model.
     fn fixture() -> (ModelArtifact, String) {
         let mut meta = MetaModel::<f64>::new("pricing-bridge");
-        let x = meta.register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 10.0)).unwrap();
-        meta.add_linear_constraint(&[(x, 1.0)], ConstraintRelation::LessEqual, 2.0, "capacity").unwrap();
+        let x = meta
+            .register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 10.0))
+            .unwrap();
+        meta.add_linear_constraint(&[(x, 1.0)], ConstraintRelation::LessEqual, 2.0, "capacity")
+            .unwrap();
         meta.set_linear_objective(vec![1.0], ObjectiveCategory::Maximum);
         let model = meta.try_to_linear_triad_model().unwrap();
         let report = SolveReport::builder(ProblemStatus::Feasible, TerminationReason::Completed)
-            .solution(SolveSolution { value: None, values: vec![2.0], stable_values: Default::default(),
-                objective: Some(2.0), objective_value: Some(2.0), dual_solution: Some(vec![1.0]),
-                quadratic_dual_solution: None, pool: Vec::new() })
+            .solution(SolveSolution {
+                value: None,
+                values: vec![2.0],
+                stable_values: Default::default(),
+                objective: Some(2.0),
+                objective_value: Some(2.0),
+                dual_solution: Some(vec![1.0]),
+                quadratic_dual_solution: None,
+                pool: Vec::new(),
+            })
             .proof(SolveProof::optimality())
-            .fingerprints(SolveFingerprints { model: Some(linear_model_fingerprint(&model).unwrap()), ..Default::default() })
-            .build().unwrap();
+            .fingerprints(SolveFingerprints {
+                model: Some(linear_model_fingerprint(&model).unwrap()),
+                ..Default::default()
+            })
+            .build()
+            .unwrap();
         let artifact = crate::encode_model(&model).unwrap();
         (artifact, serde_json::to_string(&report).unwrap())
     }
@@ -101,7 +143,11 @@ mod tests {
         let certified = verify_pricing_duals(&artifact, &report).unwrap();
         assert_eq!(certified.model_fingerprint, artifact.fingerprint);
         assert_eq!(certified.duals.len(), 1);
-        assert!(certified.duals[0].constraint_id.contains("capacity"), "got {:?}", certified.duals[0].constraint_id);
+        assert!(
+            certified.duals[0].constraint_id.contains("capacity"),
+            "got {:?}",
+            certified.duals[0].constraint_id
+        );
         assert_eq!(certified.duals[0].dual, 1.0);
     }
 
@@ -111,8 +157,12 @@ mod tests {
         // 同一模型换个名字即产生新指纹，旧证书必须失效。
         // Renaming the model yields a new fingerprint, so the old certificate must be rejected.
         let mut other = MetaModel::<f64>::new("pricing-bridge-other");
-        let x = other.register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 10.0)).unwrap();
-        other.add_linear_constraint(&[(x, 1.0)], ConstraintRelation::LessEqual, 2.0, "capacity").unwrap();
+        let x = other
+            .register_auto_variable_with_range::<Continuous>("x", VariableRange::bounded(0.0, 10.0))
+            .unwrap();
+        other
+            .add_linear_constraint(&[(x, 1.0)], ConstraintRelation::LessEqual, 2.0, "capacity")
+            .unwrap();
         other.set_linear_objective(vec![1.0], ObjectiveCategory::Maximum);
         let foreign = crate::encode_model(&other.try_to_linear_triad_model().unwrap()).unwrap();
         assert!(verify_pricing_duals(&foreign, &report).is_err());
@@ -123,7 +173,10 @@ mod tests {
             report.replace("\"dualSolution\":[1.0]", "\"dualSolution\":[]"),
             report.replace("\"dualSolution\":[1.0]", "\"dualSolution\":[1e999]"),
         ] {
-            assert_ne!(broken, report, "fixture no longer contains the expected dual text");
+            assert_ne!(
+                broken, report,
+                "fixture no longer contains the expected dual text"
+            );
             assert!(verify_pricing_duals(&artifact, &broken).is_err());
         }
         // 非报告文本与缺 schema 同样拒绝。 / Non-report text and a missing schema are rejected too.

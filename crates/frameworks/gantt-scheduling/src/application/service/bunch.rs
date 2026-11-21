@@ -322,8 +322,18 @@ where
                 Some(entry.bunch)
             })
             .collect::<Vec<_>>();
-        let reduced_cost = |bunch: &BunchEntry<E::Id>| self.cost_policy.reduced_cost(bunch, &request.shadow_prices)
-            - bunch.slot_index.and_then(|slot| request.executor_slot_shadow_prices.get(&(bunch.executor_id.clone(), slot))).copied().unwrap_or(0.0);
+        let reduced_cost = |bunch: &BunchEntry<E::Id>| {
+            self.cost_policy.reduced_cost(bunch, &request.shadow_prices)
+                - bunch
+                    .slot_index
+                    .and_then(|slot| {
+                        request
+                            .executor_slot_shadow_prices
+                            .get(&(bunch.executor_id.clone(), slot))
+                    })
+                    .copied()
+                    .unwrap_or(0.0)
+        };
         generated.sort_by(|lhs, rhs| reduced_cost(lhs).total_cmp(&reduced_cost(rhs)));
         Ok(generated)
     }
@@ -806,8 +816,15 @@ mod tests {
 
         fn feasible_solution(model: &LinearTriadModel) -> FeasibleSolution {
             let mut values = vec![0.0; model.num_variables()];
-            if let Some(value) = values.last_mut() { *value = 1.0; }
-            let objective = model.c.iter().zip(&values).map(|(coefficient, value)| coefficient * value).sum();
+            if let Some(value) = values.last_mut() {
+                *value = 1.0;
+            }
+            let objective = model
+                .c
+                .iter()
+                .zip(&values)
+                .map(|(coefficient, value)| coefficient * value)
+                .sum();
             FeasibleSolution::new(objective, values)
         }
 
@@ -820,10 +837,7 @@ mod tests {
                 .push(variable_count);
             LPResult::new(
                 Self::feasible_solution(model),
-                LinearDualSolution::new(
-                    vec![0.0; model.num_constraints()],
-                    Vec::new(),
-                ),
+                LinearDualSolution::new(vec![0.0; model.num_constraints()], Vec::new()),
             )
         }
 
@@ -832,11 +846,18 @@ mod tests {
             model: &LinearTriadModel,
         ) -> CoreResult<SolveReport<f64>> {
             if self.fail_final_milp && model.num_variables() > 1 {
-                return Err(ospf_rust_core::error::ModelError::ConstraintConflict("final MILP fixture failure".into()).into());
+                return Err(ospf_rust_core::error::ModelError::ConstraintConflict(
+                    "final MILP fixture failure".into(),
+                )
+                .into());
             }
             let solution = self.solve_milp_model(model);
             let mut report = solution.to_solve_report(self.name())?;
-            if model.c.iter().all(|coefficient| *coefficient >= solution.obj) {
+            if model
+                .c
+                .iter()
+                .all(|coefficient| *coefficient >= solution.obj)
+            {
                 Self::certify(&mut report)?;
             }
             Ok(report)
@@ -969,10 +990,13 @@ mod tests {
     #[test]
     fn test_heuristic_tree_search_runs_final_milp_without_certifying_children() -> GanttResult<()> {
         let mut context = BasicBunchCompilationContext::new(1, vec!["exec_1".to_string()], false);
-        context.compilation.configure_master(crate::domain::bunch_compilation::BunchMasterConfiguration {
-            cancellation_costs: vec![Some(10.0)],
-            executor_selection: crate::domain::bunch_compilation::BunchExecutorSelection::AtMostOne,
-        })?;
+        context.compilation.configure_master(
+            crate::domain::bunch_compilation::BunchMasterConfiguration {
+                cancellation_costs: vec![Some(10.0)],
+                executor_selection:
+                    crate::domain::bunch_compilation::BunchExecutorSelection::AtMostOne,
+            },
+        )?;
         let solver = FinalMilpFlowSolver::default();
         let solver_state = solver.state.clone();
         let configuration = ColumnGenerationPolicy {
@@ -1021,15 +1045,25 @@ mod tests {
     #[test]
     fn zero_initial_objective_still_prices_and_accepts_negative_cost_bunch() -> GanttResult<()> {
         let mut context = BasicBunchCompilationContext::new(1, vec!["exec_1"], false);
-        context.compilation.configure_master(crate::domain::bunch_compilation::BunchMasterConfiguration {
-            cancellation_costs: vec![Some(0.0)],
-            executor_selection: crate::domain::bunch_compilation::BunchExecutorSelection::AtMostOne,
-        })?;
+        context.compilation.configure_master(
+            crate::domain::bunch_compilation::BunchMasterConfiguration {
+                cancellation_costs: vec![Some(0.0)],
+                executor_selection:
+                    crate::domain::bunch_compilation::BunchExecutorSelection::AtMostOne,
+            },
+        )?;
         let solver = FinalMilpFlowSolver::default();
         let state = solver.state.clone();
-        let mut algorithm = create_bunch_branch_and_price(context, solver, SingleIterationBunchPolicy(-2.0), vec!["exec_1"], ColumnGenerationPolicy {
-            max_iterations: 1, ..Default::default()
-        });
+        let mut algorithm = create_bunch_branch_and_price(
+            context,
+            solver,
+            SingleIterationBunchPolicy(-2.0),
+            vec!["exec_1"],
+            ColumnGenerationPolicy {
+                max_iterations: 1,
+                ..Default::default()
+            },
+        );
         let solution = algorithm.run(&mut MetaModel::new("zero-is-not-convergence"))?;
         assert_eq!(solution.selected_bunches, vec![0]);
         assert!(solution.canceled_tasks.is_empty());
@@ -1044,26 +1078,52 @@ mod tests {
     #[test]
     fn final_milp_failure_is_not_hidden_by_an_earlier_incumbent() -> GanttResult<()> {
         let mut context = BasicBunchCompilationContext::new(1, vec!["exec_1"], false);
-        context.compilation.configure_master(crate::domain::bunch_compilation::BunchMasterConfiguration {
-            cancellation_costs: vec![Some(10.0)],
-            executor_selection: crate::domain::bunch_compilation::BunchExecutorSelection::AtMostOne,
-        })?;
-        let mut algorithm = create_bunch_branch_and_price(context, FinalMilpFlowSolver { fail_final_milp: true, ..Default::default() },
-            SingleIterationBunchPolicy(1.0), vec!["exec_1"], ColumnGenerationPolicy { max_iterations: 1, ..Default::default() });
+        context.compilation.configure_master(
+            crate::domain::bunch_compilation::BunchMasterConfiguration {
+                cancellation_costs: vec![Some(10.0)],
+                executor_selection:
+                    crate::domain::bunch_compilation::BunchExecutorSelection::AtMostOne,
+            },
+        )?;
+        let mut algorithm = create_bunch_branch_and_price(
+            context,
+            FinalMilpFlowSolver {
+                fail_final_milp: true,
+                ..Default::default()
+            },
+            SingleIterationBunchPolicy(1.0),
+            vec!["exec_1"],
+            ColumnGenerationPolicy {
+                max_iterations: 1,
+                ..Default::default()
+            },
+        );
         assert!(algorithm.run(&mut MetaModel::new("final-failure")).is_err());
         assert_eq!(algorithm.iteration.ip_obj_history, vec![10.0]);
         Ok(())
     }
 
     #[test]
-    fn retained_incumbent_is_revalidated_extended_and_not_paired_with_an_old_certificate() -> GanttResult<()> {
+    fn retained_incumbent_is_revalidated_extended_and_not_paired_with_an_old_certificate()
+    -> GanttResult<()> {
         let mut context = BasicBunchCompilationContext::new(1, vec!["exec_1"], false);
-        context.compilation.configure_master(crate::domain::bunch_compilation::BunchMasterConfiguration {
-            cancellation_costs: vec![Some(0.0)],
-            executor_selection: crate::domain::bunch_compilation::BunchExecutorSelection::AtMostOne,
-        })?;
-        let mut algorithm = create_bunch_branch_and_price(context, FinalMilpFlowSolver::default(),
-            SingleIterationBunchPolicy(1.0), vec!["exec_1"], ColumnGenerationPolicy { max_iterations: 1, ..Default::default() });
+        context.compilation.configure_master(
+            crate::domain::bunch_compilation::BunchMasterConfiguration {
+                cancellation_costs: vec![Some(0.0)],
+                executor_selection:
+                    crate::domain::bunch_compilation::BunchExecutorSelection::AtMostOne,
+            },
+        )?;
+        let mut algorithm = create_bunch_branch_and_price(
+            context,
+            FinalMilpFlowSolver::default(),
+            SingleIterationBunchPolicy(1.0),
+            vec!["exec_1"],
+            ColumnGenerationPolicy {
+                max_iterations: 1,
+                ..Default::default()
+            },
+        );
         let mut model = MetaModel::new("retained-incumbent-current-model");
         let solution = algorithm.run(&mut model)?;
         assert!(solution.selected_bunches.is_empty());
@@ -1074,7 +1134,9 @@ mod tests {
         assert!(report.proof.is_none());
         assert_eq!(report.solution.as_ref().unwrap().values, vec![1.0, 0.0]);
         assert_eq!(algorithm.lifecycle.solution(), Some([1.0, 0.0].as_slice()));
-        let extracted = algorithm.context.analyze_solution_checked(&model, &report.solution.as_ref().unwrap().values)?;
+        let extracted = algorithm
+            .context
+            .analyze_solution_checked(&model, &report.solution.as_ref().unwrap().values)?;
         assert_eq!(extracted.selected_bunches, solution.selected_bunches);
         assert_eq!(extracted.canceled_tasks, solution.canceled_tasks);
         Ok(())

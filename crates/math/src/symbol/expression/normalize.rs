@@ -616,7 +616,10 @@ mod tests {
             flatten_boolean_expression(&comparison("a", 1.0)),
             comparison("a", 1.0)
         );
-        assert_eq!(flatten_boolean_expression(&true_constant()), true_constant());
+        assert_eq!(
+            flatten_boolean_expression(&true_constant()),
+            true_constant()
+        );
         assert_eq!(
             flatten_boolean_expression(&null_check("a")),
             null_check("a")
@@ -740,8 +743,7 @@ mod tests {
         );
         assert_eq!(
             constant_fold_boolean_expression(&BooleanExpression::<ExpressionValue>::custom(
-                "raw",
-                None
+                "raw", None
             )),
             BooleanExpression::<ExpressionValue>::custom("raw", None)
         );
@@ -865,9 +867,8 @@ mod tests {
 
     #[test]
     fn eliminate_double_negation_unwraps_matching_pairs() {
-        let expression = BooleanExpression::not_expr(BooleanExpression::not_expr(comparison(
-            "a", 1.0,
-        )));
+        let expression =
+            BooleanExpression::not_expr(BooleanExpression::not_expr(comparison("a", 1.0)));
 
         assert_eq!(eliminate_double_negation(&expression), comparison("a", 1.0));
 
@@ -1121,8 +1122,7 @@ mod tests {
 
     #[test]
     fn normalize_sorts_operands_only_when_enabled() {
-        let expression =
-            BooleanExpression::And(vec![comparison("b", 2.0), comparison("a", 1.0)]);
+        let expression = BooleanExpression::And(vec![comparison("b", 2.0), comparison("a", 1.0)]);
 
         let unsorted = normalize_boolean_expression(&expression, NormalizeConfig::default());
         let BooleanExpression::And(operands) = &unsorted else {
@@ -1191,10 +1191,7 @@ mod tests {
             )),
             "Match:Like:false:Ref:name:Const:A%"
         );
-        assert_eq!(
-            boolean_structural_key(&null_check("a")),
-            "Null:IsNull:a"
-        );
+        assert_eq!(boolean_structural_key(&null_check("a")), "Null:IsNull:a");
         assert_eq!(
             boolean_structural_key(&BooleanExpression::And(vec![
                 comparison("a", 1.0),

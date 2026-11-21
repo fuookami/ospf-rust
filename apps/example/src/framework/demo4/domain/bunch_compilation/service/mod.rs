@@ -2,4 +2,6 @@
 
 mod free_aircraft_selector;
 
-pub use free_aircraft_selector::{FreeAircraftSelectionRequest, FreeAircraftSelector, FreeAircraftSelectorConfiguration};
+pub use free_aircraft_selector::{
+    FreeAircraftSelectionRequest, FreeAircraftSelector, FreeAircraftSelectorConfiguration,
+};

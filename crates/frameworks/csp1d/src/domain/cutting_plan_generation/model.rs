@@ -29,18 +29,13 @@ pub type Csp1dDominanceAcceptOverride<V> =
     Arc<dyn Fn(&CuttingPlan<V>, &[CuttingPlan<V>]) -> bool + Send + Sync>;
 
 /// dominance 剪枝策略 / Dominance pruning strategy
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DominanceStrategy {
     /// 相同贡献 / Same contribution
+    #[default]
     SameContribution,
     /// 跨贡献 / Cross contribution
     CrossContribution,
-}
-
-impl Default for DominanceStrategy {
-    fn default() -> Self {
-        Self::SameContribution
-    }
 }
 
 /// 生成约束配置 / Generation constraint configuration
@@ -312,10 +307,11 @@ impl<V: SolveValue> Default for CuttingPlanGenerationInput<V> {
 }
 
 /// 生成终止原因 / Generation stop reason
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum CuttingPlanGenerationStopReason {
     /// 搜索穷尽 / Search exhausted
+    #[default]
     Exhausted,
     /// 达到最大方案数 / Reached maximum plan count
     MaxPlans,
@@ -363,12 +359,6 @@ pub struct CuttingPlanGenerationStatistics {
     pub elapsed_milliseconds: i64,
     /// 停止原因 / Stop reason
     pub stop_reason: CuttingPlanGenerationStopReason,
-}
-
-impl Default for CuttingPlanGenerationStopReason {
-    fn default() -> Self {
-        Self::Exhausted
-    }
 }
 
 impl CuttingPlanGenerationStopReason {

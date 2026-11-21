@@ -44,9 +44,7 @@ where
     V: HeuristicValue,
 {
     /// 以局部终止判据创建配置，默认邻域均匀扰动、接受判据「不劣即接受」 / Create a configuration with the local stopping criterion, defaulting to uniform perturbation and not-worse acceptance
-    pub fn new(
-        polish_stopping: Box<dyn Fn() -> Box<dyn StoppingCriterion>>,
-    ) -> Self {
+    pub fn new(polish_stopping: Box<dyn Fn() -> Box<dyn StoppingCriterion>>) -> Self {
         Self {
             polish_stopping,
             neighborhood: Box::new(|| Box::new(RandomPerturbation::default())),
@@ -141,8 +139,7 @@ where
                     (None, _) => false,
                     (Some(_), None) => true,
                     (Some(candidate), Some(incumbent)) => {
-                        compare_strictly(model, candidate, incumbent)
-                            == std::cmp::Ordering::Less
+                        compare_strictly(model, candidate, incumbent) == std::cmp::Ordering::Less
                     }
                 };
                 if better {

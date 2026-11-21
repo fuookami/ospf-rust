@@ -1,15 +1,17 @@
 //! 只从实际 final 整数向量导出生产，精确件数不经浮点累计。 / Derive production only from the actual final integer vector, accumulating exact counts without floating point.
 
-use std::collections::BTreeMap;
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
-use ospf_rust_quantities::unit::derived::Meter;
+use super::stage::DecodedStage;
+use crate::bpp2d::{BPP2D_TOLERANCE, count};
+use crate::{Bpp2dDemand, Bpp2dProblem, PhysicalQuantity, QuantityUnit, Result, invalid};
 use ospf_rust_core::model::LinearObjectiveEvaluationFlt64;
 use ospf_rust_core::solver::evaluate_linear_solution;
-use ospf_rust_framework_bpp2d::{application::Bpp2dColumnGenerationInput, domain::item::model::Layer};
-use crate::{Bpp2dDemand, Bpp2dProblem, PhysicalQuantity, QuantityUnit, Result, invalid};
-use crate::bpp2d::{BPP2D_TOLERANCE, count};
-use super::stage::DecodedStage;
+use ospf_rust_framework_bpp2d::{
+    application::Bpp2dColumnGenerationInput, domain::item::model::Layer,
+};
+use ospf_rust_quantities::unit::derived::Meter;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ts_rs::TS;
 
 /// 正整数份数，不展开大量板材。 / Positive integer copies without expanding large sheet collections.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -40,13 +42,20 @@ pub struct Bpp2dProduction {
 }
 
 fn add_count(total: &mut u128, amount: u128) -> Result<()> {
-    *total = total.checked_add(amount).ok_or_else(|| invalid("BPP2D exact production count overflows"))?;
+    *total = total
+        .checked_add(amount)
+        .ok_or_else(|| invalid("BPP2D exact production count overflows"))?;
     Ok(())
 }
 
 fn square_area(value: f64) -> Result<PhysicalQuantity> {
-    if !value.is_finite() || value < 0.0 { return Err(invalid("BPP2D production area is nonfinite or negative")); }
-    Ok(PhysicalQuantity { value, unit: QuantityUnit::SquareMeter })
+    if !value.is_finite() || value < 0.0 {
+        return Err(invalid("BPP2D production area is nonfinite or negative"));
+    }
+    Ok(PhysicalQuantity {
+        value,
+        unit: QuantityUnit::SquareMeter,
+    })
 }
 
 pub(super) fn derive(
@@ -55,56 +64,171 @@ pub(super) fn derive(
     layers: &[Layer<f64, Meter>],
     stage: &DecodedStage,
 ) -> Result<Option<Bpp2dProduction>> {
-    let Some(solution) = &stage.report.solution else { return Ok(None); };
-    let rounded = solution.values.iter().map(|&value| {
-        let integer = value.round();
-        if !(0.0..=9_007_199_254_740_991.0).contains(&integer) || (integer - value).abs() > BPP2D_TOLERANCE {
-            return Err(invalid("BPP2D final copies are outside the exact supported integer range"));
-        }
-        Ok(integer)
-    }).collect::<Result<Vec<_>>>()?;
-    let diagnostics = evaluate_linear_solution(&stage.actual, &rounded, BPP2D_TOLERANCE).map_err(invalid)?;
-    if diagnostics.constraint_evaluations.iter().any(|row| !row.satisfied) || diagnostics.variable_bound_evaluations.iter().any(|bound| !bound.satisfied) {
-        return Err(invalid("rounded BPP2D vector violates its complete actual model"));
+    let Some(solution) = &stage.report.solution else {
+        return Ok(None);
+    };
+    let rounded = solution
+        .values
+        .iter()
+        .map(|&value| {
+            let integer = value.round();
+            if !(0.0..=9_007_199_254_740_991.0).contains(&integer)
+                || (integer - value).abs() > BPP2D_TOLERANCE
+            {
+                return Err(invalid(
+                    "BPP2D final copies are outside the exact supported integer range",
+                ));
+            }
+            Ok(integer)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let diagnostics =
+        evaluate_linear_solution(&stage.actual, &rounded, BPP2D_TOLERANCE).map_err(invalid)?;
+    if diagnostics
+        .constraint_evaluations
+        .iter()
+        .any(|row| !row.satisfied)
+        || diagnostics
+            .variable_bound_evaluations
+            .iter()
+            .any(|bound| !bound.satisfied)
+    {
+        return Err(invalid(
+            "rounded BPP2D vector violates its complete actual model",
+        ));
     }
-    let objective = LinearObjectiveEvaluationFlt64::new(stage.actual.c.iter().copied().zip(rounded.iter().copied()), 0.0).map_err(invalid)?;
-    objective.validate_reported(solution.objective_value.or(solution.objective), BPP2D_TOLERANCE).map_err(invalid)?;
-    if solution.objective.is_some() { objective.validate_reported(solution.objective, BPP2D_TOLERANCE).map_err(invalid)?; }
+    let objective = LinearObjectiveEvaluationFlt64::new(
+        stage.actual.c.iter().copied().zip(rounded.iter().copied()),
+        stage.actual.objective_constant,
+    )
+    .map_err(invalid)?;
+    objective
+        .validate_total_reported(
+            solution.objective_value.or(solution.objective),
+            BPP2D_TOLERANCE,
+        )
+        .map_err(invalid)?;
+    if solution.objective.is_some() {
+        objective
+            .validate_total_reported(solution.objective, BPP2D_TOLERANCE)
+            .map_err(invalid)?;
+    }
     let snapshot = stage.source.linear_model_snapshot().map_err(invalid)?;
     let compiled = snapshot.compile_flt64().map_err(invalid)?;
-    let values = compiled.model.variables.iter().enumerate().map(|(column, token)| (token.id(), rounded[stage.permutation[column]])).collect();
-    let copies = stage.assignment.extract_copies(&stage.source, &values, BPP2D_TOLERANCE).map_err(invalid)?;
-    let mut produced = problem.items.iter().map(|item| (item.id.clone(), 0u128)).collect::<BTreeMap<_, _>>();
-    let mut areas = problem.items.iter().map(|item| (item.id.clone(), 0.0f64)).collect::<BTreeMap<_, _>>();
-    let mut sheets = problem.sheets.iter().map(|sheet| (sheet.id.clone(), 0u128)).collect::<BTreeMap<_, _>>();
+    let values = compiled
+        .model
+        .variables
+        .iter()
+        .enumerate()
+        .map(|(column, token)| (token.id(), rounded[stage.permutation[column]]))
+        .collect();
+    let copies = stage
+        .assignment
+        .extract_copies(&stage.source, &values, BPP2D_TOLERANCE)
+        .map_err(invalid)?;
+    let mut produced = problem
+        .items
+        .iter()
+        .map(|item| (item.id.clone(), 0u128))
+        .collect::<BTreeMap<_, _>>();
+    let mut areas = problem
+        .items
+        .iter()
+        .map(|item| (item.id.clone(), 0.0f64))
+        .collect::<BTreeMap<_, _>>();
+    let mut sheets = problem
+        .sheets
+        .iter()
+        .map(|sheet| (sheet.id.clone(), 0u128))
+        .collect::<BTreeMap<_, _>>();
     let mut usages = Vec::new();
     let mut consumed = 0.0;
     for (index, (layer, amount)) in layers.iter().zip(copies).enumerate() {
-        if amount == 0.0 { continue; }
+        if amount == 0.0 {
+            continue;
+        }
         let amount = amount as u128;
-        usages.push(Bpp2dUsage { column_index: index as u32, count: amount.to_string() });
-        let sheet = layer.sheet.as_ref().ok_or_else(|| invalid("BPP2D production column lacks a sheet"))?;
-        add_count(sheets.get_mut(sheet.type_code.as_str()).ok_or_else(|| invalid("foreign BPP2D production sheet"))?, amount)?;
+        usages.push(Bpp2dUsage {
+            column_index: index as u32,
+            count: amount.to_string(),
+        });
+        let sheet = layer
+            .sheet
+            .as_ref()
+            .ok_or_else(|| invalid("BPP2D production column lacks a sheet"))?;
+        add_count(
+            sheets
+                .get_mut(sheet.type_code.as_str())
+                .ok_or_else(|| invalid("foreign BPP2D production sheet"))?,
+            amount,
+        )?;
         consumed += sheet.area().value * amount as f64;
         for (id, per_layer) in layer.item_amounts() {
-            let contribution = amount.checked_mul(u128::from(per_layer)).ok_or_else(|| invalid("BPP2D exact item production overflows"))?;
-            add_count(produced.get_mut(id.as_str()).ok_or_else(|| invalid("foreign BPP2D production item"))?, contribution)?;
-            let unit_area = layer.units.iter().find(|placement| placement.item_id.as_deref() == Some(id.as_str()))
-                .ok_or_else(|| invalid("BPP2D production lost an item placement"))?.area().value;
-            *areas.get_mut(id.as_str()).ok_or_else(|| invalid("foreign BPP2D production area"))? += unit_area * per_layer as f64 * amount as f64;
+            let contribution = amount
+                .checked_mul(u128::from(per_layer))
+                .ok_or_else(|| invalid("BPP2D exact item production overflows"))?;
+            add_count(
+                produced
+                    .get_mut(id.as_str())
+                    .ok_or_else(|| invalid("foreign BPP2D production item"))?,
+                contribution,
+            )?;
+            let unit_area = layer
+                .units
+                .iter()
+                .find(|placement| placement.item_id.as_deref() == Some(id.as_str()))
+                .ok_or_else(|| invalid("BPP2D production lost an item placement"))?
+                .area()
+                .value;
+            *areas
+                .get_mut(id.as_str())
+                .ok_or_else(|| invalid("foreign BPP2D production area"))? +=
+                unit_area * per_layer as f64 * amount as f64;
         }
     }
     // 件数需求重新用精确整数检查，不能仅依赖 f64 行容差。 / Recheck count demands with exact integers rather than only f64 row tolerances.
     for demand in &problem.demands {
-        if let Bpp2dDemand::Count { item_id, count: lower, upper_bound } = demand {
-            let actual = *produced.get(item_id).ok_or_else(|| invalid("foreign BPP2D count demand"))?;
-            if actual < u128::from(count(lower)?) || upper_bound.as_ref().map(|upper| count(upper).map(|upper| actual > u128::from(upper))).transpose()?.unwrap_or(false) {
-                return Err(invalid("BPP2D production violates an exact source count bound"));
+        if let Bpp2dDemand::Count {
+            item_id,
+            count: lower,
+            upper_bound,
+        } = demand
+        {
+            let actual = *produced
+                .get(item_id)
+                .ok_or_else(|| invalid("foreign BPP2D count demand"))?;
+            if actual < u128::from(count(lower)?)
+                || upper_bound
+                    .as_ref()
+                    .map(|upper| count(upper).map(|upper| actual > u128::from(upper)))
+                    .transpose()?
+                    .unwrap_or(false)
+            {
+                return Err(invalid(
+                    "BPP2D production violates an exact source count bound",
+                ));
             }
         }
     }
-    Ok(Some(Bpp2dProduction { usages, produced_counts: produced.into_iter().map(|(id, value)| (id, value.to_string())).collect(),
-        produced_areas: areas.into_iter().map(|(id, value)| Ok((id, square_area(value)?))).collect::<Result<_>>()?,
-        sheet_counts: sheets.into_iter().map(|(id, value)| (id, value.to_string())).collect(), consumed_area: square_area(consumed)?,
-        objective_value: snapshot.evaluate_objective_flt64(&values).map_err(invalid)?.total_value().map_err(invalid)? }))
+    Ok(Some(Bpp2dProduction {
+        usages,
+        produced_counts: produced
+            .into_iter()
+            .map(|(id, value)| (id, value.to_string()))
+            .collect(),
+        produced_areas: areas
+            .into_iter()
+            .map(|(id, value)| Ok((id, square_area(value)?)))
+            .collect::<Result<_>>()?,
+        sheet_counts: sheets
+            .into_iter()
+            .map(|(id, value)| (id, value.to_string()))
+            .collect(),
+        consumed_area: square_area(consumed)?,
+        objective_value: snapshot
+            .evaluate_objective_flt64(&values)
+            .map_err(invalid)?
+            .total_value()
+            .map_err(invalid)?,
+    }))
 }

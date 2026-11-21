@@ -1,8 +1,6 @@
 //! 方向采样器 / Direction sampler
 
-use super::{
-    DistributionError, DistributionResult, Entropy, UNIT_EPSILON, standard_gaussian,
-};
+use super::{DistributionError, DistributionResult, Entropy, UNIT_EPSILON, standard_gaussian};
 
 /// 单位超球面方向采样器 / Unit hypersphere direction sampler
 ///
@@ -49,10 +47,7 @@ impl DirectionSampler {
     }
 
     /// 校验后采样 / Validate then sample
-    pub fn sample_checked(
-        &self,
-        entropy: &mut dyn Entropy,
-    ) -> DistributionResult<Vec<f64>> {
+    pub fn sample_checked(&self, entropy: &mut dyn Entropy) -> DistributionResult<Vec<f64>> {
         self.validate()?;
         Ok(self.sample(entropy))
     }

@@ -1,15 +1,23 @@
 //! 独立装载源、真实模型与报告复验；不包含启发式求解或跨进程回调。
 //! Independent loading source, actual model and report revalidation, without heuristic solving or cross-process callbacks.
 
-use std::collections::BTreeMap;
-use serde::{Deserialize, Serialize};
+use super::resources::LoadingResources;
+use super::{
+    BppLoadingObjective, BppLoadingProblem, BppLoadingResource, BppLoadingResult,
+    BppLoadingSolution, MAX_BYTES, TOLERANCE,
+};
+use crate::{
+    BridgeError, ModelArtifact, PhysicalQuantity, ReportSummary, Result, decode_model,
+    encode_model, invalid, summarize_report,
+};
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::solver::sha256_fingerprint;
+use ospf_rust_framework_bpp::{
+    DiscreteLoadingContext, DiscreteLoadingSolution, RuntimePackingValueAdapter,
+};
 use ospf_rust_quantities::unit::Unit;
-use ospf_rust_framework_bpp::{DiscreteLoadingContext, DiscreteLoadingSolution, RuntimePackingValueAdapter};
-use crate::{BridgeError, ModelArtifact, PhysicalQuantity, ReportSummary, Result, decode_model, encode_model, invalid, summarize_report};
-use super::{BppLoadingObjective, BppLoadingProblem, BppLoadingResource, BppLoadingResult, BppLoadingSolution, MAX_BYTES, TOLERANCE};
-use super::resources::LoadingResources;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -41,7 +49,10 @@ impl BppLoadingContext {
     }
 
     /// 注册预置货物／占位／布局成本，不接受任意模型回调。 / Register predefined cargo/occupancy/layout costs, without arbitrary modeling callbacks.
-    pub fn with_objective(problem: BppLoadingProblem, objective: BppLoadingObjective) -> Result<Self> {
+    pub fn with_objective(
+        problem: BppLoadingProblem,
+        objective: BppLoadingObjective,
+    ) -> Result<Self> {
         Self::build(problem, Some(objective), None)
     }
 
@@ -59,65 +70,165 @@ impl BppLoadingContext {
         objective: Option<BppLoadingObjective>,
         resources: Option<Vec<BppLoadingResource>>,
     ) -> Result<Self> {
-        if let Some(objective) = &objective { objective.validate(&problem)?; }
+        if let Some(objective) = &objective {
+            objective.validate(&problem)?;
+        }
         let mut registered_resources = LoadingResources::new(&problem, resources.clone())?;
-        let model_json = serde_json::to_string(&Envelope { schema_version: "1.0".into(), problem: problem.clone(), objective: objective.clone(), resources }).map_err(invalid)?;
-        if model_json.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP loading source exceeds 8 MiB")); }
-        let fingerprint = sha256_fingerprint("ospf.bpp.loading.problem.v1", model_json.as_bytes()).value;
+        let model_json = serde_json::to_string(&Envelope {
+            schema_version: "1.0".into(),
+            problem: problem.clone(),
+            objective: objective.clone(),
+            resources,
+        })
+        .map_err(invalid)?;
+        if model_json.len() > MAX_BYTES {
+            return Err(BridgeError::new(
+                "PayloadTooLarge",
+                "BPP loading source exceeds 8 MiB",
+            ));
+        }
+        let fingerprint =
+            sha256_fingerprint("ospf.bpp.loading.problem.v1", model_json.as_bytes()).value;
         // 源摘要进入实际名称；数学相同但货物身份不同的源不能互换原报告。 / Include the source digest in actual names so mathematically equal sources with different cargo identities cannot exchange original reports.
-        let mut context = DiscreteLoadingContext::new(problem.domain()?, &RuntimePackingValueAdapter).map_err(invalid)?
-            .with_namespace(format!("bpp_loading_{fingerprint}")).map_err(invalid)?;
+        let mut context =
+            DiscreteLoadingContext::new(problem.domain()?, &RuntimePackingValueAdapter)
+                .map_err(invalid)?
+                .with_namespace(format!("bpp_loading_{fingerprint}"))
+                .map_err(invalid)?;
         let mut model = MetaModel::new("bpp-loading");
-        context.register_with(&mut model, |model, aggregation| {
-            if let Some(objective) = &objective { objective.register(model, aggregation)?; }
-            Ok(())
-        }).map_err(invalid)?;
-        registered_resources.register(&problem, &mut context, &mut model, &format!("bpp_loading_{fingerprint}"))?;
+        context
+            .register_with(&mut model, |model, aggregation| {
+                if let Some(objective) = &objective {
+                    objective.register(model, aggregation)?;
+                }
+                Ok(())
+            })
+            .map_err(invalid)?;
+        registered_resources.register(
+            &problem,
+            &mut context,
+            &mut model,
+            &format!("bpp_loading_{fingerprint}"),
+        )?;
         let linear = encode_model(&model.try_to_linear_triad_model().map_err(invalid)?)?;
-        if linear.model_json.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP loading execution model exceeds 8 MiB")); }
+        if linear.model_json.len() > MAX_BYTES {
+            return Err(BridgeError::new(
+                "PayloadTooLarge",
+                "BPP loading execution model exceeds 8 MiB",
+            ));
+        }
         // 确认实际导出模型可由执行端既有 codec 还原；绝不绕过交换门禁。 / Confirm the actual exported model passes the executor's existing codec rather than bypassing exchange gates.
         decode_model(&linear)?;
-        Ok(Self { artifact: ModelArtifact { model_json, fingerprint }, problem, context, model, linear, resources: registered_resources })
+        Ok(Self {
+            artifact: ModelArtifact {
+                model_json,
+                fingerprint,
+            },
+            problem,
+            context,
+            model,
+            linear,
+            resources: registered_resources,
+        })
     }
 
     /// 校验版本、canonical 源文本及领域分离摘要，随后独立注册默认模型。 / Verify version, canonical source text and domain-separated digest before independent default-model registration.
     pub fn from_artifact(artifact: &ModelArtifact) -> Result<Self> {
-        if artifact.model_json.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP loading source exceeds 8 MiB")); }
+        if artifact.model_json.len() > MAX_BYTES {
+            return Err(BridgeError::new(
+                "PayloadTooLarge",
+                "BPP loading source exceeds 8 MiB",
+            ));
+        }
         let envelope: Envelope = serde_json::from_str(&artifact.model_json).map_err(invalid)?;
-        if envelope.schema_version != "1.0" { return Err(BridgeError::new("UnsupportedProtocolVersion", "unsupported BPP loading source schema")); }
+        if envelope.schema_version != "1.0" {
+            return Err(BridgeError::new(
+                "UnsupportedProtocolVersion",
+                "unsupported BPP loading source schema",
+            ));
+        }
         let canonical = serde_json::to_string(&envelope).map_err(invalid)?;
-        if canonical != artifact.model_json || sha256_fingerprint("ospf.bpp.loading.problem.v1", canonical.as_bytes()).value != artifact.fingerprint {
-            return Err(BridgeError::new("FingerprintMismatch", "BPP loading source fingerprint or canonical text mismatch"));
+        if canonical != artifact.model_json
+            || sha256_fingerprint("ospf.bpp.loading.problem.v1", canonical.as_bytes()).value
+                != artifact.fingerprint
+        {
+            return Err(BridgeError::new(
+                "FingerprintMismatch",
+                "BPP loading source fingerprint or canonical text mismatch",
+            ));
         }
         Self::build(envelope.problem, envelope.objective, envelope.resources)
     }
 
     /// 独立源封装，不等于执行模型的指纹。 / Independent source artifact, distinct from the execution-model fingerprint.
-    pub fn artifact(&self) -> ModelArtifact { self.artifact.clone() }
-
-    pub(super) fn problem(&self) -> &BppLoadingProblem { &self.problem }
-
-    pub(super) fn partition_resources(&self) -> Result<Vec<(String, String, ospf_rust_core::variable::VariableId)>> {
-        self.resources.specifications().iter().map(|resource| {
-            let column = self.resources.column(&resource.id).ok_or_else(|| invalid("missing registered partition resource"))?;
-            let token = self.model.tokens().get(column).ok_or_else(|| invalid("missing partition resource token"))?;
-            Ok((resource.id.clone(), resource.position_id.clone(), token.id()))
-        }).collect()
+    pub fn artifact(&self) -> ModelArtifact {
+        self.artifact.clone()
     }
 
-    pub(super) fn into_partition_parts(self) -> (DiscreteLoadingContext<f64, Unit>, MetaModel<f64>, ModelArtifact) {
+    pub(super) fn problem(&self) -> &BppLoadingProblem {
+        &self.problem
+    }
+
+    pub(super) fn partition_resources(
+        &self,
+    ) -> Result<Vec<(String, String, ospf_rust_core::variable::VariableId)>> {
+        self.resources
+            .specifications()
+            .iter()
+            .map(|resource| {
+                let column = self
+                    .resources
+                    .column(&resource.id)
+                    .ok_or_else(|| invalid("missing registered partition resource"))?;
+                let token = self
+                    .model
+                    .tokens()
+                    .get(column)
+                    .ok_or_else(|| invalid("missing partition resource token"))?;
+                Ok((
+                    resource.id.clone(),
+                    resource.position_id.clone(),
+                    token.id(),
+                ))
+            })
+            .collect()
+    }
+
+    pub(super) fn into_partition_parts(
+        self,
+    ) -> (
+        DiscreteLoadingContext<f64, Unit>,
+        MetaModel<f64>,
+        ModelArtifact,
+    ) {
         (self.context, self.model, self.artifact)
     }
 
     /// 原 MetaModel 编译的 MILP，省略业务成本时为零目标。 / MILP compiled from the original MetaModel, with a zero objective when business costs are omitted.
-    pub fn linear_model(&self) -> ModelArtifact { self.linear.clone() }
+    pub fn linear_model(&self) -> ModelArtifact {
+        self.linear.clone()
+    }
 
     /// 原 application 实际使用 snapshot 编译，不将其报告重标记为 mechanism 导出模型。 / Actual snapshot compilation used by the original application, never relabeling its reports as the mechanism-export model.
     pub fn application_model(&self) -> Result<ModelArtifact> {
-        let compiled = self.model.linear_model_snapshot().map_err(invalid)?.compile_flt64().map_err(invalid)?;
-        if compiled.objective_constant != 0.0 { return Err(invalid("BPP loading application does not support objective constants")); }
+        let compiled = self
+            .model
+            .linear_model_snapshot()
+            .map_err(invalid)?
+            .compile_flt64()
+            .map_err(invalid)?;
+        if compiled.objective_constant != 0.0 {
+            return Err(invalid(
+                "BPP loading application does not support objective constants",
+            ));
+        }
         let artifact = encode_model(&compiled.model)?;
-        if artifact.model_json.len() > MAX_BYTES { return Err(BridgeError::new("PayloadTooLarge", "BPP loading application model exceeds 8 MiB")); }
+        if artifact.model_json.len() > MAX_BYTES {
+            return Err(BridgeError::new(
+                "PayloadTooLarge",
+                "BPP loading application model exceeds 8 MiB",
+            ));
+        }
         decode_model(&artifact)?;
         Ok(artifact)
     }
@@ -128,26 +239,58 @@ impl BppLoadingContext {
     }
 
     /// 仅按已声明的连续资源身份划分追索，拒绝空集合、重复及未知资源。 / Stage recourse only by declared continuous resource identities, rejecting empty, duplicate or unknown selections.
-    pub fn benders_partition_options(&self, resources: &[String]) -> Result<ospf_rust_framework::solver::LinearBendersPartitionOptions> {
+    pub fn benders_partition_options(
+        &self,
+        resources: &[String],
+    ) -> Result<ospf_rust_framework::solver::LinearBendersPartitionOptions> {
         use ospf_rust_framework::solver::{LinearBendersPartitionOptions, LinearBendersStage};
-        if resources.is_empty() || resources.len() > 128 { return Err(invalid("BPP loading Benders requires 1..128 explicit recourse resources")); }
+        if resources.is_empty() || resources.len() > 128 {
+            return Err(invalid(
+                "BPP loading Benders requires 1..128 explicit recourse resources",
+            ));
+        }
         let mut stages = BTreeMap::new();
         for id in resources {
-            let column = self.resources.column(id).ok_or_else(|| invalid("unknown BPP loading recourse resource"))?;
-            let variable = self.model.tokens().get(column).ok_or_else(|| invalid("missing BPP loading resource token"))?.id();
-            if stages.insert(variable, LinearBendersStage::ContinuousRecourse).is_some() { return Err(invalid("duplicate BPP loading recourse resource")); }
+            let column = self
+                .resources
+                .column(id)
+                .ok_or_else(|| invalid("unknown BPP loading recourse resource"))?;
+            let variable = self
+                .model
+                .tokens()
+                .get(column)
+                .ok_or_else(|| invalid("missing BPP loading resource token"))?
+                .id();
+            if stages
+                .insert(variable, LinearBendersStage::ContinuousRecourse)
+                .is_some()
+            {
+                return Err(invalid("duplicate BPP loading recourse resource"));
+            }
         }
         Ok(LinearBendersPartitionOptions { stages })
     }
 
     /// 将完整注册移交原 application；所有权转移后不共享模型会话。 / Transfer the complete registration to the original application, without sharing model sessions after ownership transfer.
-    pub fn into_registration(self) -> ospf_rust_core::Result<ospf_rust_framework_bpp::application::RegisteredDiscreteLoading<f64, Unit>> {
-        ospf_rust_framework_bpp::application::RegisteredDiscreteLoading::new(self.context, self.model)
+    pub fn into_registration(
+        self,
+    ) -> ospf_rust_core::Result<
+        ospf_rust_framework_bpp::application::RegisteredDiscreteLoading<f64, Unit>,
+    > {
+        ospf_rust_framework_bpp::application::RegisteredDiscreteLoading::new(
+            self.context,
+            self.model,
+        )
     }
 
     /// 保全原非传递边的团覆盖，不把连通分量当作互斥团。 / Original edge-preserving clique cover, never treating connected components as conflict cliques.
     pub fn conflict_cliques(&self) -> Vec<Vec<String>> {
-        self.context.conflict_index().cliques().iter().map(|clique| clique.iter().cloned().collect()).collect()
+        self.context
+            .conflict_index()
+            .cliques()
+            .iter()
+            .map(|clique| clique.iter().cloned().collect())
+            .collect()
     }
 
     /// 从完整领域方案生成独立二进制向量，并通过原模型及领域双重验证。 / Build an independent binary vector from a complete domain plan and validate both the original model and domain.
@@ -163,21 +306,42 @@ impl BppLoadingContext {
     ) -> Result<Vec<f64>> {
         let solution = solution.domain()?;
         let mut values = vec![0.0; self.model.num_tokens()];
-        let additional = self.resources.fill_values(&self.problem, resources, &mut values)?;
-        self.context.verify(&solution, &additional, &TOLERANCE).map_err(invalid)?;
+        let additional = self
+            .resources
+            .fill_values(&self.problem, resources, &mut values)?;
+        self.context
+            .verify(&solution, &additional, &TOLERANCE)
+            .map_err(invalid)?;
         let mut select = |variable| -> Result<()> {
-            let index = self.model.find_token(variable).ok_or_else(|| invalid("missing BPP loading token"))?.solver_index;
+            let index = self
+                .model
+                .find_token(variable)
+                .ok_or_else(|| invalid("missing BPP loading token"))?
+                .solver_index;
             values[index] = 1.0;
             Ok(())
         };
         let aggregation = self.context.aggregation();
         for (key, variable) in &aggregation.assignments {
-            if solution.assignments.get(&key.item_id) == Some(&key.position_id) { select(*variable)?; }
+            if solution.assignments.get(&key.item_id) == Some(&key.position_id) {
+                select(*variable)?;
+            }
         }
-        for position in &solution.occupied_positions { select(aggregation.occupied[position])?; }
-        for (group, layout) in &solution.selected_layouts { select(aggregation.layouts[&(group.clone(), layout.clone())])?; }
-        let extracted = self.context.extract_solution(&self.model, &values, &TOLERANCE).map_err(invalid)?;
-        if extracted != solution { return Err(invalid("BPP loading plan is not representable by its actual registered sparse model")); }
+        for position in &solution.occupied_positions {
+            select(aggregation.occupied[position])?;
+        }
+        for (group, layout) in &solution.selected_layouts {
+            select(aggregation.layouts[&(group.clone(), layout.clone())])?;
+        }
+        let extracted = self
+            .context
+            .extract_solution(&self.model, &values, &TOLERANCE)
+            .map_err(invalid)?;
+        if extracted != solution {
+            return Err(invalid(
+                "BPP loading plan is not representable by its actual registered sparse model",
+            ));
+        }
         Ok(values)
     }
 
@@ -197,28 +361,78 @@ impl BppLoadingContext {
 
     /// 原注册模型完整向量的行／边界／整数性与领域复验。 / Full-vector row/bound/integrality and domain validation against the original registration.
     pub fn extract_solution(&self, values: &[f64]) -> Result<BppLoadingResult> {
-        let solution = self.context.extract_solution(&self.model, values, &TOLERANCE).map_err(invalid)?;
+        let solution = self
+            .context
+            .extract_solution(&self.model, values, &TOLERANCE)
+            .map_err(invalid)?;
         self.result(&solution, values)
     }
 
-    fn result(&self, solution: &DiscreteLoadingSolution, values: &[f64]) -> Result<BppLoadingResult> {
-        let mut counts = self.problem.positions.iter().map(|position| (position.id.clone(), 0u64)).collect::<BTreeMap<_, _>>();
-        let mut weights = self.problem.positions.iter().map(|position| (position.id.clone(), 0.0)).collect::<BTreeMap<_, _>>();
+    fn result(
+        &self,
+        solution: &DiscreteLoadingSolution,
+        values: &[f64],
+    ) -> Result<BppLoadingResult> {
+        let mut counts = self
+            .problem
+            .positions
+            .iter()
+            .map(|position| (position.id.clone(), 0u64))
+            .collect::<BTreeMap<_, _>>();
+        let mut weights = self
+            .problem
+            .positions
+            .iter()
+            .map(|position| (position.id.clone(), 0.0))
+            .collect::<BTreeMap<_, _>>();
         let mut total = 0.0;
         for item in &self.problem.items {
             if let Some(position) = solution.assignments.get(&item.id) {
-                let weight = item.weight.quantity()?.to_unit(&self.problem.weight_unit.unit()).map_err(invalid)?.value;
-                *counts.get_mut(position).ok_or_else(|| invalid("unknown BPP loading result position"))? += 1;
-                *weights.get_mut(position).ok_or_else(|| invalid("unknown BPP loading result position"))? += weight;
+                let weight = item
+                    .weight
+                    .quantity()?
+                    .to_unit(&self.problem.weight_unit.unit())
+                    .map_err(invalid)?
+                    .value;
+                *counts
+                    .get_mut(position)
+                    .ok_or_else(|| invalid("unknown BPP loading result position"))? += 1;
+                *weights
+                    .get_mut(position)
+                    .ok_or_else(|| invalid("unknown BPP loading result position"))? += weight;
                 total += weight;
-                if !total.is_finite() || !weights[position].is_finite() { return Err(invalid("BPP loading total weight overflow")); }
+                if !total.is_finite() || !weights[position].is_finite() {
+                    return Err(invalid("BPP loading total weight overflow"));
+                }
             }
         }
         let resources = self.resources.result(&self.problem, values, &weights)?;
-        Ok(BppLoadingResult { source_fingerprint: self.artifact.fingerprint.clone(), solution: BppLoadingSolution::from_domain(solution), resources,
-            position_counts: counts.into_iter().map(|(id, value)| (id, value.to_string())).collect(),
-            position_weights: weights.into_iter().map(|(id, value)| (id, PhysicalQuantity { value, unit: self.problem.weight_unit })).collect(),
-            loaded_count: solution.assignments.len().to_string(), loaded_weight: PhysicalQuantity { value: total, unit: self.problem.weight_unit } })
+        Ok(BppLoadingResult {
+            source_fingerprint: self.artifact.fingerprint.clone(),
+            solution: BppLoadingSolution::from_domain(solution),
+            resources,
+            position_counts: counts
+                .into_iter()
+                .map(|(id, value)| (id, value.to_string()))
+                .collect(),
+            position_weights: weights
+                .into_iter()
+                .map(|(id, value)| {
+                    (
+                        id,
+                        PhysicalQuantity {
+                            value,
+                            unit: self.problem.weight_unit,
+                        },
+                    )
+                })
+                .collect(),
+            loaded_count: solution.assignments.len().to_string(),
+            loaded_weight: PhysicalQuantity {
+                value: total,
+                unit: self.problem.weight_unit,
+            },
+        })
     }
 
     /// 只接受本 context 实际导出模型的原始报告；有限 incumbent 经完整模型与领域复验。
@@ -226,8 +440,17 @@ impl BppLoadingContext {
     pub fn read_report(&self, json: &str) -> Result<BppLoadingReport> {
         let model = decode_model(&self.linear)?;
         let report = crate::linear_report::decode_linear_report(&model, json, false)?;
-        let solution = report.solution.as_ref().map(|solution| self.extract_solution(&solution.values)).transpose()?;
-        Ok(BppLoadingReport { source_fingerprint: self.artifact.fingerprint.clone(), json: json.into(), summary: summarize_report(json)?, solution })
+        let solution = report
+            .solution
+            .as_ref()
+            .map(|solution| self.extract_solution(&solution.values))
+            .transpose()?;
+        Ok(BppLoadingReport {
+            source_fingerprint: self.artifact.fingerprint.clone(),
+            json: json.into(),
+            summary: summarize_report(json)?,
+            solution,
+        })
     }
 }
 

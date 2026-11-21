@@ -7,17 +7,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use ospf_rust_core::solver::SolveReport;
 use ospf_rust_framework_network_scheduling::domain::allocation::{
-    AllocationFlowKey, AllocationHub, AllocationLocation, AllocationOptions, AllocationProblem as DomainProblem,
-    AllocationQuota, AllocationRequest, AllocationService, AllocationSolution as DomainSolution,
+    AllocationFlowKey, AllocationHub, AllocationLocation, AllocationOptions,
+    AllocationProblem as DomainProblem, AllocationQuota, AllocationRequest, AllocationService,
+    AllocationSolution as DomainSolution,
 };
 use ospf_rust_framework_network_scheduling::infrastructure::CapacityBounds;
-use ospf_rust_core::solver::SolveReport;
 
 use crate::network_design::NetworkDesignLevel;
-use crate::network_flow::{decode_network_flow_solution, summarize_domain_report, NetworkFlowQuantity,
-    NetworkFlowSolution};
 use crate::network_design::NetworkServiceLevel;
+use crate::network_flow::{
+    NetworkFlowQuantity, NetworkFlowSolution, decode_network_flow_solution, summarize_domain_report,
+};
 use crate::quantities::{PhysicalQuantity, QuantityUnit};
 use crate::{BridgeError, ReportSummary, Result};
 
@@ -193,80 +195,146 @@ impl AllocationProblem {
         let mut locations = Vec::with_capacity(self.locations.len());
         for location in &self.locations {
             if location.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "allocation location ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation location ID must not be empty",
+                ));
             }
             if !location_ids.insert(location.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "allocation repeats a location ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation repeats a location ID",
+                ));
             }
             layers.insert(location.id.as_str(), location.layer);
             let mut attributes = BTreeMap::new();
             for attribute in &location.attributes {
-                if attributes.insert(attribute.name.clone(), attribute.quantity.quantity()?).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "allocation repeats a location attribute"));
+                if attributes
+                    .insert(attribute.name.clone(), attribute.quantity.quantity()?)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation repeats a location attribute",
+                    ));
                 }
             }
-            locations.push(AllocationLocation { id: location.id.as_str().into(), layer: location.layer, attributes });
+            locations.push(AllocationLocation {
+                id: location.id.as_str().into(),
+                layer: location.layer,
+                attributes,
+            });
         }
         let mut service_ids = BTreeSet::new();
         let mut services = Vec::with_capacity(self.services.len());
         for service in &self.services {
             if service.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "allocation service ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation service ID must not be empty",
+                ));
             }
             if !service_ids.insert(service.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "allocation repeats a service ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation repeats a service ID",
+                ));
             }
             for endpoint in [service.from.as_str(), service.to.as_str()] {
                 if !location_ids.contains(endpoint) {
-                    return Err(BridgeError::new("InvalidInput", "allocation service references an unknown location"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation service references an unknown location",
+                    ));
                 }
             }
             let mut attributes = BTreeMap::new();
             for attribute in &service.attributes {
-                if attributes.insert(attribute.name.clone(), attribute.quantity.quantity()?).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "allocation repeats a service attribute"));
+                if attributes
+                    .insert(attribute.name.clone(), attribute.quantity.quantity()?)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation repeats a service attribute",
+                    ));
                 }
             }
             let mut level_ids = BTreeSet::new();
             let mut levels = Vec::with_capacity(service.capacity_levels.len());
             for level in &service.capacity_levels {
                 if level.id.trim().is_empty() || !level_ids.insert(level.id.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "allocation level ID is empty or repeated within one service"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation level ID is empty or repeated within one service",
+                    ));
                 }
-                levels.push(ospf_rust_framework_network_scheduling::domain::design::CapacityLevel { id: level.id.clone(),
-                    capacity: level.capacity.quantity()?, cost: level.cost.quantity()? });
+                levels.push(
+                    ospf_rust_framework_network_scheduling::domain::design::CapacityLevel {
+                        id: level.id.clone(),
+                        capacity: level.capacity.quantity()?,
+                        cost: level.cost.quantity()?,
+                    },
+                );
             }
-            services.push(AllocationService { id: service.id.as_str().into(), from: service.from.as_str().into(),
-                to: service.to.as_str().into(), cost: service.cost.quantity()?,
-                capacity: CapacityBounds::try_new(service.capacity_lower.quantity()?, service.capacity_upper.quantity()?)
-                    .map_err(|error| BridgeError::new("InvalidInput", &error))?,
-                capacity_levels: levels, required: service.required, attributes });
+            services.push(AllocationService {
+                id: service.id.as_str().into(),
+                from: service.from.as_str().into(),
+                to: service.to.as_str().into(),
+                cost: service.cost.quantity()?,
+                capacity: CapacityBounds::try_new(
+                    service.capacity_lower.quantity()?,
+                    service.capacity_upper.quantity()?,
+                )
+                .map_err(|error| BridgeError::new("InvalidInput", &error))?,
+                capacity_levels: levels,
+                required: service.required,
+                attributes,
+            });
         }
         let mut request_ids = BTreeSet::new();
         let mut requests = Vec::with_capacity(self.requests.len());
         for request in &self.requests {
             if request.id.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "allocation request ID must not be empty"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation request ID must not be empty",
+                ));
             }
             if !request_ids.insert(request.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "allocation repeats a request ID"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation repeats a request ID",
+                ));
             }
             for endpoint in [request.origin.as_str(), request.destination.as_str()] {
                 if !location_ids.contains(endpoint) {
-                    return Err(BridgeError::new("InvalidInput", "allocation request references an unknown location"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation request references an unknown location",
+                    ));
                 }
             }
             let quantity = request.quantity.quantity()?;
-            let unit = request.unit.map(QuantityUnit::unit).unwrap_or_else(|| quantity.unit.clone());
+            let unit = request
+                .unit
+                .map(QuantityUnit::unit)
+                .unwrap_or_else(|| quantity.unit.clone());
             let mut allowed = None;
             if let Some(ids) = &request.allowed_services {
                 let mut set = BTreeSet::new();
                 for id in ids {
                     if !service_ids.contains(id.as_str()) {
-                        return Err(BridgeError::new("InvalidInput", "allocation request references an unknown compatible service"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "allocation request references an unknown compatible service",
+                        ));
                     }
                     if !set.insert(id.as_str().to_owned()) {
-                        return Err(BridgeError::new("InvalidInput", "allocation repeats a compatible service"));
+                        return Err(BridgeError::new(
+                            "InvalidInput",
+                            "allocation repeats a compatible service",
+                        ));
                     }
                 }
                 allowed = Some(set.into_iter().map(|id| id.as_str().into()).collect());
@@ -274,80 +342,155 @@ impl AllocationProblem {
             let mut costs = BTreeMap::new();
             for cost in &request.costs {
                 if !service_ids.contains(cost.service.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "allocation tariff references an unknown service"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation tariff references an unknown service",
+                    ));
                 }
                 if cost.request != request.id {
-                    return Err(BridgeError::new("InvalidInput", "allocation tariff must belong to its own request"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation tariff must belong to its own request",
+                    ));
                 }
-                if costs.insert(cost.service.as_str().into(), cost.quantity.quantity()?).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "allocation repeats a tariff for one service"));
+                if costs
+                    .insert(cost.service.as_str().into(), cost.quantity.quantity()?)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation repeats a tariff for one service",
+                    ));
                 }
             }
-            requests.push(AllocationRequest { id: request.id.as_str().into(), origin: request.origin.as_str().into(),
-                destination: request.destination.as_str().into(), quantity, unit,
-                integer_step: request.integer_step.as_ref().map(PhysicalQuantity::quantity).transpose()?,
-                allowed_services: allowed, costs });
+            requests.push(AllocationRequest {
+                id: request.id.as_str().into(),
+                origin: request.origin.as_str().into(),
+                destination: request.destination.as_str().into(),
+                quantity,
+                unit,
+                integer_step: request
+                    .integer_step
+                    .as_ref()
+                    .map(PhysicalQuantity::quantity)
+                    .transpose()?,
+                allowed_services: allowed,
+                costs,
+            });
         }
         // 共享配额的交叉引用必须在建模型之前查清：未知或不兼容的请求-服务对不能悄悄按零处理。
         // Shared-quota cross references must be resolved before the model is built: an unknown or incompatible
         // request-service pair must never be silently treated as zero.
         let key = |entry: &AllocationFlowQuantity| -> Result<AllocationFlowKey> {
             if !service_ids.contains(entry.service.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "allocation usage references an unknown service"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation usage references an unknown service",
+                ));
             }
             if !request_ids.contains(entry.request.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "allocation usage references an unknown request"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation usage references an unknown request",
+                ));
             }
-            Ok(AllocationFlowKey { request: entry.request.as_str().into(), service: entry.service.as_str().into() })
+            Ok(AllocationFlowKey {
+                request: entry.request.as_str().into(),
+                service: entry.service.as_str().into(),
+            })
         };
         let mut quota_ids = BTreeSet::new();
         let mut quotas = Vec::with_capacity(self.options.quotas.len());
         for quota in &self.options.quotas {
             if quota.id.trim().is_empty() || !quota_ids.insert(quota.id.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "allocation quota ID is empty or repeated"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation quota ID is empty or repeated",
+                ));
             }
             let mut usage = BTreeMap::new();
             for entry in &quota.usage {
-                if usage.insert(key(entry)?, entry.quantity.quantity()?).is_some() {
-                    return Err(BridgeError::new("InvalidInput", "allocation repeats a quota usage pair"));
+                if usage
+                    .insert(key(entry)?, entry.quantity.quantity()?)
+                    .is_some()
+                {
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation repeats a quota usage pair",
+                    ));
                 }
             }
-            quotas.push(AllocationQuota { id: quota.id.clone(),
+            quotas.push(AllocationQuota {
+                id: quota.id.clone(),
                 bounds: CapacityBounds::try_new(quota.lower.quantity()?, quota.upper.quantity()?)
                     .map_err(|error| BridgeError::new("InvalidInput", &error))?,
-                usage });
+                usage,
+            });
         }
         let mut hub_nodes = BTreeSet::new();
         let mut hubs = Vec::with_capacity(self.options.hubs.len());
         for hub in &self.options.hubs {
             if !location_ids.contains(hub.location.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "allocation hub references an unknown location"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation hub references an unknown location",
+                ));
             }
             if !hub_nodes.insert(hub.location.as_str()) {
-                return Err(BridgeError::new("InvalidInput", "allocation repeats a hub for one location"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation repeats a hub for one location",
+                ));
             }
             let mut ids = BTreeSet::new();
             for id in &hub.quota_ids {
                 if !quota_ids.contains(id.as_str()) {
-                    return Err(BridgeError::new("InvalidInput", "allocation hub references an unknown quota"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation hub references an unknown quota",
+                    ));
                 }
                 if !ids.insert(id.clone()) {
-                    return Err(BridgeError::new("InvalidInput", "allocation repeats a quota within one hub"));
+                    return Err(BridgeError::new(
+                        "InvalidInput",
+                        "allocation repeats a quota within one hub",
+                    ));
                 }
             }
-            hubs.push(AllocationHub { location: hub.location.as_str().into(), opening_cost: hub.opening_cost.quantity()?,
-                required: hub.required, quota_ids: ids });
+            hubs.push(AllocationHub {
+                location: hub.location.as_str().into(),
+                opening_cost: hub.opening_cost.quantity()?,
+                required: hub.required,
+                quota_ids: ids,
+            });
         }
         let mut service_usage = BTreeMap::new();
         for entry in &self.options.service_usage {
-            if service_usage.insert(key(entry)?, entry.quantity.quantity()?).is_some() {
-                return Err(BridgeError::new("InvalidInput", "allocation repeats a service-capacity usage pair"));
+            if service_usage
+                .insert(key(entry)?, entry.quantity.quantity()?)
+                .is_some()
+            {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "allocation repeats a service-capacity usage pair",
+                ));
             }
         }
-        let options = AllocationOptions { capacity_unit: self.options.capacity_unit.unit(),
-            cost_unit: self.options.cost_unit.unit(), quotas, hubs, service_usage,
-            budget: self.options.budget.as_ref().map(PhysicalQuantity::quantity).transpose()? };
-        DomainProblem::new(locations, services, requests, options).map_err(|error| BridgeError::new("InvalidInput", &error))
+        let options = AllocationOptions {
+            capacity_unit: self.options.capacity_unit.unit(),
+            cost_unit: self.options.cost_unit.unit(),
+            quotas,
+            hubs,
+            service_usage,
+            budget: self
+                .options
+                .budget
+                .as_ref()
+                .map(PhysicalQuantity::quantity)
+                .transpose()?,
+        };
+        DomainProblem::new(locations, services, requests, options)
+            .map_err(|error| BridgeError::new("InvalidInput", &error))
     }
 }
 
@@ -393,25 +536,48 @@ pub struct AllocationReport {
     pub solution: Option<AllocationSolution>,
 }
 
-fn quantity_of(quantity: &ospf_rust_quantities::quantity::Quantity<f64, ospf_rust_quantities::unit::Unit>)
-    -> Result<NetworkFlowQuantity> {
+fn quantity_of(
+    quantity: &ospf_rust_quantities::quantity::Quantity<f64, ospf_rust_quantities::unit::Unit>,
+) -> Result<NetworkFlowQuantity> {
     if !quantity.value.is_finite() {
-        return Err(BridgeError::new("InvalidReport", "allocation quantity is not finite"));
+        return Err(BridgeError::new(
+            "InvalidReport",
+            "allocation quantity is not finite",
+        ));
     }
-    Ok(NetworkFlowQuantity { value: quantity.value, unit: quantity.unit.symbol().to_owned() })
+    Ok(NetworkFlowQuantity {
+        value: quantity.value,
+        unit: quantity.unit.symbol().to_owned(),
+    })
 }
 
 /// 把原领域解展开成 DTO。 / Expand the domain solution into DTOs.
 pub fn decode_allocation_solution(solution: &DomainSolution<f64>) -> Result<AllocationSolution> {
     Ok(AllocationSolution {
-        shipments: solution.shipments.iter()
-            .map(|(key, quantity)| Ok(AllocationShipment { request: key.request.as_str().to_owned(),
-                service: key.service.as_str().to_owned(), quantity: quantity_of(quantity)? }))
+        shipments: solution
+            .shipments
+            .iter()
+            .map(|(key, quantity)| {
+                Ok(AllocationShipment {
+                    request: key.request.as_str().to_owned(),
+                    service: key.service.as_str().to_owned(),
+                    quantity: quantity_of(quantity)?,
+                })
+            })
             .collect::<Result<Vec<_>>>()?,
         flow: decode_network_flow_solution(&solution.flow)?,
-        open_hubs: solution.open_hubs.iter().map(|id| id.as_str().to_owned()).collect(),
-        service_levels: solution.service_levels.iter()
-            .map(|(service, level)| NetworkServiceLevel { arc: service.as_str().to_owned(), level: level.clone() })
+        open_hubs: solution
+            .open_hubs
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect(),
+        service_levels: solution
+            .service_levels
+            .iter()
+            .map(|(service, level)| NetworkServiceLevel {
+                arc: service.as_str().to_owned(),
+                level: level.clone(),
+            })
             .collect(),
         construction_cost: quantity_of(&solution.construction_cost)?,
         total_cost: quantity_of(&solution.total_cost)?,
@@ -419,8 +585,10 @@ pub fn decode_allocation_solution(solution: &DomainSolution<f64>) -> Result<Allo
 }
 
 /// 组装并复核报告。 / Assemble and re-check the report.
-pub fn summarize_allocation_report(report: &SolveReport<DomainSolution<f64>>, solution: Option<AllocationSolution>)
-    -> Result<AllocationReport> {
+pub fn summarize_allocation_report(
+    report: &SolveReport<DomainSolution<f64>>,
+    solution: Option<AllocationSolution>,
+) -> Result<AllocationReport> {
     let summary = summarize_domain_report(report, solution.is_some())?;
     Ok(AllocationReport { summary, solution })
 }
@@ -429,23 +597,65 @@ pub fn summarize_allocation_report(report: &SolveReport<DomainSolution<f64>>, so
 mod tests {
     use super::*;
 
-    fn kg(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Kilogram } }
-    fn pure(value: f64) -> PhysicalQuantity { PhysicalQuantity { value, unit: QuantityUnit::Dimensionless } }
+    fn kg(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Kilogram,
+        }
+    }
+    fn pure(value: f64) -> PhysicalQuantity {
+        PhysicalQuantity {
+            value,
+            unit: QuantityUnit::Dimensionless,
+        }
+    }
 
     fn problem() -> AllocationProblem {
         AllocationProblem {
-            locations: vec![AllocationLocationSpec { id: "a".into(), layer: Some(0), attributes: Vec::new() },
-                AllocationLocationSpec { id: "b".into(), layer: Some(1), attributes: Vec::new() }],
-            services: vec![AllocationServiceSpec { id: "a-b".into(), from: "a".into(), to: "b".into(), cost: pure(1.0),
-                capacity_lower: kg(0.0), capacity_upper: kg(10.0), capacity_levels: Vec::new(), required: false,
-                attributes: Vec::new() }],
-            requests: vec![AllocationRequestSpec { id: "r".into(), origin: "a".into(), destination: "b".into(),
-                quantity: kg(5.0), unit: None, integer_step: None, allowed_services: None, costs: Vec::new() }],
+            locations: vec![
+                AllocationLocationSpec {
+                    id: "a".into(),
+                    layer: Some(0),
+                    attributes: Vec::new(),
+                },
+                AllocationLocationSpec {
+                    id: "b".into(),
+                    layer: Some(1),
+                    attributes: Vec::new(),
+                },
+            ],
+            services: vec![AllocationServiceSpec {
+                id: "a-b".into(),
+                from: "a".into(),
+                to: "b".into(),
+                cost: pure(1.0),
+                capacity_lower: kg(0.0),
+                capacity_upper: kg(10.0),
+                capacity_levels: Vec::new(),
+                required: false,
+                attributes: Vec::new(),
+            }],
+            requests: vec![AllocationRequestSpec {
+                id: "r".into(),
+                origin: "a".into(),
+                destination: "b".into(),
+                quantity: kg(5.0),
+                unit: None,
+                integer_step: None,
+                allowed_services: None,
+                costs: Vec::new(),
+            }],
             // 服务成本是「每容量单位」的比值：capacityUnit 与 costUnit 同量纲时成本无量纲。
             // A service cost is per capacity unit, so with capacityUnit and costUnit sharing a dimension the cost itself
             // is dimensionless.
-            options: AllocationOptionsSpec { capacity_unit: QuantityUnit::Kilogram, cost_unit: QuantityUnit::Kilogram,
-                quotas: Vec::new(), hubs: Vec::new(), service_usage: Vec::new(), budget: None },
+            options: AllocationOptionsSpec {
+                capacity_unit: QuantityUnit::Kilogram,
+                cost_unit: QuantityUnit::Kilogram,
+                quotas: Vec::new(),
+                hubs: Vec::new(),
+                service_usage: Vec::new(),
+                budget: None,
+            },
         }
     }
 
@@ -453,27 +663,112 @@ mod tests {
     fn allocation_problems_reject_bad_references_and_shared_resource_cross_links() {
         problem().to_domain().unwrap();
         let broken: Vec<(&str, AllocationProblem)> = vec![
-            ("unknown service endpoint", AllocationProblem { services: vec![AllocationServiceSpec { to: "ghost".into(),
-                ..problem().services[0].clone() }], ..problem() }),
-            ("same origin and destination", AllocationProblem { requests: vec![AllocationRequestSpec {
-                destination: "a".into(), ..problem().requests[0].clone() }], ..problem() }),
-            ("unknown compatible service", AllocationProblem { requests: vec![AllocationRequestSpec {
-                allowed_services: Some(vec!["ghost".into()]), ..problem().requests[0].clone() }], ..problem() }),
-            ("tariff for another request", AllocationProblem { requests: vec![AllocationRequestSpec {
-                costs: vec![AllocationFlowQuantity { request: "other".into(), service: "a-b".into(), quantity: pure(1.0) }],
-                ..problem().requests[0].clone() }], ..problem() }),
-            ("quota usage on unknown service", AllocationProblem { options: AllocationOptionsSpec {
-                quotas: vec![AllocationQuotaSpec { id: "q".into(), lower: kg(0.0), upper: kg(1.0),
-                    usage: vec![AllocationFlowQuantity { request: "r".into(), service: "ghost".into(), quantity: kg(1.0) }] }],
-                ..problem().options }, ..problem() }),
-            ("hub referencing unknown quota", AllocationProblem { options: AllocationOptionsSpec {
-                hubs: vec![AllocationHubSpec { location: "a".into(), opening_cost: kg(1.0), required: false,
-                    quota_ids: vec!["ghost".into()] }], ..problem().options }, ..problem() }),
-            ("negative request amount", AllocationProblem { requests: vec![AllocationRequestSpec {
-                quantity: kg(-1.0), ..problem().requests[0].clone() }], ..problem() }),
-            ("layer direction reversed", AllocationProblem { locations: vec![
-                AllocationLocationSpec { id: "a".into(), layer: Some(2), attributes: Vec::new() },
-                AllocationLocationSpec { id: "b".into(), layer: Some(1), attributes: Vec::new() }], ..problem() }),
+            (
+                "unknown service endpoint",
+                AllocationProblem {
+                    services: vec![AllocationServiceSpec {
+                        to: "ghost".into(),
+                        ..problem().services[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "same origin and destination",
+                AllocationProblem {
+                    requests: vec![AllocationRequestSpec {
+                        destination: "a".into(),
+                        ..problem().requests[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "unknown compatible service",
+                AllocationProblem {
+                    requests: vec![AllocationRequestSpec {
+                        allowed_services: Some(vec!["ghost".into()]),
+                        ..problem().requests[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "tariff for another request",
+                AllocationProblem {
+                    requests: vec![AllocationRequestSpec {
+                        costs: vec![AllocationFlowQuantity {
+                            request: "other".into(),
+                            service: "a-b".into(),
+                            quantity: pure(1.0),
+                        }],
+                        ..problem().requests[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "quota usage on unknown service",
+                AllocationProblem {
+                    options: AllocationOptionsSpec {
+                        quotas: vec![AllocationQuotaSpec {
+                            id: "q".into(),
+                            lower: kg(0.0),
+                            upper: kg(1.0),
+                            usage: vec![AllocationFlowQuantity {
+                                request: "r".into(),
+                                service: "ghost".into(),
+                                quantity: kg(1.0),
+                            }],
+                        }],
+                        ..problem().options
+                    },
+                    ..problem()
+                },
+            ),
+            (
+                "hub referencing unknown quota",
+                AllocationProblem {
+                    options: AllocationOptionsSpec {
+                        hubs: vec![AllocationHubSpec {
+                            location: "a".into(),
+                            opening_cost: kg(1.0),
+                            required: false,
+                            quota_ids: vec!["ghost".into()],
+                        }],
+                        ..problem().options
+                    },
+                    ..problem()
+                },
+            ),
+            (
+                "negative request amount",
+                AllocationProblem {
+                    requests: vec![AllocationRequestSpec {
+                        quantity: kg(-1.0),
+                        ..problem().requests[0].clone()
+                    }],
+                    ..problem()
+                },
+            ),
+            (
+                "layer direction reversed",
+                AllocationProblem {
+                    locations: vec![
+                        AllocationLocationSpec {
+                            id: "a".into(),
+                            layer: Some(2),
+                            attributes: Vec::new(),
+                        },
+                        AllocationLocationSpec {
+                            id: "b".into(),
+                            layer: Some(1),
+                            attributes: Vec::new(),
+                        },
+                    ],
+                    ..problem()
+                },
+            ),
         ];
         for (label, case) in broken {
             assert!(case.to_domain().is_err(), "{label} must be rejected");

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use ospf_rust_framework::persistence::expression::repository_api::{
-    build_relational_query_plan, RepositoryQuery,
+    RepositoryQuery, build_relational_query_plan,
 };
 use ospf_rust_framework::persistence::expression::sort_by::{
     NullsOrder as DomainNullsOrder, SortBy, SortDirection as DomainSortDirection, SortItem,
@@ -21,8 +21,8 @@ use ospf_rust_framework::persistence::expression::sort_by::{
 use ospf_rust_math::symbol::{ExpressionValue, PropertyPath};
 
 use crate::relational_query::{
-    plan_from_spec, QueryNullsOrder, QueryOrderSpec, QueryPlanReport, QueryPlanViolation, QuerySortDirection,
-    RelationalQueryPlanSpec,
+    QueryNullsOrder, QueryOrderSpec, QueryPlanReport, QueryPlanViolation, QuerySortDirection,
+    RelationalQueryPlanSpec, plan_from_spec,
 };
 use crate::{BridgeError, Result};
 
@@ -54,7 +54,10 @@ fn sort_by(items: &[QueryOrderSpec]) -> Result<Option<SortBy>> {
     let mut built = Vec::with_capacity(items.len());
     for item in items {
         if item.column.source.trim().is_empty() || item.column.path.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "sort columns require a source and a path"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "sort columns require a source and a path",
+            ));
         }
         built.push(SortItem::new(
             PropertyPath::from(item.column.path.as_str()),
@@ -66,7 +69,8 @@ fn sort_by(items: &[QueryOrderSpec]) -> Result<Option<SortBy>> {
                 QueryNullsOrder::Unspecified => None,
                 QueryNullsOrder::First => Some(DomainNullsOrder::NullsFirst),
                 QueryNullsOrder::Last => Some(DomainNullsOrder::NullsLast),
-            })));
+            }),
+        ));
     }
     Ok(Some(SortBy { items: built }))
 }
@@ -80,12 +84,16 @@ pub fn build_repository_query(spec: &RepositoryQuerySpec) -> Result<QueryPlanRep
         options = options.with_sort_by(sort);
     }
     if let Some(limit) = spec.limit {
-        options = options.with_limit(usize::try_from(limit)
-            .map_err(|_| BridgeError::new("InvalidInput", "repository limit overflow"))?);
+        options = options.with_limit(
+            usize::try_from(limit)
+                .map_err(|_| BridgeError::new("InvalidInput", "repository limit overflow"))?,
+        );
     }
     if let Some(offset) = spec.offset {
-        options = options.with_offset(usize::try_from(offset)
-            .map_err(|_| BridgeError::new("InvalidInput", "repository offset overflow"))?);
+        options = options.with_offset(
+            usize::try_from(offset)
+                .map_err(|_| BridgeError::new("InvalidInput", "repository offset overflow"))?,
+        );
     }
     let join_count = u32::try_from(base.joins().len()).unwrap_or(u32::MAX);
     let projection_count = u32::try_from(base.projections().len()).unwrap_or(u32::MAX);
@@ -103,7 +111,10 @@ pub fn build_repository_query(spec: &RepositoryQuerySpec) -> Result<QueryPlanRep
         // The domain entry reports only the first error; the bridge copies that and never fabricates a full list.
         Err(error) => Ok(QueryPlanReport {
             valid: false,
-            violations: vec![QueryPlanViolation { field: error.field, reason: error.reason }],
+            violations: vec![QueryPlanViolation {
+                field: error.field,
+                reason: error.reason,
+            }],
             canonical: None,
             canonical_hash: None,
             join_count,
@@ -125,22 +136,49 @@ pub fn effective_paging(spec: &RepositoryQuerySpec) -> Result<(Option<u32>, Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::relational_query::{QueryColumn, QueryComparison, QueryFilter, QueryScalar, QuerySourceSpec};
+    use crate::relational_query::{
+        QueryColumn, QueryComparison, QueryFilter, QueryScalar, QuerySourceSpec,
+    };
 
     fn spec() -> RepositoryQuerySpec {
         RepositoryQuerySpec {
             plan: RelationalQueryPlanSpec {
-                root: QuerySourceSpec { name: "orders".into(), alias: None },
-                joins: Vec::new(), predicate: None,
-                projections: vec![QueryColumn { source: "orders".into(), path: "id".into() }],
-                group_by: Vec::new(), order_by: Vec::new(), root_key: Vec::new(), page: None, limits: None,
+                root: QuerySourceSpec {
+                    name: "orders".into(),
+                    alias: None,
+                },
+                joins: Vec::new(),
+                predicate: None,
+                projections: vec![QueryColumn {
+                    source: "orders".into(),
+                    path: "id".into(),
+                }],
+                group_by: Vec::new(),
+                order_by: Vec::new(),
+                root_key: Vec::new(),
+                page: None,
+                limits: None,
             },
-            predicate: QueryFilter::Comparison { operator: QueryComparison::Eq,
-                left: QueryScalar::Column { source: "orders".into(), path: "status".into() },
-                right: QueryScalar::String { value: "paid".into() } },
-            sort: vec![QueryOrderSpec { column: QueryColumn { source: "orders".into(), path: "id".into() },
-                direction: QuerySortDirection::Descending, nulls: Some(QueryNullsOrder::Last) }],
-            limit: None, offset: None,
+            predicate: QueryFilter::Comparison {
+                operator: QueryComparison::Eq,
+                left: QueryScalar::Column {
+                    source: "orders".into(),
+                    path: "status".into(),
+                },
+                right: QueryScalar::String {
+                    value: "paid".into(),
+                },
+            },
+            sort: vec![QueryOrderSpec {
+                column: QueryColumn {
+                    source: "orders".into(),
+                    path: "id".into(),
+                },
+                direction: QuerySortDirection::Descending,
+                nulls: Some(QueryNullsOrder::Last),
+            }],
+            limit: None,
+            offset: None,
         }
     }
 
@@ -157,7 +195,10 @@ mod tests {
         assert!(paged_report.valid);
         assert_ne!(paged_report.canonical.as_deref(), Some(canonical.as_str()));
         // 同一请求两次结果一致。 / Two runs of the same request agree.
-        assert_eq!(build_repository_query(&spec()).unwrap().canonical_hash, report.canonical_hash);
+        assert_eq!(
+            build_repository_query(&spec()).unwrap().canonical_hash,
+            report.canonical_hash
+        );
     }
 
     #[test]
@@ -181,13 +222,21 @@ mod tests {
         // Plan validation does **not** resolve where-predicate sources (that is the backend translator's job), so this
         // stays "valid"; the bridge relays that rather than inventing a rule the domain does not have.
         let mut unresolved_predicate = spec();
-        unresolved_predicate.predicate = QueryFilter::Comparison { operator: QueryComparison::Eq,
-            left: QueryScalar::Column { source: "ghost".into(), path: "id".into() },
-            right: QueryScalar::Null };
+        unresolved_predicate.predicate = QueryFilter::Comparison {
+            operator: QueryComparison::Eq,
+            left: QueryScalar::Column {
+                source: "ghost".into(),
+                path: "id".into(),
+            },
+            right: QueryScalar::Null,
+        };
         assert!(build_repository_query(&unresolved_predicate).unwrap().valid);
         // 领域校验器真正会拒绝的形态：页大小为 0。 / What the validator really rejects: a zero page limit.
         let mut bad_page = spec();
-        bad_page.plan.page = Some(crate::relational_query::QueryPageSpec { limit: 0, offset: 0 });
+        bad_page.plan.page = Some(crate::relational_query::QueryPageSpec {
+            limit: 0,
+            offset: 0,
+        });
         let report = build_repository_query(&bad_page).unwrap();
         assert!(!report.valid);
         assert_eq!(report.canonical, None);

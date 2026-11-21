@@ -128,11 +128,15 @@ const MAX_ENTRIES: usize = 4_096;
 
 /// 走一遍排序描述符。非法输入是**错误**。 / Walk the sort descriptor.
 pub fn verify_sort_by(request: &SortByRequest) -> Result<SortByReport> {
-    let total = request.left.len() + request.right.len()
-        + request.append_asc.len() + request.append_desc.len();
+    let total = request.left.len()
+        + request.right.len()
+        + request.append_asc.len()
+        + request.append_desc.len();
     if total > MAX_ENTRIES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "sort by failed validation: at most {MAX_ENTRIES} items are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("sort by failed validation: at most {MAX_ENTRIES} items are accepted"),
+        ));
     }
     let left = build(&request.left)?;
     let right = build(&request.right)?;
@@ -159,25 +163,44 @@ pub fn verify_sort_by(request: &SortByRequest) -> Result<SortByReport> {
     for row in &combined_rows {
         *seen.entry(row.path.clone()).or_insert(0) += 1;
     }
-    let duplicate_paths: Vec<String> = seen.iter()
-        .filter(|(_, count)| **count > 1).map(|(path, _)| path.clone()).collect();
+    let duplicate_paths: Vec<String> = seen
+        .iter()
+        .filter(|(_, count)| **count > 1)
+        .map(|(path, _)| path.clone())
+        .collect();
     // 支持矩阵：4 策略 × 2 方向，穷举。 / The support matrix: four policies by two directions, exhaustively.
     let asc_item = SortItem::asc("probe");
     let desc_item = SortItem::desc("probe");
     let mut support = Vec::with_capacity(4);
     let mut support_cells = 0u64;
-    for policy in [NullsOrderSupport::Auto, NullsOrderSupport::Always,
-        NullsOrderSupport::Never, NullsOrderSupport::OnlyAsc]
-    {
+    for policy in [
+        NullsOrderSupport::Auto,
+        NullsOrderSupport::Always,
+        NullsOrderSupport::Never,
+        NullsOrderSupport::OnlyAsc,
+    ] {
         let asc = policy.is_supported(&asc_item);
         let desc = policy.is_supported(&desc_item);
         support_cells += 2;
-        support.push(SupportRow { policy: format!("{policy:?}"), asc, desc });
+        support.push(SupportRow {
+            policy: format!("{policy:?}"),
+            asc,
+            desc,
+        });
     }
-    let answer = |name: &str, direction: &str| support.iter()
-        .find(|row| row.policy == name)
-        .map(|row| if direction == "asc" { row.asc } else { row.desc })
-        .unwrap_or(false);
+    let answer = |name: &str, direction: &str| {
+        support
+            .iter()
+            .find(|row| row.policy == name)
+            .map(|row| {
+                if direction == "asc" {
+                    row.asc
+                } else {
+                    row.desc
+                }
+            })
+            .unwrap_or(false)
+    };
     let auto_answers_like_always = answer("Auto", "asc") == answer("Always", "asc")
         && answer("Auto", "desc") == answer("Always", "desc");
     let never_never_supports = !answer("Never", "asc") && !answer("Never", "desc");
@@ -185,7 +208,10 @@ pub fn verify_sort_by(request: &SortByRequest) -> Result<SortByReport> {
     // 默认构造不带空值顺序；显式构造函数才带。 / The defaults leave nulls unspecified; the explicit ones carry it.
     let defaults_carry_no_nulls = SortItem::asc("a").nulls.is_none()
         && SortItem::desc("b").nulls.is_none()
-        && SortBy::asc("a").items.iter().all(|item| item.nulls.is_none())
+        && SortBy::asc("a")
+            .items
+            .iter()
+            .all(|item| item.nulls.is_none())
         && SortBy::desc_nulls("a", NullsOrder::NullsFirst).items[0].nulls
             == Some(NullsOrder::NullsFirst);
     Ok(SortByReport {
@@ -210,40 +236,61 @@ fn build(specs: &[SortItemSpec]) -> Result<SortBy> {
     let mut items = Vec::with_capacity(specs.len());
     for spec in specs {
         if spec.path.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "sort by failed validation: an item needs a path"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "sort by failed validation: an item needs a path",
+            ));
         }
         let direction = match spec.direction.as_str() {
             "asc" => SortDirection::Asc,
             "desc" => SortDirection::Desc,
-            other => return Err(BridgeError::new("InvalidInput", &format!(
-                "sort by failed validation: unknown sort direction `{other}`"))),
+            other => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    &format!("sort by failed validation: unknown sort direction `{other}`"),
+                ));
+            }
         };
         let nulls = match spec.nulls.as_deref() {
             None | Some("") => None,
             Some("first") => Some(NullsOrder::NullsFirst),
             Some("last") => Some(NullsOrder::NullsLast),
-            Some(other) => return Err(BridgeError::new("InvalidInput", &format!(
-                "sort by failed validation: unknown null ordering `{other}`"))),
+            Some(other) => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    &format!("sort by failed validation: unknown null ordering `{other}`"),
+                ));
+            }
         };
-        items.push(SortItem::new(PropertyPath::parse(&spec.path), direction, nulls));
+        items.push(SortItem::new(
+            PropertyPath::parse(&spec.path),
+            direction,
+            nulls,
+        ));
     }
     Ok(SortBy { items })
 }
 
 /// 把排序描述符摊平成行。 / Flatten a descriptor into rows.
 fn rows(sort: &SortBy) -> Vec<SortedItemRow> {
-    sort.items.iter().map(|item| SortedItemRow {
-        path: item.path.value().to_owned(),
-        direction: match item.direction {
-            SortDirection::Asc => "asc",
-            SortDirection::Desc => "desc",
-        }.to_owned(),
-        nulls: item.nulls.as_ref().map(|nulls| match nulls {
-            NullsOrder::NullsFirst => "first",
-            NullsOrder::NullsLast => "last",
-        }.to_owned()),
-    }).collect()
+    sort.items
+        .iter()
+        .map(|item| SortedItemRow {
+            path: item.path.value().to_owned(),
+            direction: match item.direction {
+                SortDirection::Asc => "asc",
+                SortDirection::Desc => "desc",
+            }
+            .to_owned(),
+            nulls: item.nulls.as_ref().map(|nulls| {
+                match nulls {
+                    NullsOrder::NullsFirst => "first",
+                    NullsOrder::NullsLast => "last",
+                }
+                .to_owned()
+            }),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -251,13 +298,21 @@ mod tests {
     use super::*;
 
     fn item(path: &str, direction: &str, nulls: Option<&str>) -> SortItemSpec {
-        SortItemSpec { path: path.to_owned(), direction: direction.to_owned(),
-            nulls: nulls.map(|value| value.to_owned()) }
+        SortItemSpec {
+            path: path.to_owned(),
+            direction: direction.to_owned(),
+            nulls: nulls.map(|value| value.to_owned()),
+        }
     }
 
     fn request(left: Vec<SortItemSpec>, right: Vec<SortItemSpec>) -> SortByRequest {
-        SortByRequest { left, right, append_asc: Vec::new(), append_desc: Vec::new(),
-            support_probe: String::new() }
+        SortByRequest {
+            left,
+            right,
+            append_asc: Vec::new(),
+            append_desc: Vec::new(),
+            support_probe: String::new(),
+        }
     }
 
     #[test]
@@ -265,7 +320,13 @@ mod tests {
         let report = verify_sort_by(&request(Vec::new(), Vec::new())).unwrap();
         assert_eq!(report.support_cells, 8);
         assert_eq!(report.support.len(), 4);
-        let row = |policy: &str| report.support.iter().find(|row| row.policy == policy).unwrap();
+        let row = |policy: &str| {
+            report
+                .support
+                .iter()
+                .find(|row| row.policy == policy)
+                .unwrap()
+        };
         // `Auto` 与 `Always` 回答完全一致。 / `Auto` answers exactly like `Always`.
         assert!(row("Auto").asc && row("Auto").desc);
         assert!(row("Always").asc && row("Always").desc);
@@ -281,8 +342,13 @@ mod tests {
     #[test]
     fn joining_only_concatenates_and_keeps_duplicates() {
         let report = verify_sort_by(&request(
-            vec![item("created_at", "desc", Some("last")), item("id", "asc", None)],
-            vec![item("id", "asc", None), item("name", "asc", None)])).unwrap();
+            vec![
+                item("created_at", "desc", Some("last")),
+                item("id", "asc", None),
+            ],
+            vec![item("id", "asc", None), item("name", "asc", None)],
+        ))
+        .unwrap();
         assert_eq!(report.combined.len(), 4);
         assert!(report.then_equals_add);
         assert!(report.join_keeps_order_and_duplicates);
@@ -302,9 +368,17 @@ mod tests {
         document.append_asc = vec!["name".to_owned(), "id".to_owned()];
         document.append_desc = vec!["total".to_owned()];
         let report = verify_sort_by(&document).unwrap();
-        let asc: Vec<&str> = report.appended_asc.iter().map(|row| row.path.as_str()).collect();
+        let asc: Vec<&str> = report
+            .appended_asc
+            .iter()
+            .map(|row| row.path.as_str())
+            .collect();
         assert_eq!(asc, vec!["id", "name", "id"]);
-        let desc: Vec<&str> = report.appended_desc.iter().map(|row| row.path.as_str()).collect();
+        let desc: Vec<&str> = report
+            .appended_desc
+            .iter()
+            .map(|row| row.path.as_str())
+            .collect();
         assert_eq!(desc, vec!["id", "total"]);
         assert_eq!(report.appended_desc[1].direction, "desc");
     }
@@ -314,8 +388,8 @@ mod tests {
         let report = verify_sort_by(&request(Vec::new(), Vec::new())).unwrap();
         assert!(report.defaults_carry_no_nulls);
         // 显式构造才带。 / Only the explicit constructor carries it.
-        let report = verify_sort_by(&request(vec![item("a", "asc", Some("first"))],
-            Vec::new())).unwrap();
+        let report =
+            verify_sort_by(&request(vec![item("a", "asc", Some("first"))], Vec::new())).unwrap();
         assert_eq!(report.combined[0].nulls.as_deref(), Some("first"));
         let report = verify_sort_by(&request(vec![item("a", "desc", None)], Vec::new())).unwrap();
         assert_eq!(report.combined[0].nulls, None);
@@ -324,20 +398,40 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         let blank = request(vec![item("", "asc", None)], Vec::new());
-        assert!(verify_sort_by(&blank).unwrap_err().message.contains("needs a path"));
+        assert!(
+            verify_sort_by(&blank)
+                .unwrap_err()
+                .message
+                .contains("needs a path")
+        );
         let wrong = request(vec![item("a", "up", None)], Vec::new());
-        assert!(verify_sort_by(&wrong).unwrap_err().message.contains("unknown sort direction"));
+        assert!(
+            verify_sort_by(&wrong)
+                .unwrap_err()
+                .message
+                .contains("unknown sort direction")
+        );
         let nulls = request(vec![item("a", "asc", Some("middle"))], Vec::new());
-        assert!(verify_sort_by(&nulls).unwrap_err().message.contains("unknown null ordering"));
+        assert!(
+            verify_sort_by(&nulls)
+                .unwrap_err()
+                .message
+                .contains("unknown null ordering")
+        );
         let many = request(vec![item("a", "asc", None); MAX_ENTRIES + 1], Vec::new());
-        assert!(verify_sort_by(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_sort_by(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
     #[test]
     fn the_report_wire_is_camel_case_and_rejects_unknown_fields() {
-        let report = verify_sort_by(&request(vec![item("id", "asc", Some("last"))],
-            Vec::new())).unwrap();
+        let report =
+            verify_sort_by(&request(vec![item("id", "asc", Some("last"))], Vec::new())).unwrap();
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"supportCells\""), "{json}");
         assert!(json.contains("\"autoAnswersLikeAlways\""), "{json}");

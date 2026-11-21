@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use ospf_rust_framework::model::dynamic_lifecycle::{ColumnRange, ColumnState, DynamicModelLifecycle, DynamicModelState};
+use ospf_rust_framework::model::dynamic_lifecycle::{
+    ColumnRange, ColumnState, DynamicModelLifecycle, DynamicModelState,
+};
 
 use crate::{BridgeError, Result};
 
@@ -123,17 +125,26 @@ pub struct LinearColumnStateEntry {
 /// 应用一次生命周期请求，返回每列的最终状态。 / Apply one lifecycle request and return each column's final state.
 pub fn apply_lifecycle(request: &LinearLifecycleRequest) -> Result<LinearLifecycleReport> {
     if request.column_count == 0 {
-        return Err(BridgeError::new("InvalidInput", "lifecycle requires at least one column"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "lifecycle requires at least one column",
+        ));
     }
     let columns = usize::try_from(request.column_count)
         .map_err(|_| BridgeError::new("InvalidInput", "column count overflow"))?;
     let mut lifecycle = DynamicModelLifecycle::from_state(DynamicModelState::new());
     if let Some(solution) = &request.solution {
         if solution.len() != columns {
-            return Err(BridgeError::new("InvalidInput", "lifecycle solution length must equal the column count"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "lifecycle solution length must equal the column count",
+            ));
         }
         if solution.iter().any(|value| !value.is_finite()) {
-            return Err(BridgeError::new("InvalidInput", "lifecycle solution values must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "lifecycle solution values must be finite",
+            ));
         }
         lifecycle.set_solution(solution.clone());
     }
@@ -145,7 +156,10 @@ pub fn apply_lifecycle(request: &LinearLifecycleRequest) -> Result<LinearLifecyc
             let index = usize::try_from(*column)
                 .map_err(|_| BridgeError::new("InvalidInput", "column index overflow"))?;
             if index >= columns {
-                return Err(BridgeError::new("InvalidInput", "column index is outside the declared column count"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "column index is outside the declared column count",
+                ));
             }
             indices.push(index);
         }
@@ -165,21 +179,31 @@ pub fn apply_lifecycle(request: &LinearLifecycleRequest) -> Result<LinearLifecyc
     // the caller's columns.
     if let Some(threshold) = request.warm_start_threshold {
         if !threshold.is_finite() {
-            return Err(BridgeError::new("InvalidInput", "warm-start threshold must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "warm-start threshold must be finite",
+            ));
         }
         lifecycle.set_warm_start_from_solution(threshold);
     }
     let mut states = Vec::with_capacity(columns);
     for column in 0..columns {
-        states.push(LinearColumnStateEntry { column: u32::try_from(column).unwrap_or(u32::MAX),
-            state: LinearColumnState::from_domain(lifecycle.state().column_state(column)) });
+        states.push(LinearColumnStateEntry {
+            column: u32::try_from(column).unwrap_or(u32::MAX),
+            state: LinearColumnState::from_domain(lifecycle.state().column_state(column)),
+        });
     }
-    let selectable = (0..columns).filter(|column| lifecycle.state().is_selectable(*column))
-        .map(|column| u32::try_from(column).unwrap_or(u32::MAX)).collect();
+    let selectable = (0..columns)
+        .filter(|column| lifecycle.state().is_selectable(*column))
+        .map(|column| u32::try_from(column).unwrap_or(u32::MAX))
+        .collect();
     Ok(LinearLifecycleReport {
         states,
-        warm_start_columns: lifecycle.warm_start_columns().into_iter()
-            .map(|column| u32::try_from(column).unwrap_or(u32::MAX)).collect(),
+        warm_start_columns: lifecycle
+            .warm_start_columns()
+            .into_iter()
+            .map(|column| u32::try_from(column).unwrap_or(u32::MAX))
+            .collect(),
         solution: lifecycle.solution().map(|solution| solution.to_vec()),
         flush_count: u32::from(seen_flush),
         selectable_columns: selectable,
@@ -190,11 +214,20 @@ pub fn apply_lifecycle(request: &LinearLifecycleRequest) -> Result<LinearLifecyc
 /// Convenience conversion for column-range overrides: turn a `ColumnRange` into a `VariableRange`.
 pub fn column_range_override(lower: f64, upper: f64) -> Result<HashMap<String, (f64, f64)>> {
     if !lower.is_finite() || !upper.is_finite() || lower > upper {
-        return Err(BridgeError::new("InvalidInput", "column range must be finite with lower <= upper"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "column range must be finite with lower <= upper",
+        ));
     }
     let range = ColumnRange::new(lower, upper).to_variable_range();
     let mut map = HashMap::new();
-    map.insert("lower".to_owned(), (range.lower_bound.unwrap_or(f64::NEG_INFINITY), range.upper_bound.unwrap_or(f64::INFINITY)));
+    map.insert(
+        "lower".to_owned(),
+        (
+            range.lower_bound.unwrap_or(f64::NEG_INFINITY),
+            range.upper_bound.unwrap_or(f64::INFINITY),
+        ),
+    );
     Ok(map)
 }
 
@@ -203,15 +236,31 @@ mod tests {
     use super::*;
 
     fn request() -> LinearLifecycleRequest {
-        LinearLifecycleRequest { column_count: 3, operations: Vec::new(), solution: None, warm_start_threshold: None }
+        LinearLifecycleRequest {
+            column_count: 3,
+            operations: Vec::new(),
+            solution: None,
+            warm_start_threshold: None,
+        }
     }
 
     #[test]
     fn operations_apply_in_order_and_later_ones_win() {
         // 先隐藏 1，再固定 1：最终是固定。 / Hide 1 then fix 1: the final state is fixed.
-        let report = apply_lifecycle(&LinearLifecycleRequest { operations: vec![
-            LinearColumnOperation { kind: LinearColumnOperationKind::Hide, columns: vec![1] },
-            LinearColumnOperation { kind: LinearColumnOperationKind::Fix, columns: vec![1] }], ..request() }).unwrap();
+        let report = apply_lifecycle(&LinearLifecycleRequest {
+            operations: vec![
+                LinearColumnOperation {
+                    kind: LinearColumnOperationKind::Hide,
+                    columns: vec![1],
+                },
+                LinearColumnOperation {
+                    kind: LinearColumnOperationKind::Fix,
+                    columns: vec![1],
+                },
+            ],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.states[0].state, LinearColumnState::Active);
         assert_eq!(report.states[1].state, LinearColumnState::Fixed);
         assert_eq!(report.states[2].state, LinearColumnState::Active);
@@ -221,35 +270,86 @@ mod tests {
         assert_eq!(report.selectable_columns, vec![0, 1, 2]);
         assert_eq!(report.flush_count, 0);
         // 移除后不可选。 / A removed column is not selectable.
-        let report = apply_lifecycle(&LinearLifecycleRequest { operations: vec![
-            LinearColumnOperation { kind: LinearColumnOperationKind::Remove, columns: vec![0] }], ..request() }).unwrap();
+        let report = apply_lifecycle(&LinearLifecycleRequest {
+            operations: vec![LinearColumnOperation {
+                kind: LinearColumnOperationKind::Remove,
+                columns: vec![0],
+            }],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.states[0].state, LinearColumnState::Removed);
         assert!(!report.selectable_columns.contains(&0));
     }
 
     #[test]
     fn warm_start_threshold_rebuilds_from_the_current_solution() {
-        let report = apply_lifecycle(&LinearLifecycleRequest { column_count: 3,
-            solution: Some(vec![0.0, 1.0, 2.0]), warm_start_threshold: Some(1.0), ..request() }).unwrap();
+        let report = apply_lifecycle(&LinearLifecycleRequest {
+            column_count: 3,
+            solution: Some(vec![0.0, 1.0, 2.0]),
+            warm_start_threshold: Some(1.0),
+            ..request()
+        })
+        .unwrap();
         // 只有 >= 阈值且可选的列进入 warm start。 / Only selectable columns at or above the threshold enter the warm start.
         assert_eq!(report.warm_start_columns, vec![1, 2]);
         assert_eq!(report.solution.as_deref(), Some(&[0.0, 1.0, 2.0][..]));
         // 隐藏列即便超过阈值也不进入 warm start。 / A hidden column stays out of the warm start even above the threshold.
-        let report = apply_lifecycle(&LinearLifecycleRequest { column_count: 3, solution: Some(vec![0.0, 1.0, 2.0]),
-            warm_start_threshold: Some(1.0), operations: vec![LinearColumnOperation {
-                kind: LinearColumnOperationKind::Hide, columns: vec![2] }], ..request() }).unwrap();
+        let report = apply_lifecycle(&LinearLifecycleRequest {
+            column_count: 3,
+            solution: Some(vec![0.0, 1.0, 2.0]),
+            warm_start_threshold: Some(1.0),
+            operations: vec![LinearColumnOperation {
+                kind: LinearColumnOperationKind::Hide,
+                columns: vec![2],
+            }],
+            ..request()
+        })
+        .unwrap();
         assert_eq!(report.warm_start_columns, vec![1]);
     }
 
     #[test]
     fn bad_lifecycle_requests_are_refused() {
         let broken: Vec<(&str, LinearLifecycleRequest)> = vec![
-            ("no columns", LinearLifecycleRequest { column_count: 0, ..request() }),
-            ("solution length mismatch", LinearLifecycleRequest { solution: Some(vec![1.0, 2.0]), ..request() }),
-            ("non-finite solution", LinearLifecycleRequest { solution: Some(vec![1.0, f64::INFINITY, 3.0]), ..request() }),
-            ("index out of range", LinearLifecycleRequest { operations: vec![LinearColumnOperation {
-                kind: LinearColumnOperationKind::Hide, columns: vec![3] }], ..request() }),
-            ("non-finite threshold", LinearLifecycleRequest { warm_start_threshold: Some(f64::NAN), ..request() }),
+            (
+                "no columns",
+                LinearLifecycleRequest {
+                    column_count: 0,
+                    ..request()
+                },
+            ),
+            (
+                "solution length mismatch",
+                LinearLifecycleRequest {
+                    solution: Some(vec![1.0, 2.0]),
+                    ..request()
+                },
+            ),
+            (
+                "non-finite solution",
+                LinearLifecycleRequest {
+                    solution: Some(vec![1.0, f64::INFINITY, 3.0]),
+                    ..request()
+                },
+            ),
+            (
+                "index out of range",
+                LinearLifecycleRequest {
+                    operations: vec![LinearColumnOperation {
+                        kind: LinearColumnOperationKind::Hide,
+                        columns: vec![3],
+                    }],
+                    ..request()
+                },
+            ),
+            (
+                "non-finite threshold",
+                LinearLifecycleRequest {
+                    warm_start_threshold: Some(f64::NAN),
+                    ..request()
+                },
+            ),
         ];
         for (label, case) in broken {
             assert!(apply_lifecycle(&case).is_err(), "{label} must be refused");

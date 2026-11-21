@@ -42,7 +42,7 @@ use ospf_rust_quantities::unit::CTUnit;
 use ospf_rust_quantities::unit::derived::{Kilogram, KilogramPerSquareMeter, Meter};
 
 fn quantity(value: f64) -> Quantity<f64, ospf_rust_quantities::unit::Unit> {
-    Quantity::new(value, Meter::INSTANT.clone())
+    Quantity::new(value, Meter::runtime_unit())
 }
 
 fn product() -> Product<f64> {
@@ -773,7 +773,10 @@ fn width_override_still_checks_machine_feasibility_like_kotlin_material_helper()
         "Kotlin single-argument helper skips width and machine range checks"
     );
     assert!(
-        !wide_material.enabled_without_width_check_with_machines(&plan, &[narrow_machine.clone()],),
+        !wide_material.enabled_without_width_check_with_machines(
+            &plan,
+            std::slice::from_ref(&narrow_machine),
+        ),
         "Kotlin machine-aware helper still checks machine material width range"
     );
 
@@ -812,7 +815,7 @@ fn quantity_range_arithmetic_and_production_helpers_match_kotlin() {
     assert!(
         !WidthRange::with_step(
             QuantityRange::new(quantity(0.5), quantity(2.0)).expect("valid width range"),
-            Quantity::new(0.1, Kilogram::INSTANT.clone()),
+            Quantity::new(0.1, Kilogram::runtime_unit()),
         )
         .is_some()
     );
@@ -832,7 +835,7 @@ fn quantity_range_arithmetic_and_production_helpers_match_kotlin() {
     assert_eq!(
         <DefaultQuantityArithmetic as QuantityArithmetic<f64>>::zero(
             &arithmetic,
-            Meter::INSTANT.clone(),
+            Meter::runtime_unit(),
         )
         .expect("zero quantity")
         .value,
@@ -842,7 +845,7 @@ fn quantity_range_arithmetic_and_production_helpers_match_kotlin() {
     assert!(arithmetic.is_non_negative(&quantity(0.0)));
     assert!(arithmetic.is_zero(&quantity(0.0)));
 
-    let unit_weight = Quantity::new(2.0, KilogramPerSquareMeter::INSTANT.clone());
+    let unit_weight = Quantity::new(2.0, KilogramPerSquareMeter::runtime_unit());
     let dynamic = Product::dynamic_length_of_with_unit_weight(
         "dyn",
         "Dynamic",
@@ -897,14 +900,14 @@ fn weight_demand_contribution_matches_kotlin_quantity_of_formula() {
         name: "Weight Product".into(),
         width: vec![quantity(2.0)],
         length: Some(quantity(3.0)),
-        unit_weight: Some(Quantity::new(4.0, KilogramPerSquareMeter::INSTANT.clone())),
+        unit_weight: Some(Quantity::new(4.0, KilogramPerSquareMeter::runtime_unit())),
         weight: None,
         max_over_produce_length: None,
         dynamic_length: false,
     };
     let demand = ProductDemand::weight(
         product.clone(),
-        Quantity::new(20.0, KilogramPerSquareMeter::INSTANT.clone()),
+        Quantity::new(20.0, KilogramPerSquareMeter::runtime_unit()),
     );
 
     let contribution = CuttingPlanDemandContribution::from_demand(&demand, &quantity(2.0), 2, None);
@@ -966,7 +969,7 @@ fn product_legacy_and_solver_value_conversion_match_kotlin_helpers() {
         unit_weight: Some(2.0),
         weight: Some(240.0),
         max_over_produce_length: Some(5.0),
-        unit: Meter::INSTANT.clone(),
+        unit: Meter::runtime_unit(),
     });
 
     assert_eq!(product.id, "legacy");
@@ -1097,26 +1100,29 @@ fn produce_aggregation_deduplicates_and_registers_plan_variables() {
 
 #[test]
 fn flow_policy_helpers_apply_filter_equivalence_and_partial_decisions() {
-    let policy = Arc::new(FilteringFlowPolicy {
+    let policy: Arc<dyn Csp1dFlowPolicy<f64>> = Arc::new(FilteringFlowPolicy {
         rejected_plan_id: "drop-me".into(),
     });
     let plans = vec![cutting_plan("keep-me"), cutting_plan("drop-me")];
-    let filtered = filter_initial_plans_by_policies(plans, &[policy.clone()]);
+    let filtered = filter_initial_plans_by_policies(plans, std::slice::from_ref(&policy));
 
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].id, "keep-me");
     assert!(is_equivalent_by_policies(
         &cutting_plan("left"),
         &cutting_plan("right"),
-        &[policy.clone()]
+        std::slice::from_ref(&policy),
     ));
     assert!(!accept_partial_by_policies(
         &TestFlowContext::default(),
         &[policy]
     ));
-    let termination_policy = Arc::new(StopAfterPricingFlowPolicy);
+    let termination_policy: Arc<dyn Csp1dFlowPolicy<f64>> = Arc::new(StopAfterPricingFlowPolicy);
     assert_eq!(
-        select_termination_by_policies(&TestFlowContext::default(), &[termination_policy.clone()],),
+        select_termination_by_policies(
+            &TestFlowContext::default(),
+            std::slice::from_ref(&termination_policy),
+        ),
         (
             "IterationLimitReached".to_string(),
             Some("Stopped by test flow policy".to_string())
@@ -2332,7 +2338,7 @@ fn costar_filler_adds_costar_slices_without_changing_contributions() {
         unit_weight: None,
     };
 
-    let results = CostarFiller::new().fill(&plan, &[costar.clone()]);
+    let results = CostarFiller::new().fill(&plan, std::slice::from_ref(&costar));
 
     assert!(results
         .iter()
@@ -2489,24 +2495,26 @@ fn reduced_cost_pricing_filters_existing_and_non_improving_candidates() {
         product_id: "p1".into(),
         unit_symbol: "m".into(),
     });
-    let mut input = Csp1dPricingInput::default();
-    input.generation_input = CuttingPlanGenerationInput {
-        products: vec![product()],
-        materials: vec![material()],
-        machines: vec![machine()],
-        costars: Vec::new(),
-        demands: vec![demand()],
-        existing_plans: vec![duplicate_existing],
-        domain_policies: Vec::new(),
-        generation_strategies: Vec::new(),
-        candidate_filters: Vec::new(),
-        width_feasibility_check: None,
-        canonical_key_overrides: vec![Arc::new(|plan: &CuttingPlan<f64>| {
-            plan.id
-                .contains("duplicate")
-                .then(|| "duplicate-group".to_string())
-        })],
-        dominance_accept_overrides: Vec::new(),
+    let mut input = Csp1dPricingInput {
+        generation_input: CuttingPlanGenerationInput {
+            products: vec![product()],
+            materials: vec![material()],
+            machines: vec![machine()],
+            costars: Vec::new(),
+            demands: vec![demand()],
+            existing_plans: vec![duplicate_existing],
+            domain_policies: Vec::new(),
+            generation_strategies: Vec::new(),
+            candidate_filters: Vec::new(),
+            width_feasibility_check: None,
+            canonical_key_overrides: vec![Arc::new(|plan: &CuttingPlan<f64>| {
+                plan.id
+                    .contains("duplicate")
+                    .then(|| "duplicate-group".to_string())
+            })],
+            dominance_accept_overrides: Vec::new(),
+        },
+        ..Csp1dPricingInput::default()
     };
     input.shadow_prices.insert(demand_key, 0.5);
     input.max_generated_plans = 1;

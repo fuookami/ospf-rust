@@ -5,11 +5,11 @@
 //! The source of each harmony component is decided per dimension: with probability HMCR it is borrowed from the
 //! harmony memory (and pitch-adjusted with probability PAR), otherwise generated uniformly over the domain.
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::unit;
+use ospf_rust_core::model::callback::Solution;
 
 use super::{SolutionUpdate, clamp_at, origin_of, read_values, width_of, write_values};
 
@@ -30,11 +30,7 @@ pub struct HarmonySearchUpdate {
 
 impl HarmonySearchUpdate {
     /// 创建和声搜索更新 / Create a harmony search update
-    pub fn new(
-        memory_consideration_rate: f64,
-        pitch_adjustment_rate: f64,
-        bandwidth: f64,
-    ) -> Self {
+    pub fn new(memory_consideration_rate: f64, pitch_adjustment_rate: f64, bandwidth: f64) -> Self {
         Self {
             memory_consideration_rate,
             pitch_adjustment_rate,
@@ -108,8 +104,8 @@ mod tests {
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::SolutionUpdate;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::HarmonySearchUpdate;
 
     #[test]

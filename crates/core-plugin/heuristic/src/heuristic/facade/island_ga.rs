@@ -1,6 +1,6 @@
 //! 岛模型遗传算法入口 / Island-model genetic algorithm entry
 
-use crate::heuristic::composition::population::{island, IslandConfig, IslandSolver};
+use crate::heuristic::composition::population::{IslandConfig, IslandSolver, island};
 use crate::heuristic::entropy::{Entropy, SeededEntropy};
 use crate::heuristic::model::HeuristicValue;
 use crate::heuristic::operator::archive::BestArchive;

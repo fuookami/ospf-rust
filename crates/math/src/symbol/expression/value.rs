@@ -143,10 +143,7 @@ mod tests {
         assert_eq!(ExpressionValue::from(16_u16), ExpressionValue::Number(16.0));
         assert_eq!(ExpressionValue::from(32_u32), ExpressionValue::Number(32.0));
         assert_eq!(ExpressionValue::from(64_u64), ExpressionValue::Number(64.0));
-        assert_eq!(
-            ExpressionValue::from(8_usize),
-            ExpressionValue::Number(8.0)
-        );
+        assert_eq!(ExpressionValue::from(8_usize), ExpressionValue::Number(8.0));
     }
 
     #[test]
@@ -185,7 +182,10 @@ mod tests {
             ExpressionValue::Number(1.0),
             ExpressionValue::String("1".to_string())
         );
-        assert_ne!(ExpressionValue::Number(0.0), ExpressionValue::Boolean(false));
+        assert_ne!(
+            ExpressionValue::Number(0.0),
+            ExpressionValue::Boolean(false)
+        );
         assert_ne!(ExpressionValue::Null, ExpressionValue::Boolean(false));
         assert_eq!(ExpressionValue::Number(1.0), ExpressionValue::Number(1.0));
     }

@@ -9,7 +9,10 @@ mod pricing;
 pub use aggregation::PathCompilationAggregation;
 pub use compilation::PathCompilation;
 pub use context::{PathCompilationContext, PathCompilationPipeline};
-pub use model::{CompiledPathColumn, PathColumn, PathCompilationProblem, PathCompilationRow, PathCompilationSolution};
+pub use model::{
+    CompiledPathColumn, PathColumn, PathCompilationProblem, PathCompilationRow,
+    PathCompilationSolution,
+};
 pub use pricing::PathCompilationDuals;
 
 #[cfg(test)]

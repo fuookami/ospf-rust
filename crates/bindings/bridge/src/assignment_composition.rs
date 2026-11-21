@@ -162,14 +162,23 @@ fn assignment(step: &AssignStep) -> Result<UpdateAssignment> {
     match step.kind.as_deref().unwrap_or("value") {
         "value" => Ok(UpdateAssignment::SetValue(
             ospf_rust_framework::persistence::expression::update_assignment::SetValue::new(
-                path, value_of(step.value.as_ref())?))),
+                path,
+                value_of(step.value.as_ref())?,
+            ),
+        )),
         "null" => Ok(UpdateAssignment::SetNull(
-            ospf_rust_framework::persistence::expression::update_assignment::SetNull::new(path))),
+            ospf_rust_framework::persistence::expression::update_assignment::SetNull::new(path),
+        )),
         "expression" => Ok(UpdateAssignment::SetFromExpression(
             ospf_rust_framework::persistence::expression::update_assignment::SetFromExpression::new(
-                path, ScalarExpression::constant(value_of(step.value.as_ref())?)))),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "update assignment failed validation: unknown step kind `{other}`"))),
+                path,
+                ScalarExpression::constant(value_of(step.value.as_ref())?),
+            ),
+        )),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("update assignment failed validation: unknown step kind `{other}`"),
+        )),
     }
 }
 
@@ -202,45 +211,73 @@ fn kind_of(value: &ExpressionValue) -> &'static str {
 }
 
 /// 走一遍更新赋值与路径校验。非法输入是**错误**。 / Walk the assignments and path checks.
-pub fn verify_assignment_composition(request: &AssignmentCompositionRequest)
-    -> Result<AssignmentCompositionReport>
-{
+pub fn verify_assignment_composition(
+    request: &AssignmentCompositionRequest,
+) -> Result<AssignmentCompositionReport> {
     if request.steps.len() > MAX_STEPS || request.paths.len() > MAX_STEPS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "update assignment failed validation: at most {MAX_STEPS} entries are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "update assignment failed validation: at most {MAX_STEPS} entries are accepted"
+            ),
+        ));
     }
     let mut assignments = UpdateAssignments::<ExpressionValue>::empty();
     for step in &request.steps {
-        assignments = assignments.then(UpdateAssignments { items: vec![assignment(step)?] });
+        assignments = assignments.then(UpdateAssignments {
+            items: vec![assignment(step)?],
+        });
     }
-    let items = assignments.items.iter().map(|assignment| AssignOutcome {
-        path: assignment.path().value().to_owned(),
-        variant: variant_name(assignment).to_owned(),
-        value_kind: value_kind_name(assignment).to_owned() }).collect::<Vec<_>>();
+    let items = assignments
+        .items
+        .iter()
+        .map(|assignment| AssignOutcome {
+            path: assignment.path().value().to_owned(),
+            variant: variant_name(assignment).to_owned(),
+            value_kind: value_kind_name(assignment).to_owned(),
+        })
+        .collect::<Vec<_>>();
     let empty = assignments.is_empty();
     let empty_after_then = UpdateAssignments::<ExpressionValue>::empty()
-        .then(UpdateAssignments::empty()).is_empty();
-    let paths = request.paths.iter().map(|raw| PathOutcome {
-        raw: raw.clone(),
-        from_new: PropertyPath::new(raw.clone()).value().to_owned(),
-        from_parse: PropertyPath::parse(raw).value().to_owned(),
-        parsed: PropertyPath::try_parse(raw).is_ok(),
-        segments: PropertyPath::parse(raw).segments().into_iter()
-            .map(|segment| segment.to_owned()).collect(),
-    }).collect::<Vec<_>>();
+        .then(UpdateAssignments::empty())
+        .is_empty();
+    let paths = request
+        .paths
+        .iter()
+        .map(|raw| PathOutcome {
+            raw: raw.clone(),
+            from_new: PropertyPath::new(raw.clone()).value().to_owned(),
+            from_parse: PropertyPath::parse(raw).value().to_owned(),
+            parsed: PropertyPath::try_parse(raw).is_ok(),
+            segments: PropertyPath::parse(raw)
+                .segments()
+                .into_iter()
+                .map(|segment| segment.to_owned())
+                .collect(),
+        })
+        .collect::<Vec<_>>();
     let of_path = PropertyPath::of(request.segments.iter().map(|segment| segment.as_str()));
-    let of_segments = of_path.segments().into_iter().map(|segment| segment.to_owned())
+    let of_segments = of_path
+        .segments()
+        .into_iter()
+        .map(|segment| segment.to_owned())
         .collect::<Vec<_>>();
     let findings = canonical_findings();
-    Ok(AssignmentCompositionReport { items, empty, empty_after_then, paths,
-        of_path: of_path.value().to_owned(), of_segments,
+    Ok(AssignmentCompositionReport {
+        items,
+        empty,
+        empty_after_then,
+        paths,
+        of_path: of_path.value().to_owned(),
+        of_segments,
         the_order_is_fifo_and_add_matches_then: findings.the_order_is_fifo_and_add_matches_then,
         the_same_path_is_not_merged: findings.the_same_path_is_not_merged,
         null_value_and_set_null_differ: findings.null_value_and_set_null_differ,
         three_validation_strengths: findings.three_validation_strengths,
         of_does_not_validate_segments: findings.of_does_not_validate_segments,
         a_blank_path_has_no_segments: findings.a_blank_path_has_no_segments,
-        identifiers_are_unicode_aware: findings.identifiers_are_unicode_aware })
+        identifiers_are_unicode_aware: findings.identifiers_are_unicode_aware,
+    })
 }
 
 /// 七条规则属性的内部固定探针。 / The seven rule properties measured by fixed internal probes.
@@ -263,21 +300,29 @@ fn canonical_findings() -> Findings {
         let second = UpdateAssignments::set_null("b");
         let appended = first.clone().then(second.clone());
         let added = first.clone() + second.clone();
-        let order = appended.items.iter().map(|assignment| assignment.path().value().to_owned())
+        let order = appended
+            .items
+            .iter()
+            .map(|assignment| assignment.path().value().to_owned())
             .collect::<Vec<_>>();
         order == vec!["a".to_owned(), "b".to_owned()] && added == appended
     };
     // 2) 同一路径不被合并。 / The same path is not merged.
     let the_same_path_is_not_merged = UpdateAssignments::set("x", ExpressionValue::Number(1.0))
-        .then_set("x", ExpressionValue::Number(2.0)).items.len() == 2;
+        .then_set("x", ExpressionValue::Number(2.0))
+        .items
+        .len()
+        == 2;
     // 3) `set_null` 与 `set(_, null)` 是两个不同变体。 / `set_null` and `set(_, null)` are different variants.
     let null_value_and_set_null_differ = {
         let cleared = UpdateAssignments::set_null("x").items;
         let nulled = UpdateAssignments::set("x", ExpressionValue::Null).items;
-        variant_name(&cleared[0]) == "set-null" && variant_name(&nulled[0]) == "set-value"
-            && kind_of(&ExpressionValue::Null) == "null" && cleared != nulled
+        variant_name(&cleared[0]) == "set-null"
+            && variant_name(&nulled[0]) == "set-value"
+            && kind_of(&ExpressionValue::Null) == "null"
+            && cleared != nulled
     };
-    // 4) 三种校验强度：`new` 不校验、`parse` 只 trim、`try_parse` 才验标识符。 
+    // 4) 三种校验强度：`new` 不校验、`parse` 只 trim、`try_parse` 才验标识符。
     // 4) Three strengths: `new` validates nothing, `parse` only trims, `try_parse` checks identifiers.
     let three_validation_strengths = {
         let raw = "  na me  ";
@@ -303,9 +348,15 @@ fn canonical_findings() -> Findings {
         && !PropertyPath::is_valid_identifier("na-me")
         && !PropertyPath::is_valid_identifier("na me")
         && !PropertyPath::is_valid_identifier("");
-    Findings { the_order_is_fifo_and_add_matches_then, the_same_path_is_not_merged,
-        null_value_and_set_null_differ, three_validation_strengths,
-        of_does_not_validate_segments, a_blank_path_has_no_segments, identifiers_are_unicode_aware }
+    Findings {
+        the_order_is_fifo_and_add_matches_then,
+        the_same_path_is_not_merged,
+        null_value_and_set_null_differ,
+        three_validation_strengths,
+        of_does_not_validate_segments,
+        a_blank_path_has_no_segments,
+        identifiers_are_unicode_aware,
+    }
 }
 
 #[cfg(test)]
@@ -313,15 +364,29 @@ mod tests {
     use super::*;
 
     fn step(path: &str, kind: &str, value: Option<AssignLiteral>) -> AssignStep {
-        AssignStep { path: path.to_owned(), kind: Some(kind.to_owned()), value }
+        AssignStep {
+            path: path.to_owned(),
+            kind: Some(kind.to_owned()),
+            value,
+        }
     }
 
     fn request() -> AssignmentCompositionRequest {
         AssignmentCompositionRequest {
-            steps: vec![step("status", "value", Some(AssignLiteral::Text("inactive".to_owned()))),
+            steps: vec![
+                step(
+                    "status",
+                    "value",
+                    Some(AssignLiteral::Text("inactive".to_owned())),
+                ),
                 step("deletedAt", "null", None),
-                step("score", "expression", Some(AssignLiteral::Number(1.0)))],
-            paths: vec!["  na me  ".to_owned(), "  ok.name  ".to_owned(), "   ".to_owned()],
+                step("score", "expression", Some(AssignLiteral::Number(1.0))),
+            ],
+            paths: vec![
+                "  na me  ".to_owned(),
+                "  ok.name  ".to_owned(),
+                "   ".to_owned(),
+            ],
             segments: vec!["a".to_owned(), String::new(), "b".to_owned()],
         }
     }
@@ -351,9 +416,13 @@ mod tests {
     #[test]
     fn the_same_path_is_kept_twice() {
         let document = AssignmentCompositionRequest {
-            steps: vec![step("x", "value", Some(AssignLiteral::Number(1.0))),
-                step("x", "value", Some(AssignLiteral::Number(2.0)))],
-            paths: Vec::new(), segments: Vec::new() };
+            steps: vec![
+                step("x", "value", Some(AssignLiteral::Number(1.0))),
+                step("x", "value", Some(AssignLiteral::Number(2.0))),
+            ],
+            paths: Vec::new(),
+            segments: Vec::new(),
+        };
         let report = verify_assignment_composition(&document).unwrap();
         assert_eq!(report.items.len(), 2);
         assert_eq!(report.items[0].path, "x");
@@ -363,9 +432,13 @@ mod tests {
     #[test]
     fn null_value_and_set_null_are_different_variants() {
         let document = AssignmentCompositionRequest {
-            steps: vec![step("x", "null", None),
-                step("x", "value", Some(AssignLiteral::Null))],
-            paths: Vec::new(), segments: Vec::new() };
+            steps: vec![
+                step("x", "null", None),
+                step("x", "value", Some(AssignLiteral::Null)),
+            ],
+            paths: Vec::new(),
+            segments: Vec::new(),
+        };
         let report = verify_assignment_composition(&document).unwrap();
         assert_eq!(report.items[0].variant, "set-null");
         assert_eq!(report.items[0].value_kind, "none");
@@ -382,7 +455,10 @@ mod tests {
         assert!(!report.paths[0].parsed);
         assert_eq!(report.paths[1].from_parse, "ok.name");
         assert!(report.paths[1].parsed);
-        assert_eq!(report.paths[1].segments, vec!["ok".to_owned(), "name".to_owned()]);
+        assert_eq!(
+            report.paths[1].segments,
+            vec!["ok".to_owned(), "name".to_owned()]
+        );
         // 空白路径没有分段。 / A blank path has no segments.
         assert_eq!(report.paths[2].from_parse, "");
         assert!(report.paths[2].segments.is_empty());
@@ -393,20 +469,38 @@ mod tests {
     fn of_joins_without_validating() {
         let report = verify_assignment_composition(&request()).unwrap();
         assert_eq!(report.of_path, "a..b");
-        assert_eq!(report.of_segments, vec!["a".to_owned(), String::new(), "b".to_owned()]);
+        assert_eq!(
+            report.of_segments,
+            vec!["a".to_owned(), String::new(), "b".to_owned()]
+        );
     }
 
     #[test]
     fn bad_input_is_refused() {
         let unknown = AssignmentCompositionRequest {
-            steps: vec![step("x", "merge", None)], paths: Vec::new(), segments: Vec::new() };
-        assert!(verify_assignment_composition(&unknown).unwrap_err().message
-            .contains("unknown step kind"));
+            steps: vec![step("x", "merge", None)],
+            paths: Vec::new(),
+            segments: Vec::new(),
+        };
+        assert!(
+            verify_assignment_composition(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown step kind")
+        );
         let too_many = AssignmentCompositionRequest {
-            steps: (0..65).map(|index| step(&format!("p{index}"), "null", None)).collect(),
-            paths: Vec::new(), segments: Vec::new() };
-        assert!(verify_assignment_composition(&too_many).unwrap_err().message
-            .contains("at most 64 entries"));
+            steps: (0..65)
+                .map(|index| step(&format!("p{index}"), "null", None))
+                .collect(),
+            paths: Vec::new(),
+            segments: Vec::new(),
+        };
+        assert!(
+            verify_assignment_composition(&too_many)
+                .unwrap_err()
+                .message
+                .contains("at most 64 entries")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -416,7 +510,10 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("\"valueKind\""), "{json}");
         assert!(json.contains("\"ofPath\""), "{json}");
-        assert!(json.contains("\"theOrderIsFifoAndAddMatchesThen\""), "{json}");
+        assert!(
+            json.contains("\"theOrderIsFifoAndAddMatchesThen\""),
+            "{json}"
+        );
         assert!(!json.contains("value_kind"), "{json}");
         let mut copy: serde_json::Value = serde_json::from_str(&json).unwrap();
         copy["unexpected"] = serde_json::json!(1);

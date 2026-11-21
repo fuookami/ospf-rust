@@ -83,18 +83,27 @@ const MAX_ITEMS: usize = 256;
 /// 走一遍布尔作用域。非法输入是**错误**。 / Walk the boolean scope.
 pub fn verify_boolean_fold(request: &BooleanFoldRequest) -> Result<BooleanFoldReport> {
     if request.collected.len() > MAX_ITEMS || request.combined.len() > MAX_ITEMS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "boolean scope failed validation: at most {MAX_ITEMS} items are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("boolean scope failed validation: at most {MAX_ITEMS} items are accepted"),
+        ));
     }
     for path in request.collected.iter().chain(request.combined.iter()) {
         if path.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "boolean scope failed validation: every field needs a name"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "boolean scope failed validation: every field needs a name",
+            ));
         }
     }
     if !request.combined.is_empty() && request.mode != "and" && request.mode != "or" {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "boolean scope failed validation: unknown mode `{}`", request.mode)));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "boolean scope failed validation: unknown mode `{}`",
+                request.mode
+            ),
+        ));
     }
     let built = build(request);
     let shape = describe(&built);
@@ -123,15 +132,18 @@ fn build(request: &BooleanFoldRequest) -> BooleanExpression<ExpressionValue> {
     for _path in &request.combined {
         // 作用域里收集的项与传进 `and` / `or` 的项都走同一个 `term`，结构相同才能触发后缀折叠。
         // Collected and combined terms both come from `term`, so the suffix fold can match them.
-        let collected: Vec<BooleanExpression<ExpressionValue>> = request.combined.iter()
-            .map(|name| term(name))
-            .collect();
+        let collected: Vec<BooleanExpression<ExpressionValue>> =
+            request.combined.iter().map(|name| term(name)).collect();
         if request.mode == "or" {
             scope.or(collected);
         } else {
             scope.and(collected);
         }
-        return if request.mode == "or" { scope.build_or() } else { scope.build_and() };
+        return if request.mode == "or" {
+            scope.build_or()
+        } else {
+            scope.build_and()
+        };
     }
     scope.build_and()
 }
@@ -139,16 +151,27 @@ fn build(request: &BooleanFoldRequest) -> BooleanExpression<ExpressionValue> {
 /// 造一个"字段等于自身引用"的比较项（结构稳定，便于测后缀折叠）。
 /// Build a "field equals its own reference" comparison (structurally stable, so the suffix fold can match).
 fn term(name: &str) -> BooleanExpression<ExpressionValue> {
-    typed_compare(PropertyPath::parse(name), ComparisonOperator::Eq,
-        ScalarExpression::reference(PropertyPath::parse(name)))
+    typed_compare(
+        PropertyPath::parse(name),
+        ComparisonOperator::Eq,
+        ScalarExpression::reference(PropertyPath::parse(name)),
+    )
 }
 
 /// 形状描述。 / A shape description.
 fn describe(expression: &BooleanExpression<ExpressionValue>) -> String {
     match expression {
         BooleanExpression::Constant(value) => format!("constant({})", trivalent(*value)),
-        BooleanExpression::Comparison { operator, left, right } => format!(
-            "comparison({}, {}, {})", operator_name(*operator), scalar(left), scalar(right)),
+        BooleanExpression::Comparison {
+            operator,
+            left,
+            right,
+        } => format!(
+            "comparison({}, {}, {})",
+            operator_name(*operator),
+            scalar(left),
+            scalar(right)
+        ),
         BooleanExpression::In { candidates, .. } => format!("in({})", candidates.len()),
         BooleanExpression::And(items) => format!("and({})", items.len()),
         BooleanExpression::Or(items) => format!("or({})", items.len()),
@@ -260,9 +283,16 @@ fn canonical_findings() -> Findings {
     interleaved.and(vec![term("c")]);
     let interleaved_built = interleaved.build_and();
     let interleaved_item_survives = describe(&interleaved_built) == "and(2)";
-    Findings { empty_and_shape, empty_or_shape, single_element_loses_wrapper, empty_scope_is_constant,
-        trailing_suffix_folds, wrong_order_does_not_fold, single_argument_unwraps,
-        interleaved_item_survives }
+    Findings {
+        empty_and_shape,
+        empty_or_shape,
+        single_element_loses_wrapper,
+        empty_scope_is_constant,
+        trailing_suffix_folds,
+        wrong_order_does_not_fold,
+        single_argument_unwraps,
+        interleaved_item_survives,
+    }
 }
 
 #[cfg(test)]
@@ -270,9 +300,11 @@ mod tests {
     use super::*;
 
     fn request(collected: Vec<&str>, combined: Vec<&str>, mode: &str) -> BooleanFoldRequest {
-        BooleanFoldRequest { collected: collected.into_iter().map(|name| name.to_owned()).collect(),
+        BooleanFoldRequest {
+            collected: collected.into_iter().map(|name| name.to_owned()).collect(),
             combined: combined.into_iter().map(|name| name.to_owned()).collect(),
-            mode: mode.to_owned() }
+            mode: mode.to_owned(),
+        }
     }
 
     #[test]
@@ -288,7 +320,11 @@ mod tests {
     fn a_single_element_loses_its_wrapper() {
         let report = verify_boolean_fold(&request(vec!["a"], Vec::new(), "")).unwrap();
         assert!(report.single_element_loses_wrapper);
-        assert!(report.shape.starts_with("comparison(eq"), "{}", report.shape);
+        assert!(
+            report.shape.starts_with("comparison(eq"),
+            "{}",
+            report.shape
+        );
         assert_eq!(report.node_count, 1);
         // 两条以上就是 And 节点。 / Two or more become an And node.
         let report = verify_boolean_fold(&request(vec!["a", "b"], Vec::new(), "")).unwrap();
@@ -304,7 +340,8 @@ mod tests {
         assert_eq!(folded.shape, "and(2)");
         assert_eq!(folded.node_count, 3);
         // 顺序反了 → 不折叠，多一层。 / Reversed order does not fold: one extra level.
-        let reordered = verify_boolean_fold(&request(vec!["a", "b"], vec!["b", "a"], "and")).unwrap();
+        let reordered =
+            verify_boolean_fold(&request(vec!["a", "b"], vec!["b", "a"], "and")).unwrap();
         assert!(reordered.wrong_order_does_not_fold);
         assert_eq!(reordered.shape, "and(3)");
         // 乱序那层里再套一层 and(2)，所以节点是 1 + 1 + 1 + 3 = 6。
@@ -323,7 +360,7 @@ mod tests {
 
     #[test]
     fn folding_rewrites_the_tail_but_is_not_a_dedupe() {
-        // 收集 a,c 再 and([c])：尾部 c 被折叠，a 留下 → 两个子节点。 
+        // 收集 a,c 再 and([c])：尾部 c 被折叠，a 留下 → 两个子节点。
         // Collect a,c then and([c]): the tail folds, a stays, so two children remain.
         let report = verify_boolean_fold(&request(vec!["a", "c"], vec!["c"], "and")).unwrap();
         assert!(report.interleaved_item_survives);
@@ -335,8 +372,8 @@ mod tests {
 
     #[test]
     fn the_rule_properties_hold_regardless_of_the_request() {
-        let report = verify_boolean_fold(&request(vec!["x", "y", "z"], vec!["y", "z"], "and"))
-            .unwrap();
+        let report =
+            verify_boolean_fold(&request(vec!["x", "y", "z"], vec!["y", "z"], "and")).unwrap();
         assert!(report.empty_scope_is_constant);
         assert!(report.single_element_loses_wrapper);
         assert!(report.trailing_suffix_folds);
@@ -349,13 +386,29 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(verify_boolean_fold(&request(vec!["  "], Vec::new(), ""))
-            .unwrap_err().message.contains("every field needs a name"));
-        assert!(verify_boolean_fold(&request(Vec::new(), vec!["a"], "xor"))
-            .unwrap_err().message.contains("unknown mode"));
+        assert!(
+            verify_boolean_fold(&request(vec!["  "], Vec::new(), ""))
+                .unwrap_err()
+                .message
+                .contains("every field needs a name")
+        );
+        assert!(
+            verify_boolean_fold(&request(Vec::new(), vec!["a"], "xor"))
+                .unwrap_err()
+                .message
+                .contains("unknown mode")
+        );
         let many: Vec<String> = vec!["a".to_owned(); MAX_ITEMS + 1];
-        assert!(verify_boolean_fold(&BooleanFoldRequest { collected: many, combined: Vec::new(),
-            mode: String::new() }).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_boolean_fold(&BooleanFoldRequest {
+                collected: many,
+                combined: Vec::new(),
+                mode: String::new()
+            })
+            .unwrap_err()
+            .message
+            .contains("at most")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

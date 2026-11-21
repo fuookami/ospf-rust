@@ -30,7 +30,9 @@ where
     V: HeuristicValue,
     O: Clone,
 {
-    if model.stochastic_constraints() { return super::rank_individuals(model, island); }
+    if model.stochastic_constraints() {
+        return super::rank_individuals(model, island);
+    }
     let mut remaining = island.to_vec();
     let mut ranked = Vec::with_capacity(remaining.len());
     while !remaining.is_empty() {
@@ -120,8 +122,7 @@ where
                 if amount == 0 {
                     return original.clone();
                 }
-                let mut merged: Vec<Individual<O, V>> =
-                    local[..local.len() - amount].to_vec();
+                let mut merged: Vec<Individual<O, V>> = local[..local.len() - amount].to_vec();
                 merged.extend(incoming[..amount].iter().cloned());
                 merged
             })
@@ -169,8 +170,7 @@ where
             .iter()
             .map(|island| rank_ascending(island, model))
             .collect();
-        let leaders: Vec<&Individual<O, V>> =
-            ranked.iter().map(|island| &island[0]).collect();
+        let leaders: Vec<&Individual<O, V>> = ranked.iter().map(|island| &island[0]).collect();
 
         // 逐个挑选最优/最差岛屿，避免依赖比较器的传递性。
         // Pick the best and worst islands one by one instead of relying on comparator transitivity.
@@ -206,9 +206,7 @@ where
                     original
                 } else {
                     let local = &ranked[target];
-                    let keep = local
-                        .len()
-                        .saturating_sub(migrant_amount.min(local.len()));
+                    let keep = local.len().saturating_sub(migrant_amount.min(local.len()));
                     let mut merged: Vec<Individual<O, V>> = local[..keep].to_vec();
                     merged.extend(migrants.iter().cloned());
                     merged

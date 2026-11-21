@@ -600,10 +600,8 @@ mod tests {
         let semi: SemiFunction<f64> = SemiFunction::new(8801, "semi_deferred", 2.0, 5.0);
         let result_id = semi.result_variable().id().unique_id() as usize;
         let indicator_id = semi.indicator_variable().id().unique_id() as usize;
-        let symbol_to_index = std::collections::HashMap::from([
-            (result_id, 1usize),
-            (indicator_id, 2usize),
-        ]);
+        let symbol_to_index =
+            std::collections::HashMap::from([(result_id, 1usize), (indicator_id, 2usize)]);
 
         let structure = semi
             .deferred_structure_with_tokens(&[])
@@ -628,7 +626,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),

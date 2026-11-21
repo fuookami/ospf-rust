@@ -1633,7 +1633,10 @@ mod tests {
         assert_eq!(eager.len(), deferred.len());
         for (eager_row, deferred_row) in eager.iter().zip(deferred.iter()) {
             assert_eq!(eager_row.name, deferred_row.name);
-            assert_eq!(eager_row.inequality.relation, deferred_row.inequality.relation);
+            assert_eq!(
+                eager_row.inequality.relation,
+                deferred_row.inequality.relation
+            );
             assert_eq!(eager_row.inequality.rhs, deferred_row.inequality.rhs);
             assert_eq!(
                 eager_row.inequality.polynomial.constant_term(),
@@ -1778,7 +1781,11 @@ mod tests {
             .filter(|(_, row)| row.name.starts_with("ifin_core_table_pt0_"))
             .map(|(index, _)| index)
             .collect();
-        assert_eq!(value_rows.len(), 4, "one candidate emits exactly four value rows");
+        assert_eq!(
+            value_rows.len(),
+            4,
+            "one candidate emits exactly four value rows"
+        );
 
         let mut lower_rhs: Option<f64> = None;
         let mut upper_rhs: Option<f64> = None;
@@ -1804,7 +1811,10 @@ mod tests {
                     indicator_value,
                     side_value,
                 );
-                assert_eq!(small.0, large.0, "a row's relation must not depend on the big-M");
+                assert_eq!(
+                    small.0, large.0,
+                    "a row's relation must not depend on the big-M"
+                );
                 if (small.1 - large.1).abs() <= projection_tolerance {
                     core.push(small);
                 } else {
@@ -1832,7 +1842,9 @@ mod tests {
                             assert!(slope < 0.0, "a lower relaxation must fall with the big-M");
                             k * small_m + small.1
                         }
-                        ConstraintRelation::Equal => panic!("if-in value rows are never equalities"),
+                        ConstraintRelation::Equal => {
+                            panic!("if-in value rows are never equalities")
+                        }
                     };
                     match small.0 {
                         ConstraintRelation::LessEqual => {
@@ -1846,7 +1858,8 @@ mod tests {
                 }
             }
 
-            let expected_core: Vec<(ConstraintRelation, f64)> = match (indicator_value, side_value) {
+            let expected_core: Vec<(ConstraintRelation, f64)> = match (indicator_value, side_value)
+            {
                 (1.0, _) => expected.when_indicator_true.clone(),
                 (0.0, 0.0) => vec![expected.when_side_false],
                 (0.0, _) => vec![expected.when_side_true],

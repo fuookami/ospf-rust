@@ -33,8 +33,8 @@
 
 use ospf_rust_core::analysis::activity::ActivityStatus;
 use ospf_rust_core::analysis::pipeline::{
-    classify_candidate, CandidateFunnelConfig, CandidateFunnelRanking, CandidateTier,
-    ConstraintCandidate,
+    CandidateFunnelConfig, CandidateFunnelRanking, CandidateTier, ConstraintCandidate,
+    classify_candidate,
 };
 use ospf_rust_core::solver::StableConstraintId;
 use serde::{Deserialize, Serialize};
@@ -137,8 +137,12 @@ fn activity_of(name: &str) -> Result<ActivityStatus> {
         "satisfiedWithoutSlackMetric" => ActivityStatus::SatisfiedWithoutSlackMetric,
         "violated" => ActivityStatus::Violated,
         "unknown" => ActivityStatus::Unknown,
-        other => return Err(BridgeError::new("InvalidInput", &format!(
-            "tier classification failed validation: unknown activity `{other}`"))),
+        other => {
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("tier classification failed validation: unknown activity `{other}`"),
+            ));
+        }
     })
 }
 
@@ -149,7 +153,8 @@ fn label(tier: CandidateTier) -> String {
 
 /// 分层线序名（serde）。 / The tier wire name.
 fn wire(tier: CandidateTier) -> String {
-    serde_json::to_string(&tier).map(|text| text.trim_matches('"').to_owned())
+    serde_json::to_string(&tier)
+        .map(|text| text.trim_matches('"').to_owned())
         .unwrap_or_default()
 }
 
@@ -158,46 +163,75 @@ pub fn verify_tier_classification(
     request: &TierClassificationRequest,
 ) -> Result<TierClassificationReport> {
     if request.candidates.is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            "tier classification failed validation: at least one candidate is required"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "tier classification failed validation: at least one candidate is required",
+        ));
     }
     if request.candidates.len() > MAX_CANDIDATES {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "tier classification failed validation: at most {MAX_CANDIDATES} candidates are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "tier classification failed validation: at most {MAX_CANDIDATES} candidates are accepted"
+            ),
+        ));
     }
-    let config = CandidateFunnelConfig { dual_threshold: request.dual_threshold,
-        default_candidate_limit: usize::try_from(request.shortlist_limit).unwrap_or(usize::MAX) };
-    config.validate().map_err(|error| BridgeError::new("InvalidInput", &error))?;
+    let config = CandidateFunnelConfig {
+        dual_threshold: request.dual_threshold,
+        default_candidate_limit: usize::try_from(request.shortlist_limit).unwrap_or(usize::MAX),
+    };
+    config
+        .validate()
+        .map_err(|error| BridgeError::new("InvalidInput", &error))?;
     let mut seen = std::collections::BTreeSet::new();
     let mut entries = Vec::with_capacity(request.candidates.len());
     for spec in &request.candidates {
         if spec.constraint_id.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput",
-                "tier classification failed validation: constraint IDs must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "tier classification failed validation: constraint IDs must not be blank",
+            ));
         }
         if !seen.insert(spec.constraint_id.as_str()) {
-            return Err(BridgeError::new("InvalidInput",
-                "tier classification failed validation: the request repeats a constraint"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "tier classification failed validation: the request repeats a constraint",
+            ));
         }
         if spec.dual_value.is_some_and(|value| !value.is_finite()) {
-            return Err(BridgeError::new("InvalidInput",
-                "tier classification failed validation: dual values must be finite"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "tier classification failed validation: dual values must be finite",
+            ));
         }
         let activity = activity_of(&spec.activity)?;
         entries.push((spec, activity));
     }
     // 分层由领域自己的 `classify_candidate` 决定，桥接里不重写判据。
     // The tier comes from the domain's own `classify_candidate`; no predicate is re-written here.
-    let candidates: Vec<ConstraintCandidate> = entries.iter().enumerate()
+    let candidates: Vec<ConstraintCandidate> = entries
+        .iter()
+        .enumerate()
         .map(|(position, (spec, activity))| ConstraintCandidate {
-            constraint_id: StableConstraintId(spec.constraint_id.clone()), group: None,
+            constraint_id: StableConstraintId(spec.constraint_id.clone()),
+            group: None,
             tier: classify_candidate(*activity, spec.dual_value, request.dual_threshold),
-            activity: *activity, slack: None, dual_value: spec.dual_value, local_effective: None,
-            priority: position })
+            activity: *activity,
+            slack: None,
+            dual_value: spec.dual_value,
+            local_effective: None,
+            priority: position,
+        })
         .collect();
-    let mut ranking = CandidateFunnelRanking { schema_version: "1.0".to_owned(),
-        dual_threshold: request.dual_threshold, candidates, tier_a: 0, tier_b: 0, tier_c: 0,
-        unclassified: 0 };
+    let mut ranking = CandidateFunnelRanking {
+        schema_version: "1.0".to_owned(),
+        dual_threshold: request.dual_threshold,
+        candidates,
+        tier_a: 0,
+        tier_b: 0,
+        tier_c: 0,
+        unclassified: 0,
+    };
     for candidate in &ranking.candidates {
         match candidate.tier {
             CandidateTier::TierA => ranking.tier_a += 1,
@@ -208,18 +242,29 @@ pub fn verify_tier_classification(
     }
     // 计数补齐后必须通过领域自己的不变量校验——分层与计数是同一条规则的两种写法。
     // With the counts filled in the domain's own invariant check must pass: the tier and the counts are the same rule.
-    ranking.validate().map_err(|error| BridgeError::new("InternalInvariant", &error))?;
-    let shortlist: Vec<String> = ranking.shortlist(config.default_candidate_limit).iter()
-        .map(|candidate| candidate.constraint_id.0.clone()).collect();
+    ranking
+        .validate()
+        .map_err(|error| BridgeError::new("InternalInvariant", &error))?;
+    let shortlist: Vec<String> = ranking
+        .shortlist(config.default_candidate_limit)
+        .iter()
+        .map(|candidate| candidate.constraint_id.0.clone())
+        .collect();
     let findings = canonical_findings(request.dual_threshold);
     Ok(TierClassificationReport {
-        rows: ranking.candidates.iter().map(|candidate| TierRow {
-            constraint_id: candidate.constraint_id.0.clone(),
-            activity: activity_name(candidate.activity).to_owned(),
-            dual_value: candidate.dual_value, tier: label(candidate.tier),
-            tier_wire: wire(candidate.tier),
-            shortlist_default: candidate.tier.is_shortlist_default(),
-            priority: u32::try_from(candidate.priority).unwrap_or(u32::MAX) }).collect(),
+        rows: ranking
+            .candidates
+            .iter()
+            .map(|candidate| TierRow {
+                constraint_id: candidate.constraint_id.0.clone(),
+                activity: activity_name(candidate.activity).to_owned(),
+                dual_value: candidate.dual_value,
+                tier: label(candidate.tier),
+                tier_wire: wire(candidate.tier),
+                shortlist_default: candidate.tier.is_shortlist_default(),
+                priority: u32::try_from(candidate.priority).unwrap_or(u32::MAX),
+            })
+            .collect(),
         tier_a: u32::try_from(ranking.tier_a).unwrap_or(u32::MAX),
         tier_b: u32::try_from(ranking.tier_b).unwrap_or(u32::MAX),
         tier_c: u32::try_from(ranking.tier_c).unwrap_or(u32::MAX),
@@ -263,8 +308,8 @@ struct Findings {
 /// 用固定探针测出全部规则属性——不读调用方的请求值。
 /// Measure every rule property with fixed probes; the caller's request values are not read.
 fn canonical_findings(threshold: f64) -> Findings {
-    let classify = |activity: ActivityStatus, dual: Option<f64>|
-        classify_candidate(activity, dual, threshold);
+    let classify =
+        |activity: ActivityStatus, dual: Option<f64>| classify_candidate(activity, dual, threshold);
     // 1) 活动性没有对偶 → 未分层。 / Activity without a dual is unclassified.
     let activity_without_dual_is_unclassified = classify(ActivityStatus::Active, None)
         == CandidateTier::Unclassified
@@ -279,10 +324,11 @@ fn canonical_findings(threshold: f64) -> Findings {
         == CandidateTier::Unclassified
         && classify(ActivityStatus::Inactive, None) == CandidateTier::TierC
         && classify(ActivityStatus::SatisfiedWithoutSlackMetric, None) == CandidateTier::TierC;
-    let unknown_is_unclassified = classify(ActivityStatus::Unknown, None)
-        == CandidateTier::Unclassified;
+    let unknown_is_unclassified =
+        classify(ActivityStatus::Unknown, None) == CandidateTier::Unclassified;
     // 4) 未分层不是短名单默认。 / Unclassified is not a shortlist default.
-    let unclassified_is_not_a_shortlist_default = !CandidateTier::Unclassified.is_shortlist_default()
+    let unclassified_is_not_a_shortlist_default = !CandidateTier::Unclassified
+        .is_shortlist_default()
         && !CandidateTier::TierC.is_shortlist_default()
         && CandidateTier::TierA.is_shortlist_default()
         && CandidateTier::TierB.is_shortlist_default();
@@ -292,25 +338,53 @@ fn canonical_findings(threshold: f64) -> Findings {
         && wire(CandidateTier::Unclassified) == label(CandidateTier::Unclassified);
     // 6) 短名单：名额够时返回全部，且先放 A/B。 / The shortlist: everything with enough slots, A/B first.
     let probe = |tiers: &[CandidateTier]| {
-        let candidates: Vec<ConstraintCandidate> = tiers.iter().enumerate()
+        let candidates: Vec<ConstraintCandidate> = tiers
+            .iter()
+            .enumerate()
             .map(|(position, tier)| ConstraintCandidate {
-                constraint_id: StableConstraintId(format!("probe.{position}")), group: None,
-                tier: *tier, activity: ActivityStatus::Unknown, slack: None,
-                dual_value: Some(0.0), local_effective: None, priority: position })
+                constraint_id: StableConstraintId(format!("probe.{position}")),
+                group: None,
+                tier: *tier,
+                activity: ActivityStatus::Unknown,
+                slack: None,
+                dual_value: Some(0.0),
+                local_effective: None,
+                priority: position,
+            })
             .collect();
-        CandidateFunnelRanking { schema_version: "1.0".to_owned(), dual_threshold: threshold,
-            candidates, tier_a: 0, tier_b: 0, tier_c: 0, unclassified: 0 }
+        CandidateFunnelRanking {
+            schema_version: "1.0".to_owned(),
+            dual_threshold: threshold,
+            candidates,
+            tier_a: 0,
+            tier_b: 0,
+            tier_c: 0,
+            unclassified: 0,
+        }
     };
-    let mixed = probe(&[CandidateTier::TierC, CandidateTier::TierA, CandidateTier::Unclassified,
-        CandidateTier::TierB]);
+    let mixed = probe(&[
+        CandidateTier::TierC,
+        CandidateTier::TierA,
+        CandidateTier::Unclassified,
+        CandidateTier::TierB,
+    ]);
     let shortlist_returns_everything_when_wide = mixed.shortlist(16).len() == 4;
-    let shortlist_prefers_defaults = mixed.shortlist(2).iter()
+    let shortlist_prefers_defaults = mixed
+        .shortlist(2)
+        .iter()
         .all(|candidate| candidate.tier.is_shortlist_default())
         && mixed.shortlist(2).len() == 2
         && mixed.shortlist(0).is_empty();
-    Findings { shortlist_returns_everything_when_wide, shortlist_prefers_defaults,
-        activity_without_dual_is_unclassified, threshold_equality_is_tier_b, violated_is_not_tier_c,
-        unknown_is_unclassified, unclassified_is_not_a_shortlist_default, wire_name_differs_from_label }
+    Findings {
+        shortlist_returns_everything_when_wide,
+        shortlist_prefers_defaults,
+        activity_without_dual_is_unclassified,
+        threshold_equality_is_tier_b,
+        violated_is_not_tier_c,
+        unknown_is_unclassified,
+        unclassified_is_not_a_shortlist_default,
+        wire_name_differs_from_label,
+    }
 }
 
 #[cfg(test)]
@@ -318,19 +392,37 @@ mod tests {
     use super::*;
 
     fn request() -> TierClassificationRequest {
-        TierClassificationRequest { dual_threshold: 1e-9, shortlist_limit: 2,
+        TierClassificationRequest {
+            dual_threshold: 1e-9,
+            shortlist_limit: 2,
             candidates: vec![
-                CandidateSpec { constraint_id: "c.hot".to_owned(), activity: "active".to_owned(),
-                    dual_value: Some(3.0) },
-                CandidateSpec { constraint_id: "c.warm".to_owned(), activity: "active".to_owned(),
-                    dual_value: Some(0.0) },
-                CandidateSpec { constraint_id: "c.blind".to_owned(),
-                    activity: "nearlyActive".to_owned(), dual_value: None },
-                CandidateSpec { constraint_id: "c.cold".to_owned(), activity: "inactive".to_owned(),
-                    dual_value: None },
-                CandidateSpec { constraint_id: "c.broken".to_owned(), activity: "violated".to_owned(),
-                    dual_value: None },
-            ] }
+                CandidateSpec {
+                    constraint_id: "c.hot".to_owned(),
+                    activity: "active".to_owned(),
+                    dual_value: Some(3.0),
+                },
+                CandidateSpec {
+                    constraint_id: "c.warm".to_owned(),
+                    activity: "active".to_owned(),
+                    dual_value: Some(0.0),
+                },
+                CandidateSpec {
+                    constraint_id: "c.blind".to_owned(),
+                    activity: "nearlyActive".to_owned(),
+                    dual_value: None,
+                },
+                CandidateSpec {
+                    constraint_id: "c.cold".to_owned(),
+                    activity: "inactive".to_owned(),
+                    dual_value: None,
+                },
+                CandidateSpec {
+                    constraint_id: "c.broken".to_owned(),
+                    activity: "violated".to_owned(),
+                    dual_value: None,
+                },
+            ],
+        }
     }
 
     #[test]
@@ -357,18 +449,29 @@ mod tests {
     fn the_shortlist_deprioritises_without_dropping() {
         let report = verify_tier_classification(&request()).unwrap();
         // 名额 2 → 只放 A/B。 / Two slots hold A/B only.
-        assert_eq!(report.shortlist, vec!["c.hot".to_owned(), "c.warm".to_owned()]);
+        assert_eq!(
+            report.shortlist,
+            vec!["c.hot".to_owned(), "c.warm".to_owned()]
+        );
         assert!(report.shortlist_prefers_defaults);
         assert!(report.shortlist_returns_everything_when_wide);
         assert!(report.unclassified_is_not_a_shortlist_default);
         // 名额够时全部返回。 / Enough slots return everything.
         let mut wide = request();
         wide.shortlist_limit = 99;
-        assert_eq!(verify_tier_classification(&wide).unwrap().shortlist.len(), 5);
+        assert_eq!(
+            verify_tier_classification(&wide).unwrap().shortlist.len(),
+            5
+        );
         // 名额 0 → 空。 / Zero slots give nothing.
         let mut none = request();
         none.shortlist_limit = 0;
-        assert!(verify_tier_classification(&none).unwrap().shortlist.is_empty());
+        assert!(
+            verify_tier_classification(&none)
+                .unwrap()
+                .shortlist
+                .is_empty()
+        );
     }
 
     #[test]
@@ -379,7 +482,7 @@ mod tests {
         assert_eq!(report.rows[2].tier, "UNCLASSIFIED");
         assert_eq!(report.rows[2].tier_wire, "UNCLASSIFIED");
         assert!(report.wire_name_differs_from_label);
-        // 优先级必须等于下标（领域不变量在右侧替我们校验过）。 
+        // 优先级必须等于下标（领域不变量在右侧替我们校验过）。
         // The priority equals the index (the domain invariant already checked it).
         for (position, row) in report.rows.iter().enumerate() {
             assert_eq!(row.priority as usize, position);
@@ -391,8 +494,11 @@ mod tests {
         let mut other = request();
         other.dual_threshold = 5.0;
         other.shortlist_limit = 1;
-        other.candidates = vec![CandidateSpec { constraint_id: "only".to_owned(),
-            activity: "active".to_owned(), dual_value: Some(5.0) }];
+        other.candidates = vec![CandidateSpec {
+            constraint_id: "only".to_owned(),
+            activity: "active".to_owned(),
+            dual_value: Some(5.0),
+        }];
         let report = verify_tier_classification(&other).unwrap();
         // 恰好等于阈值 5.0 → B。 / Exactly at the threshold 5.0 gives B.
         assert_eq!(report.rows[0].tier, "B");
@@ -410,28 +516,52 @@ mod tests {
     fn bad_input_is_refused() {
         let mut empty = request();
         empty.candidates = Vec::new();
-        assert!(verify_tier_classification(&empty).unwrap_err().message
-            .contains("at least one candidate"));
+        assert!(
+            verify_tier_classification(&empty)
+                .unwrap_err()
+                .message
+                .contains("at least one candidate")
+        );
         let mut blank = request();
         blank.candidates[0].constraint_id = "  ".to_owned();
-        assert!(verify_tier_classification(&blank).unwrap_err().message
-            .contains("constraint IDs must not be blank"));
+        assert!(
+            verify_tier_classification(&blank)
+                .unwrap_err()
+                .message
+                .contains("constraint IDs must not be blank")
+        );
         let mut duplicate = request();
         duplicate.candidates[1].constraint_id = "c.hot".to_owned();
-        assert!(verify_tier_classification(&duplicate).unwrap_err().message
-            .contains("repeats a constraint"));
+        assert!(
+            verify_tier_classification(&duplicate)
+                .unwrap_err()
+                .message
+                .contains("repeats a constraint")
+        );
         let mut unknown = request();
         unknown.candidates[0].activity = "resting".to_owned();
-        assert!(verify_tier_classification(&unknown).unwrap_err().message
-            .contains("unknown activity"));
+        assert!(
+            verify_tier_classification(&unknown)
+                .unwrap_err()
+                .message
+                .contains("unknown activity")
+        );
         let mut infinite = request();
         infinite.candidates[0].dual_value = Some(f64::INFINITY);
-        assert!(verify_tier_classification(&infinite).unwrap_err().message
-            .contains("dual values must be finite"));
+        assert!(
+            verify_tier_classification(&infinite)
+                .unwrap_err()
+                .message
+                .contains("dual values must be finite")
+        );
         let mut negative = request();
         negative.dual_threshold = -1.0;
-        assert!(verify_tier_classification(&negative).unwrap_err().message
-            .contains("must be finite and non-negative"));
+        assert!(
+            verify_tier_classification(&negative)
+                .unwrap_err()
+                .message
+                .contains("must be finite and non-negative")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.
@@ -439,7 +569,10 @@ mod tests {
     fn the_report_wire_is_camel_case_and_rejects_unknown_fields() {
         let report = verify_tier_classification(&request()).unwrap();
         let json = serde_json::to_string(&report).unwrap();
-        assert!(json.contains("\"activityWithoutDualIsUnclassified\""), "{json}");
+        assert!(
+            json.contains("\"activityWithoutDualIsUnclassified\""),
+            "{json}"
+        );
         assert!(json.contains("\"tierWire\""), "{json}");
         assert!(json.contains("\"tierA\""), "{json}");
         assert!(!json.contains("tier_a"), "{json}");

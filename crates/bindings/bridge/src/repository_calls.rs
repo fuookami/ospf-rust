@@ -55,9 +55,11 @@ impl MemoryRepository {
 impl ExpressionRepository<Row> for MemoryRepository {
     type Error = String;
 
-    fn find_with_options(&self, _where_expr: &BooleanExpression<ExpressionValue>,
-        options: &RepositoryQuery) -> std::result::Result<Vec<Row>, Self::Error>
-    {
+    fn find_with_options(
+        &self,
+        _where_expr: &BooleanExpression<ExpressionValue>,
+        options: &RepositoryQuery,
+    ) -> std::result::Result<Vec<Row>, Self::Error> {
         self.fault()?;
         // **只有**后端显式给了 `limit` 才截断：默认查询没有上限。
         // Truncate **only** when the backend was given a `limit`; the default query has no cap.
@@ -67,25 +69,30 @@ impl ExpressionRepository<Row> for MemoryRepository {
         }
     }
 
-    fn count(&self, _where_expr: &BooleanExpression<ExpressionValue>)
-        -> std::result::Result<u64, Self::Error>
-    {
+    fn count(
+        &self,
+        _where_expr: &BooleanExpression<ExpressionValue>,
+    ) -> std::result::Result<u64, Self::Error> {
         self.fault()?;
         Ok(self.count)
     }
 
-    fn update(&self, _where_expr: &BooleanExpression<ExpressionValue>,
+    fn update(
+        &self,
+        _where_expr: &BooleanExpression<ExpressionValue>,
         _assignments: &ospf_rust_framework::persistence::expression::UpdateAssignments<
-            ExpressionValue>) -> std::result::Result<u64, Self::Error>
-    {
+            ExpressionValue,
+        >,
+    ) -> std::result::Result<u64, Self::Error> {
         self.fault()?;
         // 更新 0 行：这一单不连后端，只看接口走向。 / Updates nothing: this delivery only cares where the calls go.
         Ok(0)
     }
 
-    fn delete(&self, _where_expr: &BooleanExpression<ExpressionValue>)
-        -> std::result::Result<u64, Self::Error>
-    {
+    fn delete(
+        &self,
+        _where_expr: &BooleanExpression<ExpressionValue>,
+    ) -> std::result::Result<u64, Self::Error> {
         self.fault()?;
         Ok(0)
     }
@@ -167,8 +174,12 @@ const MAX_OPERATIONS: usize = 1_024;
 /// Walk the repository interface and report where the two default methods go.
 pub fn verify_repository_calls(request: &RepositoryCallRequest) -> Result<RepositoryCallReport> {
     if request.operations.len() > MAX_OPERATIONS {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "repository calls failed validation: at most {MAX_OPERATIONS} operations are accepted")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "repository calls failed validation: at most {MAX_OPERATIONS} operations are accepted"
+            ),
+        ));
     }
     let repository = MemoryRepository {
         count: request.count,
@@ -178,12 +189,21 @@ pub fn verify_repository_calls(request: &RepositoryCallRequest) -> Result<Reposi
     let where_expr = BooleanExpression::<ExpressionValue>::true_constant();
     let mut calls = Vec::with_capacity(request.operations.len());
     for operation in &request.operations {
-        let mut row = RepositoryCallRow { operation: operation.clone(), row_count: None,
-            count: None, flag: None, errored: false, error: None };
+        let mut row = RepositoryCallRow {
+            operation: operation.clone(),
+            row_count: None,
+            count: None,
+            flag: None,
+            errored: false,
+            error: None,
+        };
         match operation.as_str() {
             "find" => match repository.find(&where_expr) {
                 Ok(rows) => row.row_count = Some(count(rows.len())),
-                Err(reason) => { row.errored = true; row.error = Some(reason); }
+                Err(reason) => {
+                    row.errored = true;
+                    row.error = Some(reason);
+                }
             },
             "findWithOptions" => {
                 // 只有这里才带上限，用来对比 `find` 的默认查询。 / Only this path carries a cap, to contrast with `find`.
@@ -193,29 +213,49 @@ pub fn verify_repository_calls(request: &RepositoryCallRequest) -> Result<Reposi
                 }
                 match repository.find_with_options(&where_expr, &options) {
                     Ok(rows) => row.row_count = Some(count(rows.len())),
-                    Err(reason) => { row.errored = true; row.error = Some(reason); }
+                    Err(reason) => {
+                        row.errored = true;
+                        row.error = Some(reason);
+                    }
                 }
             }
             "count" => match repository.count(&where_expr) {
                 Ok(value) => row.count = Some(value),
-                Err(reason) => { row.errored = true; row.error = Some(reason); }
+                Err(reason) => {
+                    row.errored = true;
+                    row.error = Some(reason);
+                }
             },
             "exists" => match repository.exists(&where_expr) {
                 Ok(value) => row.flag = Some(value),
-                Err(reason) => { row.errored = true; row.error = Some(reason); }
+                Err(reason) => {
+                    row.errored = true;
+                    row.error = Some(reason);
+                }
             },
-            "update" => match repository.update(&where_expr,
-                &ospf_rust_framework::persistence::expression::UpdateAssignments::empty())
-            {
+            "update" => match repository.update(
+                &where_expr,
+                &ospf_rust_framework::persistence::expression::UpdateAssignments::empty(),
+            ) {
                 Ok(value) => row.count = Some(value),
-                Err(reason) => { row.errored = true; row.error = Some(reason); }
+                Err(reason) => {
+                    row.errored = true;
+                    row.error = Some(reason);
+                }
             },
             "delete" => match repository.delete(&where_expr) {
                 Ok(value) => row.count = Some(value),
-                Err(reason) => { row.errored = true; row.error = Some(reason); }
+                Err(reason) => {
+                    row.errored = true;
+                    row.error = Some(reason);
+                }
             },
-            other => return Err(BridgeError::new("InvalidInput", &format!(
-                "repository calls failed validation: unknown operation `{other}`"))),
+            other => {
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    &format!("repository calls failed validation: unknown operation `{other}`"),
+                ));
+            }
         }
         calls.push(row);
     }
@@ -229,7 +269,8 @@ pub fn verify_repository_calls(request: &RepositoryCallRequest) -> Result<Reposi
     let exists_contradicts_find = request.count == 0 && !request.rows.is_empty();
     // 空标记 trait 真的被实现了才为真。 / True only because the marker really was implemented.
     let marker = NoopRepository;
-    let marker_is_empty = std::mem::size_of_val(&marker) == 0 && !std::mem::needs_drop::<NoopRepository>();
+    let marker_is_empty =
+        std::mem::size_of_val(&marker) == 0 && !std::mem::needs_drop::<NoopRepository>();
     let _: &dyn RepositoryApi = &marker;
     Ok(RepositoryCallReport {
         calls,
@@ -238,32 +279,49 @@ pub fn verify_repository_calls(request: &RepositoryCallRequest) -> Result<Reposi
         default_query_has_limit,
         exists_contradicts_find,
         marker_is_empty,
-        operation_vocabulary: vec!["find".to_owned(), "findWithOptions".to_owned(),
-            "count".to_owned(), "exists".to_owned(), "update".to_owned(), "delete".to_owned()],
+        operation_vocabulary: vec![
+            "find".to_owned(),
+            "findWithOptions".to_owned(),
+            "count".to_owned(),
+            "exists".to_owned(),
+            "update".to_owned(),
+            "delete".to_owned(),
+        ],
     })
 }
 
 /// 计数转 `u32`。 / A count as `u32`.
-fn count(value: usize) -> u32 { u32::try_from(value).unwrap_or(u32::MAX) }
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn request(count: u64, rows: &[&str]) -> RepositoryCallRequest {
-        RepositoryCallRequest { count, rows: rows.iter().map(|row| (*row).to_owned()).collect(),
-            limit: None, fail: None, operations: Vec::new() }
+        RepositoryCallRequest {
+            count,
+            rows: rows.iter().map(|row| (*row).to_owned()).collect(),
+            limit: None,
+            fail: None,
+            operations: Vec::new(),
+        }
     }
 
-    fn with_operations(mut request: RepositoryCallRequest, names: &[&str])
-        -> RepositoryCallRequest
-    {
+    fn with_operations(
+        mut request: RepositoryCallRequest,
+        names: &[&str],
+    ) -> RepositoryCallRequest {
         request.operations = names.iter().map(|name| (*name).to_owned()).collect();
         request
     }
 
     fn row<'a>(report: &'a RepositoryCallReport, name: &str) -> &'a RepositoryCallRow {
-        report.calls.iter().find(|row| row.operation == name)
+        report
+            .calls
+            .iter()
+            .find(|row| row.operation == name)
             .unwrap_or_else(|| panic!("operation {name}"))
     }
 
@@ -286,16 +344,20 @@ mod tests {
     #[test]
     fn exists_goes_through_count_and_not_through_find() {
         // 自相矛盾的后端：`count()` 说 0，`find()` 却有三行。 / A contradictory backend: count 0, three rows.
-        let report = verify_repository_calls(&with_operations(request(0, &["a", "b", "c"]),
-            &["count", "exists", "find"])).unwrap();
+        let report = verify_repository_calls(&with_operations(
+            request(0, &["a", "b", "c"]),
+            &["count", "exists", "find"],
+        ))
+        .unwrap();
         assert_eq!(row(&report, "count").count, Some(0));
         assert_eq!(row(&report, "find").row_count, Some(3));
         // `exists` 跟着 `count` 走 → 假。 / `exists` follows `count` → false.
         assert_eq!(row(&report, "exists").flag, Some(false));
         assert!(report.exists_contradicts_find);
         // 反过来：`count()` 有数但 `find()` 空 → `exists` 为真。 / The other way round: exists is true.
-        let report = verify_repository_calls(&with_operations(request(5, &[]),
-            &["exists", "find"])).unwrap();
+        let report =
+            verify_repository_calls(&with_operations(request(5, &[]), &["exists", "find"]))
+                .unwrap();
         assert_eq!(row(&report, "exists").flag, Some(true));
         assert_eq!(row(&report, "find").row_count, Some(0));
         assert!(!report.exists_contradicts_find);
@@ -320,8 +382,11 @@ mod tests {
 
     #[test]
     fn the_marker_trait_is_empty_and_the_vocabulary_is_six() {
-        let report = verify_repository_calls(&with_operations(request(1, &["a"]),
-            &["count", "update", "delete"])).unwrap();
+        let report = verify_repository_calls(&with_operations(
+            request(1, &["a"]),
+            &["count", "update", "delete"],
+        ))
+        .unwrap();
         // 空标记 trait：零大小、无析构，`&dyn` 直接接上。 / An empty marker: zero-sized, no drop, `&dyn` works.
         assert!(report.marker_is_empty);
         assert_eq!(report.operation_vocabulary.len(), 6);
@@ -336,7 +401,12 @@ mod tests {
         assert!(report.unwrap_err().message.contains("unknown operation"));
         let mut many = request(0, &[]);
         many.operations = vec!["count".to_owned(); MAX_OPERATIONS + 1];
-        assert!(verify_repository_calls(&many).unwrap_err().message.contains("at most"));
+        assert!(
+            verify_repository_calls(&many)
+                .unwrap_err()
+                .message
+                .contains("at most")
+        );
         // 空操作列表合法。 / An empty operation list is legal.
         let report = verify_repository_calls(&request(0, &[])).unwrap();
         assert!(report.calls.is_empty());

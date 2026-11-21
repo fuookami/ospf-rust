@@ -82,7 +82,11 @@ where
         }
         dual_value += price * layer_demand_coefficient(layer, entry);
     }
-    let area = layer.sheet.as_ref().and_then(|sheet| sheet.area().value.to_f64()).unwrap_or(0.0);
+    let area = layer
+        .sheet
+        .as_ref()
+        .and_then(|sheet| sheet.area().value.to_f64())
+        .unwrap_or(0.0);
     area * area_coefficient - dual_value
 }
 
@@ -149,7 +153,13 @@ where
     let mut improving: Vec<Layer<V, U>> = layers
         .into_iter()
         .filter(|layer| {
-            is_improving_column(layer, demand_entries, shadow_prices, area_coefficient, tolerance)
+            is_improving_column(
+                layer,
+                demand_entries,
+                shadow_prices,
+                area_coefficient,
+                tolerance,
+            )
         })
         .collect();
     sort_by_reduced_cost(

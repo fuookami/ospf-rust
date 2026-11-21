@@ -1,18 +1,20 @@
 //! 每模型独立的事务式列生命周期与证明性/启发式定价边界。 / Per-model transactional column lifecycle and verified/heuristic pricing boundaries.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Debug;
-use std::sync::Arc;
-use ospf_rust_quantities::unit::UnitConversionValue;
+use super::aggregation::PathCompilationAggregation;
+use super::model::{PathColumn, PathCompilationProblem, PathCompilationSolution};
+use super::pricing::{
+    PathCompilationDuals, PathModelState, normalize_certificate_duals, validate_scope,
+};
+use crate::error::{NetworkSchedulingError, Result};
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::model::intermediate::LinearTriadModel;
 use ospf_rust_core::solver::SolveReport;
 use ospf_rust_core::solver::value::SolveValue;
 use ospf_rust_framework::model::{ColumnGenerationScope, VerifiedPricingDuals};
-use crate::error::{NetworkSchedulingError, Result};
-use super::aggregation::PathCompilationAggregation;
-use super::model::{PathColumn, PathCompilationProblem, PathCompilationSolution};
-use super::pricing::{PathCompilationDuals, PathModelState, normalize_certificate_duals, validate_scope};
+use ospf_rust_quantities::unit::UnitConversionValue;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
+use std::sync::Arc;
 
 struct PathPricingSnapshot<'a> {
     model: &'a MetaModel<f64>,
@@ -21,14 +23,21 @@ struct PathPricingSnapshot<'a> {
 }
 
 impl<'a> PathPricingSnapshot<'a> {
-    fn new<V, C>(aggregation: &PathCompilationAggregation<V, C>, model: &'a MetaModel<f64>) -> Result<Self>
+    fn new<V, C>(
+        aggregation: &PathCompilationAggregation<V, C>,
+        model: &'a MetaModel<f64>,
+    ) -> Result<Self>
     where
         V: SolveValue + UnitConversionValue,
         C: Clone + PartialEq,
     {
         let compiled = aggregation.validate_model(model, true)?;
         let relaxed = compiled.linear_relaxed();
-        Ok(Self { model, compiled, relaxed })
+        Ok(Self {
+            model,
+            compiled,
+            relaxed,
+        })
     }
 }
 
@@ -39,7 +48,13 @@ where
     C: Clone + PartialEq,
 {
     /// 追加模型规则；需要定价的行必须事先声明在 problem 中 / Append model rules; rows participating in pricing must already be declared in the problem.
-    fn register(&self, _model: &mut MetaModel<f64>, _aggregation: &PathCompilationAggregation<V, C>) -> Result<()> { Ok(()) }
+    fn register(
+        &self,
+        _model: &mut MetaModel<f64>,
+        _aggregation: &PathCompilationAggregation<V, C>,
+    ) -> Result<()> {
+        Ok(())
+    }
 
     /// 使用已刷新的行和目标处理实际新增列 / Handle actually added columns after rows and objectives are refreshed.
     fn add_columns(
@@ -47,7 +62,9 @@ where
         _model: &mut MetaModel<f64>,
         _aggregation: &PathCompilationAggregation<V, C>,
         _columns: &[PathColumn<V, C>],
-    ) -> Result<()> { Ok(()) }
+    ) -> Result<()> {
+        Ok(())
+    }
 
     /// 删除扩展自己的相关引用；无关扩展项必须保留 / Remove the extension's own affected references while retaining unrelated terms.
     fn remove_columns(
@@ -55,10 +72,18 @@ where
         _model: &mut MetaModel<f64>,
         _aggregation: &PathCompilationAggregation<V, C>,
         _columns: &[PathColumn<V, C>],
-    ) -> Result<()> { Ok(()) }
+    ) -> Result<()> {
+        Ok(())
+    }
 
     /// 消费已检查的行对偶，不能改变其证据来源 / Consume checked row duals without changing their evidence provenance.
-    fn refresh_shadow_prices(&self, _aggregation: &PathCompilationAggregation<V, C>, _duals: &PathCompilationDuals) -> Result<()> { Ok(()) }
+    fn refresh_shadow_prices(
+        &self,
+        _aggregation: &PathCompilationAggregation<V, C>,
+        _duals: &PathCompilationDuals,
+    ) -> Result<()> {
+        Ok(())
+    }
 
     /// 在生产校验后读取结果或追加下游独立复核 / Read results or append independent downstream validation after production checks.
     fn extract_solution(
@@ -66,7 +91,9 @@ where
         _model: &MetaModel<f64>,
         _aggregation: &PathCompilationAggregation<V, C>,
         _solution: &PathCompilationSolution<V, C>,
-    ) -> Result<()> { Ok(()) }
+    ) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// 完整路径有限主问题入口，不推断全域或整数最优。 / Complete-path finite-master entry point that never infers global-domain or integer optimality.
@@ -89,25 +116,41 @@ where
 {
     /// 每个模型重新构造 context 和扩展实例。 / Construct a fresh context and extension instances for each model.
     pub fn new(problem: PathCompilationProblem<V, C>, name: impl Into<String>) -> Result<Self> {
-        Ok(Self { aggregation: PathCompilationAggregation::new(problem, name)?, pipelines: Vec::new(), epoch: 0, current_epoch: None })
+        Ok(Self {
+            aggregation: PathCompilationAggregation::new(problem, name)?,
+            pipelines: Vec::new(),
+            epoch: 0,
+            current_epoch: None,
+        })
     }
 
     /// 当前最终候选、变量与下游表达式 / Current final candidates, variables and downstream expressions.
-    pub fn aggregation(&self) -> &PathCompilationAggregation<V, C> { &self.aggregation }
+    pub fn aggregation(&self) -> &PathCompilationAggregation<V, C> {
+        &self.aggregation
+    }
 
     /// 注册前追加每模型独立的扩展。 / Append a per-model extension before registration.
     pub fn add_pipeline(&mut self, pipeline: Arc<dyn PathCompilationPipeline<V, C>>) -> Result<()> {
-        if self.aggregation.is_registered() { return Err(NetworkSchedulingError::contract("注册后不能追加路径管道 / cannot append a path pipeline after registration")); }
+        if self.aggregation.is_registered() {
+            return Err(NetworkSchedulingError::contract(
+                "注册后不能追加路径管道 / cannot append a path pipeline after registration",
+            ));
+        }
         self.pipelines.push(pipeline);
         Ok(())
     }
 
     /// 原子注册初始二元列、行、完整费用与扩展，失败时可重试。 / Atomically register initial binary columns, rows, complete costs and extensions; failures can be retried.
     pub fn register(&mut self, model: &mut MetaModel<f64>) -> Result<()> {
-        if self.aggregation.is_registered() { self.aggregation.validate_model(model, false)?; return Ok(()); }
+        if self.aggregation.is_registered() {
+            self.aggregation.validate_model(model, false)?;
+            return Ok(());
+        }
         self.aggregation.transaction(model, |next, model, undo| {
             next.register(model, undo)?;
-            for pipeline in &self.pipelines { pipeline.register(model, next)?; }
+            for pipeline in &self.pipelines {
+                pipeline.register(model, next)?;
+            }
             next.validate_model(model, false)?;
             Ok(())
         })?;
@@ -116,38 +159,57 @@ where
     }
 
     /// 预校验整批候选，再原子刷新变量、行、目标及扩展；完全相同的重复列不失效旧快照。 / Prevalidate the whole batch, then atomically refresh variables, rows, objectives and extensions; identical duplicates do not invalidate snapshots.
-    pub fn add_columns(&mut self, model: &mut MetaModel<f64>, columns: Vec<PathColumn<V, C>>) -> Result<Vec<PathColumn<V, C>>> {
+    pub fn add_columns(
+        &mut self,
+        model: &mut MetaModel<f64>,
+        columns: Vec<PathColumn<V, C>>,
+    ) -> Result<Vec<PathColumn<V, C>>> {
         self.aggregation.validate_model(model, false)?;
         let added = self.aggregation.transaction(model, |next, model, undo| {
             let added = next.add(model, columns, undo)?;
             if !added.is_empty() {
-                for pipeline in &self.pipelines { pipeline.add_columns(model, next, &added)?; }
+                for pipeline in &self.pipelines {
+                    pipeline.add_columns(model, next, &added)?;
+                }
                 next.validate_model(model, false)?;
             }
             Ok(added)
         })?;
-        if !added.is_empty() { self.current_epoch = None; }
+        if !added.is_empty() {
+            self.current_epoch = None;
+        }
         Ok(added)
     }
 
     /// 移除活动列、清理受管行和全部目标中的旧变量项，并把旧 token 固定为零；重加使用新变量。 / Remove active columns, clear managed rows and all old-variable objective terms, and fix retired tokens at zero; re-addition creates new variables.
-    pub fn remove_columns(&mut self, model: &mut MetaModel<f64>, ids: &BTreeSet<String>) -> Result<Vec<PathColumn<V, C>>> {
+    pub fn remove_columns(
+        &mut self,
+        model: &mut MetaModel<f64>,
+        ids: &BTreeSet<String>,
+    ) -> Result<Vec<PathColumn<V, C>>> {
         self.aggregation.validate_model(model, false)?;
         let removed = self.aggregation.transaction(model, |next, model, undo| {
             let removed = next.remove(model, ids, undo)?;
             if !removed.is_empty() {
-                for pipeline in &self.pipelines { pipeline.remove_columns(model, next, &removed)?; }
+                for pipeline in &self.pipelines {
+                    pipeline.remove_columns(model, next, &removed)?;
+                }
                 next.validate_model(model, false)?;
             }
             Ok(removed)
         })?;
-        if !removed.is_empty() { self.current_epoch = None; }
+        if !removed.is_empty() {
+            self.current_epoch = None;
+        }
         Ok(removed)
     }
 
     /// 返回当前准确 LP 松弛，供求解器和证书校验共用；未映射的外部行拒绝进入定价。 / Return the exact current LP relaxation shared by solving and certificate checks; unmapped external rows prohibit pricing.
     pub fn pricing_model(&self, model: &MetaModel<f64>) -> Result<LinearTriadModel> {
-        Ok(self.aggregation.validate_model(model, true)?.linear_relaxed())
+        Ok(self
+            .aggregation
+            .validate_model(model, true)?
+            .linear_relaxed())
     }
 
     /// 验证当前实际 LP 报告后直接使用其中对偶，调用方不能替换实际定价数值。 / Verify the actual current LP report and use its duals directly; callers cannot substitute pricing values.
@@ -174,7 +236,9 @@ where
     ) -> Result<PathCompilationDuals> {
         self.current_epoch = None;
         let snapshot = PathPricingSnapshot::new(&self.aggregation, model)?;
-        certificate.validate_for(&snapshot.relaxed).map_err(|error| NetworkSchedulingError::contract(error.to_string()))?;
+        certificate
+            .validate_for(&snapshot.relaxed)
+            .map_err(|error| NetworkSchedulingError::contract(error.to_string()))?;
         let prices = normalize_certificate_duals(&self.aggregation, model, certificate.duals())?;
         self.publish_duals(snapshot, scope, prices, Some(certificate.clone()))
     }
@@ -187,9 +251,19 @@ where
         scope: ColumnGenerationScope,
     ) -> Result<PathCompilationDuals> {
         self.current_epoch = None;
-        if prices.len() != self.aggregation.problem().rows().len() || prices.values().any(|value| !value.is_finite())
-            || self.aggregation.problem().rows().iter().any(|row| !prices.contains_key(&row.id))
-        { return Err(NetworkSchedulingError::contract("启发式路径对偶缺少行、含未知行或非有限值 / heuristic path duals contain missing/unknown rows or nonfinite values")); }
+        if prices.len() != self.aggregation.problem().rows().len()
+            || prices.values().any(|value| !value.is_finite())
+            || self
+                .aggregation
+                .problem()
+                .rows()
+                .iter()
+                .any(|row| !prices.contains_key(&row.id))
+        {
+            return Err(NetworkSchedulingError::contract(
+                "启发式路径对偶缺少行、含未知行或非有限值 / heuristic path duals contain missing/unknown rows or nonfinite values",
+            ));
+        }
         let snapshot = PathPricingSnapshot::new(&self.aggregation, model)?;
         self.publish_duals(snapshot, scope, prices, None)
     }
@@ -203,10 +277,21 @@ where
     ) -> Result<PathCompilationDuals> {
         // 证书、作用域和源状态共用同一只读阶段；不跨增删或扩展回调缓存。 / Share one read-only phase across certificate, scope and source state; never cache across edits or extension callbacks.
         validate_scope(&scope, &snapshot.relaxed)?;
-        let epoch = self.epoch.checked_add(1).ok_or_else(|| NetworkSchedulingError::contract("路径对偶轮次溢出 / path-dual epoch overflow"))?;
-        let duals = PathCompilationDuals { owner: self.aggregation.owner, revision: self.aggregation.revision, epoch,
-            state: PathModelState::capture(snapshot.model, &snapshot.compiled)?, scope, prices, certificate };
-        for pipeline in &self.pipelines { pipeline.refresh_shadow_prices(&self.aggregation, &duals)?; }
+        let epoch = self.epoch.checked_add(1).ok_or_else(|| {
+            NetworkSchedulingError::contract("路径对偶轮次溢出 / path-dual epoch overflow")
+        })?;
+        let duals = PathCompilationDuals {
+            owner: self.aggregation.owner,
+            revision: self.aggregation.revision,
+            epoch,
+            state: PathModelState::capture(snapshot.model, &snapshot.compiled)?,
+            scope,
+            prices,
+            certificate,
+        };
+        for pipeline in &self.pipelines {
+            pipeline.refresh_shadow_prices(&self.aggregation, &duals)?;
+        }
         self.epoch = epoch;
         self.current_epoch = Some(epoch);
         Ok(duals)
@@ -220,13 +305,26 @@ where
         scope: &ColumnGenerationScope,
     ) -> Result<()> {
         let compiled = self.aggregation.validate_model(model, true)?;
-        if duals.owner != self.aggregation.owner || duals.revision != self.aggregation.revision
-            || self.current_epoch != Some(duals.epoch) || &duals.scope != scope || duals.state != PathModelState::capture(model, &compiled)?
-        { return Err(NetworkSchedulingError::contract("路径对偶已过期或定价请求域不匹配 / stale path duals or mismatched pricing-request scope")); }
+        if duals.owner != self.aggregation.owner
+            || duals.revision != self.aggregation.revision
+            || self.current_epoch != Some(duals.epoch)
+            || &duals.scope != scope
+            || duals.state != PathModelState::capture(model, &compiled)?
+        {
+            return Err(NetworkSchedulingError::contract(
+                "路径对偶已过期或定价请求域不匹配 / stale path duals or mismatched pricing-request scope",
+            ));
+        }
         if let Some(certificate) = &duals.certificate {
-            certificate.validate_for(&compiled.linear_relaxed()).map_err(|error| NetworkSchedulingError::contract(error.to_string()))?;
-            if normalize_certificate_duals(&self.aggregation, model, certificate.duals())? != duals.prices {
-                return Err(NetworkSchedulingError::contract("实际定价对偶与 LP 证书不一致 / actual pricing duals disagree with the LP certificate"));
+            certificate
+                .validate_for(&compiled.linear_relaxed())
+                .map_err(|error| NetworkSchedulingError::contract(error.to_string()))?;
+            if normalize_certificate_duals(&self.aggregation, model, certificate.duals())?
+                != duals.prices
+            {
+                return Err(NetworkSchedulingError::contract(
+                    "实际定价对偶与 LP 证书不一致 / actual pricing duals disagree with the LP certificate",
+                ));
             }
         }
         Ok(())
@@ -240,7 +338,11 @@ where
         scope: &ColumnGenerationScope,
     ) -> Result<()> {
         self.validate_pricing_duals(model, duals, scope)?;
-        if !duals.has_verified_lp_source() { return Err(NetworkSchedulingError::contract("裸路径对偶仅允许启发式用途 / raw path duals are heuristic only")); }
+        if !duals.has_verified_lp_source() {
+            return Err(NetworkSchedulingError::contract(
+                "裸路径对偶仅允许启发式用途 / raw path duals are heuristic only",
+            ));
+        }
         Ok(())
     }
 
@@ -257,15 +359,24 @@ where
         let mut value = compiled.cost();
         for (row, coefficient) in compiled.coefficients() {
             value -= coefficient * duals.prices[row];
-            if !value.is_finite() { return Err(NetworkSchedulingError::contract("完整路径 reduced cost 非有限 / nonfinite complete-path reduced cost")); }
+            if !value.is_finite() {
+                return Err(NetworkSchedulingError::contract(
+                    "完整路径 reduced cost 非有限 / nonfinite complete-path reduced cost",
+                ));
+            }
         }
         Ok(value)
     }
 
     /// 校验二元、当前域、完整行、累计费用及下游规则，再提取最终候选范围。 / Validate binary values, current domains, complete rows, accumulated costs and downstream rules, then extract the final candidate scope.
-    pub fn extract_solution(&self, model: &MetaModel<f64>) -> Result<PathCompilationSolution<V, C>> {
+    pub fn extract_solution(
+        &self,
+        model: &MetaModel<f64>,
+    ) -> Result<PathCompilationSolution<V, C>> {
         let solution = self.aggregation.extract(model)?;
-        for pipeline in &self.pipelines { pipeline.extract_solution(model, &self.aggregation, &solution)?; }
+        for pipeline in &self.pipelines {
+            pipeline.extract_solution(model, &self.aggregation, &solution)?;
+        }
         Ok(solution)
     }
 }

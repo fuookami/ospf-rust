@@ -167,15 +167,19 @@ pub struct BendersMetricsReport {
 pub fn verify_benders_metrics(request: &BendersMetricsRequest) -> Result<BendersMetricsReport> {
     let executed = usize::try_from(request.executed_iterations).map_err(|_| BridgeError::new("InvalidInput",
         "benders metrics failed validation: executed iteration count exceeds the platform index range"))?;
-    let snapshots = request.iteration_snapshots.iter()
-        .map(snapshot).collect::<Result<Vec<BendersIterationSnapshot>>>()?;
+    let snapshots = request
+        .iteration_snapshots
+        .iter()
+        .map(snapshot)
+        .collect::<Result<Vec<BendersIterationSnapshot>>>()?;
     let stop_reason = match request.stop_reason.as_deref() {
         None => None,
         Some(code) => Some(parse_stop_reason(code)?),
     };
     let metrics = BendersRuntimeMetrics {
         executed_iterations: executed,
-        best_solution_iteration: request.best_solution_iteration
+        best_solution_iteration: request
+            .best_solution_iteration
             .map(|iteration| usize::try_from(iteration).unwrap_or(usize::MAX)),
         total_cuts: usize::try_from(request.total_cuts).unwrap_or(usize::MAX),
         no_cut_iterations: usize::try_from(request.no_cut_iterations).unwrap_or(usize::MAX),
@@ -187,33 +191,44 @@ pub fn verify_benders_metrics(request: &BendersMetricsRequest) -> Result<Benders
     // 以下全部是**桥接层一致性检查**（领域没有 `validate`），规则直接来自字段文档语义。
     // Everything below is a **bridge-level consistency check** (the domain has no `validate`); the rules come straight
     // from the documented field semantics.
-    if metrics.best_solution_iteration.is_some_and(|iteration|
-        iteration == 0 || iteration > metrics.executed_iterations)
+    if metrics
+        .best_solution_iteration
+        .is_some_and(|iteration| iteration == 0 || iteration > metrics.executed_iterations)
     {
-        return Err(BridgeError::new("InvalidInput",
-            "benders metrics place the best solution outside the executed iterations"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "benders metrics place the best solution outside the executed iterations",
+        ));
     }
     if metrics.no_cut_iterations > metrics.executed_iterations
         || metrics.no_obj_improvement_iterations > metrics.executed_iterations
     {
-        return Err(BridgeError::new("InvalidInput",
-            "benders metrics report more stall iterations than executed iterations"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "benders metrics report more stall iterations than executed iterations",
+        ));
     }
     // 快照轮次：从 1 开始、严格递增、互不重复、不超过已执行轮数。
     // Snapshot iterations: start at one, increase strictly, stay unique and never exceed the executed count.
     let mut previous = 0usize;
     for snapshot in &metrics.iteration_snapshots {
         if snapshot.iteration == 0 {
-            return Err(BridgeError::new("InvalidInput",
-                "benders metrics carry a snapshot with iteration zero (iterations are 1-based)"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders metrics carry a snapshot with iteration zero (iterations are 1-based)",
+            ));
         }
         if snapshot.iteration <= previous {
-            return Err(BridgeError::new("InvalidInput",
-                "benders metrics snapshots are not in strictly increasing iteration order"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders metrics snapshots are not in strictly increasing iteration order",
+            ));
         }
         if snapshot.iteration > metrics.executed_iterations {
-            return Err(BridgeError::new("InvalidInput",
-                "benders metrics carry a snapshot beyond the executed iterations"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders metrics carry a snapshot beyond the executed iterations",
+            ));
         }
         previous = snapshot.iteration;
     }
@@ -221,30 +236,44 @@ pub fn verify_benders_metrics(request: &BendersMetricsRequest) -> Result<Benders
         // `totalCuts` 与最后一轮的累计值必须一致（两者都是"截止本轮"）。
         // `totalCuts` must agree with the last cumulative value (both mean "up to this iteration").
         if last.total_cuts != metrics.total_cuts {
-            return Err(BridgeError::new("InvalidInput",
-                "benders metrics total cuts disagree with the last snapshot"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders metrics total cuts disagree with the last snapshot",
+            ));
         }
         // 逐轮 `cutsAdded` 之和必须等于累计值。 / The per-iteration additions must sum to the cumulative total.
-        let added = metrics.iteration_snapshots.iter()
-            .try_fold(0usize, |total, snapshot| total.checked_add(snapshot.cuts_added));
+        let added = metrics
+            .iteration_snapshots
+            .iter()
+            .try_fold(0usize, |total, snapshot| {
+                total.checked_add(snapshot.cuts_added)
+            });
         if added != Some(metrics.total_cuts) {
-            return Err(BridgeError::new("InvalidInput",
-                "benders metrics per-iteration cut additions do not sum to the total"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "benders metrics per-iteration cut additions do not sum to the total",
+            ));
         }
     } else if metrics.total_cuts != 0 {
         // 没有快照就不该有切割记录。 / With no snapshots there can be no recorded cuts.
-        return Err(BridgeError::new("InvalidInput",
-            "benders metrics report cuts without any iteration snapshot"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "benders metrics report cuts without any iteration snapshot",
+        ));
     }
     let (stop_category, nested) = match &metrics.stop_reason {
         None => ("none".to_owned(), None),
         Some(BendersStopReason::IterationLimit) => ("executed".to_owned(), None),
         Some(BendersStopReason::CutStall) => ("cutStall".to_owned(), None),
         Some(BendersStopReason::ObjectiveStall) => ("objectiveStall".to_owned(), None),
-        Some(BendersStopReason::MasterTermination(reason)) =>
-            ("masterTermination".to_owned(), Some(termination_code(*reason))),
-        Some(BendersStopReason::SubproblemTermination(reason)) =>
-            ("subproblemTermination".to_owned(), Some(termination_code(*reason))),
+        Some(BendersStopReason::MasterTermination(reason)) => (
+            "masterTermination".to_owned(),
+            Some(termination_code(*reason)),
+        ),
+        Some(BendersStopReason::SubproblemTermination(reason)) => (
+            "subproblemTermination".to_owned(),
+            Some(termination_code(*reason)),
+        ),
     };
     Ok(BendersMetricsReport {
         executed_iterations: request.executed_iterations,
@@ -256,14 +285,18 @@ pub fn verify_benders_metrics(request: &BendersMetricsRequest) -> Result<Benders
         stop_category,
         nested_termination_reason: nested,
         snapshot_count: u32::try_from(metrics.iteration_snapshots.len()).unwrap_or(u32::MAX),
-        snapshots: metrics.iteration_snapshots.iter().map(|snapshot| BendersSnapshotRow {
-            iteration: u64::try_from(snapshot.iteration).unwrap_or(u64::MAX),
-            cuts_added: u64::try_from(snapshot.cuts_added).unwrap_or(u64::MAX),
-            total_cuts: u64::try_from(snapshot.total_cuts).unwrap_or(u64::MAX),
-            bound_valid: snapshot.bound_valid,
-            stop_reason: snapshot.stop_reason.map(stop_reason_code),
-            master_attempt_id: snapshot.master_attempt_id.clone(),
-        }).collect(),
+        snapshots: metrics
+            .iteration_snapshots
+            .iter()
+            .map(|snapshot| BendersSnapshotRow {
+                iteration: u64::try_from(snapshot.iteration).unwrap_or(u64::MAX),
+                cuts_added: u64::try_from(snapshot.cuts_added).unwrap_or(u64::MAX),
+                total_cuts: u64::try_from(snapshot.total_cuts).unwrap_or(u64::MAX),
+                bound_valid: snapshot.bound_valid,
+                stop_reason: snapshot.stop_reason.map(stop_reason_code),
+                master_attempt_id: snapshot.master_attempt_id.clone(),
+            })
+            .collect(),
         stop_reason_vocabulary: stop_reason_vocabulary(),
     })
 }
@@ -274,21 +307,33 @@ fn snapshot(input: &BendersSnapshotInput) -> Result<BendersIterationSnapshot> {
     let label = format!("benders snapshot {}", input.iteration);
     // 非有限 `f64` 在 JSON 里会变成 `null`，所以只能在 DTO 边界拦。
     // A non-finite `f64` becomes `null` in JSON, so it can only be caught at the DTO boundary.
-    for (name, value) in [("master objective", Some(input.master_obj)), ("master gap", input.master_gap),
-        ("master bound", input.master_bound)]
-    {
+    for (name, value) in [
+        ("master objective", Some(input.master_obj)),
+        ("master gap", input.master_gap),
+        ("master bound", input.master_bound),
+    ] {
         if value.is_some_and(|value| !value.is_finite()) {
-            return Err(BridgeError::new("InvalidInput",
-                &format!("{label} carries a non-finite {name}")));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                &format!("{label} carries a non-finite {name}"),
+            ));
         }
     }
     if input.master_attempt_id.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput",
-            &format!("{label} carries a blank master attempt identity")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("{label} carries a blank master attempt identity"),
+        ));
     }
-    if input.subproblem_attempt_id.as_deref().is_some_and(|id| id.trim().is_empty()) {
-        return Err(BridgeError::new("InvalidInput",
-            &format!("{label} carries a blank subproblem attempt identity")));
+    if input
+        .subproblem_attempt_id
+        .as_deref()
+        .is_some_and(|id| id.trim().is_empty())
+    {
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!("{label} carries a blank subproblem attempt identity"),
+        ));
     }
     let stop = match input.stop_reason.as_deref() {
         None => None,
@@ -317,17 +362,23 @@ fn snapshot(input: &BendersSnapshotInput) -> Result<BendersIterationSnapshot> {
 /// 解析停止原因代码（桥接定义的词表）。 / Parse a stop-reason code (the bridge-defined vocabulary).
 fn parse_stop_reason(code: &str) -> Result<BendersStopReason> {
     if let Some(rest) = code.strip_prefix("masterTermination:") {
-        return Ok(BendersStopReason::MasterTermination(parse_termination(rest)?));
+        return Ok(BendersStopReason::MasterTermination(parse_termination(
+            rest,
+        )?));
     }
     if let Some(rest) = code.strip_prefix("subproblemTermination:") {
-        return Ok(BendersStopReason::SubproblemTermination(parse_termination(rest)?));
+        return Ok(BendersStopReason::SubproblemTermination(parse_termination(
+            rest,
+        )?));
     }
     match code {
         "iterationLimit" => Ok(BendersStopReason::IterationLimit),
         "cutStall" => Ok(BendersStopReason::CutStall),
         "objectiveStall" => Ok(BendersStopReason::ObjectiveStall),
-        other => Err(BridgeError::new("InvalidInput", &format!(
-            "benders metrics failed validation: unknown stop reason `{other}`"))),
+        other => Err(BridgeError::new(
+            "InvalidInput",
+            &format!("benders metrics failed validation: unknown stop reason `{other}`"),
+        )),
     }
 }
 
@@ -336,8 +387,10 @@ fn parse_termination(code: &str) -> Result<TerminationReason> {
     // 用核心自己的 serde 表示解析，避免桥接再造一套枚举。
     // Parse through core's own serde representation so the bridge never duplicates the enum.
     serde_json::from_value(serde_json::Value::String(code.to_owned())).map_err(|_| {
-        BridgeError::new("InvalidInput", &format!(
-            "benders metrics failed validation: unknown termination reason `{code}`"))
+        BridgeError::new(
+            "InvalidInput",
+            &format!("benders metrics failed validation: unknown termination reason `{code}`"),
+        )
     })
 }
 
@@ -347,29 +400,43 @@ fn stop_reason_code(reason: BendersStopReason) -> String {
         BendersStopReason::IterationLimit => "iterationLimit".to_owned(),
         BendersStopReason::CutStall => "cutStall".to_owned(),
         BendersStopReason::ObjectiveStall => "objectiveStall".to_owned(),
-        BendersStopReason::MasterTermination(nested) =>
-            format!("masterTermination:{}", termination_code(nested)),
-        BendersStopReason::SubproblemTermination(nested) =>
-            format!("subproblemTermination:{}", termination_code(nested)),
+        BendersStopReason::MasterTermination(nested) => {
+            format!("masterTermination:{}", termination_code(nested))
+        }
+        BendersStopReason::SubproblemTermination(nested) => {
+            format!("subproblemTermination:{}", termination_code(nested))
+        }
     }
 }
 
 /// 核心终止原因的编码（SCREAMING_SNAKE_CASE，走领域 serde）。 / Core's termination encoding via domain serde.
 fn termination_code(reason: TerminationReason) -> String {
-    serde_json::to_value(reason).ok()
+    serde_json::to_value(reason)
+        .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_else(|| format!("{reason:?}"))
 }
 
 /// 领域接受的停止原因词表。 / The stop-reason vocabulary the domain accepts.
 fn stop_reason_vocabulary() -> Vec<String> {
-    let mut codes = vec!["iterationLimit".to_owned(), "cutStall".to_owned(), "objectiveStall".to_owned()];
-    for reason in [TerminationReason::Completed, TerminationReason::TimeLimit,
-        TerminationReason::IterationLimit, TerminationReason::Cancelled,
-        TerminationReason::Interrupted, TerminationReason::Unknown]
-    {
+    let mut codes = vec![
+        "iterationLimit".to_owned(),
+        "cutStall".to_owned(),
+        "objectiveStall".to_owned(),
+    ];
+    for reason in [
+        TerminationReason::Completed,
+        TerminationReason::TimeLimit,
+        TerminationReason::IterationLimit,
+        TerminationReason::Cancelled,
+        TerminationReason::Interrupted,
+        TerminationReason::Unknown,
+    ] {
         codes.push(format!("masterTermination:{}", termination_code(reason)));
-        codes.push(format!("subproblemTermination:{}", termination_code(reason)));
+        codes.push(format!(
+            "subproblemTermination:{}",
+            termination_code(reason)
+        ));
     }
     codes
 }
@@ -380,21 +447,35 @@ mod tests {
 
     fn snapshot_input(iteration: u64, cuts_added: u64, total_cuts: u64) -> BendersSnapshotInput {
         BendersSnapshotInput {
-            iteration, master_obj: -1.5, master_gap: Some(0.25), master_bound: Some(-2.0),
-            cuts_added, total_cuts, no_cut_iterations: 0, no_obj_improvement_iterations: 0,
+            iteration,
+            master_obj: -1.5,
+            master_gap: Some(0.25),
+            master_bound: Some(-2.0),
+            cuts_added,
+            total_cuts,
+            no_cut_iterations: 0,
+            no_obj_improvement_iterations: 0,
             master_attempt_id: format!("master-{iteration}"),
             subproblem_attempt_id: Some(format!("sub-{iteration}")),
-            bound_valid: true, proof_reference: None, stop_reason: None,
+            bound_valid: true,
+            proof_reference: None,
+            stop_reason: None,
         }
     }
 
     fn request() -> BendersMetricsRequest {
         BendersMetricsRequest {
-            executed_iterations: 3, best_solution_iteration: Some(2), total_cuts: 5,
-            no_cut_iterations: 0, no_obj_improvement_iterations: 1,
+            executed_iterations: 3,
+            best_solution_iteration: Some(2),
+            total_cuts: 5,
+            no_cut_iterations: 0,
+            no_obj_improvement_iterations: 1,
             stop_reason: Some("iterationLimit".to_owned()),
             iteration_snapshots: vec![
-                snapshot_input(1, 2, 2), snapshot_input(2, 3, 5), snapshot_input(3, 0, 5)],
+                snapshot_input(1, 2, 2),
+                snapshot_input(2, 3, 5),
+                snapshot_input(3, 0, 5),
+            ],
         }
     }
 
@@ -415,9 +496,21 @@ mod tests {
         assert!(report.snapshots.iter().all(|row| row.bound_valid));
         // 词表里既有三种纯桥接代码，也有两类嵌套终止原因的完整交叉。
         // The vocabulary holds the three bridge-only codes and both nested families across the reasons.
-        assert!(report.stop_reason_vocabulary.contains(&"iterationLimit".to_owned()));
-        assert!(report.stop_reason_vocabulary.contains(&"masterTermination:TIME_LIMIT".to_owned()));
-        assert!(report.stop_reason_vocabulary.contains(&"subproblemTermination:UNKNOWN".to_owned()));
+        assert!(
+            report
+                .stop_reason_vocabulary
+                .contains(&"iterationLimit".to_owned())
+        );
+        assert!(
+            report
+                .stop_reason_vocabulary
+                .contains(&"masterTermination:TIME_LIMIT".to_owned())
+        );
+        assert!(
+            report
+                .stop_reason_vocabulary
+                .contains(&"subproblemTermination:UNKNOWN".to_owned())
+        );
     }
 
     #[test]
@@ -427,16 +520,25 @@ mod tests {
         let report = verify_benders_metrics(&metrics).unwrap();
         assert_eq!(report.stop_category, "cutStall");
         metrics.stop_reason = Some("objectiveStall".to_owned());
-        assert_eq!(verify_benders_metrics(&metrics).unwrap().stop_category, "objectiveStall");
+        assert_eq!(
+            verify_benders_metrics(&metrics).unwrap().stop_category,
+            "objectiveStall"
+        );
         // 嵌套终止原因：master 与 subproblem 两条都要能命名。 / Both nested families must name their reason.
         metrics.stop_reason = Some("masterTermination:TIME_LIMIT".to_owned());
         let report = verify_benders_metrics(&metrics).unwrap();
         assert_eq!(report.stop_category, "masterTermination");
-        assert_eq!(report.nested_termination_reason.as_deref(), Some("TIME_LIMIT"));
+        assert_eq!(
+            report.nested_termination_reason.as_deref(),
+            Some("TIME_LIMIT")
+        );
         metrics.stop_reason = Some("subproblemTermination:CANCELLED".to_owned());
         let report = verify_benders_metrics(&metrics).unwrap();
         assert_eq!(report.stop_category, "subproblemTermination");
-        assert_eq!(report.nested_termination_reason.as_deref(), Some("CANCELLED"));
+        assert_eq!(
+            report.nested_termination_reason.as_deref(),
+            Some("CANCELLED")
+        );
         // 无停止原因。 / No stop reason at all.
         metrics.stop_reason = None;
         let report = verify_benders_metrics(&metrics).unwrap();
@@ -444,8 +546,12 @@ mod tests {
         assert_eq!(report.stop_reason, None);
         // 快照自带停止原因也走同一词表。 / A snapshot's own stop reason uses the same vocabulary.
         metrics.iteration_snapshots[2].stop_reason = Some("cutStall".to_owned());
-        assert_eq!(verify_benders_metrics(&metrics).unwrap().snapshots[2].stop_reason.as_deref(),
-            Some("cutStall"));
+        assert_eq!(
+            verify_benders_metrics(&metrics).unwrap().snapshots[2]
+                .stop_reason
+                .as_deref(),
+            Some("cutStall")
+        );
     }
 
     #[test]
@@ -456,37 +562,81 @@ mod tests {
             metrics.best_solution_iteration = Some(iteration);
             let error = verify_benders_metrics(&metrics).unwrap_err();
             assert_eq!(error.code, "InvalidInput");
-            assert!(error.message.contains("place the best solution outside"), "{}", error.message);
+            assert!(
+                error.message.contains("place the best solution outside"),
+                "{}",
+                error.message
+            );
         }
         // 停滞轮数超过已执行轮数。 / Stall iterations beyond the executed count.
         let mut metrics = request();
         metrics.no_cut_iterations = 9;
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("more stall iterations"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("more stall iterations")
+        );
         // 快照轮次：0 / 乱序 / 重复 / 越界。 / Snapshot iterations: zero, out of order, duplicate, beyond the limit.
         let mut metrics = request();
         metrics.iteration_snapshots[0].iteration = 0;
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("iteration zero"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("iteration zero")
+        );
         let mut metrics = request();
         metrics.iteration_snapshots.swap(0, 1);
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("strictly increasing"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("strictly increasing")
+        );
         let mut metrics = request();
         metrics.iteration_snapshots[1].iteration = 1;
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("strictly increasing"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("strictly increasing")
+        );
         let mut metrics = request();
         metrics.iteration_snapshots[2].iteration = 9;
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("beyond the executed"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("beyond the executed")
+        );
         // 累计 cut 与最后一轮不符 / 与逐轮之和不符。
         // The cumulative total disagreeing with the last snapshot and with the per-iteration sum.
         let mut metrics = request();
         metrics.total_cuts = 6;
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("disagree with the last snapshot"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("disagree with the last snapshot")
+        );
         let mut metrics = request();
         metrics.iteration_snapshots[1].cuts_added = 4;
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("do not sum to the total"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("do not sum to the total")
+        );
         // 没有快照却有切割记录。 / Cuts recorded without any snapshot.
         let mut metrics = request();
         metrics.iteration_snapshots.clear();
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("without any iteration snapshot"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("without any iteration snapshot")
+        );
         // 有快照但累计为 0 且逐轮也算出 0：合法。 / Snapshots that genuinely add nothing: legal.
         let mut metrics = request();
         metrics.total_cuts = 0;
@@ -499,23 +649,52 @@ mod tests {
         let mut metrics = request();
         metrics.iteration_snapshots[0].master_obj = f64::INFINITY;
         let error = verify_benders_metrics(&metrics).unwrap_err();
-        assert!(error.message.contains("non-finite master objective"), "{}", error.message);
+        assert!(
+            error.message.contains("non-finite master objective"),
+            "{}",
+            error.message
+        );
         let mut metrics = request();
         metrics.iteration_snapshots[0].master_gap = Some(f64::NAN);
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("non-finite master gap"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("non-finite master gap")
+        );
         // 空白身份 / 未知停止原因 / 未知终止原因。
         // A blank identity, an unknown stop reason and an unknown termination reason.
         let mut metrics = request();
         metrics.iteration_snapshots[0].master_attempt_id = "  ".to_owned();
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("blank master attempt identity"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("blank master attempt identity")
+        );
         let mut metrics = request();
         metrics.iteration_snapshots[0].subproblem_attempt_id = Some(String::new());
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("blank subproblem attempt identity"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("blank subproblem attempt identity")
+        );
         let mut metrics = request();
         metrics.stop_reason = Some("timeoutStall".to_owned());
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("unknown stop reason"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("unknown stop reason")
+        );
         let mut metrics = request();
         metrics.stop_reason = Some("masterTermination:NOT_A_REASON".to_owned());
-        assert!(verify_benders_metrics(&metrics).unwrap_err().message.contains("unknown termination reason"));
+        assert!(
+            verify_benders_metrics(&metrics)
+                .unwrap_err()
+                .message
+                .contains("unknown termination reason")
+        );
     }
 }

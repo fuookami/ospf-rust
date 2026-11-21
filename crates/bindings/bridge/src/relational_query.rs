@@ -14,12 +14,14 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use ospf_rust_framework::persistence::query::{
-    ColumnRef, JoinCardinality, JoinSpec, JoinType, NullsOrder, OrderSpec, PageSpec, ProjectionSpec,
-    QuerySource, RelationalQueryLimits, RelationalQueryPlan, SortDirection,
+    ColumnRef, JoinCardinality, JoinSpec, JoinType, NullsOrder, OrderSpec, PageSpec,
+    ProjectionSpec, QuerySource, RelationalQueryLimits, RelationalQueryPlan, SortDirection,
 };
 use ospf_rust_math::Trivalent;
-use ospf_rust_math::symbol::{BooleanExpression, ComparisonOperator, ExpressionValue, NullCheckType, PropertyPath,
-    ScalarExpression};
+use ospf_rust_math::symbol::{
+    BooleanExpression, ComparisonOperator, ExpressionValue, NullCheckType, PropertyPath,
+    ScalarExpression,
+};
 
 use crate::{BridgeError, Result};
 
@@ -115,7 +117,11 @@ pub enum QueryFilter {
     /// 布尔常量。 / Boolean constant.
     Trivalent { value: QueryTrivalent },
     /// 比较。 / Comparison.
-    Comparison { operator: QueryComparison, left: QueryScalar, right: QueryScalar },
+    Comparison {
+        operator: QueryComparison,
+        left: QueryScalar,
+        right: QueryScalar,
+    },
     /// 逻辑与。 / Logical AND.
     And { items: Vec<QueryFilter> },
     /// 逻辑或。 / Logical OR.
@@ -123,7 +129,11 @@ pub enum QueryFilter {
     /// 逻辑非。 / Logical NOT.
     Not { item: Box<QueryFilter> },
     /// 空值检查。 / Null check.
-    NullCheck { source: String, path: String, negated: bool },
+    NullCheck {
+        source: String,
+        path: String,
+        negated: bool,
+    },
 }
 
 /// 嵌套深度上限：防止恶意筛选树把构造拖成栈溢出。
@@ -132,18 +142,28 @@ const MAX_FILTER_DEPTH: usize = 32;
 
 fn scalar(value: &QueryScalar, depth: usize) -> Result<ScalarExpression<ExpressionValue>> {
     if depth > MAX_FILTER_DEPTH {
-        return Err(BridgeError::new("InvalidInput", "query filter nesting exceeds the supported depth"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "query filter nesting exceeds the supported depth",
+        ));
     }
     Ok(match value {
         QueryScalar::Null => ScalarExpression::Constant(ExpressionValue::Null),
-        QueryScalar::Boolean { value } => ScalarExpression::Constant(ExpressionValue::Boolean(*value)),
+        QueryScalar::Boolean { value } => {
+            ScalarExpression::Constant(ExpressionValue::Boolean(*value))
+        }
         QueryScalar::Number { value } => {
             if !value.is_finite() {
-                return Err(BridgeError::new("InvalidInput", "query scalar numbers must be finite"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "query scalar numbers must be finite",
+                ));
             }
             ScalarExpression::Constant(ExpressionValue::Number(*value))
         }
-        QueryScalar::String { value } => ScalarExpression::Constant(ExpressionValue::String(value.clone())),
+        QueryScalar::String { value } => {
+            ScalarExpression::Constant(ExpressionValue::String(value.clone()))
+        }
         QueryScalar::Column { source, path } => {
             ScalarExpression::Reference(column_path(source, path)?)
         }
@@ -152,7 +172,10 @@ fn scalar(value: &QueryScalar, depth: usize) -> Result<ScalarExpression<Expressi
 
 fn column_path(source: &str, path: &str) -> Result<PropertyPath> {
     if source.trim().is_empty() || path.trim().is_empty() {
-        return Err(BridgeError::new("InvalidInput", "query column references require a source and a path"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "query column references require a source and a path",
+        ));
     }
     // 领域校验器靠第一个 `.` 取数据源限定符，所以这里必须拼成 `<source>.<path>`。
     // The domain validator takes the source qualifier from the first `.`, so the path must be `<source>.<path>`.
@@ -165,18 +188,28 @@ pub(crate) fn build_filter(expression: &QueryFilter) -> Result<BooleanExpression
 
 fn filter(expression: &QueryFilter, depth: usize) -> Result<BooleanExpression<ExpressionValue>> {
     if depth > MAX_FILTER_DEPTH {
-        return Err(BridgeError::new("InvalidInput", "query filter nesting exceeds the supported depth"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "query filter nesting exceeds the supported depth",
+        ));
     }
     Ok(match expression {
         QueryFilter::Trivalent { value } => BooleanExpression::Constant(value.to_domain()),
-        QueryFilter::Comparison { operator, left, right } => BooleanExpression::Comparison {
+        QueryFilter::Comparison {
+            operator,
+            left,
+            right,
+        } => BooleanExpression::Comparison {
             operator: operator.to_domain(),
             left: scalar(left, depth + 1)?,
             right: scalar(right, depth + 1)?,
         },
         QueryFilter::And { items } => {
             if items.is_empty() {
-                return Err(BridgeError::new("InvalidInput", "a query AND requires at least one item"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "a query AND requires at least one item",
+                ));
             }
             let mut built = Vec::with_capacity(items.len());
             for item in items {
@@ -186,7 +219,10 @@ fn filter(expression: &QueryFilter, depth: usize) -> Result<BooleanExpression<Ex
         }
         QueryFilter::Or { items } => {
             if items.is_empty() {
-                return Err(BridgeError::new("InvalidInput", "a query OR requires at least one item"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "a query OR requires at least one item",
+                ));
             }
             let mut built = Vec::with_capacity(items.len());
             for item in items {
@@ -195,9 +231,17 @@ fn filter(expression: &QueryFilter, depth: usize) -> Result<BooleanExpression<Ex
             BooleanExpression::Or(built)
         }
         QueryFilter::Not { item } => BooleanExpression::Not(Box::new(filter(item, depth + 1)?)),
-        QueryFilter::NullCheck { source, path, negated } => BooleanExpression::NullCheck {
+        QueryFilter::NullCheck {
+            source,
+            path,
+            negated,
+        } => BooleanExpression::NullCheck {
             path: column_path(source, path)?,
-            null_check_type: if *negated { NullCheckType::IsNotNull } else { NullCheckType::IsNull },
+            null_check_type: if *negated {
+                NullCheckType::IsNotNull
+            } else {
+                NullCheckType::IsNull
+            },
         },
     })
 }
@@ -407,15 +451,20 @@ fn plan(spec: &RelationalQueryPlanSpec) -> Result<RelationalQueryPlan> {
     if !spec.joins.is_empty() {
         let mut joins = Vec::with_capacity(spec.joins.len());
         for join in &spec.joins {
-            joins.push(JoinSpec::new(match join.join_type {
-                QueryJoinType::Inner => JoinType::Inner,
-                QueryJoinType::Left => JoinType::Left,
-                QueryJoinType::Exists => JoinType::Exists,
-            }, join.source.to_domain(), filter(&join.condition, 0)?, match join.cardinality {
-                QueryJoinCardinality::OneToOne => JoinCardinality::OneToOne,
-                QueryJoinCardinality::OneToMany => JoinCardinality::OneToMany,
-                QueryJoinCardinality::ManyToOne => JoinCardinality::ManyToOne,
-            }));
+            joins.push(JoinSpec::new(
+                match join.join_type {
+                    QueryJoinType::Inner => JoinType::Inner,
+                    QueryJoinType::Left => JoinType::Left,
+                    QueryJoinType::Exists => JoinType::Exists,
+                },
+                join.source.to_domain(),
+                filter(&join.condition, 0)?,
+                match join.cardinality {
+                    QueryJoinCardinality::OneToOne => JoinCardinality::OneToOne,
+                    QueryJoinCardinality::OneToMany => JoinCardinality::OneToMany,
+                    QueryJoinCardinality::ManyToOne => JoinCardinality::ManyToOne,
+                },
+            ));
         }
         built = built.with_joins(joins);
     }
@@ -439,10 +488,11 @@ fn plan(spec: &RelationalQueryPlanSpec) -> Result<RelationalQueryPlan> {
     if !spec.order_by.is_empty() {
         let mut order_by = Vec::with_capacity(spec.order_by.len());
         for entry in &spec.order_by {
-            let mut order = OrderSpec::new(column(&entry.column)?).with_direction(match entry.direction {
-                QuerySortDirection::Ascending => SortDirection::Ascending,
-                QuerySortDirection::Descending => SortDirection::Descending,
-            });
+            let mut order =
+                OrderSpec::new(column(&entry.column)?).with_direction(match entry.direction {
+                    QuerySortDirection::Ascending => SortDirection::Ascending,
+                    QuerySortDirection::Descending => SortDirection::Descending,
+                });
             if let Some(nulls) = entry.nulls {
                 order = order.with_nulls(match nulls {
                     QueryNullsOrder::Unspecified => NullsOrder::Unspecified,
@@ -463,8 +513,11 @@ fn plan(spec: &RelationalQueryPlanSpec) -> Result<RelationalQueryPlan> {
     }
     if let Some(page) = spec.page {
         built = built.with_page(PageSpec::new(
-            usize::try_from(page.limit).map_err(|_| BridgeError::new("InvalidInput", "page limit overflow"))?,
-            usize::try_from(page.offset).map_err(|_| BridgeError::new("InvalidInput", "page offset overflow"))?));
+            usize::try_from(page.limit)
+                .map_err(|_| BridgeError::new("InvalidInput", "page limit overflow"))?,
+            usize::try_from(page.offset)
+                .map_err(|_| BridgeError::new("InvalidInput", "page offset overflow"))?,
+        ));
     }
     Ok(built)
 }
@@ -503,7 +556,10 @@ pub fn validate_query_plan(spec: &RelationalQueryPlanSpec) -> Result<QueryPlanRe
         }),
         Err(error) => Ok(QueryPlanReport {
             valid: false,
-            violations: vec![QueryPlanViolation { field: error.field, reason: error.reason }],
+            violations: vec![QueryPlanViolation {
+                field: error.field,
+                reason: error.reason,
+            }],
             // 非法计划不给出规范化结果：那会诱导调用方当成可用计划去执行。
             // An invalid plan gets no canonical form: presenting one would invite callers to execute it.
             canonical: None,
@@ -520,23 +576,49 @@ mod tests {
     use super::*;
 
     fn root() -> QuerySourceSpec {
-        QuerySourceSpec { name: "orders".into(), alias: Some("o".into()) }
+        QuerySourceSpec {
+            name: "orders".into(),
+            alias: Some("o".into()),
+        }
     }
 
     fn column_filter() -> QueryFilter {
-        QueryFilter::Comparison { operator: QueryComparison::Eq,
-            left: QueryScalar::Column { source: "o".into(), path: "customer_id".into() },
-            right: QueryScalar::Column { source: "c".into(), path: "id".into() } }
+        QueryFilter::Comparison {
+            operator: QueryComparison::Eq,
+            left: QueryScalar::Column {
+                source: "o".into(),
+                path: "customer_id".into(),
+            },
+            right: QueryScalar::Column {
+                source: "c".into(),
+                path: "id".into(),
+            },
+        }
     }
 
     fn plan_spec() -> RelationalQueryPlanSpec {
-        RelationalQueryPlanSpec { root: root(),
-            joins: vec![QueryJoinSpec { join_type: QueryJoinType::Inner,
-                source: QuerySourceSpec { name: "customers".into(), alias: Some("c".into()) },
-                condition: column_filter(), cardinality: QueryJoinCardinality::OneToOne }],
+        RelationalQueryPlanSpec {
+            root: root(),
+            joins: vec![QueryJoinSpec {
+                join_type: QueryJoinType::Inner,
+                source: QuerySourceSpec {
+                    name: "customers".into(),
+                    alias: Some("c".into()),
+                },
+                condition: column_filter(),
+                cardinality: QueryJoinCardinality::OneToOne,
+            }],
             predicate: None,
-            projections: vec![QueryColumn { source: "o".into(), path: "id".into() }],
-            group_by: Vec::new(), order_by: Vec::new(), root_key: Vec::new(), page: None, limits: None }
+            projections: vec![QueryColumn {
+                source: "o".into(),
+                path: "id".into(),
+            }],
+            group_by: Vec::new(),
+            order_by: Vec::new(),
+            root_key: Vec::new(),
+            page: None,
+            limits: None,
+        }
     }
 
     #[test]
@@ -560,9 +642,17 @@ mod tests {
     fn violations_are_reported_without_inventing_a_canonical_form() {
         // join 条件引用未绑定的数据源。 / The join condition references an unbound source.
         let mut spec = plan_spec();
-        spec.joins[0].condition = QueryFilter::Comparison { operator: QueryComparison::Eq,
-            left: QueryScalar::Column { source: "ghost".into(), path: "id".into() },
-            right: QueryScalar::Column { source: "o".into(), path: "id".into() } };
+        spec.joins[0].condition = QueryFilter::Comparison {
+            operator: QueryComparison::Eq,
+            left: QueryScalar::Column {
+                source: "ghost".into(),
+                path: "id".into(),
+            },
+            right: QueryScalar::Column {
+                source: "o".into(),
+                path: "id".into(),
+            },
+        };
         let report = validate_query_plan(&spec).unwrap();
         assert!(!report.valid);
         assert_eq!(report.violations.len(), 1);
@@ -572,19 +662,31 @@ mod tests {
         assert_eq!(report.canonical_hash, None);
         // 重复数据源被拒。 / A duplicated source is refused.
         let mut duplicated = plan_spec();
-        duplicated.joins[0].source = QuerySourceSpec { name: "orders".into(), alias: None };
+        duplicated.joins[0].source = QuerySourceSpec {
+            name: "orders".into(),
+            alias: None,
+        };
         assert!(!validate_query_plan(&duplicated).unwrap().valid);
         // 空 join 条件被拒。 / An empty join condition is refused.
         let mut hollow = plan_spec();
-        hollow.joins[0].condition = QueryFilter::Trivalent { value: QueryTrivalent::True };
+        hollow.joins[0].condition = QueryFilter::Trivalent {
+            value: QueryTrivalent::True,
+        };
         assert!(!validate_query_plan(&hollow).unwrap().valid);
         // 页大小为 0 被拒。 / A zero page limit is refused.
         let mut zero_page = plan_spec();
-        zero_page.page = Some(QueryPageSpec { limit: 0, offset: 0 });
+        zero_page.page = Some(QueryPageSpec {
+            limit: 0,
+            offset: 0,
+        });
         assert!(!validate_query_plan(&zero_page).unwrap().valid);
         // 声明的限制生效。 / The declared limits take effect.
         let mut over = plan_spec();
-        over.limits = Some(QueryPlanLimits { max_joins: 0, max_depth: 16, max_projections: 128 });
+        over.limits = Some(QueryPlanLimits {
+            max_joins: 0,
+            max_depth: 16,
+            max_projections: 128,
+        });
         assert!(!validate_query_plan(&over).unwrap().valid);
     }
 
@@ -595,21 +697,50 @@ mod tests {
         let broken: Vec<(&str, QueryFilter)> = vec![
             ("empty and", QueryFilter::And { items: Vec::new() }),
             ("empty or", QueryFilter::Or { items: Vec::new() }),
-            ("non-finite", QueryFilter::Comparison { operator: QueryComparison::Eq,
-                left: QueryScalar::Number { value: f64::NAN }, right: QueryScalar::Null }),
-            ("blank column", QueryFilter::Comparison { operator: QueryComparison::Eq,
-                left: QueryScalar::Column { source: " ".into(), path: "id".into() }, right: QueryScalar::Null }),
-            ("blank null check", QueryFilter::NullCheck { source: "o".into(), path: "".into(), negated: false }),
+            (
+                "non-finite",
+                QueryFilter::Comparison {
+                    operator: QueryComparison::Eq,
+                    left: QueryScalar::Number { value: f64::NAN },
+                    right: QueryScalar::Null,
+                },
+            ),
+            (
+                "blank column",
+                QueryFilter::Comparison {
+                    operator: QueryComparison::Eq,
+                    left: QueryScalar::Column {
+                        source: " ".into(),
+                        path: "id".into(),
+                    },
+                    right: QueryScalar::Null,
+                },
+            ),
+            (
+                "blank null check",
+                QueryFilter::NullCheck {
+                    source: "o".into(),
+                    path: "".into(),
+                    negated: false,
+                },
+            ),
         ];
         for (label, filter_value) in broken {
             let mut spec = plan_spec();
             spec.joins[0].condition = filter_value;
-            assert!(validate_query_plan(&spec).is_err(), "{label} must be refused");
+            assert!(
+                validate_query_plan(&spec).is_err(),
+                "{label} must be refused"
+            );
         }
         // 超深嵌套。 / Excessive nesting.
-        let mut deep = QueryFilter::Trivalent { value: QueryTrivalent::True };
+        let mut deep = QueryFilter::Trivalent {
+            value: QueryTrivalent::True,
+        };
         for _ in 0..MAX_FILTER_DEPTH + 2 {
-            deep = QueryFilter::Not { item: Box::new(deep) };
+            deep = QueryFilter::Not {
+                item: Box::new(deep),
+            };
         }
         let mut spec = plan_spec();
         spec.predicate = Some(deep);

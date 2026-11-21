@@ -41,13 +41,19 @@ mod tests {
     #[test]
     fn test_candela_instance_symbol_and_name() {
         // 运行时单位实例的符号与名称 / Symbol and name of the runtime unit instance
-        assert_instance_symbol_and_name::<Candela>("cd", "candela", "坎德拉实例 / candela instance");
+        assert_instance_symbol_and_name::<Candela>(
+            "cd",
+            "candela",
+            "坎德拉实例 / candela instance",
+        );
     }
 
     #[test]
     fn test_candela_differs_from_other_base_dimensions() {
         // 坎德拉与摩尔、开尔文的量纲不同 / Candela differs from mole and kelvin in dimension
-        assert_different_dimension::<Candela, crate::unit::derived::Mole>("坎德拉与摩尔 / candela vs mole");
+        assert_different_dimension::<Candela, crate::unit::derived::Mole>(
+            "坎德拉与摩尔 / candela vs mole",
+        );
         assert_different_dimension::<Candela, crate::unit::derived::Kelvin>(
             "坎德拉与开尔文 / candela vs kelvin",
         );

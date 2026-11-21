@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use ospf_rust_core::symbol::flatten::Linear;
-use ospf_rust_core::symbol::function::SlackFunction;
 use ospf_rust_core::symbol::FunctionSymbol;
 use ospf_rust_core::symbol::IntermediateSymbol;
+use ospf_rust_core::symbol::flatten::Linear;
+use ospf_rust_core::symbol::function::SlackFunction;
 use ospf_rust_core::token::VecTokenList;
 
 fn assert_function_symbol<T: FunctionSymbol<f64>>() {}

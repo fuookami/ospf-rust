@@ -69,7 +69,12 @@ impl FastNonDominatedSort {
 
         fronts
             .into_iter()
-            .map(|front| front.into_iter().map(|index| items[index].clone()).collect())
+            .map(|front| {
+                front
+                    .into_iter()
+                    .map(|index| items[index].clone())
+                    .collect()
+            })
             .collect()
     }
 }
@@ -150,11 +155,7 @@ mod tests {
 
     #[test]
     fn crowding_distance_marks_boundaries_infinite() {
-        let distances = CrowdingDistance::assign(&[
-            vec![0.0, 2.0],
-            vec![1.0, 1.0],
-            vec![2.0, 0.0],
-        ]);
+        let distances = CrowdingDistance::assign(&[vec![0.0, 2.0], vec![1.0, 1.0], vec![2.0, 0.0]]);
         assert!(distances[0].is_infinite());
         assert!(distances[2].is_infinite());
         assert!(distances[1].is_finite());

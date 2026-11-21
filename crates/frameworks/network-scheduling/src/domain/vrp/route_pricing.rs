@@ -1,14 +1,14 @@
 //! 主问题与定价共用的声明行及物理量系数。 / Declared rows and quantity coefficients shared by masters and pricing.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::{Debug, Formatter};
-use std::sync::Arc;
-use ospf_rust_quantities::Quantity;
-use ospf_rust_quantities::unit::{Unit, UnitConversionValue};
-use ospf_rust_core::solver::value::SolveValue;
 use crate::domain::vrp::{Route, VehicleTypeId, VrptwInstance};
 use crate::error::{NetworkSchedulingError, Result};
 use crate::infrastructure::{NetworkArcId, NetworkNodeId, validate_linear_units};
+use ospf_rust_core::solver::value::SolveValue;
+use ospf_rust_quantities::Quantity;
+use ospf_rust_quantities::unit::{Unit, UnitConversionValue};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{Debug, Formatter};
+use std::sync::Arc;
 
 /// 逐弧系数的完整业务身份；起终点贡献可按仓库身份判断。 / Complete arc identity; depot identities support initial and terminal contributions.
 pub struct RoutePricingArc<'a, V: SolveValue + UnitConversionValue> {
@@ -90,19 +90,27 @@ impl<V: SolveValue + UnitConversionValue> RoutePricingRows<V> {
     pub fn new(mut rows: Vec<RoutePricingRow<V>>) -> Result<Self> {
         let mut keys = BTreeSet::new();
         for row in &mut rows {
-            if row.id.trim().is_empty() || !keys.insert(row.id.clone())
+            if row.id.trim().is_empty()
+                || !keys.insert(row.id.clone())
                 || row.lower.is_none() && row.upper.is_none()
             {
-                return Err(NetworkSchedulingError::validation("扩展行键重复、为空或缺少边界 / duplicate, empty or unbounded extension row"));
+                return Err(NetworkSchedulingError::validation(
+                    "扩展行键重复、为空或缺少边界 / duplicate, empty or unbounded extension row",
+                ));
             }
             validate_linear_units([&row.unit])?;
             for bound in [&mut row.lower, &mut row.upper].into_iter().flatten() {
                 *bound = Quantity::new(normalize(bound, &row.unit)?, row.unit.clone());
             }
-            if row.lower.as_ref().zip(row.upper.as_ref())
+            if row
+                .lower
+                .as_ref()
+                .zip(row.upper.as_ref())
                 .is_some_and(|(lower, upper)| lower.value > upper.value)
             {
-                return Err(NetworkSchedulingError::validation("扩展行边界反向 / reversed extension-row bounds"));
+                return Err(NetworkSchedulingError::validation(
+                    "扩展行边界反向 / reversed extension-row bounds",
+                ));
             }
         }
         Ok(Self { rows })
@@ -115,26 +123,35 @@ impl<V: SolveValue + UnitConversionValue> RoutePricingRows<V> {
 
     /// 仅全部提供器明确认证时允许增量系数支配 / Permit incremental dominance only when every provider explicitly certifies it.
     pub fn additive_decomposition_is_exact(&self) -> bool {
-        self.rows.iter().all(|row| row.coefficient.additive_decomposition_is_exact())
+        self.rows
+            .iter()
+            .all(|row| row.coefficient.additive_decomposition_is_exact())
     }
 
     /// 校验价格键完整覆盖声明域；零价格也必须显式存在 / Require exact declared-key coverage, including explicit zero prices.
     pub fn validate_dual_keys<T>(&self, prices: &BTreeMap<String, T>) -> Result<()> {
-        if prices.len() != self.rows.len() || self.rows.iter().any(|row| !prices.contains_key(&row.id)) {
-            return Err(NetworkSchedulingError::pricing("扩展对偶缺失或含未知行 / missing extension dual or unknown row"));
+        if prices.len() != self.rows.len()
+            || self.rows.iter().any(|row| !prices.contains_key(&row.id))
+        {
+            return Err(NetworkSchedulingError::pricing(
+                "扩展对偶缺失或含未知行 / missing extension dual or unknown row",
+            ));
         }
         Ok(())
     }
 
     /// 使用声明单位提取逐弧系数，不经过 solver 数值转换 / Obtain arc coefficients in row units without solver-value conversion.
     pub fn arc_coefficients(&self, arc: &RoutePricingArc<'_, V>) -> Result<BTreeMap<String, V>> {
-        self.rows.iter().map(|row| {
-            let value = match row.coefficient.arc_coefficient(arc)? {
-                Some(value) => normalize(&value, &row.unit)?,
-                None => zero::<V>()?,
-            };
-            Ok((row.id.clone(), value))
-        }).collect()
+        self.rows
+            .iter()
+            .map(|row| {
+                let value = match row.coefficient.arc_coefficient(arc)? {
+                    Some(value) => normalize(&value, &row.unit)?,
+                    None => zero::<V>()?,
+                };
+                Ok((row.id.clone(), value))
+            })
+            .collect()
     }
 
     /// 完整列系数；认证分解另行逐弧复核 / Whole-column coefficients, independently replaying certified decompositions.
@@ -145,7 +162,10 @@ impl<V: SolveValue + UnitConversionValue> RoutePricingRows<V> {
     ) -> Result<BTreeMap<String, V>> {
         let mut result = BTreeMap::new();
         for row in &self.rows {
-            let value = normalize(&row.coefficient.route_coefficient(route, instance)?, &row.unit)?;
+            let value = normalize(
+                &row.coefficient.route_coefficient(route, instance)?,
+                &row.unit,
+            )?;
             if row.coefficient.additive_decomposition_is_exact() {
                 let mut sum = zero::<V>()?;
                 for (id, pair) in route.effective_arc_ids().iter().zip(route.stops.windows(2)) {
@@ -161,7 +181,9 @@ impl<V: SolveValue + UnitConversionValue> RoutePricingRows<V> {
                     }
                 }
                 if sum != value {
-                    return Err(NetworkSchedulingError::contract("认证扩展行分解与完整系数不一致 / certified extension-row decomposition disagrees with whole coefficient"));
+                    return Err(NetworkSchedulingError::contract(
+                        "认证扩展行分解与完整系数不一致 / certified extension-row decomposition disagrees with whole coefficient",
+                    ));
                 }
             }
             result.insert(row.id.clone(), value);
@@ -171,16 +193,26 @@ impl<V: SolveValue + UnitConversionValue> RoutePricingRows<V> {
 }
 
 pub(crate) fn zero<V: UnitConversionValue>() -> Result<V> {
-    V::from_decimal(&0.into()).ok_or_else(|| NetworkSchedulingError::validation("无法构造领域零值 / cannot construct domain zero"))
+    V::from_decimal(&0.into()).ok_or_else(|| {
+        NetworkSchedulingError::validation("无法构造领域零值 / cannot construct domain zero")
+    })
 }
 
-fn normalize<V: SolveValue + UnitConversionValue>(quantity: &Quantity<V, Unit>, unit: &Unit) -> Result<V> {
+fn normalize<V: SolveValue + UnitConversionValue>(
+    quantity: &Quantity<V, Unit>,
+    unit: &Unit,
+) -> Result<V> {
     validate_linear_units([&quantity.unit, unit])?;
-    let value = quantity.to_unit(unit).map_err(|error| NetworkSchedulingError::Conversion {
-        message: error.to_string(),
-    })?.value;
+    let value = quantity
+        .to_unit(unit)
+        .map_err(|error| NetworkSchedulingError::Conversion {
+            message: error.to_string(),
+        })?
+        .value;
     if value.clone() - value.clone() != zero::<V>()? {
-        return Err(NetworkSchedulingError::validation("扩展行系数及边界必须有限 / extension-row coefficients and bounds must be finite"));
+        return Err(NetworkSchedulingError::validation(
+            "扩展行系数及边界必须有限 / extension-row coefficients and bounds must be finite",
+        ));
     }
     Ok(value)
 }

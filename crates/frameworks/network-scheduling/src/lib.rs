@@ -16,9 +16,9 @@ pub use error::{NetworkSchedulingError, Result};
 mod tests {
     #![allow(clippy::borrow_interior_mutable_const)]
 
+    mod column_transactions;
     mod route_graph;
     mod route_pricing_rows;
-    mod column_transactions;
 
     use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Arc;
@@ -49,7 +49,7 @@ mod tests {
         LinearProgrammingSolver, LinearProgrammingStatus, select_branch_decision,
     };
     use crate::domain::flow::{
-        FlowContext, FlowContextExtension, FlowProblem, FlowNode, FlowUnits, FlowCommodity,
+        FlowCommodity, FlowContext, FlowContextExtension, FlowNode, FlowProblem, FlowUnits,
     };
     use crate::domain::route_compilation::{RouteCompilationContext, RouteCompilationExtension};
     use crate::domain::route_generation::{
@@ -761,11 +761,9 @@ mod tests {
     #[test]
     fn negative_cost_mcmf_has_the_known_gurobi_lp_optimum() {
         let linear = nonzero_lower_bound_flow_model();
-        let output = LinearSolver::solve_linear(
-            &ospf_rust_core_plugin_gurobi::GurobiSolver::new(),
-            &linear,
-        )
-        .expect("Gurobi MCMF solve");
+        let output =
+            LinearSolver::solve_linear(&ospf_rust_core_plugin_gurobi::GurobiSolver::new(), &linear)
+                .expect("Gurobi MCMF solve");
         assert!(output.status.is_feasible());
         assert!((output.objective_value.expect("MCMF objective") + 10.0).abs() <= 1e-7);
     }
@@ -774,11 +772,9 @@ mod tests {
     #[test]
     fn nonzero_lower_bound_mcmf_has_a_valid_scip_solution() {
         let linear = nonzero_lower_bound_flow_model();
-        let output = LinearSolver::solve_linear(
-            &ospf_rust_core_plugin_scip::SCIPSolver::new(),
-            &linear,
-        )
-        .expect("SCIP MCMF solve");
+        let output =
+            LinearSolver::solve_linear(&ospf_rust_core_plugin_scip::SCIPSolver::new(), &linear)
+                .expect("SCIP MCMF solve");
         assert!(output.status.is_feasible());
         assert!((output.objective_value.expect("SCIP MCMF objective") + 10.0).abs() <= 1e-7);
     }
@@ -992,17 +988,24 @@ mod tests {
         let unit = Kilogram::INSTANT.clone();
         let cost = VrptwUnits::default().cost_unit;
         let arc = crate::domain::flow::FlowArc::new(
-            "non-finite", "a", "b",
+            "non-finite",
+            "a",
+            "b",
             CapacityBounds::try_new(
                 Quantity::new(0.0, unit.clone()),
                 Quantity::new(f64::INFINITY, unit),
-            ).expect("raw capacity"),
+            )
+            .expect("raw capacity"),
             NetworkCost::new(Quantity::new(1.0, cost)),
         );
-        assert!(FlowProblem::new(
-            vec![FlowNode::new("a"), FlowNode::new("b")],
-            vec![arc], vec![FlowCommodity::new("m1")],
-        ).is_err());
+        assert!(
+            FlowProblem::new(
+                vec![FlowNode::new("a"), FlowNode::new("b")],
+                vec![arc],
+                vec![FlowCommodity::new("m1")],
+            )
+            .is_err()
+        );
     }
     #[test]
     fn initial_route_is_valid_and_branch_mask_filters_it() {
@@ -1502,28 +1505,40 @@ mod tests {
     fn shared_espprc_keeps_admitted_routes_and_budget_takes_precedence_over_depth() {
         let instance = multi_customer_instance(3);
         let pricer = EspprcPricer::new(RouteGraphBuilder::new(
-            instance.clone(), EuclideanDistanceCalculator,
+            instance.clone(),
+            EuclideanDistanceCalculator,
             DistanceAsTravelTimeCalculator::new(EuclideanDistanceCalculator),
-            DistanceArcCostCalculator, FixedPlusArcCostPolicy,
+            DistanceArcCostCalculator,
+            FixedPlusArcCostPolicy,
         ));
-        let mut request = PricingRequest::new(instance, PricingDuals::new(
-            PricingPhase::PhaseTwo,
-            (1..=3).map(|index| (CustomerId::from(format!("c{index}")), 100.0)),
-            [("v1".into(), 0.0)],
-        ), "v1".into());
+        let mut request = PricingRequest::new(
+            instance,
+            PricingDuals::new(
+                PricingPhase::PhaseTwo,
+                (1..=3).map(|index| (CustomerId::from(format!("c{index}")), 100.0)),
+                [("v1".into(), 0.0)],
+            ),
+            "v1".into(),
+        );
         request.max_depth = Some(1);
         request.max_labels = Some(5);
         let result = pricer.price_request(&request).unwrap();
         assert_eq!(result.routes.len(), 1);
         assert_eq!(result.statistics.labels_created, 5);
         assert!(!result.exact_pricing_complete);
-        assert_eq!(result.truncation_reason, Some(crate::domain::route_generation::TruncationReason::MaxLabels));
+        assert_eq!(
+            result.truncation_reason,
+            Some(crate::domain::route_generation::TruncationReason::MaxLabels)
+        );
         request.max_labels = Some(0);
         let result = pricer.price_request(&request).unwrap();
         assert!(result.routes.is_empty());
         assert_eq!(result.statistics.labels_created, 0);
         assert!(!result.exact_pricing_complete);
-        assert_eq!(result.truncation_reason, Some(crate::domain::route_generation::TruncationReason::MaxLabels));
+        assert_eq!(
+            result.truncation_reason,
+            Some(crate::domain::route_generation::TruncationReason::MaxLabels)
+        );
     }
 
     #[test]
@@ -1533,7 +1548,9 @@ mod tests {
             checks: std::sync::atomic::AtomicUsize,
         }
         impl crate::domain::route_generation::LabelDominancePolicy for Inspect {
-            fn is_certified(&self) -> bool { true }
+            fn is_certified(&self) -> bool {
+                true
+            }
             fn dominates(
                 &self,
                 left: &crate::domain::route_generation::EspprcLabel,
@@ -1547,23 +1564,43 @@ mod tests {
                         assert!(label.predecessor.unwrap() > 0);
                     }
                 }
-                self.checks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.checks
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 false
             }
         }
         let instance = multi_customer_instance(3);
-        let duals = PricingDuals::new(PricingPhase::PhaseTwo,
-            (1..=3).map(|index| (CustomerId::from(format!("c{index}")), 100.0)), [("v1".into(), 0.0)]);
-        let builder = RouteGraphBuilder::new(instance.clone(), EuclideanDistanceCalculator,
-            DistanceAsTravelTimeCalculator::new(EuclideanDistanceCalculator), DistanceArcCostCalculator, FixedPlusArcCostPolicy);
+        let duals = PricingDuals::new(
+            PricingPhase::PhaseTwo,
+            (1..=3).map(|index| (CustomerId::from(format!("c{index}")), 100.0)),
+            [("v1".into(), 0.0)],
+        );
+        let builder = RouteGraphBuilder::new(
+            instance.clone(),
+            EuclideanDistanceCalculator,
+            DistanceAsTravelTimeCalculator::new(EuclideanDistanceCalculator),
+            DistanceArcCostCalculator,
+            FixedPlusArcCostPolicy,
+        );
         let graph = builder.build(&"v1".into(), &duals, None).unwrap();
         let oracle = exhaustive_pricing_paths(&graph, &instance, 3);
-        let inspect = Inspect { graph: graph.clone(), checks: std::sync::atomic::AtomicUsize::new(0) };
+        let inspect = Inspect {
+            graph: graph.clone(),
+            checks: std::sync::atomic::AtomicUsize::new(0),
+        };
         let pricer = EspprcPricer::with_policies(builder, inspect, DefaultPricingColumnSelector);
-        let result = pricer.price(&graph, &PricingRequest::new(instance, duals, "v1".into())).unwrap();
+        let result = pricer
+            .price(&graph, &PricingRequest::new(instance, duals, "v1".into()))
+            .unwrap();
         assert!(result.exact_pricing_complete);
         assert_eq!(result.routes.len(), oracle.len());
-        assert!(pricer.dominance_policy.checks.load(std::sync::atomic::Ordering::Relaxed) > 0);
+        assert!(
+            pricer
+                .dominance_policy
+                .checks
+                .load(std::sync::atomic::Ordering::Relaxed)
+                > 0
+        );
     }
 
     #[test]
@@ -1656,18 +1693,34 @@ mod tests {
         use ospf_rust_core::variable::{Continuous, VariableRange};
         let instance = test_instance();
         let route = InitialRouteGenerator::new(
-            instance.clone(), EuclideanDistanceCalculator,
+            instance.clone(),
+            EuclideanDistanceCalculator,
             DistanceAsTravelTimeCalculator::new(EuclideanDistanceCalculator),
-            DistanceArcCostCalculator, FixedPlusArcCostPolicy,
-        ).generate(None).unwrap().remove(0);
+            DistanceArcCostCalculator,
+            FixedPlusArcCostPolicy,
+        )
+        .generate(None)
+        .unwrap()
+        .remove(0);
         let mut model = MetaModel::<f64>::new("owned-route-objective");
-        let extra = model.register_auto_variable_with_range::<Continuous>("extra", VariableRange::bounded(0.0, 1.0)).unwrap();
+        let extra = model
+            .register_auto_variable_with_range::<Continuous>(
+                "extra",
+                VariableRange::bounded(0.0, 1.0),
+            )
+            .unwrap();
         model.add_linear_objective(&[(extra, 17.0)], "business-extra");
         let mut context = RouteCompilationContext::new(instance);
         context.register(&mut model).unwrap();
         context.add_columns(0, [route.clone()], &mut model).unwrap();
         context.switch_to_phase_two(&mut model).unwrap();
-        let route_index = context.aggregation.route_variable_indices().values().next().unwrap().model_index;
+        let route_index = context
+            .aggregation
+            .route_variable_indices()
+            .values()
+            .next()
+            .unwrap()
+            .model_index;
         model.add_linear_objective(&[(route_index, 3.0)], "business-route-term");
         assert_eq!(model.try_to_linear_triad_model().unwrap().c[extra], 17.0);
         context.remove_columns([route.clone()], &mut model).unwrap();
@@ -1675,7 +1728,13 @@ mod tests {
         assert_eq!(compiled.c[extra], 17.0);
         assert_eq!(compiled.c[route_index], 0.0);
         context.add_columns(1, [route], &mut model).unwrap();
-        let new_index = context.aggregation.route_variable_indices().values().next().unwrap().model_index;
+        let new_index = context
+            .aggregation
+            .route_variable_indices()
+            .values()
+            .next()
+            .unwrap()
+            .model_index;
         assert_ne!(route_index, new_index);
         assert_eq!(model.try_to_linear_triad_model().unwrap().c[extra], 17.0);
     }
@@ -2207,7 +2266,11 @@ mod tests {
         ));
     }
 
-    pub(crate) fn bare_route(vehicle_type_id: &str, nodes: &[&str], arc_ids: &[&str]) -> Route<f64> {
+    pub(crate) fn bare_route(
+        vehicle_type_id: &str,
+        nodes: &[&str],
+        arc_ids: &[&str],
+    ) -> Route<f64> {
         let epoch = OffsetDateTime::UNIX_EPOCH;
         let stops = nodes
             .iter()
@@ -2379,7 +2442,9 @@ mod tests {
     where
         V: SolveValue + ospf_rust_quantities::unit::UnitConversionValue,
     {
-        let value = |value| V::from_f64_with_policy(value, SolveValueConversionPolicy::AllowRounding).unwrap();
+        let value = |value| {
+            V::from_f64_with_policy(value, SolveValueConversionPolicy::AllowRounding).unwrap()
+        };
         let start = OffsetDateTime::UNIX_EPOCH;
         let end = start + TimeDuration::seconds(1000);
         let units = VrptwUnits::default();
@@ -2387,31 +2452,74 @@ mod tests {
             node: coordinate_node(id, value(0.0), value(0.0), Meter::INSTANT.clone()).unwrap(),
             time_window: ServiceTimeWindow::new(start, end).unwrap(),
         };
-        let customers = (1..=3).map(|index| Customer::new(
-            CustomerId::from(format!("c{index}")),
-            coordinate_node(format!("c{index}-node"), value(index as f64), value(0.0), Meter::INSTANT.clone()).unwrap(),
-            Quantity::new(value(1.0), Kilogram::INSTANT.clone()),
-            ServiceTimeWindow::new(start, if index == 3 { start + TimeDuration::seconds(5) } else { end }).unwrap(),
-            TimeDuration::ZERO,
-        ).unwrap()).collect();
+        let customers = (1..=3)
+            .map(|index| {
+                Customer::new(
+                    CustomerId::from(format!("c{index}")),
+                    coordinate_node(
+                        format!("c{index}-node"),
+                        value(index as f64),
+                        value(0.0),
+                        Meter::INSTANT.clone(),
+                    )
+                    .unwrap(),
+                    Quantity::new(value(1.0), Kilogram::INSTANT.clone()),
+                    ServiceTimeWindow::new(
+                        start,
+                        if index == 3 {
+                            start + TimeDuration::seconds(5)
+                        } else {
+                            end
+                        },
+                    )
+                    .unwrap(),
+                    TimeDuration::ZERO,
+                )
+                .unwrap()
+            })
+            .collect();
         let arcs = [
-            ("start", "c1-node", 1), ("c1-node", "c3-node", 100),
-            ("c1-node", "c2-node", 1), ("c2-node", "c3-node", 1), ("c3-node", "end", 1),
-        ].into_iter().map(|(from, to, seconds)| VrptwArc::new(
-            format!("{from}:{to}"), NetworkNodeId::from(from), NetworkNodeId::from(to),
-            Quantity::new(value(1.0), Meter::INSTANT.clone()),
-            TravelTime::new(TimeDuration::seconds(seconds)).unwrap(),
-            Quantity::new(value(1.0), units.cost_unit.clone()),
-        ).unwrap()).collect();
-        Arc::new(VrptwInstance::new_with_arcs(
-            "nonmetric-window", depot("start"), depot("end"), customers,
-            vec![VehicleType::new(
-                "v1", Quantity::new(value(10.0), Kilogram::INSTANT.clone()),
-                Quantity::new(value(0.0), units.cost_unit.clone()), 1,
-            ).unwrap()],
-            TimeWindow::seconds(TimeRange::new(start, end), value(0.0), false, value(1.0)),
-            units, Default::default(), arcs,
-        ).unwrap())
+            ("start", "c1-node", 1),
+            ("c1-node", "c3-node", 100),
+            ("c1-node", "c2-node", 1),
+            ("c2-node", "c3-node", 1),
+            ("c3-node", "end", 1),
+        ]
+        .into_iter()
+        .map(|(from, to, seconds)| {
+            VrptwArc::new(
+                format!("{from}:{to}"),
+                NetworkNodeId::from(from),
+                NetworkNodeId::from(to),
+                Quantity::new(value(1.0), Meter::INSTANT.clone()),
+                TravelTime::new(TimeDuration::seconds(seconds)).unwrap(),
+                Quantity::new(value(1.0), units.cost_unit.clone()),
+            )
+            .unwrap()
+        })
+        .collect();
+        Arc::new(
+            VrptwInstance::new_with_arcs(
+                "nonmetric-window",
+                depot("start"),
+                depot("end"),
+                customers,
+                vec![
+                    VehicleType::new(
+                        "v1",
+                        Quantity::new(value(10.0), Kilogram::INSTANT.clone()),
+                        Quantity::new(value(0.0), units.cost_unit.clone()),
+                        1,
+                    )
+                    .unwrap(),
+                ],
+                TimeWindow::seconds(TimeRange::new(start, end), value(0.0), false, value(1.0)),
+                units,
+                Default::default(),
+                arcs,
+            )
+            .unwrap(),
+        )
     }
 
     #[test]
@@ -2423,13 +2531,22 @@ mod tests {
             [(VehicleTypeId::from("v1"), 0.0)],
         );
         let pricer = EspprcPricer::new(RouteGraphBuilder::new(
-            instance.clone(), EuclideanDistanceCalculator,
+            instance.clone(),
+            EuclideanDistanceCalculator,
             DistanceAsTravelTimeCalculator::new(EuclideanDistanceCalculator),
-            DistanceArcCostCalculator, FixedPlusArcCostPolicy,
+            DistanceArcCostCalculator,
+            FixedPlusArcCostPolicy,
         ));
-        let result = pricer.price_request(&PricingRequest::new(instance, duals, "v1".into())).unwrap();
+        let result = pricer
+            .price_request(&PricingRequest::new(instance, duals, "v1".into()))
+            .unwrap();
         assert!(result.exact_pricing_complete);
-        assert!(result.routes.iter().any(|route| route.customer_ids().len() == 3));
+        assert!(
+            result
+                .routes
+                .iter()
+                .any(|route| route.customer_ids().len() == 3)
+        );
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -2442,7 +2559,10 @@ mod tests {
             arcs: &[Quantity<f64, ospf_rust_quantities::unit::Unit>],
             instance: &VrptwInstance<f64>,
         ) -> crate::Result<Quantity<f64, ospf_rust_quantities::unit::Unit>> {
-            Ok(Quantity::new(if arcs.len() == 4 { 1.0 } else { 100.0 }, instance.units.cost_unit.clone()))
+            Ok(Quantity::new(
+                if arcs.len() == 4 { 1.0 } else { 100.0 },
+                instance.units.cost_unit.clone(),
+            ))
         }
     }
 
@@ -2450,13 +2570,16 @@ mod tests {
     fn nonadditive_terminal_cost_is_applied_before_filtering_and_phase_one_ignores_it() {
         let instance = nonmetric_window_instance::<f64>();
         let pricer = EspprcPricer::new(RouteGraphBuilder::new(
-            instance.clone(), EuclideanDistanceCalculator,
+            instance.clone(),
+            EuclideanDistanceCalculator,
             DistanceAsTravelTimeCalculator::new(EuclideanDistanceCalculator),
-            DistanceArcCostCalculator, WholeRouteDiscount,
+            DistanceArcCostCalculator,
+            WholeRouteDiscount,
         ));
         for phase in [PricingPhase::PhaseOne, PricingPhase::PhaseTwo] {
             let duals = PricingDuals::new(
-                phase, (1..=3).map(|index| (CustomerId::from(format!("c{index}")), 1.0)),
+                phase,
+                (1..=3).map(|index| (CustomerId::from(format!("c{index}")), 1.0)),
                 [(VehicleTypeId::from("v1"), 0.0)],
             );
             let mut request = PricingRequest::new(instance.clone(), duals, "v1".into());
@@ -2486,21 +2609,34 @@ mod tests {
     #[cfg(feature = "big-decimal")]
     #[test]
     fn exact_decimal_pricing_keeps_a_faster_indirect_path() {
-        use bigdecimal::BigDecimal;
         use crate::domain::route_generation::{
             ExactBigDecimalEspprcPricer, ExactBigDecimalPricingDuals,
             ExactBigDecimalPricingRequest, ExactBigDecimalRouteGraphBuilder,
         };
+        use bigdecimal::BigDecimal;
         let instance = nonmetric_window_instance::<BigDecimal>();
         let duals = ExactBigDecimalPricingDuals::new(
             PricingPhase::PhaseTwo,
             (1..=3).map(|index| (CustomerId::from(format!("c{index}")), BigDecimal::from(100))),
             [(VehicleTypeId::from("v1"), BigDecimal::from(0))],
         );
-        let pricer = ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::new(instance.clone()));
-        let result = pricer.price_request(&ExactBigDecimalPricingRequest::new(instance, duals, "v1".into())).unwrap();
+        let pricer = ExactBigDecimalEspprcPricer::new(ExactBigDecimalRouteGraphBuilder::new(
+            instance.clone(),
+        ));
+        let result = pricer
+            .price_request(&ExactBigDecimalPricingRequest::new(
+                instance,
+                duals,
+                "v1".into(),
+            ))
+            .unwrap();
         assert!(result.exact_pricing_complete);
-        assert!(result.routes.iter().any(|route| route.customer_ids().len() == 3));
+        assert!(
+            result
+                .routes
+                .iter()
+                .any(|route| route.customer_ids().len() == 3)
+        );
     }
 
     impl TravelTimeCalculator<f64> for NegativeTravelTimeCalculator {
@@ -3910,7 +4046,9 @@ mod tests {
             arc_feasibility_policy: Arc::new(crate::domain::vrp::DefaultArcFeasibilityPolicy),
             dominance_policy: DefaultLabelDominancePolicy,
             column_selector: DefaultPricingColumnSelector,
-            extension_factories: vec![Arc::new(|| Ok(Box::new(FailingSolutionExtension) as Box<dyn RouteCompilationExtension<f64>>))],
+            extension_factories: vec![Arc::new(|| {
+                Ok(Box::new(FailingSolutionExtension) as Box<dyn RouteCompilationExtension<f64>>)
+            })],
             pricing_rows: Arc::new(Default::default()),
         };
         let provider = BranchNodeSolver::new(instance.clone(), Arc::new(FakeLpSolver), config)
@@ -4131,10 +4269,15 @@ mod tests {
             FlowUnits::new(unit.clone(), VrptwUnits::default().cost_unit)
                 .expect("valid decimal flow units"),
         );
-        let mut imbalanced = FlowContext::new(imbalanced.expect("hard imbalance is a model feasibility question"));
+        let mut imbalanced =
+            FlowContext::new(imbalanced.expect("hard imbalance is a model feasibility question"));
         let mut imbalanced_model = MetaModel::new("decimal-hard-imbalance");
-        imbalanced.register(&mut imbalanced_model).expect("register an infeasible model normally");
-        let compiled = imbalanced_model.try_to_linear_triad_model().expect("compile hard balance");
+        imbalanced
+            .register(&mut imbalanced_model)
+            .expect("register an infeasible model normally");
+        let compiled = imbalanced_model
+            .try_to_linear_triad_model()
+            .expect("compile hard balance");
         let audit = ospf_rust_core::solver::audit::evaluate_linear_solution(&compiled, &[], 1e-12)
             .expect("audit empty incumbent against a nonzero hard balance");
         assert!(!audit.issues.is_empty());

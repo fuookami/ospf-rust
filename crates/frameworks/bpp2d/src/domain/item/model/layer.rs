@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use ospf_rust_framework_geometry2d::{
-    Placement2, Sheet2Shape, quantity_sum, quantity_zero_of, area_of,
+    Placement2, Sheet2Shape, area_of, quantity_sum, quantity_zero_of,
 };
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::concept::UnitTrait;
@@ -72,7 +72,11 @@ where
 
     /// 层内实际占用面积 / Actually occupied area of the layer
     pub fn area(&self) -> Quantity<V, ospf_rust_quantities::unit::Unit> {
-        let areas: Vec<_> = self.units.iter().map(|placement| placement.area()).collect();
+        let areas: Vec<_> = self
+            .units
+            .iter()
+            .map(|placement| placement.area())
+            .collect();
         quantity_sum(areas).unwrap_or_else(|| {
             // 空层退回零面积，单位取板材宽度的单位，避免出现无单位量。
             // An empty layer falls back to zero area using the sheet width's unit so no unitless quantity
@@ -221,8 +225,7 @@ where
     /// 组合内实际占用面积 / Actually occupied area of the combination
     pub fn area(&self) -> Quantity<V, ospf_rust_quantities::unit::Unit> {
         let areas: Vec<_> = self.layers.iter().map(|layer| layer.area()).collect();
-        quantity_sum(areas)
-            .unwrap_or_else(|| quantity_zero_of(&self.shape.width).to_runtime())
+        quantity_sum(areas).unwrap_or_else(|| quantity_zero_of(&self.shape.width).to_runtime())
     }
 
     /// 板材装载率 / Sheet loading rate
@@ -251,7 +254,11 @@ where
     /// Built from each layer's column identity key: any differing layer makes the whole combination
     /// different, matching the Kotlin layer-list equality semantics.
     pub fn identity_key(&self) -> String {
-        let mut keys: Vec<String> = self.layers.iter().map(|layer| layer.identity_key()).collect();
+        let mut keys: Vec<String> = self
+            .layers
+            .iter()
+            .map(|layer| layer.identity_key())
+            .collect();
         keys.sort();
         format!("{}|{}", self.sheet_type.type_code, keys.join(";"))
     }
@@ -281,10 +288,7 @@ where
 }
 
 /// 板材类型编码比较辅助 / Sheet type code comparison helper
-pub fn same_sheet_type<V, U: UnitTrait>(
-    lhs: &SheetType<V, U>,
-    rhs: &SheetType<V, U>,
-) -> bool {
+pub fn same_sheet_type<V, U: UnitTrait>(lhs: &SheetType<V, U>, rhs: &SheetType<V, U>) -> bool {
     lhs.type_code == rhs.type_code
 }
 

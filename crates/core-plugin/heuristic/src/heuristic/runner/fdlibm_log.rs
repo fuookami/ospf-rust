@@ -24,13 +24,19 @@ pub(crate) fn log(mut x: f64) -> f64 {
     let low = x.to_bits() as u32;
     let mut k = 0;
     if high < 0x00100000 {
-        if (high as u32 & 0x7fffffff) | low == 0 { return f64::NEG_INFINITY; }
-        if high < 0 { return f64::NAN; }
+        if (high as u32 & 0x7fffffff) | low == 0 {
+            return f64::NEG_INFINITY;
+        }
+        if high < 0 {
+            return f64::NAN;
+        }
         k -= 54;
         x *= f64::from_bits(0x4350000000000000);
         high = (x.to_bits() >> 32) as i32;
     }
-    if high >= 0x7ff00000 { return x + x; }
+    if high >= 0x7ff00000 {
+        return x + x;
+    }
     k += (high >> 20) - 1023;
     high &= 0x000fffff;
     let i = (high + 0x95f64) & 0x100000;
@@ -39,9 +45,19 @@ pub(crate) fn log(mut x: f64) -> f64 {
     let f = x - 1.0;
     let dk = k as f64;
     if (0x000fffff & (2 + high)) < 3 {
-        if f == 0.0 { return if k == 0 { 0.0 } else { dk * LN2_HI + dk * LN2_LO }; }
+        if f == 0.0 {
+            return if k == 0 {
+                0.0
+            } else {
+                dk * LN2_HI + dk * LN2_LO
+            };
+        }
         let r = f * f * (0.5 - 0.333_333_333_333_333_3 * f);
-        return if k == 0 { f - r } else { dk * LN2_HI - ((r - dk * LN2_LO) - f) };
+        return if k == 0 {
+            f - r
+        } else {
+            dk * LN2_HI - ((r - dk * LN2_LO) - f)
+        };
     }
     let s = f / (2.0 + f);
     let z = s * s;
@@ -51,8 +67,14 @@ pub(crate) fn log(mut x: f64) -> f64 {
     let r = t2 + t1;
     if ((high - 0x6147a) | (0x6b851 - high)) > 0 {
         let hfsq = 0.5 * f * f;
-        if k == 0 { f - (hfsq - s * (hfsq + r)) }
-        else { dk * LN2_HI - ((hfsq - (s * (hfsq + r) + dk * LN2_LO)) - f) }
-    } else if k == 0 { f - s * (f - r) }
-    else { dk * LN2_HI - ((s * (f - r) - dk * LN2_LO) - f) }
+        if k == 0 {
+            f - (hfsq - s * (hfsq + r))
+        } else {
+            dk * LN2_HI - ((hfsq - (s * (hfsq + r) + dk * LN2_LO)) - f)
+        }
+    } else if k == 0 {
+        f - s * (f - r)
+    } else {
+        dk * LN2_HI - ((s * (f - r) - dk * LN2_LO) - f)
+    }
 }

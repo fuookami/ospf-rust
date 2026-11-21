@@ -1,22 +1,26 @@
 //! 硬旅客规则的有限活动域线性化，同源系数供注册和定价使用。 / Finite-activity linearization of hard passenger rules with shared registration and pricing coefficients.
 
-use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
+use super::context::same_recovery;
+use crate::framework::demo4::domain::bunch_generation::recovery::RecoveryBunchCandidate;
+use crate::framework::demo4::domain::passenger::model::Passenger;
+use crate::framework::demo4::domain::task::model::{AircraftCapacity, FlightTaskRecovery};
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::model::flatten::{Linear, LinearMonomial};
 use ospf_rust_core::model::mechanism::constraint::{ConstraintRelation, LinearInequality};
 use ospf_rust_core::model::mechanism::constraint_group::ConstraintGroup;
-use ospf_rust_framework_gantt_scheduling::{GanttError, GanttResult};
 use ospf_rust_framework_gantt_scheduling::domain::task_compilation::adapter::next_gantt_symbol_id;
-use crate::framework::demo4::domain::bunch_generation::recovery::RecoveryBunchCandidate;
-use crate::framework::demo4::domain::passenger::model::Passenger;
-use crate::framework::demo4::domain::task::model::{AircraftCapacity, FlightTaskRecovery};
-use super::context::same_recovery;
+use ospf_rust_framework_gantt_scheduling::{GanttError, GanttResult};
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 enum Usage {
     Cover(String),
-    Capacity { task: String, class: String, amount: u64 },
+    Capacity {
+        task: String,
+        class: String,
+        amount: u64,
+    },
     Incompatible(Box<(FlightTaskRecovery, FlightTaskRecovery)>),
 }
 
@@ -31,22 +35,38 @@ pub struct RecoveryRuleRow {
 
 impl RecoveryRuleRow {
     /// 稳定原始行名，对偶必须显式包含零。 / Stable original row name; dual maps must explicitly include zero.
-    pub fn name(&self) -> &str { &self.name }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 
     /// 完整候选的可加行系数，与动态主问题注册严格共用。 / Additive full-candidate row coefficient shared exactly with dynamic master registration.
     pub fn coefficient(&self, candidate: &RecoveryBunchCandidate) -> f64 {
         match &self.usage {
             Usage::Cover(task) => f64::from(candidate.bunch.recovery(task).is_some()),
-            Usage::Capacity { task, class, amount } => candidate.bunch.recovery(task).map_or(0.0, |activity| {
+            Usage::Capacity {
+                task,
+                class,
+                amount,
+            } => candidate.bunch.recovery(task).map_or(0.0, |activity| {
                 let capacity = match &activity.aircraft().capacity {
-                    AircraftCapacity::Passenger { capacities } => capacities.iter().filter(|(key, _)| &key.0 == class).map(|(_, value)| *value as f64).sum::<f64>(),
+                    AircraftCapacity::Passenger { capacities } => capacities
+                        .iter()
+                        .filter(|(key, _)| &key.0 == class)
+                        .map(|(_, value)| *value as f64)
+                        .sum::<f64>(),
                     AircraftCapacity::Cargo { .. } => 0.0,
                 };
                 capacity - *amount as f64
             }),
-            Usage::Incompatible(pair) => candidate.bunch.activities().iter().map(|activity| {
-                f64::from(same_recovery(activity, &pair.0)) + f64::from(same_recovery(activity, &pair.1))
-            }).sum(),
+            Usage::Incompatible(pair) => candidate
+                .bunch
+                .activities()
+                .iter()
+                .map(|activity| {
+                    f64::from(same_recovery(activity, &pair.0))
+                        + f64::from(same_recovery(activity, &pair.1))
+                })
+                .sum(),
         }
     }
 }
@@ -69,10 +89,18 @@ pub(crate) fn passenger_rows(
                 return Err(invalid("unknown or repeated passenger task or empty class"));
             }
             let amount = demand.entry((task.clone(), class.0.clone())).or_default();
-            *amount = amount.checked_add(passenger.amount).ok_or_else(|| invalid("passenger demand overflow"))?;
-            if *amount > (1_u64 << 53) { return Err(invalid("passenger demand not exactly representable by solver")); }
+            *amount = amount
+                .checked_add(passenger.amount)
+                .ok_or_else(|| invalid("passenger demand overflow"))?;
+            if *amount > (1_u64 << 53) {
+                return Err(invalid(
+                    "passenger demand not exactly representable by solver",
+                ));
+            }
         }
-        for pair in passenger.flights.windows(2) { pairs.insert((pair[0].0.as_str(), pair[1].0.as_str())); }
+        for pair in passenger.flights.windows(2) {
+            pairs.insert((pair[0].0.as_str(), pair[1].0.as_str()));
+        }
     }
     for activity in variants {
         if activity.route().arr.passenger_transfer_time < time::Duration::ZERO {
@@ -82,26 +110,59 @@ pub(crate) fn passenger_rows(
             let mut totals = BTreeMap::<&str, u64>::new();
             for (class, value) in capacities {
                 let total = totals.entry(&class.0).or_default();
-                *total = total.checked_add(*value).ok_or_else(|| invalid("seat capacity overflow"))?;
-                if *total > (1_u64 << 53) { return Err(invalid("seat capacity not exactly representable by solver")); }
+                *total = total
+                    .checked_add(*value)
+                    .ok_or_else(|| invalid("seat capacity overflow"))?;
+                if *total > (1_u64 << 53) {
+                    return Err(invalid("seat capacity not exactly representable by solver"));
+                }
             }
         }
     }
-    let covered = demand.keys().map(|(task, _)| task.clone()).collect::<std::collections::BTreeSet<_>>();
-    let mut rows = covered.into_iter().enumerate().map(|(index, task)| RecoveryRuleRow {
-        name: format!("recovery_passenger_cover_{index}"), usage: Usage::Cover(task), relation: ConstraintRelation::GreaterEqual, bound: 1.0,
-    }).collect::<Vec<_>>();
-    rows.extend(demand.into_iter().enumerate().map(|(index, ((task, class), amount))| RecoveryRuleRow {
-        name: format!("recovery_passenger_capacity_{index}"), usage: Usage::Capacity { task, class, amount }, relation: ConstraintRelation::GreaterEqual, bound: 0.0,
-    }));
+    let covered = demand
+        .keys()
+        .map(|(task, _)| task.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut rows = covered
+        .into_iter()
+        .enumerate()
+        .map(|(index, task)| RecoveryRuleRow {
+            name: format!("recovery_passenger_cover_{index}"),
+            usage: Usage::Cover(task),
+            relation: ConstraintRelation::GreaterEqual,
+            bound: 1.0,
+        })
+        .collect::<Vec<_>>();
+    rows.extend(
+        demand
+            .into_iter()
+            .enumerate()
+            .map(|(index, ((task, class), amount))| RecoveryRuleRow {
+                name: format!("recovery_passenger_capacity_{index}"),
+                usage: Usage::Capacity {
+                    task,
+                    class,
+                    amount,
+                },
+                relation: ConstraintRelation::GreaterEqual,
+                bound: 0.0,
+            }),
+    );
     // 按稳定活动域顺序生成冲突行，不枚举路线；一行禁止同时选择不兼容的两个活动版本。 / Generate conflict rows in stable activity-domain order without route enumeration; each row forbids choosing two incompatible variants together.
     for (left_index, left) in variants.iter().enumerate() {
         for (right_index, right) in variants.iter().enumerate() {
-            if pairs.contains(&(left.original().plan.id.as_str(), right.original().plan.id.as_str()))
-                && (left.route().arr != right.route().dep || right.time().0 - left.time().1 < left.route().arr.passenger_transfer_time)
+            if pairs.contains(&(
+                left.original().plan.id.as_str(),
+                right.original().plan.id.as_str(),
+            )) && (left.route().arr != right.route().dep
+                || right.time().0 - left.time().1 < left.route().arr.passenger_transfer_time)
             {
-                rows.push(RecoveryRuleRow { name: format!("recovery_passenger_transfer_{left_index}_{right_index}"),
-                    usage: Usage::Incompatible(Box::new((left.clone(), right.clone()))), relation: ConstraintRelation::LessEqual, bound: 1.0 });
+                rows.push(RecoveryRuleRow {
+                    name: format!("recovery_passenger_transfer_{left_index}_{right_index}"),
+                    usage: Usage::Incompatible(Box::new((left.clone(), right.clone()))),
+                    relation: ConstraintRelation::LessEqual,
+                    bound: 1.0,
+                });
             }
         }
     }
@@ -120,22 +181,46 @@ impl RecoveryRuleComponent {
         columns: &[(usize, &RecoveryBunchCandidate)],
         model: &mut MetaModel<f64>,
     ) -> GanttResult<()> {
-        if self.rows.is_empty() { return Ok(()); }
+        if self.rows.is_empty() {
+            return Ok(());
+        }
         if self.group.is_none() {
             let id = next_gantt_symbol_id();
-            self.group = Some(model.create_constraint_group(id, "recovery_passenger_rules").map_err(invalid)?);
+            self.group = Some(
+                model
+                    .create_constraint_group(id, "recovery_passenger_rules")
+                    .map_err(invalid)?,
+            );
         }
-        let group = self.group.clone().ok_or_else(|| invalid("missing passenger rule group"))?;
+        let group = self
+            .group
+            .clone()
+            .ok_or_else(|| invalid("missing passenger rule group"))?;
         model.remove_constraints_by_group_id(group.id);
         for row in &self.rows {
-            let terms = columns.iter().map(|(variable, candidate)| LinearMonomial::new(row.coefficient(candidate), *variable)).collect();
-            model.add_inequality_with_metadata(LinearInequality::new(Linear::new(terms, 0.0), row.relation, row.bound),
-                &row.name, Some(group.clone()), false, 0, None).map_err(invalid)?;
+            let terms = columns
+                .iter()
+                .map(|(variable, candidate)| {
+                    LinearMonomial::new(row.coefficient(candidate), *variable)
+                })
+                .collect();
+            model
+                .add_inequality_with_metadata(
+                    LinearInequality::new(Linear::new(terms, 0.0), row.relation, row.bound),
+                    &row.name,
+                    Some(group.clone()),
+                    false,
+                    0,
+                    None,
+                )
+                .map_err(invalid)?;
         }
         Ok(())
     }
 }
 
 fn invalid(error: impl std::fmt::Display) -> GanttError {
-    GanttError::Calculation { message: format!("非法恢复旅客规则 / invalid recovery passenger rule: {error}") }
+    GanttError::Calculation {
+        message: format!("非法恢复旅客规则 / invalid recovery passenger rule: {error}"),
+    }
 }

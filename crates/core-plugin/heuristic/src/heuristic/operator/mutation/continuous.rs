@@ -6,12 +6,12 @@
 
 use ospf_rust_math::distribution::{Cauchy, Distribution, Gaussian, Levy};
 
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, VariableModel, to_f64};
 use crate::heuristic::operator::update::{read_values, width_of, write_values};
 use crate::heuristic::operator::{clamped_value, should_fire, unit};
+use ospf_rust_core::model::callback::Solution;
 
 use super::Mutation;
 
@@ -74,9 +74,15 @@ where
     ) -> Solution<V> {
         let scale = self.sigma;
         let distribution = Gaussian::standard();
-        mutate_genes(model, solution, entropy, mutation_rate, |_, current, lower, upper, entropy| {
-            current + distribution.sample(entropy) * scale * width_of(lower, upper)
-        })
+        mutate_genes(
+            model,
+            solution,
+            entropy,
+            mutation_rate,
+            |_, current, lower, upper, entropy| {
+                current + distribution.sample(entropy) * scale * width_of(lower, upper)
+            },
+        )
     }
 }
 
@@ -114,9 +120,15 @@ where
     ) -> Solution<V> {
         let scale = self.gamma;
         let distribution = Cauchy::new(0.0, 1.0);
-        mutate_genes(model, solution, entropy, mutation_rate, |_, current, lower, upper, entropy| {
-            current + distribution.sample(entropy) * scale * width_of(lower, upper)
-        })
+        mutate_genes(
+            model,
+            solution,
+            entropy,
+            mutation_rate,
+            |_, current, lower, upper, entropy| {
+                current + distribution.sample(entropy) * scale * width_of(lower, upper)
+            },
+        )
     }
 }
 
@@ -156,9 +168,15 @@ where
     ) -> Solution<V> {
         let magnitude = self.scale;
         let distribution = Levy::new(self.alpha);
-        mutate_genes(model, solution, entropy, mutation_rate, |_, current, lower, upper, entropy| {
-            current + distribution.sample(entropy) * magnitude * width_of(lower, upper)
-        })
+        mutate_genes(
+            model,
+            solution,
+            entropy,
+            mutation_rate,
+            |_, current, lower, upper, entropy| {
+                current + distribution.sample(entropy) * magnitude * width_of(lower, upper)
+            },
+        )
     }
 }
 
@@ -185,14 +203,18 @@ where
         mutation_rate: f64,
         entropy: &mut dyn Entropy,
     ) -> Solution<V> {
-        mutate_genes(model, solution, entropy, mutation_rate, |_, current, lower, upper, entropy| {
-            match (lower, upper) {
+        mutate_genes(
+            model,
+            solution,
+            entropy,
+            mutation_rate,
+            |_, current, lower, upper, entropy| match (lower, upper) {
                 (Some(lower), Some(upper)) if lower.is_finite() && upper.is_finite() => {
                     lower + unit(entropy) * (upper - lower)
                 }
                 _ => current + (unit(entropy) - 0.5) * 2.0,
-            }
-        })
+            },
+        )
     }
 }
 
@@ -219,14 +241,18 @@ where
         mutation_rate: f64,
         entropy: &mut dyn Entropy,
     ) -> Solution<V> {
-        mutate_genes(model, solution, entropy, mutation_rate, |_, current, lower, upper, entropy| {
-            match (lower, upper) {
+        mutate_genes(
+            model,
+            solution,
+            entropy,
+            mutation_rate,
+            |_, current, lower, upper, entropy| match (lower, upper) {
                 (Some(lower), Some(upper)) if lower.is_finite() && upper.is_finite() => {
                     if unit(entropy) < 0.5 { lower } else { upper }
                 }
                 _ => current,
-            }
-        })
+            },
+        )
     }
 }
 
@@ -240,9 +266,7 @@ pub struct PolynomialMutation {
 impl PolynomialMutation {
     /// 创建多项式变异 / Create a polynomial mutation
     pub fn new(distribution_index: f64) -> Self {
-        Self {
-            distribution_index,
-        }
+        Self { distribution_index }
     }
 }
 
@@ -265,8 +289,12 @@ where
         entropy: &mut dyn Entropy,
     ) -> Solution<V> {
         let eta = self.distribution_index.max(0.0);
-        mutate_genes(model, solution, entropy, mutation_rate, |_, current, lower, upper, entropy| {
-            match (lower, upper) {
+        mutate_genes(
+            model,
+            solution,
+            entropy,
+            mutation_rate,
+            |_, current, lower, upper, entropy| match (lower, upper) {
                 (Some(lower), Some(upper))
                     if lower.is_finite() && upper.is_finite() && upper > lower =>
                 {
@@ -274,9 +302,8 @@ where
                     let delta2 = (upper - current) / (upper - lower);
                     let random = unit(entropy);
                     let delta_q = if random <= 0.5 {
-                        (2.0 * random
-                            + (1.0 - 2.0 * random) * (1.0 - delta1).powf(eta + 1.0))
-                        .powf(1.0 / (eta + 1.0))
+                        (2.0 * random + (1.0 - 2.0 * random) * (1.0 - delta1).powf(eta + 1.0))
+                            .powf(1.0 / (eta + 1.0))
                             - 1.0
                     } else {
                         1.0 - (2.0 * (1.0 - random)
@@ -286,8 +313,8 @@ where
                     current + delta_q * (upper - lower)
                 }
                 _ => current + (unit(entropy) - 0.5) * 2.0,
-            }
-        })
+            },
+        )
     }
 }
 
@@ -336,8 +363,12 @@ where
         };
         let shrink = (1.0 - progress).powf(exponent);
 
-        mutate_genes(model, solution, entropy, mutation_rate, |_, current, lower, upper, entropy| {
-            match (lower, upper) {
+        mutate_genes(
+            model,
+            solution,
+            entropy,
+            mutation_rate,
+            |_, current, lower, upper, entropy| match (lower, upper) {
                 (Some(lower), Some(upper)) if lower.is_finite() && upper.is_finite() => {
                     let random = unit(entropy);
                     let delta = 1.0 - random.powf(shrink);
@@ -348,8 +379,8 @@ where
                     }
                 }
                 _ => current + (unit(entropy) - 0.5) * 2.0,
-            }
-        })
+            },
+        )
     }
 }
 
@@ -385,18 +416,24 @@ where
         mutation_rate: f64,
         entropy: &mut dyn Entropy,
     ) -> Solution<V> {
-        mutate_genes(model, solution, entropy, mutation_rate, |_, current, lower, upper, entropy| {
-            let mut chaotic = unit(entropy).clamp(1.0e-6, 1.0 - 1.0e-6);
-            for _ in 0..self.iterations.max(1) {
-                chaotic = 4.0 * chaotic * (1.0 - chaotic);
-            }
-            match (lower, upper) {
-                (Some(lower), Some(upper)) if lower.is_finite() && upper.is_finite() => {
-                    lower + chaotic * (upper - lower)
+        mutate_genes(
+            model,
+            solution,
+            entropy,
+            mutation_rate,
+            |_, current, lower, upper, entropy| {
+                let mut chaotic = unit(entropy).clamp(1.0e-6, 1.0 - 1.0e-6);
+                for _ in 0..self.iterations.max(1) {
+                    chaotic = 4.0 * chaotic * (1.0 - chaotic);
                 }
-                _ => current + (chaotic - 0.5) * 2.0,
-            }
-        })
+                match (lower, upper) {
+                    (Some(lower), Some(upper)) if lower.is_finite() && upper.is_finite() => {
+                        lower + chaotic * (upper - lower)
+                    }
+                    _ => current + (chaotic - 0.5) * 2.0,
+                }
+            },
+        )
     }
 }
 
@@ -405,8 +442,8 @@ mod tests {
     use crate::heuristic::entropy::SeededEntropy;
     use crate::heuristic::iteration::Iteration;
 
-    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::super::Mutation;
+    use super::super::test_support::{assert_dimension_and_bounds, model_with_bounds, solution};
     use super::{
         BoundaryMutation, CauchyMutation, ChaoticMutation, GaussianMutation, LevyMutation,
         NonUniformMutation, PolynomialMutation, UniformMutation,

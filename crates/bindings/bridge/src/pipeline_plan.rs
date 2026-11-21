@@ -89,17 +89,25 @@ pub struct PipelineGroupConflict {
 pub fn plan_pipeline_registration(steps: &[PipelineStepSpec]) -> Result<PipelinePlanReport> {
     let mut verdicts = Vec::with_capacity(steps.len());
     let mut registered: Vec<PipelineGroupSpec> = Vec::new();
-    let mut first_name_by_id: std::collections::BTreeMap<u64, String> = std::collections::BTreeMap::new();
-    let mut conflicts: std::collections::BTreeMap<u64, Vec<String>> = std::collections::BTreeMap::new();
+    let mut first_name_by_id: std::collections::BTreeMap<u64, String> =
+        std::collections::BTreeMap::new();
+    let mut conflicts: std::collections::BTreeMap<u64, Vec<String>> =
+        std::collections::BTreeMap::new();
     for step in steps {
         if step.name.trim().is_empty() {
-            return Err(BridgeError::new("InvalidInput", "pipeline step names must not be blank"));
+            return Err(BridgeError::new(
+                "InvalidInput",
+                "pipeline step names must not be blank",
+            ));
         }
         let mut registers = false;
         let mut already = false;
         if let Some(group) = &step.constraint_group {
             if group.name.trim().is_empty() {
-                return Err(BridgeError::new("InvalidInput", "pipeline constraint group names must not be blank"));
+                return Err(BridgeError::new(
+                    "InvalidInput",
+                    "pipeline constraint group names must not be blank",
+                ));
             }
             match first_name_by_id.get(&group.id) {
                 // 领域实现会把冲突当"已注册"吞掉，所以这次不会真正建立新的组。
@@ -107,7 +115,10 @@ pub fn plan_pipeline_registration(steps: &[PipelineStepSpec]) -> Result<Pipeline
                 Some(first) => {
                     already = true;
                     if *first != group.name {
-                        conflicts.entry(group.id).or_default().push(group.name.clone());
+                        conflicts
+                            .entry(group.id)
+                            .or_default()
+                            .push(group.name.clone());
                     }
                 }
                 None => {
@@ -117,18 +128,26 @@ pub fn plan_pipeline_registration(steps: &[PipelineStepSpec]) -> Result<Pipeline
                 }
             }
         }
-        verdicts.push(PipelineStepVerdict { name: step.name.clone(),
-            declares_group: step.constraint_group.is_some(), registers_group: registers,
-            already_registered: already });
+        verdicts.push(PipelineStepVerdict {
+            name: step.name.clone(),
+            declares_group: step.constraint_group.is_some(),
+            registers_group: registers,
+            already_registered: already,
+        });
     }
-    let id_name_conflicts = conflicts.into_iter()
+    let id_name_conflicts = conflicts
+        .into_iter()
         .map(|(id, later_names)| PipelineGroupConflict {
             first_name: first_name_by_id.get(&id).cloned().unwrap_or_default(),
             id,
             later_names,
         })
         .collect();
-    Ok(PipelinePlanReport { steps: verdicts, registered_groups: registered, id_name_conflicts })
+    Ok(PipelinePlanReport {
+        steps: verdicts,
+        registered_groups: registered,
+        id_name_conflicts,
+    })
 }
 
 #[cfg(test)]
@@ -151,7 +170,10 @@ mod tests {
 
     impl ConstraintGroupRegistrar for RecordingModel {
         fn ensure_constraint_group(&mut self, group: &ConstraintGroup) -> CoreResult<()> {
-            self.ensured.lock().unwrap().push((group.id, group.name.clone()));
+            self.ensured
+                .lock()
+                .unwrap()
+                .push((group.id, group.name.clone()));
             Ok(())
         }
     }
@@ -163,8 +185,12 @@ mod tests {
     }
 
     impl Pipeline<RecordingModel> for Step {
-        fn name(&self) -> &str { &self.name }
-        fn constraint_group(&self) -> Option<&ConstraintGroup> { self.group.as_ref() }
+        fn name(&self) -> &str {
+            &self.name
+        }
+        fn constraint_group(&self) -> Option<&ConstraintGroup> {
+            self.group.as_ref()
+        }
         fn invoke(&self, _model: &RecordingModel) -> CoreResult<()> {
             self.invoked.lock().unwrap().push(self.name.clone());
             Ok(())
@@ -177,17 +203,30 @@ mod tests {
         let model = RecordingModel::default();
         let ensured = model.ensured.clone();
         let invoked = model.invoked.clone();
-        let pipelines: Vec<Arc<dyn Pipeline<RecordingModel>>> = steps.iter().map(|step| {
-            Arc::new(Step { name: step.name.clone(),
-                group: step.constraint_group.as_ref().map(|group| ConstraintGroup::new(group.id, &group.name)),
-                invoked: invoked.clone() }) as Arc<dyn Pipeline<RecordingModel>>
-        }).collect();
+        let pipelines: Vec<Arc<dyn Pipeline<RecordingModel>>> = steps
+            .iter()
+            .map(|step| {
+                Arc::new(Step {
+                    name: step.name.clone(),
+                    group: step
+                        .constraint_group
+                        .as_ref()
+                        .map(|group| ConstraintGroup::new(group.id, &group.name)),
+                    invoked: invoked.clone(),
+                }) as Arc<dyn Pipeline<RecordingModel>>
+            })
+            .collect();
         let mut model = model;
         // 领域实现会把任何 ConstraintConflict 吞掉；RecordingModel 不做去重，所以这里看到的正是"每一步都调用"。
         // The domain swallows any ConstraintConflict; RecordingModel does not deduplicate, so what is observed here is
         // exactly "one call per step".
-        pipelines.invoke_all_with_group_registration(&mut model).unwrap();
-        (ensured.lock().unwrap().clone(), invoked.lock().unwrap().clone())
+        pipelines
+            .invoke_all_with_group_registration(&mut model)
+            .unwrap();
+        (
+            ensured.lock().unwrap().clone(),
+            invoked.lock().unwrap().clone(),
+        )
     }
 
     #[test]
@@ -203,33 +242,62 @@ mod tests {
         // 真实循环对每个声明了组的步骤都调用一次注册（去重靠领域吞冲突），顺序与步骤顺序一致。
         // The real loop calls registration once per step that declares a group (dedup happens by swallowing conflicts
         // in the domain), in step order.
-        assert_eq!(ensured, vec![(1, "loads".to_owned()), (1, "loads".to_owned()), (2, "capacity".to_owned())]);
+        assert_eq!(
+            ensured,
+            vec![
+                (1, "loads".to_owned()),
+                (1, "loads".to_owned()),
+                (2, "capacity".to_owned())
+            ]
+        );
         // 桥接报的"真正建立起来的组"就是这条序列按 id 去重后的结果。
         // The bridge's "groups actually created" is that sequence deduplicated by id.
         assert_eq!(report.registered_groups.len(), 2);
         assert_eq!(report.registered_groups[0].id, 1);
         assert_eq!(report.registered_groups[1].id, 2);
         // 每个步骤都会被 invoke，包括没有组的。 / Every step is invoked, including those without a group.
-        assert_eq!(invoked, vec!["first".to_owned(), "no-group".to_owned(), "second".to_owned(), "third".to_owned()]);
+        assert_eq!(
+            invoked,
+            vec![
+                "first".to_owned(),
+                "no-group".to_owned(),
+                "second".to_owned(),
+                "third".to_owned()
+            ]
+        );
         assert_eq!(report.steps.len(), invoked.len());
     }
 
     #[test]
     fn the_real_loop_really_swallows_same_id_different_name() {
-        let steps = vec![step("first", Some((7, "loads"))), step("second", Some((7, "weight")))];
+        let steps = vec![
+            step("first", Some((7, "loads"))),
+            step("second", Some((7, "weight"))),
+        ];
         let (ensured, _) = run_real_loop(&steps);
         // 领域实现每次都会调用一次，且把第二次当作"已注册"吞掉——桥接必须把这件事报成冲突。
         // The domain calls once per step and swallows the second as "already registered"; the bridge must report it.
-        assert_eq!(ensured, vec![(7, "loads".to_owned()), (7, "weight".to_owned())]);
+        assert_eq!(
+            ensured,
+            vec![(7, "loads".to_owned()), (7, "weight".to_owned())]
+        );
         let report = plan_pipeline_registration(&steps).unwrap();
         assert_eq!(report.registered_groups.len(), 1);
         assert_eq!(report.id_name_conflicts[0].first_name, "loads");
-        assert_eq!(report.id_name_conflicts[0].later_names, vec!["weight".to_owned()]);
+        assert_eq!(
+            report.id_name_conflicts[0].later_names,
+            vec!["weight".to_owned()]
+        );
     }
 
     fn step(name: &str, group: Option<(u64, &str)>) -> PipelineStepSpec {
-        PipelineStepSpec { name: name.into(),
-            constraint_group: group.map(|(id, name)| PipelineGroupSpec { id, name: name.into() }) }
+        PipelineStepSpec {
+            name: name.into(),
+            constraint_group: group.map(|(id, name)| PipelineGroupSpec {
+                id,
+                name: name.into(),
+            }),
+        }
     }
 
     #[test]
@@ -241,10 +309,21 @@ mod tests {
             step("no-group", None),
             step("second", Some((1, "loads"))),
             step("third", Some((2, "capacity"))),
-        ]).unwrap();
-        assert_eq!(report.registered_groups,
-            vec![PipelineGroupSpec { id: 1, name: "loads".into() },
-                PipelineGroupSpec { id: 2, name: "capacity".into() }]);
+        ])
+        .unwrap();
+        assert_eq!(
+            report.registered_groups,
+            vec![
+                PipelineGroupSpec {
+                    id: 1,
+                    name: "loads".into()
+                },
+                PipelineGroupSpec {
+                    id: 2,
+                    name: "capacity".into()
+                }
+            ]
+        );
         // 第二次声明同 id 同名称：领域侧会被吞掉，不产生新组。
         // The second declaration with the same id and name is swallowed by the domain and creates no new group.
         assert!(!report.steps[2].registers_group);
@@ -263,15 +342,24 @@ mod tests {
             step("first", Some((7, "loads"))),
             step("second", Some((7, "weight"))),
             step("third", Some((7, "volume"))),
-        ]).unwrap();
+        ])
+        .unwrap();
         // 只注册一次，名字是第一个。 / Registered once, under the first name.
-        assert_eq!(report.registered_groups,
-            vec![PipelineGroupSpec { id: 7, name: "loads".into() }]);
+        assert_eq!(
+            report.registered_groups,
+            vec![PipelineGroupSpec {
+                id: 7,
+                name: "loads".into()
+            }]
+        );
         // 冲突必须被报出来，而不是跟着吞。 / The conflict is reported instead of being swallowed along with it.
         assert_eq!(report.id_name_conflicts.len(), 1);
         assert_eq!(report.id_name_conflicts[0].id, 7);
         assert_eq!(report.id_name_conflicts[0].first_name, "loads");
-        assert_eq!(report.id_name_conflicts[0].later_names, vec!["weight".to_owned(), "volume".to_owned()]);
+        assert_eq!(
+            report.id_name_conflicts[0].later_names,
+            vec!["weight".to_owned(), "volume".to_owned()]
+        );
         // 空步骤列表是合法的。 / An empty step list is legal.
         let empty = plan_pipeline_registration(&[]).unwrap();
         assert!(empty.steps.is_empty());

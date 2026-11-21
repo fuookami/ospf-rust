@@ -57,10 +57,10 @@ fn refresh_shadow_price_by_key_as_args(
     shadow_prices: &[f64],
 ) -> crate::Csp1dResult<()> {
     for (constraint_index, constraint) in model.constraints().iter().enumerate() {
-        if let Some(group) = group {
-            if constraint.group.as_ref().map(|value| value.id) != Some(group.id) {
-                continue;
-            }
+        if let Some(group) = group
+            && constraint.group.as_ref().map(|value| value.id) != Some(group.id)
+        {
+            continue;
         }
         let Some(args) = constraint.args.as_deref() else {
             continue;

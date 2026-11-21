@@ -13,23 +13,19 @@ use ospf_rust_base::error::Ret;
 use ospf_rust_framework_csp1d::application::lp_solver::{
     Csp1dLpSolver, LpMasterSolution, LpTerminalStatus, require_pricing_ready,
 };
+use ospf_rust_framework_csp1d::domain::material::{
+    CuttingPlan, CuttingPlanDemandContribution, CuttingPlanProduction, CuttingPlanSlice,
+    DemandMode, Machine, Material, Product, ProductDemand, WidthRange,
+};
 use ospf_rust_framework_csp1d::domain::produce::{
     Csp1dModelContext, Csp1dModelingMode, Csp1dProduceContextBuilder, ProduceInput,
-};
-use ospf_rust_framework_csp1d::domain::material::{
-    CuttingPlan, CuttingPlanDemandContribution, CuttingPlanProduction, CuttingPlanSlice, DemandMode,
-    Machine, Material, Product, ProductDemand, WidthRange,
 };
 use ospf_rust_quantities::quantity::Quantity;
 use ospf_rust_quantities::unit::derived::Meter;
 use ospf_rust_quantities::unit::physical_unit::CTUnit;
 
-fn meters(value: f64) -> Quantity<f64, Meter> {
-    Quantity::new_ct(value)
-}
-
 fn quantity(value: f64) -> Quantity<f64, ospf_rust_quantities::unit::Unit> {
-    Quantity::new(value, Meter::INSTANT.clone())
+    Quantity::new(value, Meter::runtime_unit())
 }
 
 fn product() -> Product<f64> {
@@ -166,9 +162,12 @@ fn missing_duals_is_rejected() {
 /// 诊断信息可追加 / Diagnostics can be appended
 #[test]
 fn diagnostics_can_be_appended() {
-    let solution = LpMasterSolution::optimal(1.0, vec![0.5], vec![1.0])
-        .with_info("backend", "fake");
-    assert_eq!(solution.info.get("backend").map(String::as_str), Some("fake"));
+    let solution =
+        LpMasterSolution::optimal(1.0, vec![0.5], vec![1.0]).with_info("backend", "fake");
+    assert_eq!(
+        solution.info.get("backend").map(String::as_str),
+        Some("fake")
+    );
 }
 
 // ============================================================================
@@ -193,14 +192,19 @@ fn feasibility_phase_objective_contains_only_deficits() {
     };
     under.insert(key.clone(), 1.0);
     over.insert(key, 0.0);
-    builder.yield_config(ospf_rust_framework_csp1d::domain::r#yield::YieldModelingConfig {
-        under_production_penalty: under,
-        over_production_penalty: over,
-        over_production_upper_bound: std::collections::BTreeMap::new(),
-    });
+    builder.yield_config(
+        ospf_rust_framework_csp1d::domain::r#yield::YieldModelingConfig {
+            under_production_penalty: under,
+            over_production_penalty: over,
+            over_production_upper_bound: std::collections::BTreeMap::new(),
+        },
+    );
 
     let mut context = builder.build().expect("context");
-    assert!(context.feasibility_phase, "flag must propagate to the context");
+    assert!(
+        context.feasibility_phase,
+        "flag must propagate to the context"
+    );
 
     let mut model = ospf_rust_core::model::MetaModel::<f64>::new("phase-one");
     context.register(&mut model).expect("register");
@@ -208,7 +212,10 @@ fn feasibility_phase_objective_contains_only_deficits() {
     // 目标名应体现 phase-one，且真实方案列不应出现在目标里。
     // The objective name reflects phase-one and no real plan column may appear in it.
     let objective = model.objective();
-    assert!(!objective.sub_objectives.is_empty(), "phase one must have terms");
+    assert!(
+        !objective.sub_objectives.is_empty(),
+        "phase one must have terms"
+    );
     let plan_tokens: Vec<usize> = context
         .produce
         .cutting_plans
@@ -227,13 +234,44 @@ fn feasibility_phase_objective_contains_only_deficits() {
 
     // 原需求行必须可由人工短缺满足，且只有这一行承载需求对偶。
     // Artificial deficits must satisfy the original demand row, which alone carries its demand dual.
-    let deficit = context.r#yield.as_ref().unwrap().variables.under_index(0).unwrap();
-    let rows = model.constraints().iter().filter(|row| row.args.as_deref().is_some_and(|args| args.starts_with("product-demand:"))).collect::<Vec<_>>();
-    assert_eq!(rows.len(), 1, "Phase I must not split the demand dual across duplicate rows");
+    let deficit = context
+        .r#yield
+        .as_ref()
+        .unwrap()
+        .variables
+        .under_index(0)
+        .unwrap();
+    let rows = model
+        .constraints()
+        .iter()
+        .filter(|row| {
+            row.args
+                .as_deref()
+                .is_some_and(|args| args.starts_with("product-demand:"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows.len(),
+        1,
+        "Phase I must not split the demand dual across duplicate rows"
+    );
     assert_eq!(rows[0].name, "demand_0");
     let terms = rows[0].inequality.polynomial.monomials();
-    assert_eq!(terms.iter().filter(|term| term.var_index() == deficit).count(), 1);
-    assert_eq!(*terms.iter().find(|term| term.var_index() == deficit).unwrap().coefficient(), 1.0);
+    assert_eq!(
+        terms
+            .iter()
+            .filter(|term| term.var_index() == deficit)
+            .count(),
+        1
+    );
+    assert_eq!(
+        *terms
+            .iter()
+            .find(|term| term.var_index() == deficit)
+            .unwrap()
+            .coefficient(),
+        1.0
+    );
 }
 
 /// 默认（非可行性）阶段的目标仍含业务项 / The default phase keeps business objective terms
@@ -332,8 +370,7 @@ fn infeasible_lp_is_reported_not_panicking() {
     // 不可行会被记录为 LP 失败原因，人工短缺不会成为业务产出。
     // The infeasibility is recorded as the LP failure reason and deficits never become business output.
     assert!(
-        result.trace.lp_failure_message.is_some()
-            || result.solution.failure_message.is_some(),
+        result.trace.lp_failure_message.is_some() || result.solution.failure_message.is_some(),
         "an infeasible LP must surface a failure message"
     );
 }

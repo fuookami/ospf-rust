@@ -14,10 +14,10 @@ use crate::heuristic::individual::Individual;
 use crate::heuristic::iteration::Iteration;
 use crate::heuristic::model::{HeuristicValue, ObjectiveModel};
 use crate::heuristic::operator::archive::BestArchive;
-use crate::heuristic::operator::rank_individuals;
 use crate::heuristic::operator::fitness::{DefaultOnMissFitnessEvaluator, FitnessEvaluator};
 use crate::heuristic::operator::initializer::{Initializer, ModelInitializer};
 use crate::heuristic::operator::mutation::Mutation;
+use crate::heuristic::operator::rank_individuals;
 use crate::heuristic::operator::stopping::NeverStop;
 use crate::heuristic::operator::survivor::SurvivorSelection;
 use crate::heuristic::operator::topology::{GlobalTopology, Topology};
@@ -84,15 +84,21 @@ where
         // Neighbourhood parents are ranked by ascending quality first: crossover does not care about the order, whereas
         // position-update operators rely on "the first k are the leaders", so the skeleton guarantees it uniformly.
         let neighbours = ops.topology.neighbours(index, state.len(), entropy);
-        let parents: Vec<Individual<V, V>> =
-            neighbours.iter().filter_map(|i| state.get(*i)).cloned().collect();
+        let parents: Vec<Individual<V, V>> = neighbours
+            .iter()
+            .filter_map(|i| state.get(*i))
+            .cloned()
+            .collect();
         let parents = rank_individuals(model, &parents);
         let parent_solutions: Vec<Solution<V>> = parents
             .iter()
             .map(|individual| individual.solution.clone())
             .collect();
 
-        for solution in ops.update.update(model, iteration, &parent_solutions, entropy) {
+        for solution in ops
+            .update
+            .update(model, iteration, &parent_solutions, entropy)
+        {
             if let Some(individual) = ops.evaluator.evaluate(model, &solution) {
                 offspring.push(individual);
             }
@@ -112,8 +118,7 @@ where
         }
     }
 
-    ops.survivor
-        .select(model, state, &offspring, ops.size)
+    ops.survivor.select(model, state, &offspring, ops.size)
 }
 
 /// 种群级搜索骨架 / Population-level search skeleton
@@ -200,11 +205,7 @@ where
     }
 
     /// 生成一个岛屿的初始种群 / Build the initial population of one island
-    pub fn initialize_island<M>(
-        &self,
-        model: &M,
-        entropy: &mut dyn Entropy,
-    ) -> Population<V>
+    pub fn initialize_island<M>(&self, model: &M, entropy: &mut dyn Entropy) -> Population<V>
     where
         M: ObjectiveModel<V, V>,
     {
@@ -262,8 +263,13 @@ where
             entropy,
         } = self;
 
-        let state =
-            initialize_population(initializer.as_ref(), fitness_evaluator.as_ref(), model, *size, entropy.as_mut());
+        let state = initialize_population(
+            initializer.as_ref(),
+            fitness_evaluator.as_ref(),
+            model,
+            *size,
+            entropy.as_mut(),
+        );
         let ops = PopulationOps {
             evaluator: fitness_evaluator.as_ref(),
             update: update.as_ref(),

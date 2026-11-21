@@ -1,8 +1,5 @@
 //! 可恢复的类型安全算子工厂 / Recoverable type-safe operator factories
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-use ospf_rust_core::model::callback::Solution;
 use crate::heuristic::Iteration;
 use crate::heuristic::entropy::Entropy;
 use crate::heuristic::model::{HeuristicValue, VariableModel};
@@ -15,6 +12,9 @@ use crate::heuristic::session::SearchEncoding;
 use crate::hyper_heuristic::components::RecoverableComponent;
 use crate::hyper_heuristic::config::ComponentSpec;
 use crate::hyper_heuristic::invalid;
+use ospf_rust_core::model::callback::Solution;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// 带显式恢复协议的更新算子 / Update operator with an explicit recovery protocol
 pub trait UpdateComponent<V: HeuristicValue>: SolutionUpdate<V> + RecoverableComponent {}
@@ -42,8 +42,16 @@ pub struct OperatorCapabilities {
 
 impl OperatorCapabilities {
     fn validate(&self) -> Result<()> {
-        if self.encodings.is_empty() || self.encodings.iter().enumerate().any(|(index, value)| self.encodings[..index].contains(value)) {
-            return Err(invalid("operator capabilities require unique nonempty encodings"));
+        if self.encodings.is_empty()
+            || self
+                .encodings
+                .iter()
+                .enumerate()
+                .any(|(index, value)| self.encodings[..index].contains(value))
+        {
+            return Err(invalid(
+                "operator capabilities require unique nonempty encodings",
+            ));
         }
         Ok(())
     }
@@ -61,41 +69,71 @@ pub struct OperatorRegistry<V> {
 }
 
 impl<V> Clone for OperatorRegistry<V> {
-    fn clone(&self) -> Self { Self { updates: self.updates.clone(), mutations: self.mutations.clone(),
-        neighborhoods: self.neighborhoods.clone(), parameters: self.parameters.clone(),
-        update_capabilities: self.update_capabilities.clone(), mutation_capabilities: self.mutation_capabilities.clone(),
-        neighborhood_capabilities: self.neighborhood_capabilities.clone() } }
+    fn clone(&self) -> Self {
+        Self {
+            updates: self.updates.clone(),
+            mutations: self.mutations.clone(),
+            neighborhoods: self.neighborhoods.clone(),
+            parameters: self.parameters.clone(),
+            update_capabilities: self.update_capabilities.clone(),
+            mutation_capabilities: self.mutation_capabilities.clone(),
+            neighborhood_capabilities: self.neighborhood_capabilities.clone(),
+        }
+    }
 }
 
 impl<V: HeuristicValue> Default for OperatorRegistry<V> {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<V: HeuristicValue> OperatorRegistry<V> {
     /// 创建自定义工厂目录；原生装配另提供内置默认目录 / Create custom factories; native assembly also provides built-in defaults
-    pub fn new() -> Self { Self { updates: BTreeMap::new(), mutations: BTreeMap::new(), neighborhoods: BTreeMap::new(), parameters: BTreeMap::new(),
-        update_capabilities: BTreeMap::new(), mutation_capabilities: BTreeMap::new(), neighborhood_capabilities: BTreeMap::new() } }
+    pub fn new() -> Self {
+        Self {
+            updates: BTreeMap::new(),
+            mutations: BTreeMap::new(),
+            neighborhoods: BTreeMap::new(),
+            parameters: BTreeMap::new(),
+            update_capabilities: BTreeMap::new(),
+            mutation_capabilities: BTreeMap::new(),
+            neighborhood_capabilities: BTreeMap::new(),
+        }
+    }
 
     /// 注册更新工厂 / Register an update factory
     pub fn register_update(
         &mut self,
         id: impl Into<String>,
         factory: impl Fn(&ComponentSpec) -> Result<Box<dyn UpdateComponent<V>>> + Send + Sync + 'static,
-    ) -> Result<()> { insert(&mut self.updates, id.into(), Arc::new(factory)) }
+    ) -> Result<()> {
+        insert(&mut self.updates, id.into(), Arc::new(factory))
+    }
 
     /// 注册变异工厂 / Register a mutation factory
     pub fn register_mutation(
         &mut self,
         id: impl Into<String>,
-        factory: impl Fn(&ComponentSpec) -> Result<Box<dyn MutationComponent<V>>> + Send + Sync + 'static,
-    ) -> Result<()> { insert(&mut self.mutations, id.into(), Arc::new(factory)) }
+        factory: impl Fn(&ComponentSpec) -> Result<Box<dyn MutationComponent<V>>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
+        insert(&mut self.mutations, id.into(), Arc::new(factory))
+    }
 
     /// 注册邻域工厂 / Register a neighborhood factory
     pub fn register_neighborhood(
         &mut self,
         id: impl Into<String>,
-        factory: impl Fn(&ComponentSpec) -> Result<Box<dyn NeighborhoodComponent<V>>> + Send + Sync + 'static,
-    ) -> Result<()> { insert(&mut self.neighborhoods, id.into(), Arc::new(factory)) }
+        factory: impl Fn(&ComponentSpec) -> Result<Box<dyn NeighborhoodComponent<V>>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
+        insert(&mut self.neighborhoods, id.into(), Arc::new(factory))
+    }
 
     /// 注册可显式嵌套及编码检查的更新工厂 / Register an update factory with explicit nesting and encoding checks
     pub fn register_update_with_capabilities(
@@ -107,7 +145,8 @@ impl<V: HeuristicValue> OperatorRegistry<V> {
         capabilities.validate()?;
         let id = id.into();
         self.register_update(id.clone(), factory)?;
-        self.update_capabilities.insert(id, capabilities); Ok(())
+        self.update_capabilities.insert(id, capabilities);
+        Ok(())
     }
 
     /// 注册可显式嵌套及编码检查的变异工厂 / Register a mutation factory with explicit nesting and encoding checks
@@ -115,12 +154,16 @@ impl<V: HeuristicValue> OperatorRegistry<V> {
         &mut self,
         id: impl Into<String>,
         capabilities: OperatorCapabilities,
-        factory: impl Fn(&ComponentSpec) -> Result<Box<dyn MutationComponent<V>>> + Send + Sync + 'static,
+        factory: impl Fn(&ComponentSpec) -> Result<Box<dyn MutationComponent<V>>>
+        + Send
+        + Sync
+        + 'static,
     ) -> Result<()> {
         capabilities.validate()?;
         let id = id.into();
         self.register_mutation(id.clone(), factory)?;
-        self.mutation_capabilities.insert(id, capabilities); Ok(())
+        self.mutation_capabilities.insert(id, capabilities);
+        Ok(())
     }
 
     /// 注册可显式嵌套及编码检查的邻域工厂 / Register a neighborhood factory with explicit nesting and encoding checks
@@ -128,12 +171,16 @@ impl<V: HeuristicValue> OperatorRegistry<V> {
         &mut self,
         id: impl Into<String>,
         capabilities: OperatorCapabilities,
-        factory: impl Fn(&ComponentSpec) -> Result<Box<dyn NeighborhoodComponent<V>>> + Send + Sync + 'static,
+        factory: impl Fn(&ComponentSpec) -> Result<Box<dyn NeighborhoodComponent<V>>>
+        + Send
+        + Sync
+        + 'static,
     ) -> Result<()> {
         capabilities.validate()?;
         let id = id.into();
         self.register_neighborhood(id.clone(), factory)?;
-        self.neighborhood_capabilities.insert(id, capabilities); Ok(())
+        self.neighborhood_capabilities.insert(id, capabilities);
+        Ok(())
     }
 
     /// 注册参数源工厂 / Register a parameter-source factory
@@ -141,16 +188,25 @@ impl<V: HeuristicValue> OperatorRegistry<V> {
         &mut self,
         id: impl Into<String>,
         factory: impl Fn(&ComponentSpec) -> Result<Box<dyn ParameterComponent>> + Send + Sync + 'static,
-    ) -> Result<()> { insert(&mut self.parameters, id.into(), Arc::new(factory)) }
+    ) -> Result<()> {
+        insert(&mut self.parameters, id.into(), Arc::new(factory))
+    }
 }
 
 fn insert<T>(map: &mut BTreeMap<String, T>, id: String, factory: T) -> Result<()> {
-    if id.is_empty() || map.contains_key(&id) { return Err(invalid("empty or duplicate operator factory ID")); }
-    map.insert(id, factory); Ok(())
+    if id.is_empty() || map.contains_key(&id) {
+        return Err(invalid("empty or duplicate operator factory ID"));
+    }
+    map.insert(id, factory);
+    Ok(())
 }
 
 pub(crate) struct Stateless<T>(pub T);
-impl<T> RecoverableComponent for Stateless<T> { fn stateless(&self) -> bool { true } }
+impl<T> RecoverableComponent for Stateless<T> {
+    fn stateless(&self) -> bool {
+        true
+    }
+}
 
 impl<V: HeuristicValue> SolutionUpdate<V> for Stateless<Box<dyn SolutionUpdate<V>>> {
     fn update(
@@ -159,7 +215,9 @@ impl<V: HeuristicValue> SolutionUpdate<V> for Stateless<Box<dyn SolutionUpdate<V
         iteration: &Iteration,
         parents: &[Solution<V>],
         entropy: &mut dyn Entropy,
-    ) -> Vec<Solution<V>> { self.0.update(model, iteration, parents, entropy) }
+    ) -> Vec<Solution<V>> {
+        self.0.update(model, iteration, parents, entropy)
+    }
 }
 
 impl<V: HeuristicValue> Mutation<V> for Stateless<Box<dyn Mutation<V>>> {
@@ -170,7 +228,9 @@ impl<V: HeuristicValue> Mutation<V> for Stateless<Box<dyn Mutation<V>>> {
         solution: &Solution<V>,
         rate: f64,
         entropy: &mut dyn Entropy,
-    ) -> Solution<V> { self.0.mutate(model, iteration, solution, rate, entropy) }
+    ) -> Solution<V> {
+        self.0.mutate(model, iteration, solution, rate, entropy)
+    }
 }
 
 impl<V: HeuristicValue> Neighborhood<V> for Stateless<Box<dyn Neighborhood<V>>> {
@@ -180,9 +240,13 @@ impl<V: HeuristicValue> Neighborhood<V> for Stateless<Box<dyn Neighborhood<V>>> 
         iteration: &Iteration,
         solution: &Solution<V>,
         entropy: &mut dyn Entropy,
-    ) -> Solution<V> { self.0.neighbor(model, iteration, solution, entropy) }
+    ) -> Solution<V> {
+        self.0.neighbor(model, iteration, solution, entropy)
+    }
 }
 
 impl ParameterSource for Stateless<Box<dyn ParameterSource>> {
-    fn value(&mut self, iteration: &Iteration, entropy: &mut dyn Entropy) -> f64 { self.0.value(iteration, entropy) }
+    fn value(&mut self, iteration: &Iteration, entropy: &mut dyn Entropy) -> f64 {
+        self.0.value(iteration, entropy)
+    }
 }

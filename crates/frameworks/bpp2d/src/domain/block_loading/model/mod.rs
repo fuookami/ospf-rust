@@ -5,9 +5,7 @@
 
 pub mod space;
 
-pub use space::{
-    Block2, Space2, placement_inside_space, space_is_usable,
-};
+pub use space::{Block2, Space2, placement_inside_space, space_is_usable};
 
 use ospf_rust_base::error::Ret;
 use ospf_rust_quantities::quantity::Quantity;
@@ -29,10 +27,7 @@ where
 }
 
 /// 同量纲减法（失败可传播）/ Same-dimension subtraction with propagatable failure
-pub fn subtract_quantity<V, U>(
-    lhs: &Quantity<V, U>,
-    rhs: &Quantity<V, U>,
-) -> Option<Quantity<V, U>>
+pub fn subtract_quantity<V, U>(lhs: &Quantity<V, U>, rhs: &Quantity<V, U>) -> Option<Quantity<V, U>>
 where
     V: ospf_rust_math::algebra::concept::Field + Clone,
     U: UnitTrait + Clone,

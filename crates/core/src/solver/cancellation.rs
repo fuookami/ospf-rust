@@ -375,7 +375,9 @@ mod tests {
             Some("operator stopped the run".to_owned())
         ));
 
-        let cancellation = handle.cancellation().expect("cancellation should be recorded");
+        let cancellation = handle
+            .cancellation()
+            .expect("cancellation should be recorded");
         assert_eq!(
             cancellation.reason.as_deref(),
             Some("operator stopped the run")
@@ -389,7 +391,9 @@ mod tests {
         let handle = SolveHandle::new();
         assert!(handle.cancel(CancellationOrigin::RemoteStop));
 
-        let cancellation = handle.cancellation().expect("cancellation should be recorded");
+        let cancellation = handle
+            .cancellation()
+            .expect("cancellation should be recorded");
         assert_eq!(cancellation.reason, None);
     }
 
@@ -400,12 +404,13 @@ mod tests {
         // first request.
         let handle = SolveHandle::new();
         assert!(handle.cancel_with_reason(CancellationOrigin::User, Some("first".to_owned())));
-        assert!(!handle.cancel_with_reason(
-            CancellationOrigin::RemoteStop,
-            Some("second".to_owned())
-        ));
+        assert!(
+            !handle.cancel_with_reason(CancellationOrigin::RemoteStop, Some("second".to_owned()))
+        );
 
-        let cancellation = handle.cancellation().expect("cancellation should be recorded");
+        let cancellation = handle
+            .cancellation()
+            .expect("cancellation should be recorded");
         assert_eq!(cancellation.origin, CancellationOrigin::User);
         assert_eq!(cancellation.reason.as_deref(), Some("first"));
     }

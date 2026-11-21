@@ -93,11 +93,20 @@ impl MetaModelExecutionDiagnostics {
     /// 写入 info map / Write into an info map
     pub fn write_info(&self, info: &mut HashMap<String, String>) {
         info.insert("model_name".to_string(), self.model_name.clone());
-        info.insert("variable_count".to_string(), self.variable_count.to_string());
-        info.insert("constraint_count".to_string(), self.constraint_count.to_string());
+        info.insert(
+            "variable_count".to_string(),
+            self.variable_count.to_string(),
+        );
+        info.insert(
+            "constraint_count".to_string(),
+            self.constraint_count.to_string(),
+        );
         info.insert("demand_count".to_string(), self.demand_count.to_string());
         info.insert("column_count".to_string(), self.column_count.to_string());
-        info.insert("container_count".to_string(), self.container_count.to_string());
+        info.insert(
+            "container_count".to_string(),
+            self.container_count.to_string(),
+        );
     }
 }
 
@@ -252,7 +261,10 @@ where
             dual_solution: result.dual_solution.constraints,
             additional_shadow_prices: HashMap::new(),
             info: HashMap::from([
-                ("backend_kind".to_string(), "column_generation_solver".to_string()),
+                (
+                    "backend_kind".to_string(),
+                    "column_generation_solver".to_string(),
+                ),
                 ("backend_phase".to_string(), "rmp".to_string()),
             ]),
         })
@@ -273,7 +285,10 @@ where
             dual_solution: Vec::new(),
             additional_shadow_prices: HashMap::new(),
             info: HashMap::from([
-                ("backend_kind".to_string(), "column_generation_solver".to_string()),
+                (
+                    "backend_kind".to_string(),
+                    "column_generation_solver".to_string(),
+                ),
                 ("backend_phase".to_string(), "final".to_string()),
             ]),
         })

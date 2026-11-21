@@ -37,6 +37,9 @@ futures = { version = "0.3.34", optional = true }
 thiserror = "2.0.20"
 paste = "1.0.15"
 log = "0.4.34"
+num-bigint = "0.4.8"
+num-rational = "0.4.2"
+num-traits = "0.2.19"
 time = { version = "0.3.55", features = ["std", "macros"] }
 rayon = { version = "1.12.0", optional = true }
 
@@ -45,5 +48,6 @@ ospf-rust-core-plugin-gurobi = { path = "../../core-plugin/gurobi", version = "1
 ospf-rust-core-plugin-scip = { path = "../../core-plugin/scip", version = "1.1.0" }
 async-trait = "0.1.92"
 bigdecimal = "0.4.10"
-num-rational = "0.4.2"
+ospf-rust-core = { path = "../../core", version = "1.1.0", features = ["serde"] }
 ospf-rust-framework = { path = "../../framework", version = "1.1.0" }
+serde_json = "1.0.154"

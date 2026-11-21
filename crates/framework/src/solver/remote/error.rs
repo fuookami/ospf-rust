@@ -207,8 +207,14 @@ mod tests {
         assert_eq!(detail.task_id.as_deref(), Some("task-1"));
         assert_eq!(detail.slice_id.as_deref(), Some("slice-2"));
         assert_eq!(detail.request_id.as_deref(), Some("req-3"));
-        assert_eq!(detail.metadata.get("region").map(String::as_str), Some("cn-north"));
-        assert_eq!(detail.metadata.get("attempt").map(String::as_str), Some("2"));
+        assert_eq!(
+            detail.metadata.get("region").map(String::as_str),
+            Some("cn-north")
+        );
+        assert_eq!(
+            detail.metadata.get("attempt").map(String::as_str),
+            Some("2")
+        );
     }
 
     #[test]
@@ -219,7 +225,10 @@ mod tests {
         let bare = RemoteSolverFailureDetail::new(RemoteSolverErrorCode::NodeOffline, "no node");
         let rendered = bare.to_string();
 
-        assert!(rendered.starts_with("[NodeOffline] no node"), "got {rendered}");
+        assert!(
+            rendered.starts_with("[NodeOffline] no node"),
+            "got {rendered}"
+        );
         assert!(!rendered.contains("task:"), "缺失 task 不得渲染");
         assert!(!rendered.contains("slice:"), "缺失 slice 不得渲染");
         assert!(!rendered.contains("request:"), "缺失 request 不得渲染");
@@ -255,11 +264,26 @@ mod tests {
 
         assert_eq!(error.code, RemoteSolverErrorCode::TaskFailed);
         assert_eq!(error.message, "failed");
-        assert_eq!(error.metadata.get("http_status").map(String::as_str), Some("503"));
-        assert_eq!(error.metadata.get("task_id").map(String::as_str), Some("task-1"));
-        assert_eq!(error.metadata.get("slice_id").map(String::as_str), Some("slice-2"));
-        assert_eq!(error.metadata.get("request_id").map(String::as_str), Some("req-3"));
-        assert_eq!(error.metadata.get("region").map(String::as_str), Some("cn-north"));
+        assert_eq!(
+            error.metadata.get("http_status").map(String::as_str),
+            Some("503")
+        );
+        assert_eq!(
+            error.metadata.get("task_id").map(String::as_str),
+            Some("task-1")
+        );
+        assert_eq!(
+            error.metadata.get("slice_id").map(String::as_str),
+            Some("slice-2")
+        );
+        assert_eq!(
+            error.metadata.get("request_id").map(String::as_str),
+            Some("req-3")
+        );
+        assert_eq!(
+            error.metadata.get("region").map(String::as_str),
+            Some("cn-north")
+        );
     }
 
     #[test]
@@ -285,7 +309,10 @@ mod tests {
         assert_eq!(restored.task_id, original.task_id);
         assert_eq!(restored.slice_id, original.slice_id);
         assert_eq!(restored.request_id, original.request_id);
-        assert_eq!(restored.metadata, original.metadata, "业务 metadata 必须原样保留");
+        assert_eq!(
+            restored.metadata, original.metadata,
+            "业务 metadata 必须原样保留"
+        );
         assert_eq!(restored.to_string(), original.to_string());
     }
 
@@ -314,8 +341,15 @@ mod tests {
         assert_eq!(detail.task_id.as_deref(), Some("task-7"));
         assert_eq!(detail.slice_id.as_deref(), Some("slice-7"));
         assert_eq!(detail.request_id.as_deref(), Some("req-7"));
-        assert_eq!(detail.metadata.len(), 1, "typed 上下文必须已从 metadata 移出");
-        assert_eq!(detail.metadata.get("region").map(String::as_str), Some("cn-north"));
+        assert_eq!(
+            detail.metadata.len(),
+            1,
+            "typed 上下文必须已从 metadata 移出"
+        );
+        assert_eq!(
+            detail.metadata.get("region").map(String::as_str),
+            Some("cn-north")
+        );
     }
 
     #[test]
@@ -364,7 +398,10 @@ mod tests {
         assert_eq!(detail.http_status, None);
         assert_eq!(detail.task_id, None);
         assert_eq!(detail.metadata.len(), 2);
-        assert_eq!(detail.metadata.get("bucket").map(String::as_str), Some("b1"));
+        assert_eq!(
+            detail.metadata.get("bucket").map(String::as_str),
+            Some("b1")
+        );
         assert_eq!(detail.metadata.get("key").map(String::as_str), Some("k1"));
     }
 

@@ -236,9 +236,18 @@ mod tests {
     fn test_binary_information_prefix_series() {
         // 二进制字节前缀按 1024 递进 / Binary byte prefixes advance by 1024
         assert_factor_exact::<Kibibyte, Byte>("1024", "基比字节到字节 / kibibyte to byte");
-        assert_factor_exact::<Mebibyte, Kibibyte>("1024", "梅比字节到基比字节 / mebibyte to kibibyte");
-        assert_factor_exact::<Gibibyte, Mebibyte>("1024", "吉比字节到梅比字节 / gibibyte to mebibyte");
-        assert_factor_exact::<Tebibyte, Gibibyte>("1024", "特比字节到吉比字节 / tebibyte to gibibyte");
+        assert_factor_exact::<Mebibyte, Kibibyte>(
+            "1024",
+            "梅比字节到基比字节 / mebibyte to kibibyte",
+        );
+        assert_factor_exact::<Gibibyte, Mebibyte>(
+            "1024",
+            "吉比字节到梅比字节 / gibibyte to mebibyte",
+        );
+        assert_factor_exact::<Tebibyte, Gibibyte>(
+            "1024",
+            "特比字节到吉比字节 / tebibyte to gibibyte",
+        );
     }
 
     #[test]
@@ -254,7 +263,10 @@ mod tests {
     fn test_kilobyte_and_kibibyte_differ() {
         // 十进制千字节与二进制基比字节不同：比例约为 0.9765625
         // Decimal kilobyte and binary kibibyte differ with a ratio of about 0.9765625
-        assert_factor_exact::<Kilobyte, Kibibyte>("0.9765625", "千字节到基比字节 / kilobyte to kibibyte");
+        assert_factor_exact::<Kilobyte, Kibibyte>(
+            "0.9765625",
+            "千字节到基比字节 / kilobyte to kibibyte",
+        );
         assert_ne!(Kilobyte::SCALE.value(), Kibibyte::SCALE.value());
         assert_not_identity::<Kibibyte>("基比字节 / kibibyte");
     }
@@ -264,10 +276,22 @@ mod tests {
         // 比特与字节为离散量，带前缀单位为连续量 / Bit and byte are discrete while prefixed units are continuous
         assert_domain::<Bit>(QuantityDomain::Discrete, "比特取值域 / bit domain");
         assert_domain::<Byte>(QuantityDomain::Discrete, "字节取值域 / byte domain");
-        assert_domain::<Kibibyte>(QuantityDomain::Continuous, "基比字节取值域 / kibibyte domain");
-        assert_domain::<Mebibyte>(QuantityDomain::Continuous, "梅比字节取值域 / mebibyte domain");
-        assert_domain::<Gibibyte>(QuantityDomain::Continuous, "吉比字节取值域 / gibibyte domain");
-        assert_domain::<Tebibyte>(QuantityDomain::Continuous, "特比字节取值域 / tebibyte domain");
+        assert_domain::<Kibibyte>(
+            QuantityDomain::Continuous,
+            "基比字节取值域 / kibibyte domain",
+        );
+        assert_domain::<Mebibyte>(
+            QuantityDomain::Continuous,
+            "梅比字节取值域 / mebibyte domain",
+        );
+        assert_domain::<Gibibyte>(
+            QuantityDomain::Continuous,
+            "吉比字节取值域 / gibibyte domain",
+        );
+        assert_domain::<Tebibyte>(
+            QuantityDomain::Continuous,
+            "特比字节取值域 / tebibyte domain",
+        );
         assert_domain::<Kilobyte>(QuantityDomain::Continuous, "千字节取值域 / kilobyte domain");
         assert_domain::<Megabyte>(QuantityDomain::Continuous, "兆字节取值域 / megabyte domain");
     }
@@ -290,7 +314,15 @@ mod tests {
     #[test]
     fn test_information_instance_metadata() {
         // 运行时单位实例的符号、名称与比例尺一致 / Runtime unit instance metadata is consistent
-        assert_instance_symbol_and_name::<Megabyte>("MB", "megabyte", "兆字节实例 / megabyte instance");
-        assert_instance_symbol_and_name::<Kibibyte>("KiB", "kibibyte", "基比字节实例 / kibibyte instance");
+        assert_instance_symbol_and_name::<Megabyte>(
+            "MB",
+            "megabyte",
+            "兆字节实例 / megabyte instance",
+        );
+        assert_instance_symbol_and_name::<Kibibyte>(
+            "KiB",
+            "kibibyte",
+            "基比字节实例 / kibibyte instance",
+        );
     }
 }

@@ -111,6 +111,7 @@ pub fn linear_model_fingerprint(model: &LinearTriadModel) -> Result<ModelFingerp
         model.basic.A.rows.len(),
     );
     append_f64_slice(&mut bytes, &model.c);
+    append_f64(&mut bytes, model.objective_constant);
     append_string(&mut bytes, &format!("{:?}", model.objective_category));
     Ok(sha256_fingerprint("ospf.solve.model", &bytes))
 }
@@ -163,10 +164,7 @@ pub fn quadratic_model_fingerprint(model: &QuadraticTetradModel) -> Result<Model
         );
         append_optional_bool(
             &mut bytes,
-            model
-                .quadratic_constraint_lazy_flags
-                .get(index)
-                .copied(),
+            model.quadratic_constraint_lazy_flags.get(index).copied(),
         );
         append_optional_u32(
             &mut bytes,
@@ -452,6 +450,20 @@ mod tests {
         let mut zero_bytes = Vec::new();
         append_f64(&mut zero_bytes, 0.0);
         assert_eq!(normalized, sha256_fingerprint("test", &zero_bytes));
+    }
+
+    #[test]
+    fn linear_model_fingerprint_includes_the_objective_constant_once() {
+        let mut model = LinearTriadModel::new("constant");
+        model.objective_constant = 0.0;
+        let positive_zero = linear_model_fingerprint(&model).unwrap();
+        model.objective_constant = -0.0;
+        assert_eq!(linear_model_fingerprint(&model).unwrap(), positive_zero);
+        model.objective_constant = 5.0;
+        let positive = linear_model_fingerprint(&model).unwrap();
+        assert_ne!(positive, positive_zero);
+        model.objective_constant = -5.0;
+        assert_ne!(linear_model_fingerprint(&model).unwrap(), positive);
     }
 
     #[test]

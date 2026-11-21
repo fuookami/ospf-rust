@@ -43,8 +43,5 @@ where
         minimum_size: 4,
         ..ShadeConfig::new(size)
     };
-    RunnerSolver::new(
-        "l-shade",
-        ShadeRunner::new(config, entropy).with_core(core),
-    )
+    RunnerSolver::new("l-shade", ShadeRunner::new(config, entropy).with_core(core))
 }

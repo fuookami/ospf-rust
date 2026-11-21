@@ -83,12 +83,18 @@ const MAX_INDEX: u64 = u32::MAX as u64;
 /// 走一遍缓存键身份。非法输入是**错误**。 / Walk the cache-key identity.
 pub fn verify_flatten_identity(request: &FlattenIdentityRequest) -> Result<FlattenIdentityReport> {
     if !request.coefficient.is_finite() {
-        return Err(BridgeError::new("InvalidInput",
-            "flatten identity failed validation: the coefficient must be finite"));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            "flatten identity failed validation: the coefficient must be finite",
+        ));
     }
     if request.var_index > MAX_INDEX || request.other_var > MAX_INDEX {
-        return Err(BridgeError::new("InvalidInput", &format!(
-            "flatten identity failed validation: variable indices must be below {MAX_INDEX}")));
+        return Err(BridgeError::new(
+            "InvalidInput",
+            &format!(
+                "flatten identity failed validation: variable indices must be below {MAX_INDEX}"
+            ),
+        ));
     }
     let index = request.var_index as usize;
     let other = request.other_var as usize;
@@ -118,10 +124,14 @@ pub fn verify_flatten_identity(request: &FlattenIdentityRequest) -> Result<Flatt
     let hashset_does_not_dedupe = set.len() == 3;
     // 每次重建（哪怕内容一模一样）都拿新键：缓存键不是结构身份。
     // Every rebuild takes a fresh key even with identical content: the key is not a structural identity.
-    let built = Quadratic::new(vec![QuadraticMonomial::new_linear(request.coefficient, index)],
-        request.coefficient);
-    let rebuilt = Quadratic::new(vec![QuadraticMonomial::new_linear(request.coefficient, index)],
-        request.coefficient);
+    let built = Quadratic::new(
+        vec![QuadraticMonomial::new_linear(request.coefficient, index)],
+        request.coefficient,
+    );
+    let rebuilt = Quadratic::new(
+        vec![QuadraticMonomial::new_linear(request.coefficient, index)],
+        request.coefficient,
+    );
     let rebuilt_polynomial_gets_a_fresh_key = built.cache_key() != rebuilt.cache_key();
     Ok(FlattenIdentityReport {
         first_key: first_key.value,
@@ -143,7 +153,12 @@ mod tests {
     use super::*;
 
     fn request() -> FlattenIdentityRequest {
-        FlattenIdentityRequest { coefficient: 2.5, var_index: 3, other_var: 4, forged_key: 0xdead_beef }
+        FlattenIdentityRequest {
+            coefficient: 2.5,
+            var_index: 3,
+            other_var: 4,
+            forged_key: 0xdead_beef,
+        }
     }
 
     #[test]
@@ -173,7 +188,11 @@ mod tests {
         // 换个伪造值也照样成立。 / A different forged value behaves the same.
         let mut other = request();
         other.forged_key = 7;
-        assert!(verify_flatten_identity(&other).unwrap().from_raw_forges_collisions);
+        assert!(
+            verify_flatten_identity(&other)
+                .unwrap()
+                .from_raw_forges_collisions
+        );
     }
 
     #[test]
@@ -188,10 +207,20 @@ mod tests {
     fn bad_input_is_refused() {
         let mut bad = request();
         bad.coefficient = f64::INFINITY;
-        assert!(verify_flatten_identity(&bad).unwrap_err().message.contains("must be finite"));
+        assert!(
+            verify_flatten_identity(&bad)
+                .unwrap_err()
+                .message
+                .contains("must be finite")
+        );
         let mut bad = request();
         bad.var_index = MAX_INDEX + 1;
-        assert!(verify_flatten_identity(&bad).unwrap_err().message.contains("must be below"));
+        assert!(
+            verify_flatten_identity(&bad)
+                .unwrap_err()
+                .message
+                .contains("must be below")
+        );
     }
 
     /// 守门：DTO 必须是 camelCase 且拒绝未知字段。 / A guard: camelCase wire, unknown fields refused.

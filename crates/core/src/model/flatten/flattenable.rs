@@ -305,8 +305,14 @@ mod tests {
         assert_eq!(first.calls(), 1);
         assert_eq!(second.calls(), 1);
         assert_eq!(ctx.polynomial_cache().len(), 2);
-        assert_linear_eq(&ctx.polynomial_cache().get(&201).expect("cached").polynomial, &linear(1.0, 201, 0.0));
-        assert_linear_eq(&ctx.polynomial_cache().get(&202).expect("cached").polynomial, &linear(1.0, 202, 0.0));
+        assert_linear_eq(
+            &ctx.polynomial_cache().get(&201).expect("cached").polynomial,
+            &linear(1.0, 201, 0.0),
+        );
+        assert_linear_eq(
+            &ctx.polynomial_cache().get(&202).expect("cached").polynomial,
+            &linear(1.0, 202, 0.0),
+        );
     }
 
     #[test]
@@ -362,7 +368,10 @@ mod tests {
         assert!(!ctx.polynomial_cache().contains_key(&601));
         assert!(!ctx.polynomial_cache().contains_key(&602));
         assert!(ctx.polynomial_cache().contains_key(&999));
-        assert!(!probe.are_dependencies_cached(&ctx), "清理后依赖必须变为未就绪");
+        assert!(
+            !probe.are_dependencies_cached(&ctx),
+            "清理后依赖必须变为未就绪"
+        );
     }
 
     #[test]
