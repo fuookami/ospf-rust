@@ -20,9 +20,12 @@ compile_error!("Only one Gurobi version feature can be enabled: gurobi10, gurobi
 pub mod model;
 pub mod network;
 pub mod persistence;
+pub mod python_csv;
 pub mod python_functional;
+pub mod python_parallel;
 pub mod python_sort;
 pub mod python_sum;
+pub mod python_utilities;
 pub mod running_heart_beat;
 pub mod solver;
 
