@@ -94,14 +94,14 @@ impl<Symbol, Dimension> SymbolDimensionRegistry<Symbol, Dimension> {
             };
             index += 1;
 
-            if let Some(candidate) = candidate {
-                if is_equivalent(&candidate, &symbol)? {
-                    let mut entries = self.entries();
-                    return Ok(Some(std::mem::replace(
-                        &mut entries[index - 1].dimension,
-                        dimension,
-                    )));
-                }
+            if let Some(candidate) = candidate
+                && is_equivalent(&candidate, &symbol)?
+            {
+                let mut entries = self.entries();
+                return Ok(Some(std::mem::replace(
+                    &mut entries[index - 1].dimension,
+                    dimension,
+                )));
             }
         }
 
@@ -224,10 +224,10 @@ impl<Symbol, Dimension> SymbolDimensionRegistry<Symbol, Dimension> {
                 }
             };
 
-            if let Some(candidate) = candidate {
-                if is_equivalent(&candidate, query)? {
-                    return Ok(Some(index));
-                }
+            if let Some(candidate) = candidate
+                && is_equivalent(&candidate, query)?
+            {
+                return Ok(Some(index));
             }
             index += 1;
         }

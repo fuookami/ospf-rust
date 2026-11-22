@@ -35,6 +35,7 @@
 pub mod association_display;
 pub mod category;
 pub mod dimension_registry;
+pub mod dimension_registry_host;
 pub mod display_name;
 pub mod expression;
 pub mod index_counter;
@@ -64,6 +65,7 @@ pub mod macros;
 pub use association_display::*;
 pub use category::*;
 pub use dimension_registry::*;
+pub use dimension_registry_host::*;
 pub use display_name::*;
 pub use expression::*;
 pub use index_counter::*;
