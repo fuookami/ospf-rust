@@ -13,6 +13,7 @@ readme = "README.md"
 [dependencies]
 paste = "1.0.15"
 dyn-clone = "1.0.20"
+half = { version = "=2.7.1", features = ["num-traits"] }
 num-bigint = "0.4.8"
 num-complex = "0.4.6"
 num-traits = "0.2.19"

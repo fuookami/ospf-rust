@@ -45,6 +45,8 @@ pub enum EinsumComputeLane {
     UInt64,
     /// Signed integer lane.
     Int64,
+    /// Half-precision sum-of-products lane with NumPy-compatible staging.
+    Float16,
     /// Single-precision floating-point lane.
     Float32,
     /// Double-precision floating-point lane.
@@ -62,6 +64,7 @@ impl EinsumComputeLane {
         match self {
             Self::UInt64 => "uint64",
             Self::Int64 => "int64",
+            Self::Float16 => "float16",
             Self::Float32 => "float32",
             Self::Float64 => "float64",
             Self::Complex64 => "complex64",
@@ -97,9 +100,28 @@ pub fn compute_lane(dtype: EinsumDtype) -> Option<EinsumComputeLane> {
     }
 }
 
+/// Select the sum-of-products lane used by NumPy `einsum`.
+/// 选择 NumPy `einsum` 使用的求和积 lane。
+///
+/// NumPy `einsum` performs float16 products and inner-loop accumulation in
+/// `f32`, then writes through a float16 output at the kernel or iterator step
+/// defined by the selected sum-of-products routine. Other dtype classes retain
+/// the general lane.
+/// NumPy `einsum` 以 `f32` 计算 float16 乘积和内层累加，再按所选求和积内核
+/// 或迭代器步骤写回 float16；其他 dtype 类别沿用通用 lane。
+pub fn compute_sumprod_lane(dtype: EinsumDtype) -> Option<EinsumComputeLane> {
+    if dtype == EinsumDtype::new(EinsumDtypeClass::Float, 2) {
+        Some(EinsumComputeLane::Float16)
+    } else {
+        compute_lane(dtype)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{EinsumComputeLane, EinsumDtype, EinsumDtypeClass, compute_lane};
+    use super::{
+        EinsumComputeLane, EinsumDtype, EinsumDtypeClass, compute_lane, compute_sumprod_lane,
+    };
 
     fn dtype(class: EinsumDtypeClass, itemsize: usize) -> EinsumDtype {
         EinsumDtype::new(class, itemsize)
@@ -150,6 +172,18 @@ mod tests {
         assert_eq!(
             compute_lane(dtype(EinsumDtypeClass::Complex, 16)),
             Some(EinsumComputeLane::Complex128)
+        );
+    }
+
+    #[test]
+    fn float16_sum_of_products_uses_the_rounding_lane() {
+        assert_eq!(
+            compute_sumprod_lane(dtype(EinsumDtypeClass::Float, 2)),
+            Some(EinsumComputeLane::Float16)
+        );
+        assert_eq!(
+            compute_sumprod_lane(dtype(EinsumDtypeClass::Float, 4)),
+            Some(EinsumComputeLane::Float32)
         );
     }
 

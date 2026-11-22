@@ -7,6 +7,7 @@ use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 use std::ops::{Add, AddAssign, Mul};
 
+use half::f16;
 use num_traits::Zero;
 
 use crate::{AbstractShape, DynShape, MultiArray};
@@ -263,7 +264,9 @@ where
         &output_shape,
     )?;
     let buffered_contiguous_reduction = buffered_contiguous_reduction
-        && (TypeId::of::<T>() == TypeId::of::<f32>() || TypeId::of::<T>() == TypeId::of::<f64>());
+        && (TypeId::of::<T>() == TypeId::of::<f16>()
+            || TypeId::of::<T>() == TypeId::of::<f32>()
+            || TypeId::of::<T>() == TypeId::of::<f64>());
     let sum_shape: Vec<usize> = sum_labels
         .iter()
         .map(|label| label_dimensions[label])
@@ -308,13 +311,21 @@ where
         )?;
 
         if sum_labels.is_empty() {
-            let product = product_at(
-                operands,
-                &input_positions,
-                &input_offsets,
-                &label_coordinates,
-            )?;
-            result[output_linear] = product;
+            result[output_linear] = if is_float16::<T>() {
+                float_to_half(half_product_at(
+                    operands,
+                    &input_positions,
+                    &input_offsets,
+                    &label_coordinates,
+                )?)
+            } else {
+                product_at(
+                    operands,
+                    &input_positions,
+                    &input_offsets,
+                    &label_coordinates,
+                )?
+            };
             continue;
         }
 
@@ -450,7 +461,7 @@ where
                 false,
             )?;
         } else {
-            let mut accumulator = T::zero();
+            let mut accumulator = result[output_linear].clone();
             for sum_linear in 0..sum_size {
                 fill_coordinates_with_positions(
                     sum_linear,
@@ -460,12 +471,24 @@ where
                     &label_positions,
                     &mut label_coordinates,
                 )?;
-                accumulator += product_at(
-                    operands,
-                    &input_positions,
-                    &input_offsets,
-                    &label_coordinates,
-                )?;
+                if is_float16::<T>() {
+                    accumulator = float_to_half(
+                        half_to_float(accumulator)
+                            + half_product_at(
+                                operands,
+                                &input_positions,
+                                &input_offsets,
+                                &label_coordinates,
+                            )?,
+                    );
+                } else {
+                    accumulator += product_at(
+                        operands,
+                        &input_positions,
+                        &input_offsets,
+                        &label_coordinates,
+                    )?;
+                }
             }
             result[output_linear] = accumulator;
         }
@@ -819,6 +842,11 @@ where
             label_positions,
             label_coordinates,
         )?;
+        let chunk_initial = if is_float16::<T>() {
+            accumulator.clone()
+        } else {
+            T::zero()
+        };
         let chunk_value = numpy_contiguous_suffix_sum::<T>(
             operands,
             input_positions,
@@ -831,11 +859,19 @@ where
             label_positions,
             label_coordinates,
             &mut sum_coordinates[..chunk_shape.len()],
-            T::zero(),
+            chunk_initial,
             use_numpy_simd,
             false,
         )?;
-        accumulator += chunk_value;
+        if is_float16::<T>() {
+            // NumPy keeps the unrounded f32 inner-loop accumulator when it
+            // combines a float16 kernel result with the existing output.
+            // 将 float16 内核结果与已有输出合并时，NumPy 保留未舍入的 f32
+            // 内层累加值，只写回一次半精度结果。
+            accumulator = chunk_value;
+        } else {
+            accumulator += chunk_value;
+        }
     }
     Ok(accumulator)
 }
@@ -860,6 +896,23 @@ fn numpy_contiguous_suffix_sum<T>(
 where
     T: Clone + Zero + Add<Output = T> + Mul<Output = T> + AddAssign + 'static,
 {
+    if is_float16::<T>() {
+        return numpy_contiguous_half_suffix_sum(
+            operands,
+            input_positions,
+            input_offsets,
+            output_shape,
+            output_labels,
+            output_linear,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+            initial,
+            buffered_contiguous_reduction,
+        );
+    }
     let sum_size = checked_product(sum_shape).ok_or_else(|| {
         unsupported("Summation shape overflows native capacity / 求和形状超出原生容量")
     })?;
@@ -894,6 +947,340 @@ where
             return Ok(accumulator);
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numpy_contiguous_half_suffix_sum<T>(
+    operands: &[&dyn EinsumOperand<T>],
+    input_positions: &[Vec<usize>],
+    input_offsets: &[Vec<usize>],
+    output_shape: &[usize],
+    output_labels: &[usize],
+    output_linear: usize,
+    sum_shape: &[usize],
+    sum_labels: &[usize],
+    label_positions: &HashMap<usize, usize>,
+    label_coordinates: &mut [usize],
+    sum_coordinates: &mut [usize],
+    initial: T,
+    buffered_contiguous_reduction: bool,
+) -> Result<T, EinsumError>
+where
+    T: Clone + Mul<Output = T> + 'static,
+{
+    let sum_size = checked_product(sum_shape).ok_or_else(|| {
+        unsupported("Summation shape overflows native capacity / 求和形状超出原生容量")
+    })?;
+    let chunk_size = if buffered_contiguous_reduction {
+        8192
+    } else {
+        sum_size.max(1)
+    };
+    let mut accumulator = initial;
+    let mut start = 0;
+    loop {
+        let size = chunk_size.min(sum_size - start);
+        let partial = numpy_contiguous_half_sum_range(
+            start,
+            size,
+            operands,
+            input_positions,
+            input_offsets,
+            output_shape,
+            output_labels,
+            output_linear,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        accumulator = float_to_half(half_to_float(accumulator) + partial);
+        start += size;
+        if start == sum_size {
+            return Ok(accumulator);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numpy_contiguous_half_sum_range<T>(
+    start: usize,
+    size: usize,
+    operands: &[&dyn EinsumOperand<T>],
+    input_positions: &[Vec<usize>],
+    input_offsets: &[Vec<usize>],
+    output_shape: &[usize],
+    output_labels: &[usize],
+    output_linear: usize,
+    sum_shape: &[usize],
+    sum_labels: &[usize],
+    label_positions: &HashMap<usize, usize>,
+    label_coordinates: &mut [usize],
+    sum_coordinates: &mut [usize],
+) -> Result<f32, EinsumError>
+where
+    T: Clone + Mul<Output = T> + 'static,
+{
+    fill_coordinates(
+        output_linear,
+        output_shape,
+        label_coordinates,
+        output_labels,
+        label_positions,
+    )?;
+    let operand_strides = input_offsets
+        .iter()
+        .map(|offsets| {
+            offsets.last().copied().ok_or_else(|| {
+                unsupported("Contiguous operand has no innermost axis / 连续操作数缺少最内轴")
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if operands.len() == 1 && operand_strides == [1] {
+        return numpy_half_grouped_sum(
+            start,
+            size,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        );
+    }
+
+    if operands.len() == 2 && operand_strides == [1, 1] {
+        return numpy_half_grouped_product_sum(
+            start,
+            size,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        );
+    }
+
+    if operands.len() == 2 && (operand_strides == [1, 0] || operand_strides == [0, 1]) {
+        let varying = usize::from(operand_strides[0] == 0);
+        let factor = 1 - varying;
+        let sum = numpy_half_grouped_sum(
+            start,
+            size,
+            &operands[varying..=varying],
+            &input_positions[varying..=varying],
+            &input_offsets[varying..=varying],
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        fill_coordinates_with_positions(
+            start,
+            sum_shape,
+            sum_coordinates,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+        )?;
+        let factor_value = half_operand_element_f32(
+            operands[factor],
+            &input_positions[factor],
+            &input_offsets[factor],
+            label_coordinates,
+        )?;
+        return Ok(factor_value * sum);
+    }
+
+    let mut accumulator = 0.0f32;
+    for offset in 0..size {
+        accumulator += numpy_half_product_at(
+            start + offset,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+    }
+    Ok(accumulator)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numpy_half_grouped_sum<T>(
+    start: usize,
+    size: usize,
+    operands: &[&dyn EinsumOperand<T>],
+    input_positions: &[Vec<usize>],
+    input_offsets: &[Vec<usize>],
+    sum_shape: &[usize],
+    sum_labels: &[usize],
+    label_positions: &HashMap<usize, usize>,
+    label_coordinates: &mut [usize],
+    sum_coordinates: &mut [usize],
+) -> Result<f32, EinsumError>
+where
+    T: Clone + Mul<Output = T> + 'static,
+{
+    let mut accumulator = 0.0f32;
+    let mut offset = 0usize;
+    while offset + 4 < size {
+        let first = numpy_half_product_at(
+            start + offset,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        let second = numpy_half_product_at(
+            start + offset + 1,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        let third = numpy_half_product_at(
+            start + offset + 2,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        let fourth = numpy_half_product_at(
+            start + offset + 3,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        accumulator += (first + second) + (third + fourth);
+        offset += 4;
+    }
+    while offset < size {
+        accumulator += numpy_half_product_at(
+            start + offset,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        offset += 1;
+    }
+    Ok(accumulator)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numpy_half_grouped_product_sum<T>(
+    start: usize,
+    size: usize,
+    operands: &[&dyn EinsumOperand<T>],
+    input_positions: &[Vec<usize>],
+    input_offsets: &[Vec<usize>],
+    sum_shape: &[usize],
+    sum_labels: &[usize],
+    label_positions: &HashMap<usize, usize>,
+    label_coordinates: &mut [usize],
+    sum_coordinates: &mut [usize],
+) -> Result<f32, EinsumError>
+where
+    T: Clone + Mul<Output = T> + 'static,
+{
+    let mut accumulator = 0.0f32;
+    let mut offset = 0usize;
+    while offset + 4 <= size {
+        let first = numpy_half_product_at(
+            start + offset,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        let second = numpy_half_product_at(
+            start + offset + 1,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        let third = numpy_half_product_at(
+            start + offset + 2,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        let fourth = numpy_half_product_at(
+            start + offset + 3,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        accumulator += ((first + second) + third) + fourth;
+        offset += 4;
+    }
+    while offset < size {
+        accumulator += numpy_half_product_at(
+            start + offset,
+            operands,
+            input_positions,
+            input_offsets,
+            sum_shape,
+            sum_labels,
+            label_positions,
+            label_coordinates,
+            sum_coordinates,
+        )?;
+        offset += 1;
+    }
+    Ok(accumulator)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2271,6 +2658,101 @@ fn shape_stride(shape: &[usize], axis: usize) -> Result<usize, EinsumError> {
     })
 }
 
+fn is_float16<T: 'static>() -> bool {
+    TypeId::of::<T>() == TypeId::of::<f16>()
+}
+
+fn half_to_float<T: Clone + 'static>(value: T) -> f32 {
+    debug_assert!(is_float16::<T>());
+    let value: f16 = unsafe { exact_transmute(value) };
+    value.to_f32()
+}
+
+fn float_to_half<T: 'static>(value: f32) -> T {
+    debug_assert!(is_float16::<T>());
+    unsafe { exact_transmute(f16::from_f32(value)) }
+}
+
+fn half_operand_element_f32<T>(
+    operand: &dyn EinsumOperand<T>,
+    input_positions: &[usize],
+    input_offsets: &[usize],
+    coordinates: &[usize],
+) -> Result<f32, EinsumError>
+where
+    T: Clone + 'static,
+{
+    let mut linear = 0usize;
+    for (offset, position) in input_offsets
+        .iter()
+        .copied()
+        .zip(input_positions.iter().copied())
+    {
+        let coordinate = coordinates.get(position).copied().ok_or_else(|| {
+            unsupported("Operand label coordinate is missing / 操作数标签坐标缺失")
+        })?;
+        let coordinate_offset = coordinate.checked_mul(offset).ok_or_else(|| {
+            unsupported("Operand coordinate overflows native capacity / 操作数坐标溢出")
+        })?;
+        linear = linear.checked_add(coordinate_offset).ok_or_else(|| {
+            unsupported("Operand linear index overflows native capacity / 操作数线性索引溢出")
+        })?;
+    }
+    let value = operand.element(linear).clone();
+    Ok(half_to_float(value))
+}
+
+fn half_product_at<T>(
+    operands: &[&dyn EinsumOperand<T>],
+    input_positions: &[Vec<usize>],
+    input_offsets: &[Vec<usize>],
+    coordinates: &[usize],
+) -> Result<f32, EinsumError>
+where
+    T: Clone + 'static,
+{
+    let mut product = None;
+    for (operand, (positions, offsets)) in operands
+        .iter()
+        .zip(input_positions.iter().zip(input_offsets))
+    {
+        let value = half_operand_element_f32(*operand, positions, offsets, coordinates)?;
+        product = Some(match product {
+            None => value,
+            Some(current) => current * value,
+        });
+    }
+    product.ok_or_else(|| {
+        unsupported("Einsum requires at least one operand / 爱因斯坦求和至少需要一个操作数")
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numpy_half_product_at<T>(
+    sum_linear: usize,
+    operands: &[&dyn EinsumOperand<T>],
+    input_positions: &[Vec<usize>],
+    input_offsets: &[Vec<usize>],
+    sum_shape: &[usize],
+    sum_labels: &[usize],
+    label_positions: &HashMap<usize, usize>,
+    label_coordinates: &mut [usize],
+    sum_coordinates: &mut [usize],
+) -> Result<f32, EinsumError>
+where
+    T: Clone + 'static,
+{
+    fill_coordinates_with_positions(
+        sum_linear,
+        sum_shape,
+        sum_coordinates,
+        sum_labels,
+        label_positions,
+        label_coordinates,
+    )?;
+    half_product_at(operands, input_positions, input_offsets, label_coordinates)
+}
+
 fn product_at<T>(
     operands: &[&dyn EinsumOperand<T>],
     input_positions: &[Vec<usize>],
@@ -2317,11 +2799,22 @@ fn unsupported(message: impl Into<String>) -> EinsumError {
 #[cfg(test)]
 mod tests {
     use crate::{AbstractShape, AccessOrder, ColumnMajor, DynShape, MultiArray, MultiArrayBuilder};
+    use half::f16;
 
     use super::{einsum, inferred_output_labels, ordered_reduction_labels};
 
     fn array(shape: Vec<usize>, values: Vec<f64>) -> MultiArray<f64, DynShape> {
         MultiArrayBuilder::from_list(DynShape::new(shape), values)
+    }
+
+    fn half_array(
+        shape: Vec<usize>,
+        bits: Vec<u16>,
+    ) -> MultiArray<f16, DynShape<ospf_rust_base::Vec>> {
+        MultiArrayBuilder::from_list(
+            DynShape::new(shape),
+            bits.into_iter().map(f16::from_bits).collect(),
+        )
     }
 
     #[test]
@@ -2424,6 +2917,35 @@ mod tests {
 
         let summed = einsum(&[values], &[&[0]], &[]).unwrap();
         assert_eq!(summed[0].to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[test]
+    fn float16_sum_products_match_numpy_iterator_step_write_back() {
+        // Each case exposed a NumPy iterator boundary that rounds the kernel
+        // result only after combining it with the existing float16 output.
+        // 每个案例都暴露了 NumPy 迭代边界：内核结果与现有 float16 输出合并后
+        // 才统一舍入。
+        let left = half_array(vec![2, 2], vec![10765, 16181, 48562, 16174]);
+        let right = half_array(vec![2, 1], vec![47621, 46312]);
+        let result = einsum(&[left, right], &[&[0, 1], &[1, 2]], &[]).unwrap();
+        assert_eq!(result[0].to_bits(), 44105);
+
+        let diagonal = half_array(
+            vec![2, 2, 2, 2],
+            vec![
+                48801, 48182, 15570, 13634, 48766, 46152, 44381, 48498, 15234, 48686, 46838, 11337,
+                46193, 13710, 15260, 16205,
+            ],
+        );
+        let result = einsum(&[diagonal], &[&[0, 0, 1, 0]], &[]).unwrap();
+        assert_eq!(result[0].to_bits(), 16098);
+
+        let repeated = half_array(
+            vec![2, 2, 2],
+            vec![14434, 47966, 48984, 49084, 15619, 16027, 14035, 15192],
+        );
+        let result = einsum(&[repeated], &[&[0, 1, 1]], &[]).unwrap();
+        assert_eq!(result[0].to_bits(), 14920);
     }
 
     #[test]

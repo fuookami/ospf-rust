@@ -40,7 +40,9 @@ mod tensor_index_host_tests;
 #[cfg(test)]
 mod tests;
 
-pub use compute_plan::{EinsumComputeLane, EinsumDtype, EinsumDtypeClass, compute_lane};
+pub use compute_plan::{
+    EinsumComputeLane, EinsumDtype, EinsumDtypeClass, compute_lane, compute_sumprod_lane,
+};
 pub use dynamic::{einsum, inferred_output_labels};
 pub use einsum_trait::{EinsteinSum, EinsumError};
 pub use indices::{
