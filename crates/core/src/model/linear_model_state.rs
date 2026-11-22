@@ -40,6 +40,13 @@ pub trait LinearModelValue:
     fn exact_binary_value(&self) -> Option<BigRational> {
         None
     }
+
+    /// 从精确二进制值恢复当前数值域；非浮点域返回 `None`。
+    /// Recover a value in the current domain from an exact binary value;
+    /// non-floating domains return `None`.
+    fn from_exact_binary_value(_value: &BigRational) -> Option<Self> {
+        None
+    }
 }
 
 impl LinearModelValue for f64 {
@@ -52,6 +59,11 @@ impl LinearModelValue for f64 {
     fn exact_binary_value(&self) -> Option<BigRational> {
         BigRational::from_float(*self)
     }
+    fn from_exact_binary_value(value: &BigRational) -> Option<Self> {
+        let converted = value.to_f64()?;
+        (converted.is_finite() && BigRational::from_float(converted)? == *value)
+            .then_some(converted)
+    }
 }
 
 impl LinearModelValue for f32 {
@@ -63,6 +75,11 @@ impl LinearModelValue for f32 {
     }
     fn exact_binary_value(&self) -> Option<BigRational> {
         BigRational::from_float(*self as f64)
+    }
+    fn from_exact_binary_value(value: &BigRational) -> Option<Self> {
+        let converted = value.to_f32()?;
+        (converted.is_finite() && BigRational::from_float(converted as f64)? == *value)
+            .then_some(converted)
     }
 }
 
@@ -527,21 +544,85 @@ fn checked<V: LinearModelValue>(value: V) -> Result<V> {
     }
 }
 
+enum CoefficientAccumulator<V> {
+    Native(V),
+    Exact(BigRational),
+}
+
+impl<V: LinearModelValue> CoefficientAccumulator<V> {
+    fn add(self, coefficient: V) -> Result<Self> {
+        match self {
+            Self::Native(previous) => {
+                match (
+                    previous.exact_binary_value(),
+                    coefficient.exact_binary_value(),
+                ) {
+                    (Some(previous), Some(coefficient)) => Ok(Self::Exact(previous + coefficient)),
+                    (None, None) => Ok(Self::Native(checked(previous + coefficient)?)),
+                    _ => Err(invalid(
+                        "linear model coefficient domain returned inconsistent exactness / 线性模型系数域的精确性返回不一致",
+                    )),
+                }
+            }
+            Self::Exact(previous) => {
+                let coefficient = coefficient.exact_binary_value().ok_or_else(|| {
+                    invalid(
+                        "linear model coefficient domain changed from exact to inexact / 线性模型系数域由精确值变为非精确值",
+                    )
+                })?;
+                Ok(Self::Exact(previous + coefficient))
+            }
+        }
+    }
+
+    fn into_value(self) -> Result<V> {
+        match self {
+            Self::Native(value) => Ok(value),
+            Self::Exact(value) => checked(V::from_exact_binary_value(&value).ok_or_else(|| {
+                invalid(
+                    "linear model coefficient sum is not exactly representable in the model domain / 线性模型系数和无法在模型数值域中精确表示",
+                )
+            })?),
+        }
+    }
+}
+
+fn accumulate<V: LinearModelValue>(
+    accumulators: &mut BTreeMap<VariableId, CoefficientAccumulator<V>>,
+    variable: VariableId,
+    coefficient: V,
+) -> Result<()> {
+    let accumulator = match accumulators.remove(&variable) {
+        Some(previous) => previous.add(coefficient)?,
+        None => CoefficientAccumulator::Native(coefficient),
+    };
+    accumulators.insert(variable, accumulator);
+    Ok(())
+}
+
+fn finish_coefficients<V: LinearModelValue>(
+    accumulators: BTreeMap<VariableId, CoefficientAccumulator<V>>,
+) -> Result<BTreeMap<VariableId, V>> {
+    accumulators
+        .into_iter()
+        .map(|(variable, accumulator)| Ok((variable, accumulator.into_value()?)))
+        .filter(|result| !matches!(result, Ok((_, coefficient)) if coefficient.is_zero()))
+        .collect()
+}
+
 fn coefficients<V: LinearModelValue>(
     polynomial: &Linear<V>,
     variables: &[VariableId],
 ) -> Result<BTreeMap<VariableId, V>> {
-    let mut result = BTreeMap::new();
+    let mut accumulators: BTreeMap<VariableId, CoefficientAccumulator<V>> = BTreeMap::new();
     for term in polynomial.monomials() {
         let variable = *variables
             .get(term.var_index())
             .ok_or_else(|| invalid("linear model state references an unknown variable"))?;
         let coefficient = checked(term.coefficient().clone())?;
-        let previous = result.remove(&variable).unwrap_or_else(V::zero);
-        result.insert(variable, checked(previous + coefficient)?);
+        accumulate(&mut accumulators, variable, coefficient)?;
     }
-    result.retain(|_, coefficient| !coefficient.is_zero());
-    Ok(result)
+    finish_coefficients(accumulators)
 }
 
 impl<V: LinearModelValue + One> LinearModelSnapshot<V> {
@@ -824,7 +905,7 @@ impl<V: LinearModelValue> MetaModel<V> {
             })
             .collect::<Result<Vec<_>>>()?;
         let mut objective = BTreeMap::new();
-        let mut objective_constant = V::zero();
+        let mut objective_constant: Option<CoefficientAccumulator<V>> = None;
         for part in &declared_objective.sub_objectives {
             let weight = checked(part.weight.clone())?;
             let weight = if part.category.is_minimum() {
@@ -832,19 +913,25 @@ impl<V: LinearModelValue> MetaModel<V> {
             } else {
                 -weight
             };
-            objective_constant = checked(
-                objective_constant
-                    + checked(weight.clone() * checked(part.polynomial.constant_term().clone())?)?,
-            )?;
+            let constant =
+                checked(weight.clone() * checked(part.polynomial.constant_term().clone())?)?;
+            objective_constant = Some(match objective_constant {
+                Some(previous) => previous.add(constant)?,
+                None => CoefficientAccumulator::Native(constant),
+            });
             for (variable, coefficient) in coefficients(&part.polynomial, &variable_ids)? {
-                let previous = objective.remove(&variable).unwrap_or_else(V::zero);
-                objective.insert(
+                accumulate(
+                    &mut objective,
                     variable,
-                    checked(previous + checked(weight.clone() * coefficient)?)?,
-                );
+                    checked(weight.clone() * coefficient)?,
+                )?;
             }
         }
-        objective.retain(|_, coefficient| !coefficient.is_zero());
+        let objective = finish_coefficients(objective)?;
+        let objective_constant = objective_constant
+            .map(CoefficientAccumulator::into_value)
+            .transpose()?
+            .unwrap_or_else(V::zero);
         let mut snapshot = LinearModelSnapshot {
             revision: state
                 .latest
@@ -1076,6 +1163,94 @@ mod tests {
         assert_eq!(snapshot.objective[&model.tokens()[x].id()], -2.0);
         assert_eq!(snapshot.objective_constant, 11.0);
         assert_eq!(snapshot.objective_category, ObjectiveCategory::Maximum);
+    }
+
+    #[test]
+    fn repeated_float_terms_merge_exactly_in_rows_and_objectives() {
+        macro_rules! verify {
+            ($value:ty, $large:expr, $overflow:expr) => {{
+                let polynomial = |variable| {
+                    Linear::new(
+                        vec![
+                            LinearMonomial::new($large, variable),
+                            LinearMonomial::new(1.0, variable),
+                            LinearMonomial::new(-$large, variable),
+                        ],
+                        0.0,
+                    )
+                };
+                let mut model = MetaModel::<$value>::new("exact_duplicate_terms");
+                let x = model
+                    .register_auto_variable_with_range::<Continuous>(
+                        "x",
+                        VariableRange::bounded(-10.0, 10.0),
+                    )
+                    .unwrap();
+                model
+                    .register_linear_row(
+                        "capacity",
+                        LinearInequality::less_equal(polynomial(x), 1.0),
+                    )
+                    .unwrap();
+                model.add_sub_objective(SubObjective::minimize(polynomial(x), "cost"));
+                let variable = model.tokens()[x].id();
+                let snapshot = model.linear_model_snapshot().unwrap();
+                assert_eq!(snapshot.rows[0].coefficients[&variable], 1.0);
+                assert_eq!(snapshot.objective[&variable], 1.0);
+
+                let mut split = MetaModel::<$value>::new("split_duplicate_terms");
+                let x = split
+                    .register_auto_variable_with_range::<Continuous>(
+                        "x",
+                        VariableRange::bounded(-10.0, 10.0),
+                    )
+                    .unwrap();
+                for (index, (coefficient, constant)) in
+                    [($large, $large), (1.0, 1.0), (-$large, -$large)]
+                        .into_iter()
+                        .enumerate()
+                {
+                    split.add_sub_objective(SubObjective::minimize(
+                        Linear::new(vec![LinearMonomial::new(coefficient, x)], constant),
+                        &format!("part_{index}"),
+                    ));
+                }
+                let variable = split.tokens()[x].id();
+                let snapshot = split.linear_model_snapshot().unwrap();
+                assert_eq!(snapshot.objective[&variable], 1.0);
+                assert_eq!(snapshot.objective_constant, 1.0);
+
+                let mut overflow = MetaModel::<$value>::new("inexact_duplicate_terms");
+                let x = overflow
+                    .register_auto_variable_with_range::<Continuous>(
+                        "x",
+                        VariableRange::bounded(-10.0, 10.0),
+                    )
+                    .unwrap();
+                overflow.add_sub_objective(SubObjective::minimize(
+                    Linear::new(
+                        vec![
+                            LinearMonomial::new($overflow, x),
+                            LinearMonomial::new(1.0, x),
+                        ],
+                        0.0,
+                    ),
+                    "inexact",
+                ));
+                let error = overflow.linear_model_snapshot().unwrap_err();
+                let crate::error::CoreError::Model(ModelError::InvalidConstraint(message)) = error
+                else {
+                    panic!("unexpected duplicate-term error: {error:?}");
+                };
+                assert!(
+                    message.contains("coefficient sum is not exactly representable"),
+                    "{message}"
+                );
+            }};
+        }
+
+        verify!(f64, 1e16_f64, f64::MAX);
+        verify!(f32, 1e8_f32, f32::MAX);
     }
 
     #[test]
