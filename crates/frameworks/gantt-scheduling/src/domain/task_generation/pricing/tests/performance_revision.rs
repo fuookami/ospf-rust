@@ -29,6 +29,8 @@ fn mutate_revision(context: &mut BasicTaskCompilationContext, case: usize) {
         16 => compilation.task_cancel_enabled = !compilation.task_cancel_enabled,
         17 => compilation.with_executor_leisure = !compilation.with_executor_leisure,
         18 => compilation.columns.clear(),
+        19 => compilation.column_counter += 1,
+        20 => compilation.model_identity = Some(123),
         _ => compilation.columns[0].cost.items.push(CostItem::with_quantity("new", 0.0)),
     }
 }
@@ -90,7 +92,10 @@ macro_rules! revision_probe_context {
                 -> GanttResult<Vec<crate::domain::task_compilation::iterative::AddedTaskColumn>> {
                 self.base.add_columns(iteration, pairs, model)
             }
-            fn remove_columns(&mut self, indices: &[usize]) { self.base.remove_columns(indices); }
+            fn remove_columns(&mut self, indices: &[usize], model: &mut MetaModel<f64>)
+                -> GanttResult<()> {
+                self.base.remove_columns(indices, model)
+            }
             fn extract_shadow_price(&self, dual: &ospf_rust_framework::solver::column_generation_solver::LinearDualSolution,
                 rows: &HashMap<String, usize>) -> HashMap<usize, f64> { self.base.extract_shadow_price(dual, rows) }
             fn task_count_for_shadow_price(&self) -> usize { self.base.task_count_for_shadow_price() }
@@ -150,7 +155,7 @@ fn exact_revisions_detect_direct_public_mutations_and_preserve_restore_equivalen
     let _literal = BasicTaskCompilationContext {
         compilation: crate::domain::task_compilation::iterative::IterativeTaskCompilation::new(2, 2, false, false),
     };
-    for case in 0..20 {
+    for case in 0..22 {
         let (model, mut algorithm) = revision_fixture(2);
         let revision = algorithm.context.pricing_revision();
         let reference = algorithm.context.pricing_revision_reference();

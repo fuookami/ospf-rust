@@ -73,6 +73,8 @@ variable-duration interval 为 `Unsupported`，Cumulative raw handler 为 `Condi
 
 compilation context 将 assignment、timing、switch 和 makespan 变量注册到 `MetaModel`；iterative context 维护动态编译状态；limit pipeline 添加约束和目标；analyzer 将 solver value 转换为 task solution 与 summary。
 
+`IterativeTaskCompilation` 在首次注册时绑定 `MetaModel` 的生命周期身份，重复注册同一模型是幂等的，跨模型复用会返回结构化错误。加列整批经模型事务提交；删列先拒绝未知或已退休索引，再在事务内把旧变量固定为零、移除目标项、更新累计表达式并重建中间符号。退役列不会复用身份，同一任务-执行器对重新加入时取得新列编号和模型变量。
+
 CP 路径遵循相同的 ownership 边界：task-compilation component 构造 snapshot，application
 提供 CP solver，并消费统一 `SolveReport`。
 

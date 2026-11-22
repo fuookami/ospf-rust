@@ -9,7 +9,11 @@ impl RevisionEncoder {
         self.0.push(HEX[(value & 15) as usize] as char);
     }
 
-    fn index(&mut self, mut value: usize) {
+    fn index(&mut self, value: usize) {
+        self.word(value as u64);
+    }
+
+    fn word(&mut self, mut value: u64) {
         loop {
             let rest = value >> 7;
             self.byte((value & 127) as u8 | if rest == 0 { 0 } else { 128 });
@@ -68,6 +72,15 @@ impl RevisionEncoder {
 pub(super) fn encode(compilation: &IterativeTaskCompilation) -> String {
     // 长度前缀和固定字段布局保留精确状态，不以普通哈希替代证据。 / Length prefixes and a fixed field layout preserve exact state without hashing evidence.
     let mut encoder = RevisionEncoder("task-state-v1:".into());
+    encoder.0.push(if compilation.model_identity.is_some() {
+        '1'
+    } else {
+        '0'
+    });
+    if let Some(identity) = compilation.model_identity {
+        encoder.word(identity);
+    }
+    encoder.index(compilation.column_counter);
     encoder.index(compilation.columns.len());
     for column in &compilation.columns {
         for index in [

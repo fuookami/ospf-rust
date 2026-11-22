@@ -74,6 +74,8 @@ support is `Unsupported`, and Cumulative raw handlers are `Conditional`.
 
 Compilation contexts register assignment, timing, switch, and makespan variables into `MetaModel`; iterative contexts maintain dynamic compilation state; limit pipelines add constraints and objectives; analyzers convert solver values into task solutions and summaries.
 
+`IterativeTaskCompilation` binds the `MetaModel` lifecycle identity on first registration. Registering the same model again is idempotent, while reuse across models returns a structured error. Additions commit as model transactions. Removal rejects unknown or retired indices, then fixes old variables at zero, removes objective terms, updates accumulated expressions, and rebuilds intermediate symbols in one transaction. Retired identities are not reused; adding the same task-executor pair again allocates a fresh column and model variable.
+
 The CP path follows the same ownership boundary: the task-compilation component builds the
 snapshot, while application code supplies the CP solver and consumes the unified `SolveReport`.
 

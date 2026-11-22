@@ -56,17 +56,26 @@ pub trait IterativeTaskCompilationContext: Send + Sync {
     ) -> GanttResult<Vec<AddedTaskColumn>>;
 
     /// 移除列 / Remove columns
-    fn remove_columns(&mut self, column_indices: &[usize]);
+    fn remove_columns(
+        &mut self,
+        column_indices: &[usize],
+        model: &mut MetaModel<f64>,
+    ) -> GanttResult<()>;
 
     /// 刷新动态范围 / Flush dynamic ranges
     fn flush(&mut self) {}
 
     /// 应用动态生命周期 / Apply dynamic lifecycle
-    fn apply_lifecycle(&mut self, lifecycle: &mut GanttDynamicModelLifecycle) {
+    fn apply_lifecycle(
+        &mut self,
+        lifecycle: &mut GanttDynamicModelLifecycle,
+        model: &mut MetaModel<f64>,
+    ) -> GanttResult<()> {
         let removed = lifecycle.state().removed_columns();
         if !removed.is_empty() {
-            self.remove_columns(&removed);
+            self.remove_columns(&removed, model)?;
         }
+        Ok(())
     }
 
     /// 提取影子价格 / Extract shadow price
@@ -174,19 +183,28 @@ impl IterativeTaskCompilationContext for BasicTaskCompilationContext {
         self.compilation.add_columns(iteration, new_pairs, model)
     }
 
-    fn remove_columns(&mut self, column_indices: &[usize]) {
-        self.compilation.remove_columns(column_indices);
+    fn remove_columns(
+        &mut self,
+        column_indices: &[usize],
+        model: &mut MetaModel<f64>,
+    ) -> GanttResult<()> {
+        self.compilation.remove_columns(column_indices, model)
     }
 
     fn flush(&mut self) {
         self.compilation.flush();
     }
 
-    fn apply_lifecycle(&mut self, lifecycle: &mut GanttDynamicModelLifecycle) {
+    fn apply_lifecycle(
+        &mut self,
+        lifecycle: &mut GanttDynamicModelLifecycle,
+        model: &mut MetaModel<f64>,
+    ) -> GanttResult<()> {
         let removed = lifecycle.state().removed_columns();
         if !removed.is_empty() {
-            self.compilation.remove_columns(&removed);
+            self.compilation.remove_columns(&removed, model)?;
         }
+        Ok(())
     }
 
     fn extract_shadow_price(
@@ -236,16 +254,18 @@ impl BasicTaskCompilationContext {
         removed.sort_unstable();
         let mut fixed: Vec<_> = self.compilation.fixed_columns.iter().copied().collect();
         fixed.sort_unstable();
+        let model_identity = self.compilation.model_identity;
+        let column_counter = self.compilation.column_counter;
+        let columns = &self.compilation.columns;
+        let task_assignment_terms = &self.compilation.task_assignment_terms;
+        let task_compilation_terms = &self.compilation.task_compilation_terms;
+        let executor_compilation_terms = &self.compilation.executor_compilation_terms;
         Some(format!(
-            "{:?}:{removed:?}:{fixed:?}:{:?}:{:?}:{:?}:{:?}:{:?}:{}:{}",
-            self.compilation.columns,
-            self.compilation.task_assignment_terms,
-            self.compilation.task_compilation_terms,
-            self.compilation.executor_compilation_terms,
+            "{model_identity:?}:{column_counter}:{columns:?}:{removed:?}:{fixed:?}:{task_assignment_terms:?}:{task_compilation_terms:?}:{executor_compilation_terms:?}:{:?}:{:?}:{}:{}",
             self.compilation.y_indices,
             self.compilation.z_indices,
             self.compilation.task_cancel_enabled,
-            self.compilation.with_executor_leisure
+            self.compilation.with_executor_leisure,
         ))
     }
 }
@@ -312,5 +332,26 @@ mod tests {
         assert_eq!(prices.get(&0), Some(&1.25));
         assert_eq!(prices.get(&2), Some(&3.5));
         assert!(!prices.contains_key(&1));
+    }
+
+    #[test]
+    fn basic_context_applies_removed_columns_to_the_registered_model() {
+        let mut model = MetaModel::<f64>::new("test_task_context_remove");
+        let mut ctx = BasicTaskCompilationContext::new(1, 1, false, false);
+        ctx.register(&mut model).unwrap();
+        let column = ctx
+            .add_columns(0, vec![(0, 0, Cost::empty())], &mut model)
+            .unwrap()
+            .remove(0);
+
+        let mut lifecycle = GanttDynamicModelLifecycle::new();
+        lifecycle.remove_columns([column.index]);
+        ctx.apply_lifecycle(&mut lifecycle, &mut model).unwrap();
+
+        assert_eq!(ctx.column_count(), 0);
+        assert_eq!(
+            model.variable_range_by_index(column.x_model_index),
+            Some(ospf_rust_core::variable::VariableRange::fixed(0.0))
+        );
     }
 }

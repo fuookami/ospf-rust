@@ -597,7 +597,7 @@ fn task_context_changes_invalidate_provenance_even_without_model_mutation() {
     algorithm.solver.0 = report(&model, values, vec![-1.0, 0.0, 0.0], -2.0);
     algorithm.solve_rmp_lp(&model).unwrap();
     generate(&mut algorithm, &model).unwrap();
-    algorithm.context.remove_columns(&[0]);
+    algorithm.context.remove_columns(&[0], &mut model).unwrap();
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
     assert!(generate(&mut algorithm, &model).is_err());
 }
@@ -827,7 +827,10 @@ fn task_add_remove_readd_uses_new_variables_and_preserves_downstream_model_terms
         .unwrap()
         .remove(0);
     assert_eq!(algorithm.certified_lower_bound(&model).unwrap(), None);
-    algorithm.context.remove_columns(&[first.index]);
+    algorithm
+        .context
+        .remove_columns(&[first.index], &mut model)
+        .unwrap();
     let second = algorithm
         .add_priced_columns(vec![column], &mut model)
         .unwrap()

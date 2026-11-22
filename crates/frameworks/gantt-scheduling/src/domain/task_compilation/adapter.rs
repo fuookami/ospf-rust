@@ -16,6 +16,11 @@ use std::hash::Hash;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(test)]
+use std::cell::RefCell;
+#[cfg(test)]
+use std::collections::VecDeque;
+
 use ospf_rust_core::model::MetaModel;
 use ospf_rust_core::symbol::SymbolCombination;
 use ospf_rust_core::symbol::expression_symbol::LinearExpressionSymbol;
@@ -50,9 +55,43 @@ const GANTT_SYMBOL_ID_NAMESPACE: u64 = 2_000_000_000;
 
 static NEXT_GANTT_SYMBOL_ID: AtomicU64 = AtomicU64::new(GANTT_SYMBOL_ID_NAMESPACE);
 
+#[cfg(test)]
+thread_local! {
+    static TEST_GANTT_SYMBOL_IDS: RefCell<Option<VecDeque<u64>>> = const { RefCell::new(None) };
+}
+
 /// 生成唯一的甘特中间符号 ID / Generate unique Gantt intermediate symbol ID
 pub fn next_gantt_symbol_id() -> u64 {
+    #[cfg(test)]
+    if let Some(id) =
+        TEST_GANTT_SYMBOL_IDS.with(|ids| ids.borrow_mut().as_mut().and_then(VecDeque::pop_front))
+    {
+        return id;
+    }
     NEXT_GANTT_SYMBOL_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// 在当前测试线程内注入确定性符号 ID。 / Inject deterministic symbol IDs in the current test thread.
+#[cfg(test)]
+pub(crate) fn with_test_gantt_symbol_ids<T>(
+    ids: impl IntoIterator<Item = u64>,
+    operation: impl FnOnce() -> T,
+) -> T {
+    struct Reset;
+
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_GANTT_SYMBOL_IDS.with(|slot| {
+                *slot.borrow_mut() = None;
+            });
+        }
+    }
+
+    TEST_GANTT_SYMBOL_IDS.with(|slot| {
+        *slot.borrow_mut() = Some(ids.into_iter().collect());
+    });
+    let _reset = Reset;
+    operation()
 }
 
 // ============================================================================
