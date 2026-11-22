@@ -24,13 +24,11 @@ impl PrimeCache {
     /// 创建新的素数缓存
     /// Create a new prime cache
     fn new() -> Self {
-        let mut cache = Self {
+        Self {
             current: 0,
             is_prime: Vec::new(),
             primes: Vec::new(),
-        };
-        cache.sieve(1000);
-        cache
+        }
     }
 
     /// 扩展筛法范围
@@ -92,41 +90,6 @@ impl PrimeCache {
                 }
             }
         }
-    }
-
-    /// 执行筛法
-    /// Perform the sieve
-    fn sieve(&mut self, limit: usize) {
-        if limit <= self.current {
-            return;
-        }
-
-        self.is_prime = vec![true; limit + 1];
-        // limit >= 0 恒为真，因为 limit 是 usize
-        // limit >= 0 is always true since limit is usize
-        self.is_prime[0] = false;
-        if limit >= 1 {
-            self.is_prime[1] = false;
-        }
-
-        let sqrt_limit = (limit as f64).sqrt() as usize;
-
-        for i in 2..=sqrt_limit {
-            if self.is_prime[i] {
-                for j in ((i * i)..=limit).step_by(i) {
-                    self.is_prime[j] = false;
-                }
-            }
-        }
-
-        self.primes.clear();
-        for i in 2..=limit {
-            if self.is_prime[i] {
-                self.primes.push(i);
-            }
-        }
-
-        self.current = limit;
     }
 
     /// 获取小于等于 limit 的所有素数
@@ -476,6 +439,23 @@ mod tests {
             (1..=10).map(nth_prime).collect::<Vec<_>>(),
             vec![2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
         );
+    }
+
+    #[test]
+    fn new_cache_starts_empty_and_grows_only_to_the_requested_limit() {
+        let mut cache = PrimeCache::new();
+        assert_eq!(cache.current, 0);
+        assert!(cache.is_prime.is_empty());
+        assert!(cache.primes.is_empty());
+
+        assert_eq!(
+            cache.get_primes(100),
+            (0..=100)
+                .filter(|&n| trial_prime(n as u64))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(cache.current, 100);
+        assert_eq!(cache.is_prime.len(), 101);
     }
 
     #[test]
