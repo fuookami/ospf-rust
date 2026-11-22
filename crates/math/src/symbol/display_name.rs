@@ -68,9 +68,71 @@ where
     Ok(Some((name, index)))
 }
 
+/// 显示名格式化所需的宿主协议。
+/// Host protocol required to format a symbol display name.
+pub trait SymbolDisplayNameFormatRuntime<Name: ?Sized, Index: ?Sized> {
+    /// 宿主错误。
+    /// Host error.
+    type Error;
+
+    /// 按宿主比较协议判断索引是否等于零。
+    /// Test whether the index equals zero using host comparison semantics.
+    fn index_is_zero(&mut self, index: &Index) -> Result<bool, Self::Error>;
+
+    /// 按宿主格式化协议渲染名称。
+    /// Render the name through host formatting semantics.
+    fn format_name(&mut self, name: &Name) -> Result<String, Self::Error>;
+
+    /// 按宿主格式化协议渲染索引。
+    /// Render the index through host formatting semantics.
+    fn format_index(&mut self, index: &Index) -> Result<String, Self::Error>;
+}
+
+/// 格式化后的符号显示名。
+/// Formatted symbol display name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormattedSymbolDisplayName<Name> {
+    /// 索引为零时返回原名称对象。
+    /// Return the original name object when the index is zero.
+    NameOnly(Name),
+    /// 非零索引时返回 `name_index` 文本。
+    /// Return `name_index` text for a non-zero index.
+    Indexed(String),
+}
+
+/// 按既有 Python 语义格式化符号显示名。
+/// Format a symbol display name using the established Python semantics.
+///
+/// 宿主先按既有比较协议判断索引是否为零；为零时保留原名称对象且不调用格式化。
+/// 非零时按名称、索引顺序各调用一次宿主格式化协议，再拼接固定下划线。
+/// The host first tests whether the index is zero using established comparison
+/// semantics. A zero index preserves the original name object and performs no
+/// formatting. A non-zero index formats the name and then the index once before
+/// joining them with a fixed underscore.
+pub fn format_symbol_display_name<Name, Index, R>(
+    name: Name,
+    index: &Index,
+    runtime: &mut R,
+) -> Result<FormattedSymbolDisplayName<Name>, R::Error>
+where
+    R: SymbolDisplayNameFormatRuntime<Name, Index>,
+{
+    if runtime.index_is_zero(index)? {
+        return Ok(FormattedSymbolDisplayName::NameOnly(name));
+    }
+    let name = runtime.format_name(&name)?;
+    let index = runtime.format_index(index)?;
+    Ok(FormattedSymbolDisplayName::Indexed(format!(
+        "{name}_{index}"
+    )))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{SymbolDisplayNameRuntime, parse_symbol_display_index};
+    use super::{
+        FormattedSymbolDisplayName, SymbolDisplayNameFormatRuntime, SymbolDisplayNameRuntime,
+        format_symbol_display_name, parse_symbol_display_index,
+    };
 
     #[derive(Default)]
     struct Runtime {
@@ -131,5 +193,51 @@ mod tests {
         let parsed = parse_symbol_display_index("y_x", &mut runtime);
         assert_eq!(parsed, Ok(None));
         assert_eq!(runtime.events, ["rpartition", "name", "digit"]);
+    }
+
+    #[derive(Default)]
+    struct FormatRuntime {
+        events: Vec<&'static str>,
+    }
+
+    impl SymbolDisplayNameFormatRuntime<String, i32> for FormatRuntime {
+        type Error = ();
+
+        fn index_is_zero(&mut self, index: &i32) -> Result<bool, ()> {
+            self.events.push("index");
+            Ok(*index == 0)
+        }
+
+        fn format_name(&mut self, name: &String) -> Result<String, ()> {
+            self.events.push("name");
+            Ok(name.clone())
+        }
+
+        fn format_index(&mut self, index: &i32) -> Result<String, ()> {
+            self.events.push("value");
+            Ok(index.to_string())
+        }
+    }
+
+    #[test]
+    fn zero_index_preserves_name_without_formatting() {
+        let mut runtime = FormatRuntime::default();
+        let formatted = format_symbol_display_name("x".to_string(), &0, &mut runtime);
+        assert_eq!(
+            formatted,
+            Ok(FormattedSymbolDisplayName::NameOnly("x".to_string()))
+        );
+        assert_eq!(runtime.events, ["index"]);
+    }
+
+    #[test]
+    fn nonzero_index_formats_name_then_index() {
+        let mut runtime = FormatRuntime::default();
+        let formatted = format_symbol_display_name("x".to_string(), &12, &mut runtime);
+        assert_eq!(
+            formatted,
+            Ok(FormattedSymbolDisplayName::Indexed("x_12".to_string()))
+        );
+        assert_eq!(runtime.events, ["index", "name", "value"]);
     }
 }
