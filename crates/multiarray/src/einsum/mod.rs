@@ -26,6 +26,7 @@
 //! assert!(c.is_ok());
 //! ```
 
+mod call_validation;
 mod compute_plan;
 mod dynamic;
 mod einsum_trait;
@@ -40,6 +41,7 @@ mod tensor_index_host_tests;
 #[cfg(test)]
 mod tests;
 
+pub use call_validation::{EinsumCallValidationError, validate_einsum_call};
 pub use compute_plan::{
     EinsumComputeLane, EinsumDtype, EinsumDtypeClass, compute_lane, compute_sumprod_lane,
 };
