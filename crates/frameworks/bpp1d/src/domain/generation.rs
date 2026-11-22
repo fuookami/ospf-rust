@@ -72,6 +72,20 @@ where
         config: PatternGenerationConfig,
         policy: &dyn PatternPolicy,
     ) -> Result<PatternGenerationResult> {
+        self.generate_patterns_with_control(config, policy, || true)
+    }
+
+    /// 使用节点级控制执行候选搜索；控制失败返回当前明确标记为不完整的候选。
+    /// Run candidate search with node-level control; a stopped control returns explicitly incomplete candidates.
+    pub(crate) fn generate_patterns_with_control<F>(
+        &self,
+        config: PatternGenerationConfig,
+        policy: &dyn PatternPolicy,
+        mut keep_going: F,
+    ) -> Result<PatternGenerationResult>
+    where
+        F: FnMut() -> bool,
+    {
         if config.max_nodes == 0 || config.max_patterns == 0 {
             return Err(invalid("BPP1D search budgets must be positive"));
         }
@@ -109,6 +123,13 @@ where
                 occupied: false,
             }];
             while let Some(node) = stack.pop() {
+                if !keep_going() {
+                    return Ok(PatternGenerationResult {
+                        patterns: patterns.into_iter().collect(),
+                        complete: false,
+                        visited_nodes,
+                    });
+                }
                 if visited_nodes == config.max_nodes || patterns.len() == config.max_patterns {
                     return Ok(PatternGenerationResult {
                         patterns: patterns.into_iter().collect(),
@@ -189,6 +210,21 @@ where
         expansion_limit: u64,
         policy: &dyn PatternPolicy,
     ) -> Result<Vec<PackingPattern>> {
+        self.initial_patterns_with_control(best_fit, expansion_limit, policy, || true)
+    }
+
+    /// 使用节点级控制生成初始列；停止时只返回调用前已经形成的部分集合。
+    /// Generate seed columns with node-level control; a stop returns only the partial set formed before it.
+    pub(crate) fn initial_patterns_with_control<F>(
+        &self,
+        best_fit: bool,
+        expansion_limit: u64,
+        policy: &dyn PatternPolicy,
+        mut keep_going: F,
+    ) -> Result<Vec<PackingPattern>>
+    where
+        F: FnMut() -> bool,
+    {
         let total = self
             .problem
             .items
@@ -213,9 +249,15 @@ where
             .iter()
             .filter(|bin| bin.inventory != Some(0))
         {
+            if !keep_going() {
+                return Ok(result.into_iter().collect());
+            }
             let mut packed: Vec<(PackingPattern, ExactPackingValue<V>, ExactPackingValue<V>)> =
                 Vec::new();
             for item in &items {
+                if !keep_going() {
+                    return Ok(result.into_iter().collect());
+                }
                 let item_length = ExactPackingValue::new(item.length.value.clone())?;
                 let item_weight = ExactPackingValue::new(item.weight.value.clone())?;
                 let bin_length = ExactPackingValue::new(bin.length.value.clone())?;
@@ -234,6 +276,9 @@ where
                     result.insert(singleton);
                 }
                 for _ in 0..item.amount {
+                    if !keep_going() {
+                        return Ok(result.into_iter().collect());
+                    }
                     let mut selected: Option<usize> = None;
                     for (index, (_, used, weight)) in packed.iter().enumerate() {
                         let candidate = used

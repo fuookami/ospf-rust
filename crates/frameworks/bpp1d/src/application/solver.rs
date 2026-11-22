@@ -1,6 +1,6 @@
 use crate::domain::*;
 use num_traits::{FromPrimitive, One, ToPrimitive};
-use ospf_rust_core::error::{ModelError, Result};
+use ospf_rust_core::error::{CoreError, ModelError, Result};
 use ospf_rust_core::model::intermediate::LinearTriadModel;
 use ospf_rust_core::model::{LinearModelValue, LinearObjectiveEvaluationFlt64};
 use ospf_rust_core::solver::audit::linear_model_mapping;
@@ -56,6 +56,16 @@ pub struct Bpp1dSolution<V: LinearModelValue, L: UnitTrait> {
     pub report: SolveReport<f64>,
     /// 独立验证后的物理结果；没有 incumbent 时为空。 / Independently validated physical result; absent without an incumbent.
     pub packing: Option<PackingResult<V, L>>,
+    /// final 主问题使用的完整去重候选池；终态前未构建时为默认空集。 / Complete deduplicated candidate pool used by the final master, or the default empty set before construction.
+    pub patterns: BTreeSet<PackingPattern>,
+    /// final 主问题的模型身份；终态前未构建时为 None。 / Final-master model identity, or None before construction.
+    pub final_model_identity: Option<u64>,
+    /// 按精确源模型和完整解向量重算的目标；没有可验证 incumbent 时为空。 / Objective recomputed from the exact source model and complete solution vector when an incumbent is available.
+    pub model_objective: Option<V>,
+    /// 已完成领域校验的非零组合用量；没有可验证 incumbent 时为空。 / Native-domain verified nonzero pattern usages, or None without a verified incumbent.
+    pub pattern_usages: Option<BTreeMap<PackingPattern, u64>>,
+    /// 最终报告存在但独立领域复核失败的原因。 / Why independent domain validation failed despite a final report.
+    pub validation_error: Option<CoreError>,
     /// 本次有界搜索是否穷尽候选。 / Whether this bounded search exhausted the candidates.
     pub candidate_complete: bool,
     /// final 使用的 seeds + generated 去重总列数。 / Total deduplicated seed/generated columns used by final.
@@ -141,6 +151,35 @@ macro_rules! entry {
                     },
                 )
             }
+
+            /// 使用自定义候选规则而无建模扩展；自定义规则不构成默认同域最优性证明。
+            /// Use a custom candidate policy without a modeling extension; custom rules do not prove default-domain optimality.
+            pub fn solve_with_policy<V, L, W, F>(
+                packing: PackingContext<V, L, W>,
+                policy: &dyn PatternPolicy,
+                config: Bpp1dSolveConfig,
+                handle: &SolveHandle,
+                solve: F,
+            ) -> Result<Bpp1dSolution<V, L>>
+            where
+                V: LinearModelValue + One + FromPrimitive + ToPrimitive + SolveValue,
+                L: UnitTrait + Clone,
+                W: UnitTrait + Clone,
+                F: FnMut(&LinearTriadModel, Duration, &SolveHandle) -> Result<SolveReport<f64>>,
+            {
+                run(
+                    packing,
+                    NoPatternExtension,
+                    policy,
+                    config,
+                    handle,
+                    solve,
+                    RunScope {
+                        cg: $cg,
+                        default_rules: false,
+                    },
+                )
+            }
         }
     };
 }
@@ -156,14 +195,19 @@ struct RunScope {
 fn terminal<V: LinearModelValue, L: UnitTrait>(
     reason: TerminationReason,
     complete: bool,
-    count: usize,
     iterations: usize,
 ) -> Result<Bpp1dSolution<V, L>> {
     Ok(Bpp1dSolution {
         report: SolveReport::builder(ProblemStatus::Unknown, reason).build()?,
         packing: None,
+        patterns: BTreeSet::new(),
+        final_model_identity: None,
+        model_objective: None,
+        pattern_usages: None,
+        validation_error: None,
         candidate_complete: complete,
-        column_count: count,
+        // 终态未形成 final 池时，计数必须与空 patterns 保持一致。 / Keep the count aligned with empty patterns when no final pool exists.
+        column_count: 0,
         pricing_iterations: iterations,
         pricing_converged: false,
         globally_optimal: false,
@@ -206,17 +250,36 @@ where
         return Err(invalid("invalid tolerance or iteration budget"));
     }
     if handle.is_cancelled() {
-        return terminal(TerminationReason::Cancelled, false, 0, 0);
+        return terminal(TerminationReason::Cancelled, false, 0);
     }
     if config.time_limit.is_zero() {
-        return terminal(TerminationReason::TimeLimit, false, 0, 0);
+        return terminal(TerminationReason::TimeLimit, false, 0);
     }
-    let generated = packing.generate_patterns(config.generation, policy)?;
+    let generated = packing.generate_patterns_with_control(config.generation, policy, || {
+        !handle.is_cancelled() && started.elapsed() < config.time_limit
+    })?;
+    if handle.is_cancelled() {
+        return terminal(TerminationReason::Cancelled, generated.complete, 0);
+    }
+    if started.elapsed() >= config.time_limit {
+        return terminal(TerminationReason::TimeLimit, generated.complete, 0);
+    }
     let mut pool = generated.patterns.into_iter().collect::<BTreeSet<_>>();
     let mut active = BTreeSet::new();
     if scope.cg {
         for best_fit in [false, true] {
-            active.extend(packing.initial_patterns(best_fit, config.expansion_limit, policy)?);
+            active.extend(packing.initial_patterns_with_control(
+                best_fit,
+                config.expansion_limit,
+                policy,
+                || !handle.is_cancelled() && started.elapsed() < config.time_limit,
+            )?);
+            if handle.is_cancelled() {
+                return terminal(TerminationReason::Cancelled, generated.complete, 0);
+            }
+            if started.elapsed() >= config.time_limit {
+                return terminal(TerminationReason::TimeLimit, generated.complete, 0);
+            }
         }
         pool.extend(active.iter().cloned());
     }
@@ -231,41 +294,25 @@ where
         )?;
         for _ in 0..config.iteration_limit {
             if handle.is_cancelled() {
-                return terminal(
-                    TerminationReason::Cancelled,
-                    generated.complete,
-                    pool.len(),
-                    iterations,
-                );
+                return terminal(TerminationReason::Cancelled, generated.complete, iterations);
             }
             let remaining = config.time_limit.saturating_sub(started.elapsed());
             if remaining.is_zero() {
-                return terminal(
-                    TerminationReason::TimeLimit,
-                    generated.complete,
-                    pool.len(),
-                    iterations,
-                );
+                return terminal(TerminationReason::TimeLimit, generated.complete, iterations);
             }
             let compilation = lp.screened_lp(&active)?;
             let report = solve(&compilation.model, remaining, handle)?;
-            check_report(&report, &compilation.model)?;
             if handle.is_cancelled() || report.termination_reason == TerminationReason::Cancelled {
-                return terminal(
-                    TerminationReason::Cancelled,
-                    generated.complete,
-                    pool.len(),
-                    iterations,
-                );
+                return terminal(TerminationReason::Cancelled, generated.complete, iterations);
             }
             if report.termination_reason == TerminationReason::Interrupted {
                 return terminal(
                     TerminationReason::Interrupted,
                     generated.complete,
-                    pool.len(),
                     iterations,
                 );
             }
+            check_report(&report, &compilation.model)?;
             if report.problem_status == ProblemStatus::Infeasible {
                 require_infeasibility_certificate_for_model(
                     &report,
@@ -319,12 +366,7 @@ where
         }
     }
     if handle.is_cancelled() {
-        return terminal(
-            TerminationReason::Cancelled,
-            generated.complete,
-            pool.len(),
-            iterations,
-        );
+        return terminal(TerminationReason::Cancelled, generated.complete, iterations);
     }
     let final_master = PatternAssignmentContext::new(
         packing.clone(),
@@ -342,25 +384,91 @@ where
         .compile_strict_flt64()?;
     let remaining = config.time_limit.saturating_sub(started.elapsed());
     if remaining.is_zero() {
+        return terminal(TerminationReason::TimeLimit, generated.complete, iterations);
+    }
+    let report = solve(&compilation.model, remaining, handle)?;
+    if handle.is_cancelled() || report.termination_reason == TerminationReason::Cancelled {
+        return terminal(TerminationReason::Cancelled, generated.complete, iterations);
+    }
+    if report.termination_reason == TerminationReason::Interrupted {
         return terminal(
-            TerminationReason::TimeLimit,
+            TerminationReason::Interrupted,
             generated.complete,
-            pool.len(),
             iterations,
         );
     }
-    let report = solve(&compilation.model, remaining, handle)?;
     check_report(&report, &compilation.model)?;
     let mut indicators = BTreeMap::new();
-    let physical = if let Some(solution) = &report.solution {
-        let solution_values = solution
+    let mut model_objective = None;
+    let mut pattern_usages = None;
+    let mut validation_error = None;
+    let mut solution_values = None;
+    if let Some(solution) = &report.solution {
+        match solution
             .values
             .iter()
             .map(|value| V::from_f64_with_policy(*value, SolveValueConversionPolicy::Strict))
-            .collect::<Result<Vec<_>>>()?;
-        let tolerance =
-            V::from_f64_with_policy(config.tolerance, SolveValueConversionPolicy::Strict)?;
-        let usages = final_master.extract_solution(&solution_values, &tolerance)?;
+            .collect::<Result<Vec<_>>>()
+        {
+            Ok(values) => solution_values = Some(values),
+            Err(error) => validation_error = Some(error),
+        }
+    }
+    let tolerance = V::from_f64_with_policy(config.tolerance, SolveValueConversionPolicy::Strict);
+    let tolerance = match tolerance {
+        Ok(tolerance) => Some(tolerance),
+        Err(error) => {
+            if validation_error.is_none() {
+                validation_error = Some(error);
+            }
+            None
+        }
+    };
+    if let (Some(solution), Some(solution_values), Some(tolerance)) = (
+        &report.solution,
+        solution_values.as_ref(),
+        tolerance.as_ref(),
+    ) {
+        match final_master.extract_solution(solution_values, tolerance) {
+            Ok(usages) => {
+                pattern_usages = Some(usages.usages.clone());
+                indicators = usages.indicators;
+            }
+            Err(error) => {
+                if validation_error.is_none() {
+                    validation_error = Some(error);
+                }
+            }
+        }
+        match final_master.model().linear_model_snapshot() {
+            Ok(source) => {
+                let values = source
+                    .variables
+                    .iter()
+                    .zip(solution_values)
+                    .map(|(variable, value)| (variable.variable, value))
+                    .collect::<BTreeMap<_, _>>();
+                match source.objective.iter().try_fold(
+                    source.objective_constant.clone(),
+                    |total, (id, coefficient)| {
+                        values
+                            .get(id)
+                            .map(|value| total + coefficient.clone() * (*value).clone())
+                    },
+                ) {
+                    Some(objective) => model_objective = Some(objective),
+                    None if validation_error.is_none() => {
+                        validation_error = Some(invalid("BPP1D objective variable missing"));
+                    }
+                    None => {}
+                }
+            }
+            Err(error) => {
+                if validation_error.is_none() {
+                    validation_error = Some(error);
+                }
+            }
+        }
         let objective = LinearObjectiveEvaluationFlt64::new(
             compilation
                 .model
@@ -369,18 +477,36 @@ where
                 .copied()
                 .zip(solution.values.iter().copied()),
             compilation.model.objective_constant,
-        )?;
-        objective.validate_total_reported(
-            solution.objective_value.or(solution.objective),
-            config.tolerance.max(1e-7),
-        )?;
-        indicators = usages.indicators;
-        Some(packing.pack(&usages.usages, config.expansion_limit)?)
-    } else {
-        None
+        )
+        .and_then(|objective| {
+            objective.validate_total_reported(
+                solution.objective_value.or(solution.objective),
+                config.tolerance.max(1e-7),
+            )
+        });
+        if let Err(error) = objective
+            && validation_error.is_none()
+        {
+            validation_error = Some(error);
+        }
+    }
+    let physical = match pattern_usages.as_ref() {
+        Some(usages) => match packing.pack(usages, config.expansion_limit) {
+            Ok(packing) => Some(packing),
+            Err(error) => {
+                if validation_error.is_none() {
+                    validation_error = Some(error);
+                }
+                None
+            }
+        },
+        None => None,
     };
-    let globally_optimal =
-        physical.is_some() && scope.default_rules && generated.complete && report.is_optimal();
+    let globally_optimal = physical.is_some()
+        && validation_error.is_none()
+        && scope.default_rules
+        && generated.complete
+        && report.is_optimal();
     let globally_infeasible = scope.default_rules
         && generated.complete
         && report.problem_status == ProblemStatus::Infeasible
@@ -392,8 +518,13 @@ where
     Ok(Bpp1dSolution {
         report,
         packing: physical,
+        patterns: pool,
+        final_model_identity: Some(final_master.model().model_identity()),
+        model_objective,
+        pattern_usages,
+        validation_error,
         candidate_complete: generated.complete,
-        column_count: pool.len(),
+        column_count: final_master.patterns().len(),
         pricing_iterations: iterations,
         pricing_converged: converged,
         globally_optimal,

@@ -1440,6 +1440,45 @@ mod application {
         assert!(solved.pricing_converged);
         assert!(solved.globally_optimal);
         assert_eq!(solved.column_count, 4);
+        assert_eq!(solved.patterns.len(), solved.column_count);
+        assert_eq!(solved.model_objective, Some(2.0));
+        assert!(solved.final_model_identity.is_some());
+        assert_eq!(
+            solved
+                .pattern_usages
+                .as_ref()
+                .unwrap()
+                .values()
+                .copied()
+                .sum::<u64>(),
+            2
+        );
+        assert!(solved.validation_error.is_none());
+    }
+
+    #[test]
+    fn cg_validation_failure_keeps_report_pool_and_exact_objective() {
+        let solved = Bpp1dColumnGeneration::solve(
+            context(),
+            Default::default(),
+            &SolveHandle::new(),
+            |model, _, _| {
+                let mut report = certified_report(model, ab_solution(model))?;
+                if model.has_integer_variables() {
+                    report.solution.as_mut().unwrap().objective_value = Some(99.0);
+                }
+                Ok(report)
+            },
+        )
+        .unwrap();
+        assert!(solved.report.is_optimal());
+        assert!(solved.packing.is_some());
+        assert!(solved.validation_error.is_some());
+        assert!(!solved.patterns.is_empty());
+        assert!(solved.final_model_identity.is_some());
+        assert_eq!(solved.model_objective, Some(2.0));
+        assert!(solved.pattern_usages.is_some());
+        assert!(!solved.globally_optimal);
     }
 
     #[test]
@@ -1531,6 +1570,10 @@ mod application {
             solved.report.termination_reason,
             TerminationReason::Cancelled
         );
+        assert!(solved.patterns.is_empty());
+        assert_eq!(solved.column_count, 0);
+        assert!(solved.final_model_identity.is_none());
+        assert!(solved.model_objective.is_none());
         let mut calls = 0;
         let handle = SolveHandle::new();
         let solved = Bpp1dColumnGeneration::solve(
@@ -1547,6 +1590,109 @@ mod application {
         assert_eq!(calls, 1);
         assert!(solved.packing.is_none());
         assert!(!solved.pricing_converged);
+    }
+
+    #[test]
+    fn column_generation_uses_policy_without_an_extension() {
+        struct FailedPolicy;
+        impl PatternPolicy for FailedPolicy {
+            fn accept(&self, _: &PackingPattern) -> Result<bool> {
+                Err(ModelError::InvalidConstraint("policy failed".into()).into())
+            }
+        }
+        assert!(
+            Bpp1dColumnGeneration::solve_with_policy(
+                context(),
+                &FailedPolicy,
+                Default::default(),
+                &SolveHandle::new(),
+                |_, _, _| panic!("policy failure must stop before the backend"),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn progress_cancellation_does_not_require_a_complete_child_report() {
+        for cancel_at in 1..=2 {
+            let handle = SolveHandle::new();
+            let mut calls = 0;
+            let solved = Bpp1dColumnGeneration::solve(
+                context(),
+                Default::default(),
+                &handle,
+                |model, _, handle| {
+                    calls += 1;
+                    if calls == cancel_at {
+                        handle.cancel(CancellationOrigin::User);
+                        return SolveReport::builder(
+                            ProblemStatus::Unknown,
+                            TerminationReason::Cancelled,
+                        )
+                        .build();
+                    }
+                    certified_report(model, ab_solution(model))
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                solved.report.termination_reason,
+                TerminationReason::Cancelled
+            );
+            assert_eq!(calls, cancel_at);
+            assert!(solved.patterns.is_empty());
+            assert_eq!(solved.column_count, 0);
+            assert!(solved.final_model_identity.is_none());
+        }
+    }
+
+    #[test]
+    fn cancellation_during_candidate_search_stops_before_seeds_and_backend() {
+        struct CancellingPolicy<'a>(&'a SolveHandle);
+
+        impl PatternPolicy for CancellingPolicy<'_> {
+            fn accept(&self, _: &PackingPattern) -> Result<bool> {
+                self.0.cancel(CancellationOrigin::User);
+                Ok(true)
+            }
+        }
+
+        let handle = SolveHandle::new();
+        let solved = Bpp1dColumnGeneration::solve_with_policy(
+            context(),
+            &CancellingPolicy(&handle),
+            Default::default(),
+            &handle,
+            |_, _, _| panic!("cancelled search must not launch a backend"),
+        )
+        .unwrap();
+        assert_eq!(
+            solved.report.termination_reason,
+            TerminationReason::Cancelled
+        );
+        assert!(solved.patterns.is_empty());
+        assert_eq!(solved.column_count, 0);
+        assert!(solved.final_model_identity.is_none());
+    }
+
+    #[test]
+    fn time_limit_during_candidate_search_stops_before_backend() {
+        let config = Bpp1dSolveConfig {
+            time_limit: Duration::from_nanos(1),
+            ..Default::default()
+        };
+        let solved =
+            Bpp1dColumnGeneration::solve(context(), config, &SolveHandle::new(), |_, _, _| {
+                panic!("expired search must not launch a backend")
+            })
+            .unwrap();
+        assert_eq!(
+            solved.report.termination_reason,
+            TerminationReason::TimeLimit
+        );
+        assert!(solved.patterns.is_empty());
+        assert_eq!(solved.column_count, 0);
+        assert!(solved.final_model_identity.is_none());
     }
 
     #[test]
@@ -1596,19 +1742,22 @@ mod application {
         assert!(solved.report.is_optimal());
         assert!(solved.packing.is_some());
         assert!(!solved.globally_optimal);
-        assert!(
-            Bpp1dMilp::solve(
-                context(),
-                Default::default(),
-                &SolveHandle::new(),
-                |model, _, _| {
-                    let mut report = certified_report(model, ab_solution(model))?;
-                    report.solution.as_mut().unwrap().objective_value = Some(99.0);
-                    Ok(report)
-                }
-            )
-            .is_err()
-        );
+        let invalid = Bpp1dMilp::solve(
+            context(),
+            Default::default(),
+            &SolveHandle::new(),
+            |model, _, _| {
+                let mut report = certified_report(model, ab_solution(model))?;
+                report.solution.as_mut().unwrap().objective_value = Some(99.0);
+                Ok(report)
+            },
+        )
+        .unwrap();
+        assert!(invalid.report.is_optimal());
+        assert!(invalid.packing.is_some());
+        assert!(invalid.validation_error.is_some());
+        assert_eq!(invalid.model_objective, Some(2.0));
+        assert!(!invalid.globally_optimal);
     }
 }
 
