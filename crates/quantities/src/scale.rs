@@ -82,6 +82,14 @@ impl ScaleFactor {
     /// 计算值: base^exponent
     /// Calculate value: base^exponent
     pub fn value(&self) -> BigDecimal {
+        if self.exponent == BigDecimal::from(0) {
+            return BigDecimal::from(1);
+        }
+        if self.exponent == BigDecimal::from(1) {
+            // 指数 1 必须保持底数原精度；幂函数可能先按上下文舍入。
+            // Exponent 1 must retain the exact base because the power routine may round first.
+            return self.base.to_big_decimal();
+        }
         match &self.base {
             ScaleBase::Float(f) => ordinary::pow(f, &self.exponent),
             ScaleBase::Rational(r) => {
@@ -692,6 +700,13 @@ mod tests {
         let inch = Scale::from_f64(2.54);
         let val = inch.value();
         assert!(val > &BigDecimal::from(2) && val < &BigDecimal::from(3));
+    }
+
+    #[test]
+    fn test_scale_factor_unit_exponent_preserves_exact_base() {
+        let exact = BigDecimal::try_from(-4.608_638_510_677_939e226).unwrap();
+        let factor = ScaleFactor::new(ScaleBase::float(exact.clone()), BigDecimal::from(1));
+        assert_eq!(factor.value(), exact);
     }
 
     #[test]
