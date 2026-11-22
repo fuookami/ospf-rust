@@ -834,6 +834,10 @@ where
     /// 访问顺序
     /// Access order
     access_order: AO,
+
+    /// 参与推进的源轴顺序
+    /// Source-axis order used for advancement
+    iteration_axes: Option<std::vec::Vec<usize>>,
 }
 
 impl<'a, S: AbstractShape, AO: AccessOrderTrait + AdvancePolicy<S>> DummyAccessIterator<'a, S, AO> {
@@ -859,6 +863,40 @@ impl<'a, S: AbstractShape, AO: AccessOrderTrait + AdvancePolicy<S>> DummyAccessI
             finished: false,
             first_call: true,
             access_order,
+            iteration_axes: None,
+        }
+    }
+
+    /// 使用指定源轴顺序创建虚拟访问迭代器
+    /// Create a dummy access iterator with an explicit source-axis order
+    ///
+    /// ## 参数 / Parameters
+    ///
+    /// - `shape`: 形状引用
+    ///   Reference to shape
+    /// - `iterators`: 各源轴的索引迭代器
+    ///   Index iterators for each source axis
+    /// - `access_order`: 访问顺序
+    ///   Access order
+    /// - `iteration_axes`: 参与推进的源轴顺序
+    ///   Source-axis order used for advancement
+    pub(crate) fn new_with_axes(
+        shape: &'a S,
+        iterators: S::IteratorVectorType,
+        access_order: AO,
+        iteration_axes: std::vec::Vec<usize>,
+    ) -> Self {
+        let current_positions = shape.zero();
+        let current_vector = shape.zero();
+        Self {
+            shape,
+            iterators,
+            current_positions,
+            current_vector,
+            finished: false,
+            first_call: true,
+            access_order,
+            iteration_axes: Some(iteration_axes),
         }
     }
 
@@ -866,21 +904,91 @@ impl<'a, S: AbstractShape, AO: AccessOrderTrait + AdvancePolicy<S>> DummyAccessI
     /// Initialize the iterator
     fn init_iterator(&mut self) -> bool {
         self.current_vector = self.shape.zero();
-        <AO as AdvancePolicy<S>>::init_iterator(
-            &self.access_order,
-            &self.iterators,
-            &mut self.current_vector,
-        )
+        self.current_positions = self.shape.zero();
+
+        if self.iteration_axes.is_none() {
+            return <AO as AdvancePolicy<S>>::init_iterator(
+                &self.access_order,
+                &self.iterators,
+                &mut self.current_vector,
+            );
+        }
+
+        for source_axis in 0..self.iterators.len() {
+            match self.iterators[source_axis].get(0) {
+                Some(index) => self.current_vector[source_axis] = index,
+                None => return false,
+            }
+        }
+        true
     }
 
-    /// 获取下一个索引向量
-    /// Get the next index vector
+    /// 按源轴推进一个位置
+    /// Advance one position on a source axis
+    fn advance_iteration_axis(&mut self, source_axis: usize) -> bool {
+        self.current_positions[source_axis] += 1;
+        if let Some(index) = self.iterators[source_axis].get(self.current_positions[source_axis]) {
+            self.current_vector[source_axis] = index;
+            return true;
+        }
+
+        self.current_positions[source_axis] = 0;
+        if let Some(index) = self.iterators[source_axis].get(0) {
+            self.current_vector[source_axis] = index;
+        }
+        false
+    }
+
+    /// 按指定视图轴推进迭代器
+    /// Advance the iterator according to the specified view axes
+    fn advance_iterator(&mut self) -> bool {
+        if self.iteration_axes.is_none() {
+            return <AO as AdvancePolicy<S>>::advance(
+                &self.access_order,
+                &self.iterators,
+                &mut self.current_positions,
+                &mut self.current_vector,
+            );
+        }
+
+        let iteration_axis_count = self.iteration_axes.as_ref().map_or(0, std::vec::Vec::len);
+        match self.access_order.runtime_value() {
+            AccessOrder::RowMajor => {
+                for offset in 0..iteration_axis_count {
+                    let source_axis = self
+                        .iteration_axes
+                        .as_ref()
+                        .expect("view axes should exist in row-major iteration")
+                        [iteration_axis_count - offset - 1];
+                    if self.advance_iteration_axis(source_axis) {
+                        return true;
+                    }
+                }
+            }
+            AccessOrder::ColumnMajor => {
+                for offset in 0..iteration_axis_count {
+                    let source_axis = self
+                        .iteration_axes
+                        .as_ref()
+                        .expect("view axes should exist in column-major iteration")[offset];
+                    if self.advance_iteration_axis(source_axis) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// 获取下一个索引向量及其视图位置
+    /// Get the next index vector and its view position
     ///
     /// ## 返回值 / Returns
     ///
-    /// 返回下一个索引向量的引用，如果迭代完成则返回 `None`
-    /// Returns a reference to the next index vector, or `None` if iteration is complete
-    pub(crate) fn next(&mut self) -> Option<&S::VectorType> {
+    /// 返回当前源索引向量与逐轴迭代位置；迭代完成时返回 `None`
+    /// Returns the current source-index vector and per-axis iteration positions,
+    /// or `None` when iteration is complete
+    pub(crate) fn next_with_positions(&mut self) -> Option<(&S::VectorType, &S::VectorType)> {
         if self.finished {
             return None;
         }
@@ -893,24 +1001,31 @@ impl<'a, S: AbstractShape, AO: AccessOrderTrait + AdvancePolicy<S>> DummyAccessI
                 self.finished = true;
                 return None;
             }
-            return Some(&self.current_vector);
+            return Some((&self.current_vector, &self.current_positions));
         }
 
         // 推进到下一个位置
         // Advance to next position
-        let advanced = <AO as AdvancePolicy<S>>::advance(
-            &self.access_order,
-            &self.iterators,
-            &mut self.current_positions,
-            &mut self.current_vector,
-        );
+        let advanced = self.advance_iterator();
 
         if advanced {
-            Some(&self.current_vector)
+            Some((&self.current_vector, &self.current_positions))
         } else {
             self.finished = true;
             None
         }
+    }
+
+    /// 获取下一个索引向量
+    /// Get the next index vector
+    ///
+    /// ## 返回值 / Returns
+    ///
+    /// 返回下一个索引向量的引用，如果迭代完成则返回 `None`
+    /// Returns a reference to the next index vector, or `None` if iteration is complete
+    pub(crate) fn next(&mut self) -> Option<&S::VectorType> {
+        self.next_with_positions()
+            .map(|(current_vector, _)| current_vector)
     }
 }
 

@@ -70,6 +70,32 @@ pub(crate) fn calculate_view_shape<
     original_shape: &S,
     map_vector: &S::MapVectorType,
 ) -> Result<DynShape<Vec, S::StorageOrder>, MappingIndexError> {
+    let view_axis_sources = view_axis_sources(original_shape, map_vector)?;
+    let view_shape_vec = view_axis_sources
+        .into_iter()
+        .map(|source_axis| match &map_vector[source_axis] {
+            MapIndex::Map(_) => original_shape
+                .len_of_dimension(source_axis)
+                .expect("mapped source axis should be valid"),
+            MapIndex::Dummy(dummy) => dummy.len_of(original_shape, source_axis),
+        })
+        .collect();
+
+    Ok(DynShape::<Vec, S::StorageOrder>::new_with_order(
+        view_shape_vec,
+        original_shape.storage_order(),
+    ))
+}
+
+/// 计算视图轴到源轴的映射 / Calculate the mapping from view axes to source axes.
+///
+/// 占位符轴按占位符编号排列；保留的非单值虚拟索引轴按源轴顺序追加。
+/// Placeholder axes follow placeholder numbers, followed by retained non-singleton
+/// dummy-index axes in source-axis order.
+pub(crate) fn view_axis_sources<S: AbstractShape<StorageOrder = crate::concept::StorageOrder>>(
+    original_shape: &S,
+    map_vector: &S::MapVectorType,
+) -> Result<std::vec::Vec<usize>, MappingIndexError> {
     let mut mapping_index: std::vec::Vec<(usize, usize)> = map_vector
         .indices()
         .into_iter()
@@ -79,7 +105,6 @@ pub(crate) fn calculate_view_shape<
         })
         .collect();
     mapping_index.sort_by_key(|k| k.0);
-    let mut view_shape_vec = std::vec::Vec::new();
 
     for i in 0..mapping_index.len() {
         if i != 0 && mapping_index[i].0 == mapping_index[i - 1].0 {
@@ -97,12 +122,22 @@ pub(crate) fn calculate_view_shape<
                 }
             }));
         }
-        view_shape_vec.push(original_shape.len_of_dimension(mapping_index[i].1)?);
     }
-    Ok(DynShape::<Vec, S::StorageOrder>::new_with_order(
-        view_shape_vec,
-        original_shape.storage_order(),
-    ))
+
+    let mut view_axis_sources: std::vec::Vec<usize> = mapping_index
+        .into_iter()
+        .map(|(_, source)| source)
+        .collect();
+
+    for source_axis in map_vector.indices() {
+        if let MapIndex::Dummy(dummy) = &map_vector[source_axis] {
+            if dummy.len_of(original_shape, source_axis) > 1 {
+                view_axis_sources.push(source_axis);
+            }
+        }
+    }
+
+    Ok(view_axis_sources)
 }
 
 /// 计算向量视图形状（内部函数）
@@ -133,59 +168,7 @@ pub(crate) fn calculate_view_shape_for_vec<
     original_shape: &S,
     map_vector: &S::MapVectorType,
 ) -> Result<DynShape<Vec, S::StorageOrder>, MappingIndexError> {
-    let mut view_shape_vec = std::vec::Vec::new();
-
-    for i in map_vector.indices() {
-        match &map_vector[i] {
-            MapIndex::Map(m) => {}
-            MapIndex::Dummy(dummy) => {
-                let len = dummy.len_of(original_shape, i);
-                if len > 1 {
-                    view_shape_vec.push(len);
-                }
-            }
-        }
-    }
-
-    let has_map = map_vector
-        .indices()
-        .any(|i| matches!(&map_vector[i], MapIndex::Map(_)));
-
-    if has_map {
-        let mut mapping_index: std::vec::Vec<(usize, usize)> = map_vector
-            .indices()
-            .filter_map(|i| match &map_vector[i] {
-                MapIndex::Map(m) => Some((m.index, i)),
-                _ => None,
-            })
-            .collect();
-        mapping_index.sort_by_key(|k| k.0);
-        view_shape_vec = std::vec::Vec::with_capacity(mapping_index.len());
-
-        for i in 0..mapping_index.len() {
-            if i != 0 && mapping_index[i].0 == mapping_index[i - 1].0 {
-                return Err(MappingIndexError::RepeatMappingIndex(error! {
-                    RepeatMappingIndexError {
-                        index: mapping_index[i].0
-                    }
-                }));
-            }
-            if mapping_index[i].0 != i {
-                return Err(MappingIndexError::DimensionMismatching(error! {
-                    DimensionMismatchingError {
-                        dimension: mapping_index.len(),
-                        vector_dimension: mapping_index[i].0
-                    }
-                }));
-            }
-            view_shape_vec.push(original_shape.len_of_dimension(mapping_index[i].1)?);
-        }
-    }
-
-    Ok(DynShape::<Vec, S::StorageOrder>::new_with_order(
-        view_shape_vec,
-        original_shape.storage_order(),
-    ))
+    calculate_view_shape(original_shape, map_vector)
 }
 
 /// 多维数组视图
@@ -693,9 +676,16 @@ where
         map_vector: &S::MapVectorType,
         _view_shape: &DynShape<Vec, S::StorageOrder>,
     ) -> Self {
+        let iteration_axes = view_axis_sources(&array.shape, map_vector)
+            .expect("view axis mapping should be valid during iteration");
         let iterators = array.shape.map_to_iterator_vector(map_vector);
 
-        let dummy_iterator = DummyAccessIterator::new(&array.shape, iterators, AO::default());
+        let dummy_iterator = DummyAccessIterator::new_with_axes(
+            &array.shape,
+            iterators,
+            AO::default(),
+            iteration_axes,
+        );
 
         Self {
             map_vector: map_vector.clone(),
@@ -716,9 +706,16 @@ where
         _view_shape: &DynShape<Vec, S::StorageOrder>,
         access_order: AccessOrder,
     ) -> Self {
+        let iteration_axes = view_axis_sources(&array.shape, map_vector)
+            .expect("view axis mapping should be valid during iteration");
         let iterators = array.shape.map_to_iterator_vector(map_vector);
 
-        let dummy_iterator = DummyAccessIterator::new(&array.shape, iterators, access_order);
+        let dummy_iterator = DummyAccessIterator::new_with_axes(
+            &array.shape,
+            iterators,
+            access_order,
+            iteration_axes,
+        );
 
         Self {
             map_vector: map_vector.clone(),
@@ -803,6 +800,10 @@ pub struct MultiArrayViewEnumerateIter<
     /// 当前索引
     /// Current index
     current_index: usize,
+
+    /// 视图轴到源轴的映射
+    /// Mapping from view axes to source axes
+    view_axis_sources: std::vec::Vec<usize>,
 }
 
 impl<'a, T, S, AO, C> MultiArrayViewEnumerateIter<'a, T, S, AO, C>
@@ -819,15 +820,23 @@ where
     /// - `view`: 视图引用
     ///   View reference
     pub fn new(view: &'a MultiArrayView<'a, T, S, AO, C>) -> Self {
+        let view_axis_sources = view_axis_sources(&view.array.shape, &view.map_vector)
+            .expect("view axis mapping should be valid during enumeration");
         let iterators = view.array.shape.map_to_iterator_vector(&view.map_vector);
 
-        let dummy_iterator = DummyAccessIterator::new(&view.array.shape, iterators, AO::default());
+        let dummy_iterator = DummyAccessIterator::new_with_axes(
+            &view.array.shape,
+            iterators,
+            AO::default(),
+            view_axis_sources.clone(),
+        );
 
         Self {
             map_vector: view.map_vector.clone(),
             dummy_iterator,
             array: view.array,
             current_index: 0,
+            view_axis_sources,
         }
     }
 }
@@ -841,10 +850,13 @@ where
     type Item = (usize, usize, S::VectorType, &'a T);
 
     fn next(&mut self) -> Option<Self::Item> {
-        if let Some(vector) = self.dummy_iterator.next() {
+        if let Some((vector, positions)) = self.dummy_iterator.next_with_positions() {
             if let Ok(linear_index) = self.array.shape.index_of(vector) {
                 let index = self.current_index;
-                let view_vector = self.array.shape.vector_of(linear_index).ok()?;
+                let mut view_vector = self.array.shape.zero();
+                for (view_axis, source_axis) in self.view_axis_sources.iter().enumerate() {
+                    view_vector[view_axis] = positions[*source_axis];
+                }
                 let element = &self.array[linear_index];
                 self.current_index += 1;
 
@@ -864,75 +876,36 @@ where
     type Output = T;
 
     fn index(&self, index: usize) -> &Self::Output {
-        let mut non_index_count = 0;
-
-        for i in self.map_vector.indices() {
-            match &self.map_vector[i] {
-                MapIndex::Dummy(dummy) => match dummy {
-                    DummyIndex::Index(_) => {}
-                    _ => {
-                        non_index_count += 1;
-                        if non_index_count > 1 {
-                            panic!(
-                                "Cannot use single index when multiple dimensions are not fixed / 当多个维度未固定时无法使用单一索引"
-                            );
-                        }
-                    }
-                },
-                MapIndex::Map(_) => {
-                    non_index_count += 1;
-                    if non_index_count > 1 {
-                        panic!(
-                            "Cannot use single index when multiple dimensions are not fixed / 当多个维度未固定时无法使用单一索引"
-                        );
-                    }
-                }
-            }
-        }
-
-        if non_index_count == 0 {
-            &self.array[index]
-        } else if non_index_count == 1 {
-            let mut vector = self.array.shape.zero();
-
-            for i in self.map_vector.indices() {
-                match &self.map_vector[i] {
-                    MapIndex::Dummy(dummy) => match dummy {
-                        DummyIndex::Index(val) => {
-                            let actual_index = if *val < 0 {
-                                let dim_len = self
-                                    .array
-                                    .shape
-                                    .len_of_dimension(i)
-                                    .expect("dimension should be valid in Index<usize>");
-                                (dim_len as isize + val) as usize
-                            } else {
-                                *val as usize
-                            };
-                            vector[i] = actual_index;
-                        }
-                        _ => {
-                            vector[i] = index;
-                        }
-                    },
-                    MapIndex::Map(placeholder) => {
-                        let map_dim = placeholder.index;
-                        vector[map_dim] = index;
-                    }
-                }
-            }
-
-            let flat_idx = self
-                .array
-                .shape
-                .index_of(&vector)
-                .expect("vector index should be valid in Index<usize>");
-            &self.array[flat_idx]
-        } else {
+        let view_axis_sources = view_axis_sources(&self.array.shape, &self.map_vector)
+            .expect("view axis mapping should be valid in Index<usize>");
+        if view_axis_sources.len() > 1 {
             panic!(
                 "Cannot use single index when multiple dimensions are not fixed / 当多个维度未固定时无法使用单一索引"
             );
         }
+        if view_axis_sources.is_empty() && index != 0 {
+            panic!("single index should be zero for a scalar view / 标量视图的单索引必须为零");
+        }
+
+        let iterators = self.array.shape.map_to_iterator_vector(&self.map_vector);
+        let mut vector = self.array.shape.zero();
+        for source_axis in 0..iterators.len() {
+            let position = if view_axis_sources.first() == Some(&source_axis) {
+                index
+            } else {
+                0
+            };
+            vector[source_axis] = iterators[source_axis]
+                .get(position)
+                .expect("single index should be valid in Index<usize>");
+        }
+
+        let flat_idx = self
+            .array
+            .shape
+            .index_of(&vector)
+            .expect("vector index should be valid in Index<usize>");
+        &self.array[flat_idx]
     }
 }
 
@@ -1310,6 +1283,214 @@ mod tests {
         assert_eq!(view.shape().len_of_dimension(0).unwrap(), 3);
         assert_eq!(view.shape().len_of_dimension(1).unwrap(), 2);
         assert_eq!(view.len(), 6);
+        let values: std::vec::Vec<i32> = view.iter().copied().collect();
+        assert_eq!(values, vec![1, 4, 2, 5, 3, 6]);
+
+        let coordinates: std::vec::Vec<[usize; 2]> = view
+            .enumerate()
+            .map(|(_, _, coordinate, _)| coordinate)
+            .collect();
+        assert_eq!(
+            coordinates,
+            vec![[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1]]
+        );
+    }
+
+    #[test]
+    fn test_view_map_transpose_column_storage_and_access_order() {
+        let shape: Shape<2> =
+            Shape::new_with_order([2, 3], crate::concept::StorageOrder::ColumnMajor);
+        let mut array = MultiArrayBuilder::new_with(shape, 0);
+
+        for i in 0..array.len() {
+            array[i] = (i + 1) as i32;
+        }
+
+        let map_vector = map_expect![_1, _0];
+        let view: MultiArrayView<'_, _, Shape<2>> =
+            MultiArrayView::new_by_map(&array, map_vector).unwrap();
+
+        assert_eq!(view.shape().len_of_dimension(0).unwrap(), 3);
+        assert_eq!(view.shape().len_of_dimension(1).unwrap(), 2);
+        let row_major_values: std::vec::Vec<i32> = view
+            .iter_with_order(AccessOrder::RowMajor)
+            .copied()
+            .collect();
+        let column_major_values: std::vec::Vec<i32> = view
+            .iter_with_order(AccessOrder::ColumnMajor)
+            .copied()
+            .collect();
+        assert_eq!(row_major_values, vec![1, 2, 3, 4, 5, 6]);
+        assert_eq!(column_major_values, vec![1, 3, 5, 2, 4, 6]);
+    }
+
+    #[test]
+    fn test_view_map_transpose_three_by_two() {
+        let shape: Shape<2> = Shape::new([3, 2]);
+        let mut array = MultiArrayBuilder::new_with(shape, 0);
+
+        for i in 0..array.len() {
+            array[i] = (i + 1) as i32;
+        }
+
+        let view: MultiArrayView<'_, _, Shape<2>> =
+            MultiArrayView::new_by_map(&array, map_expect![_1, _0]).unwrap();
+
+        assert_eq!(view.shape().len_of_dimension(0).unwrap(), 2);
+        assert_eq!(view.shape().len_of_dimension(1).unwrap(), 3);
+        let values: std::vec::Vec<i32> = view.iter().copied().collect();
+        assert_eq!(values, vec![1, 3, 5, 2, 4, 6]);
+    }
+
+    #[test]
+    fn test_view_map_with_fixed_and_mapped_axes() {
+        let shape: Shape<3> = Shape::new([2, 3, 4]);
+        let mut array = MultiArrayBuilder::new_with(shape, 0);
+
+        for i in 0..array.len() {
+            array[i] = (i + 1) as i32;
+        }
+
+        let map_vector = map_expect![_0, 1, _1];
+        let view: MultiArrayView<'_, _, Shape<3>> =
+            MultiArrayView::new_by_map(&array, map_vector).unwrap();
+
+        assert_eq!(view.shape().len_of_dimension(0).unwrap(), 2);
+        assert_eq!(view.shape().len_of_dimension(1).unwrap(), 4);
+        let values: std::vec::Vec<i32> = view.iter().copied().collect();
+        assert_eq!(values, vec![5, 6, 7, 8, 17, 18, 19, 20]);
+    }
+
+    #[test]
+    fn test_view_map_with_range_axis_and_mapped_axes() {
+        let shape: Shape<3> = Shape::new([2, 3, 4]);
+        let mut array = MultiArrayBuilder::new_with(shape, 0);
+
+        for i in 0..array.len() {
+            array[i] = (i + 1) as i32;
+        }
+
+        let map_vector = map_expect![.., _0, _1];
+        let view: MultiArrayView<'_, _, Shape<3>> =
+            MultiArrayView::new_by_map(&array, map_vector).unwrap();
+
+        assert_eq!(view.shape().len_of_dimension(0).unwrap(), 3);
+        assert_eq!(view.shape().len_of_dimension(1).unwrap(), 4);
+        assert_eq!(view.shape().len_of_dimension(2).unwrap(), 2);
+        assert_eq!(view.shape().len(), view.len());
+        let values: std::vec::Vec<i32> = view.iter().copied().collect();
+        assert_eq!(
+            values,
+            vec![
+                1, 13, 2, 14, 3, 15, 4, 16, 5, 17, 6, 18, 7, 19, 8, 20, 9, 21, 10, 22, 11, 23, 12,
+                24,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_view_enumerate_uses_zero_based_view_coordinates_for_ranges() {
+        let shape: Shape<2> = Shape::new([3, 4]);
+        let mut array = MultiArrayBuilder::new_with(shape, 0);
+
+        for i in 0..array.len() {
+            array[i] = (i + 1) as i32;
+        }
+
+        let view: MultiArrayView<'_, _, Shape<2>> =
+            MultiArrayView::new_by_map(&array, map_expect![.., _0]).unwrap();
+        let coordinates: std::vec::Vec<[usize; 2]> = view
+            .enumerate()
+            .map(|(_, _, coordinate, _)| coordinate)
+            .collect();
+        assert_eq!(
+            coordinates,
+            vec![
+                [0, 0],
+                [0, 1],
+                [0, 2],
+                [1, 0],
+                [1, 1],
+                [1, 2],
+                [2, 0],
+                [2, 1],
+                [2, 2],
+                [3, 0],
+                [3, 1],
+                [3, 2],
+            ]
+        );
+    }
+
+    #[test]
+    fn test_nested_view_map_uses_current_view_axes() {
+        let shape: Shape<3> = Shape::new([2, 3, 4]);
+        let mut array = MultiArrayBuilder::new_with(shape, 0);
+
+        for i in 0..array.len() {
+            array[i] = (i + 1) as i32;
+        }
+
+        let identity = map_expect![_0, _1, _2];
+        let view: MultiArrayView<'_, _, Shape<3>> =
+            MultiArrayView::new_by_map(&array, identity).unwrap();
+        let reversed = map_expect![_2, _1, _0];
+        let nested = view.view_by_map(&reversed).unwrap();
+
+        assert_eq!(nested.shape().len_of_dimension(0).unwrap(), 4);
+        assert_eq!(nested.shape().len_of_dimension(1).unwrap(), 3);
+        assert_eq!(nested.shape().len_of_dimension(2).unwrap(), 2);
+        let values: std::vec::Vec<i32> = nested.iter().copied().collect();
+        assert_eq!(
+            values,
+            vec![
+                1, 13, 5, 17, 9, 21, 2, 14, 6, 18, 10, 22, 3, 15, 7, 19, 11, 23, 4, 16, 8, 20, 12,
+                24,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_nested_view_dummy_preserves_mapped_axis_order() {
+        let shape: Shape<2> = Shape::new([2, 3]);
+        let mut array = MultiArrayBuilder::new_with(shape, 0);
+
+        for i in 0..array.len() {
+            array[i] = (i + 1) as i32;
+        }
+
+        let transposed: MultiArrayView<'_, _, Shape<2>> =
+            MultiArrayView::new_by_map(&array, map_expect![_1, _0]).unwrap();
+        let column = transposed.view_by_dummy(&dummy_expect![0, ..]).unwrap();
+
+        assert_eq!(column.shape().len_of_dimension(0).unwrap(), 2);
+        let values: std::vec::Vec<i32> = column.iter().copied().collect();
+        assert_eq!(values, vec![1, 4]);
+    }
+
+    #[test]
+    fn test_view_single_index_uses_view_axis_and_range_offset() {
+        let shape: Shape<2> = Shape::new([2, 3]);
+        let mut array = MultiArrayBuilder::new_with(shape, 0);
+
+        for i in 0..array.len() {
+            array[i] = (i + 1) as i32;
+        }
+
+        let mapped: MultiArrayView<'_, _, Shape<2>> =
+            MultiArrayView::new_by_map(&array, map_expect![1, _0]).unwrap();
+        assert_eq!(mapped[0], 4);
+        assert_eq!(mapped[2], 6);
+
+        let range_shape: Shape<2> = Shape::new([3, 4]);
+        let mut range_array = MultiArrayBuilder::new_with(range_shape, 0);
+        for i in 0..range_array.len() {
+            range_array[i] = (i + 1) as i32;
+        }
+        let ranged: MultiArrayView<'_, _, Shape<2>> =
+            MultiArrayView::new_by_map(&range_array, map_expect![0, 2..4]).unwrap();
+        assert_eq!(ranged[0], 3);
+        assert_eq!(ranged[1], 4);
     }
 
     #[test]
