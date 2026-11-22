@@ -33,6 +33,7 @@
 //! Note: The `Exponent` trait is defined in [`crate::operator::Exponent`].
 
 pub mod category;
+pub mod dimension_registry;
 pub mod display_name;
 pub mod expression;
 pub mod index_counter;
@@ -60,6 +61,7 @@ pub mod parser;
 pub mod macros;
 
 pub use category::*;
+pub use dimension_registry::*;
 pub use display_name::*;
 pub use expression::*;
 pub use index_counter::*;
