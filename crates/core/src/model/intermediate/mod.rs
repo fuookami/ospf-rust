@@ -16,6 +16,7 @@ pub mod deferred_function;
 pub mod domain_enums;
 pub mod elastic;
 pub mod function_usage;
+pub mod linear_triad_materialization;
 pub mod linear_triad_model;
 pub mod linear_triad_model_view;
 pub mod lp_export;
@@ -37,6 +38,13 @@ pub use deferred_function::{
 pub use domain_enums::{enum_member_value, enum_members};
 pub use elastic::{LinearElasticBuilder, QuadraticElasticBuilder};
 pub use function_usage::FunctionUsageSummary;
+pub use linear_triad_materialization::{
+    LinearTriadMaterializationError, LinearTriadMaterializationInput,
+    LinearTriadMaterializationPlan, LinearTriadMaterializedConstraint,
+    LinearTriadMaterializedConstraintSense, LinearTriadMaterializedTerm,
+    LinearTriadMaterializedVariable, LinearTriadMaterializedVariableType,
+    plan_linear_triad_materialization,
+};
 pub use linear_triad_model::{LinearTriadModel, LinearTriadModelF64};
 pub use linear_triad_model_view::LinearTriadModelView;
 pub use lp_export::{

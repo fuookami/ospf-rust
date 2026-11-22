@@ -37,9 +37,13 @@ pub use crate::error::{
 pub use crate::model::basic::{ConstraintPriority, ConstraintPriorityStats};
 pub use crate::model::intermediate::{
     BasicLinearTriadModel, BasicQuadraticTetradModel, DumpOptions, LPExportableModel,
-    LinearElasticBuilder, LinearTriadModel, LinearTriadModelView, ModelFileFormat,
-    QuadraticElasticBuilder, QuadraticTetradModel, QuadraticTetradModelView, SparseMatrix,
-    SparseVector, dump_batch, dump_lp_batch, dump_opm_batch,
+    LinearElasticBuilder, LinearTriadMaterializationError, LinearTriadMaterializationInput,
+    LinearTriadMaterializationPlan, LinearTriadMaterializedConstraint,
+    LinearTriadMaterializedConstraintSense, LinearTriadMaterializedTerm,
+    LinearTriadMaterializedVariable, LinearTriadMaterializedVariableType, LinearTriadModel,
+    LinearTriadModelView, ModelFileFormat, QuadraticElasticBuilder, QuadraticTetradModel,
+    QuadraticTetradModelView, SparseMatrix, SparseVector, dump_batch, dump_lp_batch,
+    dump_opm_batch, plan_linear_triad_materialization,
 };
 pub use crate::model::{
     ConstraintGroup, ConstraintRelation, LinearConstraint, LinearConstraintInput,
