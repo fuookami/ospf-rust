@@ -319,6 +319,64 @@ impl TextComparison {
     }
 }
 
+/// 既有 Python 不等式支持的合法变换。
+/// Valid transformations supported by established Python inequalities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextInequalityTransform {
+    /// 对比较关系执行逻辑取反，保留左右操作数。
+    /// Logically negate the comparison while preserving both operands.
+    LogicalNegation,
+    /// 交换左右操作数并反转比较关系。
+    /// Swap both operands and reverse the comparison.
+    ReverseOperands,
+}
+
+impl TextInequalityTransform {
+    /// 从公开操作名解析变换。
+    /// Parse a transformation from its public operation name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "negated" => Some(Self::LogicalNegation),
+            "reversed" => Some(Self::ReverseOperands),
+            _ => None,
+        }
+    }
+}
+
+/// 不等式变换后的左右操作数与比较关系。
+/// Operands and comparison produced by an inequality transformation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransformedTextInequality<T> {
+    /// 变换后的左侧操作数 / Transformed left operand
+    pub left: T,
+    /// 变换后的右侧操作数 / Transformed right operand
+    pub right: T,
+    /// 变换后的比较关系 / Transformed comparison
+    pub comparison: TextComparison,
+}
+
+/// 以 Rust 作为不等式变换方向与操作数顺序的唯一权威。
+/// Make Rust the sole authority for inequality direction and operand order.
+pub fn transform_text_inequality<T: Clone>(
+    left: T,
+    right: T,
+    comparison: TextComparison,
+    transform: TextInequalityTransform,
+) -> TransformedTextInequality<T> {
+    match transform {
+        TextInequalityTransform::LogicalNegation => TransformedTextInequality {
+            left,
+            right,
+            comparison: comparison.negated(),
+        },
+        TextInequalityTransform::ReverseOperands => TransformedTextInequality {
+            left: right,
+            right: left,
+            comparison: comparison.reversed(),
+        },
+    }
+}
+
 /// 不等式文本分解结果。
 /// Parsed inequality text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -669,6 +727,45 @@ mod tests {
             TextComparison::NotEqual.reversed(),
             TextComparison::NotEqual
         );
+    }
+
+    #[test]
+    fn text_inequality_transform_matches_python_operand_semantics() {
+        assert_eq!(
+            transform_text_inequality(
+                "left",
+                "right",
+                TextComparison::LessEqual,
+                TextInequalityTransform::LogicalNegation,
+            ),
+            TransformedTextInequality {
+                left: "left",
+                right: "right",
+                comparison: TextComparison::Greater,
+            }
+        );
+        assert_eq!(
+            transform_text_inequality(
+                "left",
+                "right",
+                TextComparison::LessEqual,
+                TextInequalityTransform::ReverseOperands,
+            ),
+            TransformedTextInequality {
+                left: "right",
+                right: "left",
+                comparison: TextComparison::GreaterEqual,
+            }
+        );
+        assert_eq!(
+            TextInequalityTransform::from_name("negated"),
+            Some(TextInequalityTransform::LogicalNegation)
+        );
+        assert_eq!(
+            TextInequalityTransform::from_name("reversed"),
+            Some(TextInequalityTransform::ReverseOperands)
+        );
+        assert_eq!(TextInequalityTransform::from_name("other"), None);
     }
 
     #[test]
