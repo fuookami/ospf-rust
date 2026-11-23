@@ -44,6 +44,7 @@ mod matrix_form;
 mod monomial_arithmetic_host;
 mod normalize;
 mod normalize_host;
+mod polynomial_mutation_host;
 mod value_evaluation_host;
 mod value_provider;
 
@@ -65,5 +66,6 @@ pub use matrix_form::*;
 pub use monomial_arithmetic_host::*;
 pub use normalize::*;
 pub use normalize_host::*;
+pub use polynomial_mutation_host::*;
 pub use value_evaluation_host::*;
 pub use value_provider::*;
