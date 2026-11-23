@@ -21,6 +21,7 @@ pub mod model;
 pub mod network;
 pub mod persistence;
 pub mod python_csv;
+pub mod python_datetime;
 pub mod python_functional;
 pub mod python_parallel;
 pub mod python_sort;
