@@ -11,6 +11,7 @@
 
 pub mod derived;
 pub mod derived_quantity;
+pub mod dimensions;
 pub mod fundamental_quantity;
 
 // 重导出基础量纲类型 / Re-export fundamental dimension types
@@ -92,6 +93,9 @@ pub use derived_quantity::{
     QuantityDomain,
     SameDerivedDimension,
 };
+
+// 重导出七指数量纲 / Re-export seven-exponent dimensions
+pub use dimensions::{DimensionBinaryOperation, DimensionExponent, DimensionField, Dimensions};
 
 // 重导出导出量纲实现 / Re-export derived dimension implementations
 pub use derived::*;

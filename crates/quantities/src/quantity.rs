@@ -386,8 +386,7 @@ where
         if !from.same_dimension(to) {
             return None;
         }
-        let factor = from.scale().value() / to.scale().value();
-        V::from_decimal(&factor).map(|f| value * f)
+        V::convert_linear_difference(value, from.scale().value(), to.scale().value())
     }
 
     /// 加法（返回 Result）
@@ -1361,6 +1360,7 @@ impl<V: Clone, U: CTUnit> QuantityTrait for Quantity<V, U> {
 mod tests {
     use super::*;
     use crate::dimension::derived_quantity::QuantityDomain;
+    use crate::scale::Scale;
     use crate::unit::CTUnit;
     use crate::unit::derived::{
         Bit, Byte, Celsius, Fahrenheit, Kelvin, Kilobit, Kilobyte, Kilogram, Kilometer, Meter,
@@ -1512,6 +1512,43 @@ mod tests {
         let back = shifted.checked_sub(&difference).unwrap();
         assert_eq!(back.unit.symbol(), "°C");
         assert_big_decimal_close(&back.value, "0");
+    }
+
+    #[test]
+    fn exact_mixed_affine_scale_ratio_stays_exact() {
+        // 比例 3 的仿射点加比例 1 的线性差，精确结果应为 1/3。
+        // A scale-3 affine point plus a scale-1 linear difference must yield exactly 1/3.
+        let dimension = Meter::INSTANT.dimension().clone();
+        let point_unit = Unit::new_with_conversion(
+            "exact point".to_string(),
+            "ep".to_string(),
+            dimension.clone(),
+            UnitConversionRule::affine(Scale::from_int(3), BigDecimal::from(1)),
+        );
+        let difference_unit = Unit::new(
+            "exact difference".to_string(),
+            "ed".to_string(),
+            dimension,
+            Scale::from_int(1),
+        );
+        let point = Quantity::new(
+            BigRational::from_integer(BigInt::from(0)),
+            point_unit.clone(),
+        );
+        let difference = Quantity::new(BigRational::from_integer(BigInt::from(1)), difference_unit);
+
+        let sum = point.checked_add(&difference).unwrap();
+        assert_eq!(
+            sum.value,
+            BigRational::new(BigInt::from(1), BigInt::from(3))
+        );
+
+        let shifted = Quantity::new(BigRational::from_integer(BigInt::from(1)), point_unit);
+        let back = shifted.checked_sub(&difference).unwrap();
+        assert_eq!(
+            back.value,
+            BigRational::new(BigInt::from(2), BigInt::from(3))
+        );
     }
 
     #[test]

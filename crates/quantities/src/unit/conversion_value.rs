@@ -35,6 +35,21 @@ pub trait UnitConversionValue:
     /// 返回 `None` 表示无法表示（如非有限值）。
     /// Returns `None` if the value cannot be represented (e.g., non-finite values).
     fn from_decimal(value: &BigDecimal) -> Option<Self>;
+
+    /// 将线性差换算到仿射点的比例域 / Convert a linear difference into an affine point's scale domain
+    ///
+    /// 默认实现保持既有 BigDecimal 比例除法和数值相乘顺序；精确数值域可覆盖该入口，
+    /// 避免在目标域之前丢失比例精度。
+    /// The default preserves the existing decimal ratio division and value multiplication order;
+    /// exact numeric domains may override it to avoid losing ratio precision before the target conversion.
+    fn convert_linear_difference(
+        value: Self,
+        from_scale: &BigDecimal,
+        to_scale: &BigDecimal,
+    ) -> Option<Self> {
+        let factor = from_scale / to_scale;
+        Self::from_decimal(&factor).map(|factor| value * factor)
+    }
 }
 
 // ============================================================================
@@ -95,6 +110,22 @@ impl UnitConversionValue for BigRational {
             let multiplier = pow10(magnitude)?;
             Some(BigRational::from_integer(digits * multiplier))
         }
+    }
+
+    /// 在有理数域内完成差值比例换算 / Convert a difference ratio within the rational domain
+    fn convert_linear_difference(
+        value: Self,
+        from_scale: &BigDecimal,
+        to_scale: &BigDecimal,
+    ) -> Option<Self> {
+        let from_scale = Self::from_decimal(from_scale)?;
+        let to_scale = Self::from_decimal(to_scale)?;
+
+        if to_scale == BigRational::from_integer(BigInt::from(0)) {
+            return None;
+        }
+
+        Some(value * from_scale / to_scale)
     }
 }
 
