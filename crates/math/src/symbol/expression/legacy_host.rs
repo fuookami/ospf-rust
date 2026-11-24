@@ -294,6 +294,25 @@ impl Display for LegacySerdeParseError {
 
 impl std::error::Error for LegacySerdeParseError {}
 
+/// 标量表达式解析错误。
+/// Scalar-expression parse error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LegacyScalarParseError {
+    /// 历史解析器访问了词法序列末尾之后的位置。
+    /// The historical parser accessed a position beyond the token sequence.
+    TokenIndexOutOfBounds,
+}
+
+impl Display for LegacyScalarParseError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TokenIndexOutOfBounds => formatter.write_str("scalar token index out of bounds"),
+        }
+    }
+}
+
+impl std::error::Error for LegacyScalarParseError {}
+
 /// S-表达式词法单元类型。 / S-expression token kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LegacySerdeTokenKind {
@@ -472,33 +491,34 @@ impl<'a> LegacyScalarParser<'a> {
         }
     }
 
-    fn current(&self) -> LegacyScalarToken {
+    fn current(&self) -> Result<LegacyScalarToken, LegacyScalarParseError> {
         self.tokens
             .get(self.position)
-            .or_else(|| self.tokens.last())
             .copied()
-            .expect("legacy lexer always emits EOF")
+            .ok_or(LegacyScalarParseError::TokenIndexOutOfBounds)
     }
 
-    fn advance(&mut self) -> LegacyScalarToken {
-        let position = self.position.min(self.tokens.len().saturating_sub(1));
+    fn advance(&mut self) -> Result<LegacyScalarToken, LegacyScalarParseError> {
+        let token = self.current()?;
         self.position += 1;
-        self.tokens[position]
+        Ok(token)
     }
 
-    fn parse_expression(&mut self) -> LegacyExpression<LegacyScalarAtom> {
-        let mut left = self.parse_term();
+    fn parse_expression(
+        &mut self,
+    ) -> Result<LegacyExpression<LegacyScalarAtom>, LegacyScalarParseError> {
+        let mut left = self.parse_term()?;
 
         while matches!(
-            self.current().kind(),
+            self.current()?.kind(),
             LegacyScalarTokenKind::Plus | LegacyScalarTokenKind::Minus
         ) {
-            let operator = match self.advance().kind() {
+            let operator = match self.advance()?.kind() {
                 LegacyScalarTokenKind::Plus => LegacyExpressionOperator::Add,
                 LegacyScalarTokenKind::Minus => LegacyExpressionOperator::Subtract,
                 _ => unreachable!("loop only enters for additive tokens"),
             };
-            let right = self.parse_term();
+            let right = self.parse_term()?;
             left = LegacyExpression::Binary {
                 operator,
                 left: Box::new(left),
@@ -506,22 +526,22 @@ impl<'a> LegacyScalarParser<'a> {
             };
         }
 
-        left
+        Ok(left)
     }
 
-    fn parse_term(&mut self) -> LegacyExpression<LegacyScalarAtom> {
-        let mut left = self.parse_factor();
+    fn parse_term(&mut self) -> Result<LegacyExpression<LegacyScalarAtom>, LegacyScalarParseError> {
+        let mut left = self.parse_factor()?;
 
         while matches!(
-            self.current().kind(),
+            self.current()?.kind(),
             LegacyScalarTokenKind::Star | LegacyScalarTokenKind::Slash
         ) {
-            let operator = match self.advance().kind() {
+            let operator = match self.advance()?.kind() {
                 LegacyScalarTokenKind::Star => LegacyExpressionOperator::Multiply,
                 LegacyScalarTokenKind::Slash => LegacyExpressionOperator::Divide,
                 _ => unreachable!("loop only enters for multiplicative tokens"),
             };
-            let right = self.parse_factor();
+            let right = self.parse_factor()?;
             left = LegacyExpression::Binary {
                 operator,
                 left: Box::new(left),
@@ -529,45 +549,47 @@ impl<'a> LegacyScalarParser<'a> {
             };
         }
 
-        left
+        Ok(left)
     }
 
-    fn parse_factor(&mut self) -> LegacyExpression<LegacyScalarAtom> {
-        if self.current().kind() == LegacyScalarTokenKind::Minus {
-            self.advance();
-            return LegacyExpression::Unary {
+    fn parse_factor(
+        &mut self,
+    ) -> Result<LegacyExpression<LegacyScalarAtom>, LegacyScalarParseError> {
+        if self.current()?.kind() == LegacyScalarTokenKind::Minus {
+            self.advance()?;
+            return Ok(LegacyExpression::Unary {
                 operator: LegacyExpressionOperator::Negate,
-                operand: Box::new(self.parse_factor()),
-            };
+                operand: Box::new(self.parse_factor()?),
+            });
         }
         self.parse_atom()
     }
 
-    fn parse_atom(&mut self) -> LegacyExpression<LegacyScalarAtom> {
-        match self.current().kind() {
+    fn parse_atom(&mut self) -> Result<LegacyExpression<LegacyScalarAtom>, LegacyScalarParseError> {
+        match self.current()?.kind() {
             LegacyScalarTokenKind::Number => {
-                let span = self.advance().span();
+                let span = self.advance()?.span();
                 let atom = if span_contains_ascii(self.code_points, span, b'.') {
                     LegacyScalarAtom::Float(span)
                 } else {
                     LegacyScalarAtom::Integer(span)
                 };
-                LegacyExpression::Constant(atom)
+                Ok(LegacyExpression::Constant(atom))
             }
             LegacyScalarTokenKind::Identifier => {
-                let span = self.advance().span();
-                LegacyExpression::Reference(span)
+                let span = self.advance()?.span();
+                Ok(LegacyExpression::Reference(span))
             }
             LegacyScalarTokenKind::LeftParenthesis => {
-                self.advance();
-                let expression = self.parse_expression();
+                self.advance()?;
+                let expression = self.parse_expression()?;
                 // Python 的历史 `_expect()` 不校验词法单元类型，只消费当前位置。
                 // Python's historical `_expect()` does not validate the token type and only
                 // consumes the current position.
-                self.advance();
-                expression
+                self.advance()?;
+                Ok(expression)
             }
-            _ => LegacyExpression::Constant(LegacyScalarAtom::Zero),
+            _ => Ok(LegacyExpression::Constant(LegacyScalarAtom::Zero)),
         }
     }
 }
@@ -576,14 +598,16 @@ impl<'a> LegacyScalarParser<'a> {
 /// Parse a Python scalar expression from host code points.
 pub fn parse_legacy_scalar_code_points(
     code_points: &[LegacyCodePoint],
-) -> LegacyExpression<LegacyScalarAtom> {
+) -> Result<LegacyExpression<LegacyScalarAtom>, LegacyScalarParseError> {
     let tokens = tokenize_legacy_scalar_code_points(code_points);
     LegacyScalarParser::new(code_points, tokens).parse_expression()
 }
 
 /// 从 Rust 字符串解析 Python 标量表达式。
 /// Parse a Python scalar expression from a Rust string.
-pub fn parse_legacy_scalar_expression(text: &str) -> LegacyExpression<LegacyScalarAtom> {
+pub fn parse_legacy_scalar_expression(
+    text: &str,
+) -> Result<LegacyExpression<LegacyScalarAtom>, LegacyScalarParseError> {
     parse_legacy_scalar_code_points(&rust_code_points(text))
 }
 
@@ -891,7 +915,7 @@ mod tests {
     #[test]
     fn scalar_parser_preserves_precedence_and_zero_fallback() {
         assert_eq!(
-            parse_legacy_scalar_expression("2 + 3 * 4"),
+            parse_legacy_scalar_expression("2 + 3 * 4").unwrap(),
             LegacyExpression::Binary {
                 operator: LegacyExpressionOperator::Add,
                 left: Box::new(integer(0, 1)),
@@ -904,7 +928,7 @@ mod tests {
         );
 
         assert_eq!(
-            parse_legacy_scalar_expression("x +"),
+            parse_legacy_scalar_expression("x +").unwrap(),
             LegacyExpression::Binary {
                 operator: LegacyExpressionOperator::Add,
                 left: Box::new(reference(0, 1)),
@@ -915,7 +939,21 @@ mod tests {
 
     #[test]
     fn scalar_parser_ignores_trailing_tokens() {
-        assert_eq!(parse_legacy_scalar_expression("x ignored"), reference(0, 1));
+        assert_eq!(
+            parse_legacy_scalar_expression("x ignored").unwrap(),
+            reference(0, 1)
+        );
+    }
+
+    #[test]
+    fn scalar_parser_reports_token_indexes_past_end() {
+        for text in ["(", "5-(98", "((x"] {
+            assert_eq!(
+                parse_legacy_scalar_expression(text),
+                Err(LegacyScalarParseError::TokenIndexOutOfBounds),
+                "{text}"
+            );
+        }
     }
 
     #[test]
