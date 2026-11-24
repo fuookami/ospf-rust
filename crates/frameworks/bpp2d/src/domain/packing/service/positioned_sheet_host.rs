@@ -93,13 +93,18 @@ pub fn positioned_items_input_with_host<H: PositionedSheetHost>(
     let mut current_item = None;
     while let Some(next_item) = host.next(&iterator)? {
         let item = current_item.insert(next_item);
+        let item_key = host.attr(item, "item_key")?;
+        let width = host.attr(item, "width")?;
+        let height = host.attr(item, "height")?;
+        let weight = host.attr(item, "weight")?;
+        let can_rotate = host.truth(&host.attr(item, "can_rotate")?)?;
         let row = host.tuple(&[
-            host.attr(item, "item_key")?,
+            item_key,
             rectangle_kind.clone(),
-            host.attr(item, "width")?,
-            host.attr(item, "height")?,
-            host.attr(item, "weight")?,
-            host.attr(item, "can_rotate")?,
+            width,
+            height,
+            weight,
+            host.boolean(can_rotate),
         ])?;
         host.append(&values, &row)?;
     }
