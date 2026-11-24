@@ -246,6 +246,23 @@ impl BareTask {
         }
     }
 
+    /// 返回列成员按资源汇总后的显式占用需求 / Return aggregated explicit resource usage for one listed member.
+    ///
+    /// 无显式需求时不生成容量占用；显式需求覆盖全部声明资源，重复资源
+    /// 沿用宿主兼容汇总值。
+    /// An explicit-free task does not create capacity usage. Explicit requirements
+    /// cover every declared resource with host-compatible totals.
+    pub fn member_resource_demands(&self) -> Vec<(&str, f64)> {
+        if self.resource_requirements.is_empty() {
+            Vec::new()
+        } else {
+            self.resource_keys()
+                .into_iter()
+                .map(|resource_key| (resource_key, self.resource_demand(resource_key)))
+                .collect()
+        }
+    }
+
     /// 检查任务是否需要指定资源 / Whether the task requires the resource.
     pub fn requires_resource(&self, resource_key: &str) -> bool {
         self.resource_requirements

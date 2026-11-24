@@ -579,7 +579,8 @@ pub fn compile_structure_with_policy(
                 continue;
             };
             let task = &problem.tasks[task_index];
-            if seen_tasks.insert(task_key.as_str()) {
+            let first_task_assignment = seen_tasks.insert(task_key.as_str());
+            if first_task_assignment {
                 add_term(&mut rows[task_index].terms, &variable_name, 1.0);
                 if *start_time != 0.0 {
                     let row = row_index[&format!("start_link_{task_key}")];
@@ -592,12 +593,26 @@ pub fn compile_structure_with_policy(
                 add_term(&mut rows[row].terms, &variable_name, -1.0);
             }
 
-            let demand = task.resource_demand(resource_key);
-            if let Some(row_indices) = capacity_row_indices.get(resource_key) {
-                for (&row_index, &window) in row_indices.iter().zip(&capacity_windows[resource_key])
-                {
-                    if overlaps(*start_time, task.duration, window) && demand != 0.0 {
-                        add_term(&mut rows[row_index].terms, &variable_name, demand);
+            // 显式需求每列每任务只应用一次且覆盖全部声明资源；无显式需求时
+            // 不生成容量占用。
+            // Apply explicit requirements once per task and column across every
+            // declared resource; explicit-free tasks create no capacity usage.
+            let requirements = if task.resource_requirements.is_empty() {
+                Vec::new()
+            } else if first_task_assignment {
+                task.member_resource_demands()
+            } else {
+                Vec::new()
+            };
+            for (requirement_resource, demand) in requirements {
+                if let Some(row_indices) = capacity_row_indices.get(requirement_resource) {
+                    for (&row_index, &window) in row_indices
+                        .iter()
+                        .zip(&capacity_windows[requirement_resource])
+                    {
+                        if overlaps(*start_time, task.duration, window) && demand != 0.0 {
+                            add_term(&mut rows[row_index].terms, &variable_name, demand);
+                        }
                     }
                 }
             }
@@ -1220,7 +1235,7 @@ pub fn select_stable_model_columns(
 mod tests {
     use super::*;
     use crate::domain::bare_compilation::{
-        BarePrecedence, BareResource, BareSchedulingProblem, BareTask,
+        BarePrecedence, BareResource, BareSchedulingProblem, BareTask, ResourceDemandTotals,
     };
 
     fn problem() -> BareSchedulingProblem {
@@ -1362,6 +1377,106 @@ mod tests {
         assert_eq!(
             rows["start_link_t2"].terms,
             BTreeMap::from([("start_t2".into(), 1.0), ("col_serial_ok".into(), -3.0),])
+        );
+    }
+
+    #[test]
+    fn joint_requirements_contribute_to_every_capacity_row() {
+        let problem = BareSchedulingProblem {
+            name: "joint".into(),
+            tasks: vec![BareTask {
+                task_key: "t1".into(),
+                duration: 3.0,
+                earliest_start: 0.0,
+                deadline: None,
+                resource_requirements: vec![
+                    ("machine".into(), 2.0),
+                    ("crew".into(), 0.25),
+                    ("crew".into(), 0.5),
+                ],
+                resource_demand_totals: None,
+            }],
+            resources: vec![
+                BareResource {
+                    resource_key: "machine".into(),
+                    capacity: 3.0,
+                    availability: Vec::new(),
+                },
+                BareResource {
+                    resource_key: "crew".into(),
+                    capacity: 1.0,
+                    availability: Vec::new(),
+                },
+            ],
+            precedence_relations: Vec::new(),
+            time_horizon: Some(3.0),
+        };
+        let columns = vec![TaskCompilationColumn {
+            column_key: "joint".into(),
+            task_assignments: vec![("t1".into(), "machine".into(), 0.0)],
+            cost: 1.0,
+            reduced_cost: 0.0,
+        }];
+
+        let structure =
+            compile_structure(&problem, &columns, None, TaskCompilationObjective::Rank).unwrap();
+        let rows: BTreeMap<_, _> = structure
+            .rows
+            .iter()
+            .map(|row| (row.name.as_str(), row))
+            .collect();
+
+        assert_eq!(rows["cap_machine_0_3"].terms["col_joint"], 2.0);
+        assert_eq!(rows["cap_crew_0_3"].terms["col_joint"], 0.75);
+    }
+
+    #[test]
+    fn capacity_rows_use_host_resource_totals() {
+        let mut task = BareTask {
+            task_key: "t1".into(),
+            duration: 3.0,
+            earliest_start: 0.0,
+            deadline: None,
+            resource_requirements: vec![
+                ("r1".into(), 1e16),
+                ("r1".into(), 1.0),
+                ("r1".into(), 1.0),
+            ],
+            resource_demand_totals: None,
+        };
+        task.resource_demand_totals = Some(ResourceDemandTotals::new(
+            &task.resource_requirements,
+            vec![("r1".into(), 1.000_000_000_000_000_2e16)],
+        ));
+        let problem = BareSchedulingProblem {
+            name: "precise".into(),
+            tasks: vec![task],
+            resources: vec![BareResource {
+                resource_key: "r1".into(),
+                capacity: 2e16,
+                availability: Vec::new(),
+            }],
+            precedence_relations: Vec::new(),
+            time_horizon: Some(3.0),
+        };
+        let columns = vec![TaskCompilationColumn {
+            column_key: "precise".into(),
+            task_assignments: vec![("t1".into(), "r1".into(), 0.0)],
+            cost: 1.0,
+            reduced_cost: 0.0,
+        }];
+
+        let structure =
+            compile_structure(&problem, &columns, None, TaskCompilationObjective::Rank).unwrap();
+        let rows: BTreeMap<_, _> = structure
+            .rows
+            .iter()
+            .map(|row| (row.name.as_str(), row))
+            .collect();
+
+        assert_eq!(
+            rows["cap_r1_0_3"].terms["col_precise"],
+            1.000_000_000_000_000_2e16
         );
     }
 

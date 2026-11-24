@@ -654,13 +654,17 @@ pub fn compile_structure_with_policy(
             let Some(task) = problem.task(task_key) else {
                 continue;
             };
-            let resource_key = &column.resource_key;
-            let demand = task.resource_demand(resource_key);
-            if let Some(row_indices) = capacity_row_indices.get(resource_key) {
-                for (&row_index, &window) in row_indices.iter().zip(&capacity_windows[resource_key])
-                {
-                    if overlaps(*start_time, task.duration, window) && demand != 0.0 {
-                        add_term(&mut rows[row_index].terms, &variable_name, demand);
+            // 显式需求会同时占用所有声明资源；无显式需求时不生成容量占用。
+            // Explicit requirements consume every declared resource; an explicit-free
+            // task does not create capacity usage.
+            for (resource_key, demand) in task.member_resource_demands() {
+                if let Some(row_indices) = capacity_row_indices.get(resource_key) {
+                    for (&row_index, &window) in
+                        row_indices.iter().zip(&capacity_windows[resource_key])
+                    {
+                        if overlaps(*start_time, task.duration, window) && demand != 0.0 {
+                            add_term(&mut rows[row_index].terms, &variable_name, demand);
+                        }
                     }
                 }
             }
@@ -1001,7 +1005,7 @@ pub fn select_model_columns(
 mod tests {
     use super::*;
     use crate::domain::bare_compilation::{
-        BarePrecedence, BareResource, BareSchedulingProblem, BareTask,
+        BarePrecedence, BareResource, BareSchedulingProblem, BareTask, ResourceDemandTotals,
     };
     use ospf_rust_core::solver::{SolutionPresence, SolveProof, SolveSolution, TerminationReason};
 
@@ -1373,6 +1377,79 @@ mod tests {
         assert_eq!(
             rows["cap_r1_1_3"].coefficients[&variable_ids["bunch_both"]],
             2.0
+        );
+    }
+
+    #[test]
+    fn joint_requirements_contribute_to_every_capacity_row() {
+        let mut problem = problem();
+        problem.tasks.truncate(1);
+        problem.tasks[0].resource_requirements = vec![
+            ("machine".into(), 2.0),
+            ("crew".into(), 0.25),
+            ("crew".into(), 0.5),
+        ];
+        problem.resources = vec![
+            BareResource {
+                resource_key: "machine".into(),
+                capacity: 3.0,
+                availability: Vec::new(),
+            },
+            BareResource {
+                resource_key: "crew".into(),
+                capacity: 1.0,
+                availability: Vec::new(),
+            },
+        ];
+        problem.precedence_relations.clear();
+        let columns = vec![BunchCompilationColumn {
+            bunch_key: "joint".into(),
+            task_assignments: vec![("t1".into(), 0.0)],
+            resource_key: "machine".into(),
+            cost: 1.0,
+            reduced_cost: 0.0,
+        }];
+
+        let structure = compile_structure(&problem, &columns).unwrap();
+        let rows: BTreeMap<_, _> = structure
+            .rows
+            .iter()
+            .map(|row| (row.name.as_str(), row))
+            .collect();
+
+        assert_eq!(rows["cap_machine_0_3"].terms["bunch_joint"], 2.0);
+        assert_eq!(rows["cap_crew_0_3"].terms["bunch_joint"], 0.75);
+    }
+
+    #[test]
+    fn capacity_rows_use_host_resource_totals() {
+        let mut problem = problem();
+        problem.tasks.truncate(1);
+        problem.tasks[0].resource_requirements =
+            vec![("r1".into(), 1e16), ("r1".into(), 1.0), ("r1".into(), 1.0)];
+        problem.tasks[0].resource_demand_totals = Some(ResourceDemandTotals::new(
+            &problem.tasks[0].resource_requirements,
+            vec![("r1".into(), 1.000_000_000_000_000_2e16)],
+        ));
+        problem.precedence_relations.clear();
+        let columns = vec![BunchCompilationColumn {
+            bunch_key: "precise".into(),
+            task_assignments: vec![("t1".into(), 0.0)],
+            resource_key: "r1".into(),
+            cost: 1.0,
+            reduced_cost: 0.0,
+        }];
+
+        let structure = compile_structure(&problem, &columns).unwrap();
+        let rows: BTreeMap<_, _> = structure
+            .rows
+            .iter()
+            .map(|row| (row.name.as_str(), row))
+            .collect();
+
+        assert_eq!(
+            rows["cap_r1_0_3"].terms["bunch_precise"],
+            1.000_000_000_000_000_2e16
         );
     }
 

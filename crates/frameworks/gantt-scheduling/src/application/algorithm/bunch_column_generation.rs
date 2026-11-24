@@ -422,6 +422,16 @@ where
         }
     }
 
+    /// 返回当前节点是否已完成认证定价 / Return whether certified pricing completed for the current node.
+    ///
+    /// 该状态只表示最近一次定价批次具备无改进列证书，不单独证明完整分支搜索
+    /// 或全局最优。 / This state means only that the latest pricing batch carries a
+    /// no-improving-column certificate; it does not independently prove complete
+    /// branch search or global optimality.
+    pub fn pricing_complete(&self) -> bool {
+        self.last_pricing_complete
+    }
+
     /// 执行分支定价算法 / Execute branch and price algorithm
     ///
     /// 主循环结构：
