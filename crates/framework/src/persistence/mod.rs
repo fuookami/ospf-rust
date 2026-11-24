@@ -8,6 +8,7 @@ pub mod expression;
 pub mod log_record;
 pub mod persistence_api_controller;
 pub mod query;
+pub mod repository_execution;
 pub mod request;
 pub mod request_record;
 mod response;
@@ -25,6 +26,7 @@ pub use query::{
     RelationalQueryPlan, RelationalQueryValidationError, SortDirection as QuerySortDirection,
     contains_exact_column_correlation,
 };
+pub use repository_execution::*;
 pub use request::*;
 pub use request_record::*;
 pub use response::*;
