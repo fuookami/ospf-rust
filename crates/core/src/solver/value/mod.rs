@@ -13,8 +13,10 @@ pub mod conversion_policy;
 pub mod solve_value;
 /// 校验辅助 / Validation helpers
 pub mod validation;
+pub mod workflows;
 
 pub use boundary::*;
 pub use conversion_context::*;
 pub use solve_value::*;
 pub use validation::*;
+pub use workflows::*;
