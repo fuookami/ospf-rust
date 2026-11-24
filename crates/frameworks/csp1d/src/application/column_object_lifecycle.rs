@@ -40,6 +40,17 @@ pub trait Csp1dColumnObjectHost {
     /// 按宿主比较协议判断迭代数是否达到上限。 /
     /// Compare the iteration count with its limit through host protocols.
     fn reached_limit(&self, iteration: &BigInt, limit: &Self::Stored) -> Result<bool, Self::Error>;
+    /// 调用影子价格更新器。 / Invoke the shadow-price updater.
+    fn invoke_price_updater(
+        &self,
+        updater: &Self::Object,
+        prices: &Self::Object,
+    ) -> Result<(), Self::Error>;
+    /// 调用最终解提取器。 / Invoke the final-solution extractor.
+    fn invoke_solution_extractor(
+        &self,
+        extractor: &Self::Object,
+    ) -> Result<Self::Object, Self::Error>;
 }
 
 type Columns<S> = Arc<Mutex<Vec<S>>>;
@@ -174,6 +185,34 @@ impl<S: Clone> Csp1dColumnObjectLifecycle<S> {
         Ok(true)
     }
 
+    /// 先调用价格更新器，成功后再推进迭代。 /
+    /// Invoke the price updater first and advance only after it succeeds.
+    pub fn refresh_shadow_price<H>(
+        &self,
+        host: &H,
+        updater: &H::Object,
+        prices: &H::Object,
+    ) -> Result<bool, H::Error>
+    where
+        H: Csp1dColumnObjectHost<Stored = S>,
+    {
+        host.invoke_price_updater(updater, prices)?;
+        self.advance(host)
+    }
+
+    /// 通过宿主协议调用最终解提取器。 /
+    /// Invoke the final-solution extractor through host protocols.
+    pub fn extract_solution<H>(
+        &self,
+        host: &H,
+        extractor: &H::Object,
+    ) -> Result<H::Object, H::Error>
+    where
+        H: Csp1dColumnObjectHost<Stored = S>,
+    {
+        host.invoke_solution_extractor(extractor)
+    }
+
     /// 标记收敛。 / Mark the lifecycle as converged.
     pub fn finalize(&self) {
         lock(&self.state).converged = true;
@@ -226,6 +265,10 @@ mod tests {
         Column(&'static str),
         BadName,
         Fail,
+        Callback,
+        CallbackFailure,
+        Extractor,
+        ExtractorFailure,
         Limit(BigInt),
     }
 
@@ -298,6 +341,22 @@ mod tests {
                 _ => Err("limit"),
             }
         }
+
+        fn invoke_price_updater(&self, updater: &Value, prices: &Value) -> Result<(), Self::Error> {
+            match (updater, prices) {
+                (Value::Callback, Value::Sequence(_)) => Ok(()),
+                (Value::CallbackFailure, _) => Err("price callback"),
+                _ => Err("price protocol"),
+            }
+        }
+
+        fn invoke_solution_extractor(&self, extractor: &Value) -> Result<Value, Self::Error> {
+            match extractor {
+                Value::Extractor => Ok(Value::Column("solution")),
+                Value::ExtractorFailure => Err("extractor"),
+                _ => Err("extractor protocol"),
+            }
+        }
     }
 
     #[test]
@@ -342,5 +401,39 @@ mod tests {
         assert!(state.advance(&Host).unwrap());
         assert_eq!(state.iteration(), limit);
         assert!(state.converged());
+    }
+
+    #[test]
+    fn refresh_invokes_the_callback_before_advancing_and_stops_on_failure() {
+        let state = Csp1dColumnObjectLifecycle::new(Value::Limit(1.into()));
+        let prices = Value::Sequence(Vec::new());
+
+        assert_eq!(
+            state.refresh_shadow_price(&Host, &Value::CallbackFailure, &prices),
+            Err("price callback")
+        );
+        assert_eq!(state.iteration(), BigInt::from(0));
+        assert!(!state.converged());
+
+        assert!(
+            state
+                .refresh_shadow_price(&Host, &Value::Callback, &prices)
+                .unwrap()
+        );
+        assert_eq!(state.iteration(), BigInt::from(1));
+        assert!(state.converged());
+    }
+
+    #[test]
+    fn solution_extraction_returns_the_host_object_and_propagates_errors() {
+        let state = Csp1dColumnObjectLifecycle::new(Value::Limit(1.into()));
+        assert_eq!(
+            state.extract_solution(&Host, &Value::Extractor).unwrap(),
+            Value::Column("solution")
+        );
+        assert_eq!(
+            state.extract_solution(&Host, &Value::ExtractorFailure),
+            Err("extractor")
+        );
     }
 }
