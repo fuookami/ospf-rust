@@ -7,6 +7,7 @@
 //! Implements compilation model, aggregation, constraints, and objectives for the column generation master problem.
 
 pub mod bare_constraints;
+pub mod bare_context;
 pub mod bare_model;
 pub mod context;
 pub mod finite_candidate;
@@ -28,6 +29,7 @@ pub use bare_constraints::{
     demand_constraints, over_capacity_indices, quality_objective_terms, remaining_capacity,
     total_demand_for_bunch,
 };
+pub use bare_context::{BareBunchColumnRegistry, BareBunchCompilationContext};
 pub use bare_model::{
     BunchCompilationColumn, BunchCompilationSelection, BunchCompilationSolve,
     BunchCompilationStructure, BunchReportValidationError,
