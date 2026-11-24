@@ -93,6 +93,98 @@ where
     runtime.from_timestamp_utc(value)
 }
 
+/// Python `datetime` 与 `date` 工具协议边界。
+/// Protocol boundary for Python `datetime` and `date` utilities.
+pub trait PythonTimeRuntime {
+    /// 宿主错误。
+    /// Host error.
+    type Error;
+
+    /// 宿主输入对象。
+    /// Host input object.
+    type Input;
+
+    /// `datetime.now()` 的原始返回值。
+    /// Original return value of `datetime.now()`.
+    type DateTime;
+
+    /// `date.today()` 的原始返回值。
+    /// Original return value of `date.today()`.
+    type Date;
+
+    /// `strftime` 或 `strptime` 的原始返回值。
+    /// Original return value of `strftime` or `strptime`.
+    type Text;
+
+    /// 执行 `datetime.now()`。
+    /// Execute `datetime.now()`.
+    fn now(&mut self) -> Result<Self::DateTime, Self::Error>;
+
+    /// 执行 `date.today()`。
+    /// Execute `date.today()`.
+    fn today(&mut self) -> Result<Self::Date, Self::Error>;
+
+    /// 执行 `value.strftime(pattern)`。
+    /// Execute `value.strftime(pattern)`.
+    fn strftime(
+        &mut self,
+        value: &Self::Input,
+        pattern: &Self::Input,
+    ) -> Result<Self::Text, Self::Error>;
+
+    /// 执行 `datetime.strptime(value, pattern)`。
+    /// Execute `datetime.strptime(value, pattern)`.
+    fn strptime(
+        &mut self,
+        value: &Self::Input,
+        pattern: &Self::Input,
+    ) -> Result<Self::Text, Self::Error>;
+}
+
+/// 按既有 Python 表达式读取当前本地日期时间。
+/// Read the current local datetime with the existing Python expression.
+pub fn now<Runtime>(runtime: &mut Runtime) -> Result<Runtime::DateTime, Runtime::Error>
+where
+    Runtime: PythonTimeRuntime,
+{
+    runtime.now()
+}
+
+/// 按既有 Python 表达式读取当前本地日期。
+/// Read the current local date with the existing Python expression.
+pub fn today<Runtime>(runtime: &mut Runtime) -> Result<Runtime::Date, Runtime::Error>
+where
+    Runtime: PythonTimeRuntime,
+{
+    runtime.today()
+}
+
+/// 按既有 Python 表达式格式化日期时间。
+/// Format a datetime with the existing Python expression.
+pub fn format_datetime<Runtime>(
+    runtime: &mut Runtime,
+    value: &Runtime::Input,
+    pattern: &Runtime::Input,
+) -> Result<Runtime::Text, Runtime::Error>
+where
+    Runtime: PythonTimeRuntime,
+{
+    runtime.strftime(value, pattern)
+}
+
+/// 按既有 Python 表达式解析日期时间。
+/// Parse a datetime with the existing Python expression.
+pub fn parse_datetime<Runtime>(
+    runtime: &mut Runtime,
+    value: &Runtime::Input,
+    pattern: &Runtime::Input,
+) -> Result<Runtime::Text, Runtime::Error>
+where
+    Runtime: PythonTimeRuntime,
+{
+    runtime.strptime(value, pattern)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -197,6 +289,68 @@ mod tests {
         assert_eq!(
             deserialize_timestamp(&mut runtime, &()),
             Err("fromtimestamp failed")
+        );
+    }
+
+    #[derive(Debug, Eq, PartialEq)]
+    enum TimeCall {
+        Now,
+        Today,
+        Strftime,
+        Strptime,
+    }
+
+    #[derive(Default)]
+    struct TimeRuntime {
+        calls: Vec<TimeCall>,
+    }
+
+    impl super::PythonTimeRuntime for TimeRuntime {
+        type Error = &'static str;
+        type Input = u32;
+        type DateTime = &'static str;
+        type Date = &'static str;
+        type Text = &'static str;
+
+        fn now(&mut self) -> Result<Self::DateTime, Self::Error> {
+            self.calls.push(TimeCall::Now);
+            Ok("now")
+        }
+
+        fn today(&mut self) -> Result<Self::Date, Self::Error> {
+            self.calls.push(TimeCall::Today);
+            Ok("today")
+        }
+
+        fn strftime(&mut self, _value: &u32, _pattern: &u32) -> Result<Self::Text, Self::Error> {
+            self.calls.push(TimeCall::Strftime);
+            Ok("formatted")
+        }
+
+        fn strptime(&mut self, _value: &u32, _pattern: &u32) -> Result<Self::Text, Self::Error> {
+            self.calls.push(TimeCall::Strptime);
+            Ok("parsed")
+        }
+    }
+
+    #[test]
+    fn time_entries_select_only_their_protocol_operations() {
+        let mut runtime = TimeRuntime::default();
+        assert_eq!(super::now(&mut runtime), Ok("now"));
+        assert_eq!(super::today(&mut runtime), Ok("today"));
+        assert_eq!(
+            super::format_datetime(&mut runtime, &1, &2),
+            Ok("formatted")
+        );
+        assert_eq!(super::parse_datetime(&mut runtime, &3, &4), Ok("parsed"));
+        assert_eq!(
+            runtime.calls,
+            vec![
+                TimeCall::Now,
+                TimeCall::Today,
+                TimeCall::Strftime,
+                TimeCall::Strptime,
+            ]
         );
     }
 }
