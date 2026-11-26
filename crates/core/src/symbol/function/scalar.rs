@@ -4,16 +4,11 @@
 //! These semantics serve the public Python function-symbol DTOs and stay separate from the
 //! linearization lifecycle of full model function types.
 
-use std::str::FromStr;
-
 use bigdecimal::{BigDecimal, RoundingMode};
-use num_traits::ToPrimitive;
+use num_traits::{FromPrimitive, ToPrimitive};
 use thiserror::Error;
 
 const DEFAULT_DECIMAL_PRECISION: u64 = 28;
-const IS_CLOSE_REL_TOL: f64 = 1e-9;
-const IS_CLOSE_ABS_TOL: f64 = 1e-12;
-const NEAR_INTEGER_REL_TOL: f64 = 1e-9;
 
 /// 标量函数兼容求值失败 / Scalar function compatibility-evaluation failure.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -65,6 +60,10 @@ pub enum ScalarFunctionEvaluationError {
     /// 三角函数输入非有限 / Trigonometric input is non-finite.
     #[error("expected a finite input, got {0}")]
     NonFiniteTrigonometricInput(f64),
+
+    /// 舍入输入非有限 / Rounding input is non-finite.
+    #[error("scalar function `Rounding` requires a finite input, got {0}")]
+    NonFiniteRoundingInput(f64),
 }
 
 /// 使用 Python `decimal` 默认上下文精度求值标量函数。
@@ -202,10 +201,8 @@ pub fn evaluate_scalar_function_with_decimal_precision(
             if step == 0.0 || value < lower || value > upper {
                 return Ok(0.0);
             }
-            Ok(f64::from(is_near_integer(
-                function,
-                (value - lower) / step,
-            )?))
+            let remainder = python_float_mod(value - lower, step);
+            Ok(f64::from(remainder.abs() < 1e-9))
         }
         "Inequality" => {
             let [rhs, tolerance] = parameters_array::<2>(function, parameters)?;
@@ -265,7 +262,14 @@ pub fn evaluate_scalar_function_with_decimal_precision(
             if step == 0.0 {
                 return Ok(0.0);
             }
-            let index = step_index(function, value / step)?;
+            let ratio = value / step;
+            if !ratio.is_finite() {
+                return Err(ScalarFunctionEvaluationError::NonFiniteStepRatio {
+                    function: function.to_owned(),
+                    ratio,
+                });
+            }
+            let index = ratio.trunc();
             Ok(coeff * index * index)
         }
         "QuadraticLinear" => {
@@ -305,20 +309,28 @@ pub fn evaluate_scalar_function_with_decimal_precision(
             let Some(value) = arguments.first().copied() else {
                 return Ok(0.0);
             };
-            if !decimals.is_finite() || decimals.fract() != 0.0 {
-                return Err(ScalarFunctionEvaluationError::InvalidDecimalCount(decimals));
+            let factor = 10f64.powf(decimals);
+            let scaled = value * factor;
+            if scaled.is_nan() {
+                return Err(ScalarFunctionEvaluationError::NonFiniteRoundingInput(scaled));
             }
-            if decimals < i64::MIN as f64 || decimals > i64::MAX as f64 {
-                return Err(ScalarFunctionEvaluationError::InvalidDecimalCount(decimals));
+            if scaled.is_infinite() {
+                return Err(ScalarFunctionEvaluationError::NonFiniteRoundingInput(scaled));
             }
-            round_decimal_half_up(value, decimals as i64, decimal_precision)
+            let decimal = BigDecimal::from_f64(scaled)
+                .ok_or(ScalarFunctionEvaluationError::DecimalQuantizationFailed(value))?;
+            let rounded = decimal.with_scale_round(0, RoundingMode::HalfEven);
+            let rounded = rounded
+                .to_f64()
+                .ok_or(ScalarFunctionEvaluationError::DecimalQuantizationFailed(value))?;
+            Ok(rounded / factor)
         }
         "SameAs" => {
             no_parameters(function, parameters)?;
             if arguments.len() < 2 {
                 return Ok(1.0);
             }
-            Ok(f64::from(python_isclose(arguments[0], arguments[1])))
+            Ok(f64::from(arguments[0] == arguments[1]))
         }
         "SatisfiedAmount" => {
             no_parameters(function, parameters)?;
@@ -448,60 +460,3 @@ fn python_float_mod(left: f64, right: f64) -> f64 {
     }
 }
 
-fn python_isclose(left: f64, right: f64) -> bool {
-    if left == right {
-        return true;
-    }
-    if !left.is_finite() || !right.is_finite() {
-        return false;
-    }
-    let difference = (left - right).abs();
-    let relative = IS_CLOSE_REL_TOL * left.abs().max(right.abs());
-    difference <= relative.max(IS_CLOSE_ABS_TOL)
-}
-
-fn is_near_integer(function: &str, ratio: f64) -> Result<bool, ScalarFunctionEvaluationError> {
-    if !ratio.is_finite() {
-        return Err(ScalarFunctionEvaluationError::NonFiniteStepRatio {
-            function: function.to_owned(),
-            ratio,
-        });
-    }
-    let nearest = ratio.round();
-    Ok((ratio - nearest).abs() <= NEAR_INTEGER_REL_TOL * ratio.abs().max(1.0))
-}
-
-fn step_index(function: &str, ratio: f64) -> Result<f64, ScalarFunctionEvaluationError> {
-    if is_near_integer(function, ratio)? {
-        Ok(ratio.round())
-    } else {
-        Ok(ratio.trunc())
-    }
-}
-
-fn round_decimal_half_up(
-    value: f64,
-    decimals: i64,
-    decimal_precision: u64,
-) -> Result<f64, ScalarFunctionEvaluationError> {
-    if value.is_nan() {
-        return Ok(f64::NAN);
-    }
-    if !value.is_finite() {
-        return Err(ScalarFunctionEvaluationError::DecimalQuantizationFailed(
-            value,
-        ));
-    }
-
-    let decimal = BigDecimal::from_str(&value.to_string())
-        .map_err(|_| ScalarFunctionEvaluationError::DecimalQuantizationFailed(value))?;
-    let rounded = decimal.with_scale_round(decimals, RoundingMode::HalfUp);
-    if rounded.digits() > decimal_precision {
-        return Err(ScalarFunctionEvaluationError::DecimalPrecisionExceeded);
-    }
-    rounded
-        .to_f64()
-        .ok_or(ScalarFunctionEvaluationError::DecimalQuantizationFailed(
-            value,
-        ))
-}

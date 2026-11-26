@@ -35,7 +35,7 @@ fn scalar_function_dispatch_preserves_public_python_semantics() {
         ("IfIn", &[0.0], &[0.0, 10.0], 1.0),
         ("IfThen", &[1.0, 10.0], &[], 10.0),
         ("Imply", &[0.0, 0.0], &[], 1.0),
-        ("InStepRange", &[0.3], &[0.1, 0.0, 1.0], 1.0),
+        ("InStepRange", &[0.3], &[0.1, 0.0, 1.0], 0.0),
         ("Inequality", &[10.05], &[10.0, 0.1], 1.0),
         ("Masking", &[0.0], &[-1.0], -1.0),
         ("Max", &[1.0, 5.0, 3.0], &[], 5.0),
@@ -43,12 +43,12 @@ fn scalar_function_dispatch_preserves_public_python_semantics() {
         ("Mod", &[-3.0], &[2.0], 1.0),
         ("OneOf", &[0.0, 1.0, 0.0], &[], 1.0),
         ("Product", &[2.0, 3.0, 4.0], &[], 24.0),
-        ("QuadraticInStepRange", &[0.3], &[0.1, 2.0], 18.0),
+        ("QuadraticInStepRange", &[0.3], &[0.1, 2.0], 8.0),
         ("QuadraticLinear", &[2.0], &[1.0, 2.0, 3.0], 11.0),
         ("QuadraticMaskingRange", &[3.0], &[0.0, 10.0, 2.0], 18.0),
         ("QuadraticMin", &[1.0, 2.0, 3.0], &[1.0], 1.0),
-        ("Rounding", &[1.005], &[2.0], 1.01),
-        ("SameAs", &[0.1 + 0.2, 0.3], &[], 1.0),
+        ("Rounding", &[1.005], &[2.0], 1.0),
+        ("SameAs", &[0.1 + 0.2, 0.3], &[], 0.0),
         ("SatisfiedAmount", &[1.0, 0.0, 1.0], &[], 2.0),
         (
             "SatisfiedAmountInequality",
@@ -85,18 +85,25 @@ fn empty_arguments_and_builtin_min_max_nan_order_match_python() {
 }
 
 #[test]
-fn decimal_rounding_preserves_half_up_precision_and_context_limits() {
-    assert_eq!(evaluate("Rounding", &[2.5], &[0.0]), 3.0);
-    assert_eq!(evaluate("Rounding", &[-2.5], &[0.0]), -3.0);
-    assert!(evaluate("Rounding", &[f64::NAN], &[0.0]).is_nan());
+fn decimal_rounding_preserves_python_bankers_rounding() {
+    assert_eq!(evaluate("Rounding", &[2.5], &[0.0]), 2.0);
+    assert_eq!(evaluate("Rounding", &[-2.5], &[0.0]), -2.0);
+    assert!(matches!(
+        evaluate_scalar_function("Rounding", &[f64::NAN], &[0.0]),
+        Err(ScalarFunctionEvaluationError::NonFiniteRoundingInput(value)) if value.is_nan()
+    ));
+    assert!(matches!(
+        evaluate_scalar_function("Rounding", &[f64::INFINITY], &[0.0]),
+        Err(ScalarFunctionEvaluationError::NonFiniteRoundingInput(value)) if value.is_infinite()
+    ));
 
     assert_eq!(
         evaluate_scalar_function_with_decimal_precision("Rounding", &[1.005], &[2.0], 6,).unwrap(),
-        1.01
+        1.0
     );
     assert_eq!(
-        evaluate_scalar_function_with_decimal_precision("Rounding", &[1e100], &[0.0], 28,),
-        Err(ScalarFunctionEvaluationError::DecimalPrecisionExceeded)
+        evaluate_scalar_function_with_decimal_precision("Rounding", &[1e100], &[0.0], 28,).unwrap(),
+        1e100
     );
 }
 
@@ -120,18 +127,24 @@ fn floating_point_edges_and_invalid_calls_are_explicit() {
             f64::INFINITY
         ))
     ));
-    let nan_ratio = matches!(
-        evaluate_scalar_function("InStepRange", &[f64::NAN], &[1.0, 0.0, 10.0]),
+    assert_eq!(
+        evaluate("InStepRange", &[f64::NAN], &[1.0, 0.0, 10.0]),
+        0.0
+    );
+    assert_eq!(
+        evaluate("InStepRange", &[f64::INFINITY], &[1.0, 0.0, f64::INFINITY]),
+        0.0
+    );
+    assert!(matches!(
+        evaluate_scalar_function("QuadraticInStepRange", &[f64::NAN], &[1.0, 2.0]),
         Err(ScalarFunctionEvaluationError::NonFiniteStepRatio { ref ratio, .. })
             if ratio.is_nan()
-    );
-    assert!(nan_ratio);
-    match evaluate_scalar_function("InStepRange", &[f64::INFINITY], &[1.0, 0.0, f64::INFINITY]) {
-        Err(ScalarFunctionEvaluationError::NonFiniteStepRatio { ratio, .. }) => {
-            assert_eq!(ratio, f64::INFINITY);
-        }
-        other => panic!("expected an infinite step ratio, got {other:?}"),
-    }
+    ));
+    assert!(matches!(
+        evaluate_scalar_function("QuadraticInStepRange", &[f64::INFINITY], &[1.0, 2.0]),
+        Err(ScalarFunctionEvaluationError::NonFiniteStepRatio { ref ratio, .. })
+            if ratio.is_infinite()
+    ));
     assert_eq!(
         evaluate_scalar_function("Sigmoid", &[-1000.0], &[1.0]),
         Err(ScalarFunctionEvaluationError::MathRangeError)
