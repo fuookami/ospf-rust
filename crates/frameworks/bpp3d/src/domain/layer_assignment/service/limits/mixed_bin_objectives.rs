@@ -17,9 +17,13 @@
 // would report zero waste for a fully packed bin, making "one full large bin" look better than "several small
 // bins", the opposite of reality (an error exposed by a real solve case while implementing BPP2D).
 //
-// 多个 `Minimize` 子目标按权重线性相加：core 会把同类目子目标的系数逐项相加，因此权重必须显式给出。
-// Multiple `Minimize` sub-objectives are combined as a weighted sum: the core adds the coefficients of
-// sub-objectives with the same category term by term, so weights must be explicit.
+// 多个目标分量必须先按箱合并为同一目标的系数，再整体注册。core 会精确保留重复项的和，普通的
+// `1.0 + 1e-6` 在浮点域无法无损回写，因此在三个独立子目标中重复注册同一 `v_i` 会触发结构化错误。
+// BPP2D 已采用先合并系数的实现；BPP3D 的 final 目标保持同一口径。
+// Objective components must be combined per bin before one objective is registered. Core preserves repeated
+// terms exactly, and a normal `1.0 + 1e-6` floating sum is not losslessly representable. Registering the same
+// `v_i` in three independent sub-objectives would therefore fail structurally. BPP2D already combines
+// coefficients first, and the BPP3D final objective follows the same convention.
 //
 // 默认值与 BPP2D 对齐：体积消耗为主目标（权重 1），箱数系数降为 1e-6 仅用于在体积消耗相同的解之间打破
 // 平局，箱型成本权重保持 0 直到调用方配置 `bin_type_costs`。
@@ -240,6 +244,98 @@ impl Pipeline<MetaModel<f64>> for BinTypeCostMinimization {
         }
         let polynomial = Linear::new(monomials, 0.0);
         model.add_sub_objective(SubObjective::minimize(polynomial, &self.name));
+    }
+
+    fn invoke(&self, _model: &MetaModel<f64>) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// 体积、箱数与箱型成本合并后的单一目标 / One objective combining volume, bin amount and per-type cost
+///
+/// 每个箱使用标记只出现一次，系数按“体积 → 箱数 → 箱型成本”的顺序合并。由此避免同类目子目标在
+/// `1.0 + 1e-6` 这类常见组合上要求不可实现的无损浮点回写。
+/// Each bin-usage marker appears once, with its coefficient combined in volume, bin-amount and per-type-cost
+/// order. This avoids requiring an impossible lossless floating-point write-back for common combinations such
+/// as `1.0 + 1e-6`.
+#[derive(Debug)]
+pub struct MixedBinObjectiveMinimization {
+    name: String,
+    /// 箱使用标记变量索引 / Bin usage marker variable indices
+    pub v_indices: Vec<usize>,
+    /// 已合并的逐箱目标系数 / Combined objective coefficient for each bin
+    pub coefficients: Vec<f64>,
+}
+
+impl MixedBinObjectiveMinimization {
+    /// 从箱型及全部目标分量创建 / Create from bins and every objective component
+    ///
+    /// `v_indices[i]` 必须对应 `bins[i]`。未配置成本的箱型按 0 处理。
+    /// `v_indices[i]` must correspond to `bins[i]`. Types without a configured cost count as zero.
+    pub fn try_from_bins(
+        bins: &[BinType<f64, Meter>],
+        v_indices: Vec<usize>,
+        volume_weight: f64,
+        amount_coefficient: f64,
+        type_cost: &HashMap<BinTypeId, f64>,
+        type_cost_weight: f64,
+    ) -> std::result::Result<Self, String> {
+        if v_indices.len() != bins.len() {
+            return Err(
+                "BPP3D bin objective marker count must match bin count / BPP3D 箱目标标记数必须与箱数一致"
+                    .to_string(),
+            );
+        }
+        let coefficients = bins
+            .iter()
+            .map(|bin| {
+                let volume = bin_volume(bin) * volume_weight;
+                let amount = amount_coefficient;
+                let type_cost = type_cost.get(&bin.type_code).copied().unwrap_or(0.0)
+                    * type_cost_weight;
+                (volume + amount) + type_cost
+            })
+            .collect::<Vec<_>>();
+        if coefficients.iter().any(|coefficient| !coefficient.is_finite()) {
+            return Err(
+                "BPP3D combined bin objective coefficient is nonfinite / BPP3D 合并后的箱目标系数不是有限值"
+                    .to_string(),
+            );
+        }
+        Ok(Self {
+            name: "mixed_bin_objective_minimization".to_string(),
+            v_indices,
+            coefficients,
+        })
+    }
+}
+
+impl Pipeline<MetaModel<f64>> for MixedBinObjectiveMinimization {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn constraint_group(&self) -> Option<&ConstraintGroup> {
+        None
+    }
+
+    fn register(&self, model: &mut MetaModel<f64>) {
+        let monomials = self
+            .v_indices
+            .iter()
+            .copied()
+            .zip(self.coefficients.iter().copied())
+            .filter_map(|(index, coefficient)| {
+                (coefficient != 0.0).then_some(LinearMonomial::new(coefficient, index))
+            })
+            .collect::<Vec<_>>();
+        if monomials.is_empty() {
+            return;
+        }
+        model.add_sub_objective(SubObjective::minimize(
+            Linear::new(monomials, 0.0),
+            &self.name,
+        ));
     }
 
     fn invoke(&self, _model: &MetaModel<f64>) -> Result<()> {

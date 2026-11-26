@@ -62,13 +62,15 @@ impl MetaModelFinalExecutor {
             &registered.bins, final_assignment_indices_by_bin(&registered), layer_depths(&registered.layers), &Default::default(),
         )));
         let v_indices = final_bin_marker_indices(&registered);
-        context.add_objective(Box::new(BinVolumeMinimization::from_bins(
-            &registered.bins, v_indices.clone(), self.config.final_bin_volume_weight,
-        )));
-        context.add_objective(Box::new(BinAmountMinimization::new(v_indices.clone(), self.config.final_bin_amount_coefficient)));
-        context.add_objective(Box::new(BinTypeCostMinimization::from_bins(
-            &registered.bins, v_indices, &self.config.final_bin_type_costs, self.config.final_bin_type_cost_weight,
-        )));
+        let mixed_bin_objective = MixedBinObjectiveMinimization::try_from_bins(
+            &registered.bins,
+            v_indices,
+            self.config.final_bin_volume_weight,
+            self.config.final_bin_amount_coefficient,
+            &self.config.final_bin_type_costs,
+            self.config.final_bin_type_cost_weight,
+        )?;
+        context.add_objective(Box::new(mixed_bin_objective));
         context.register_limits(&mut model)
             .and_then(|_| extension.map(|extension| extension.register(state, &mut model)).unwrap_or(Ok(())))
             .and_then(|_| context.invoke(&model))?;

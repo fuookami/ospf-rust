@@ -20,7 +20,7 @@ pub use service::{
 pub use service::limits::{
     BetterLayerMaximization, BinAmountMinimization, BinCapacityConstraint, BinDepthConstraint,
     BinLoadingOrderConstraint, BinTypeCostMinimization, BinVolumeMinimization,
-    DeferredRegistrationPlan, DemandAssignmentRef, DemandConstraint,
+    DeferredRegistrationPlan, DemandAssignmentRef, DemandConstraint, MixedBinObjectiveMinimization,
     PreciseAssignmentActivationConstraint, RestAmountMinimization, TailBinAssignmentConstraint,
     TailBinLoadingRateMinimization, VolumeMinimization, bin_volume, bin_waste_ratio,
     bin_waste_volume, per_type_bin_cost,

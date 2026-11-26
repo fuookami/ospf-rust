@@ -24,12 +24,11 @@ use crate::domain::item::{
     ContinuousRadiusModelRegistration, PackageAttribute,
 };
 use crate::domain::layer_assignment::{
-    BinAmountMinimization, BinCapacityConstraint, BinDepthConstraint, BinTypeCostMinimization,
-    BinVolumeMinimization, Bpp3dDemandEntry, Bpp3dModelComponent, Capacity, DemandConstraint,
-    DemandShadowPriceKey, ImpreciseAssignment, IterativeLayerAssignmentContext, LayerAggregation,
-    LayerAssignmentAggregation, LayerAssignmentContext, Load, PreciseAssignment,
-    PreciseAssignmentActivationConstraint, PreciseAssignmentSelection, SolutionExtractor,
-    VolumeMinimization,
+    BinCapacityConstraint, BinDepthConstraint, Bpp3dDemandEntry, Bpp3dModelComponent, Capacity,
+    DemandConstraint, DemandShadowPriceKey, ImpreciseAssignment, IterativeLayerAssignmentContext,
+    LayerAggregation, LayerAssignmentAggregation, LayerAssignmentContext, Load,
+    MixedBinObjectiveMinimization, PreciseAssignment, PreciseAssignmentActivationConstraint,
+    PreciseAssignmentSelection, SolutionExtractor, VolumeMinimization,
 };
 use crate::domain::layer_generation::{
     BLGlobalLayerGenerator, BLLocalLayerGenerator, BlockLayerGenerator,

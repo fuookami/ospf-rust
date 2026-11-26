@@ -597,6 +597,63 @@ mod tests {
         assert!((coefficients[0].1 - 5.0).abs() < 1e-9, "{:?}", coefficients);
     }
 
+    /// 合并目标只注册一次每个箱变量 / The combined objective registers each bin variable once
+    #[test]
+    fn mixed_bin_objective_combines_common_inexact_float_terms() {
+        let mut model = MetaModel::<f64>::new("test_mixed_bin_objective");
+        let mut v: VariableArray1<
+            usize,
+            ospf_rust_core::variable::variable_item::BinaryVariableItem,
+        > = VariableArray1::new("v");
+        v.register_binary(&[0usize], &mut model).unwrap();
+        let objective = MixedBinObjectiveMinimization::try_from_bins(
+            &[sized_bin_type("type", 1.0)],
+            vec![v.index(&0).unwrap()],
+            1.0,
+            1e-6,
+            &HashMap::new(),
+            0.0,
+        )
+        .unwrap();
+
+        objective.register(&mut model);
+        objective.invoke(&model).unwrap();
+
+        assert_eq!(model.objective().sub_objectives.len(), 1);
+        assert_eq!(model.objective().sub_objectives[0].weight, 1.0);
+        let coefficients = objective_coefficients(&model, "mixed_bin_objective_minimization");
+        assert_eq!(coefficients.len(), 1);
+        assert_eq!(coefficients[0], (0, 1.0 + 1e-6));
+        assert!(model.linear_model_snapshot().is_ok());
+    }
+
+    /// 合并目标保留体积、数量和箱型成本的相加顺序 / Combined objective preserves volume, amount and type-cost addition order
+    #[test]
+    fn mixed_bin_objective_preserves_component_order() {
+        let bins = vec![
+            sized_bin_type("small", 2.0),
+            sized_bin_type("large", 3.0),
+        ];
+        let mut type_cost = HashMap::new();
+        type_cost.insert(bin_type_id("small"), 4.0);
+        type_cost.insert(bin_type_id("large"), -1.0);
+
+        let objective = MixedBinObjectiveMinimization::try_from_bins(
+            &bins,
+            vec![0, 1],
+            0.5,
+            1e-6,
+            &type_cost,
+            2.0,
+        )
+        .unwrap();
+
+        assert_eq!(
+            objective.coefficients,
+            vec![((8.0 * 0.5) + 1e-6) + (4.0 * 2.0), ((27.0 * 0.5) + 1e-6) + (-1.0 * 2.0)]
+        );
+    }
+
     /// 余料体积与余料率按箱型体积归一 / Waste volume and ratio are normalised by the bin volume
     #[test]
     fn bin_waste_statistics_are_normalised() {
