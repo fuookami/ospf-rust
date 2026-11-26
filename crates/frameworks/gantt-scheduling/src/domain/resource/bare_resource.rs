@@ -856,14 +856,38 @@ mod tests {
     }
 
     #[test]
-    fn availability_uses_inclusive_and_during_boundaries() {
+    fn availability_requires_one_inclusive_window_and_never_merges_windows() {
         let windows = vec![(0.0, 2.0), (4.0, 6.0)];
         assert!(available_at(&windows, 0.0));
         assert!(available_at(&windows, 2.0));
         assert!(!available_at(&windows, 3.0));
         assert!(available_during(&windows, 4.0, 6.0));
         assert!(!available_during(&windows, 2.0, 4.0));
+
+        // 相邻、重叠和有间隙的窗口均不能拼接成单个可用区间。
+        // Adjacent, overlapping and gapped windows never form one available interval.
+        assert!(!available_during(&[(0.0, 2.0), (2.0, 4.0)], 0.0, 4.0));
+        assert!(!available_during(&[(0.0, 3.0), (2.0, 5.0)], 1.0, 4.0));
+        assert!(!available_during(&[(0.0, 2.0), (3.0, 5.0)], 1.0, 4.0));
+
+        assert!(available_at(&[(5.0, 5.0)], 5.0));
+        assert!(available_during(&[(5.0, 5.0)], 5.0, 5.0));
+        assert!(!available_during(&[(5.0, 5.0)], 4.9, 5.1));
+        assert!(!available_at(&[(6.0, 5.0)], 5.5));
+        assert!(!available_during(&[(6.0, 5.0)], 5.5, 5.5));
+
+        // 公开查询保留旧 Python 的原样比较顺序，包括反向请求与非有限值。
+        // Public queries preserve legacy Python comparison order, including reversed requests and non-finite values.
+        assert!(available_during(&windows, 6.0, 4.0));
         assert!(available_at(&[], f64::NAN));
+        assert!(available_during(&[], f64::NAN, f64::NAN));
+        assert!(!available_at(&windows, f64::NAN));
+        assert!(!available_during(&windows, f64::NAN, 1.0));
+        assert!(available_during(
+            &[(0.0, f64::INFINITY)],
+            0.0,
+            f64::INFINITY
+        ));
     }
 
     #[test]

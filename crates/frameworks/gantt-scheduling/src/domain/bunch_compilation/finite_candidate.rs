@@ -1139,6 +1139,36 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_windows_do_not_form_a_union_for_exact_finite_members() {
+        let mut input = problem();
+        input.tasks.truncate(1);
+        input.tasks[0].duration = int(3);
+        input.tasks[0].deadline = int(4);
+        input.tasks[0].requirements = vec![("r".into(), int(1))];
+        input.resources.truncate(1);
+        input.resources[0].availability = vec![(int(0), int(2)), (int(2), int(4))];
+        input.precedences.clear();
+        input.horizon = int(4);
+
+        let cross = prepare_finite_bunch(
+            input.clone(),
+            vec![column("cross", "r", vec![("a", int(0))])],
+            500_000,
+        )
+        .unwrap();
+        assert!(!cross.members[0].allowed);
+
+        input.tasks[0].duration = int(1);
+        let inside_second = prepare_finite_bunch(
+            input,
+            vec![column("inside-second", "r", vec![("a", int(2))])],
+            500_000,
+        )
+        .unwrap();
+        assert!(inside_second.members[0].allowed);
+    }
+
+    #[test]
     fn mixed_integer_float_end_and_gap_reject_lost_integer_identity() {
         let mut input = problem();
         input.tasks[0].duration = float(0.0);

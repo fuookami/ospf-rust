@@ -1178,7 +1178,7 @@ mod tests {
         problem.tasks.truncate(1);
         problem.tasks[0].duration = 0.5;
         problem.tasks[0].deadline = Some(2.0);
-        problem.resources[0].availability = vec![(0.0, 1.0)];
+        problem.resources[0].availability = vec![(0.0, 1.0), (1.0, 2.0)];
         problem.precedence_relations.clear();
         let columns = vec![
             BunchCompilationColumn {
@@ -1204,8 +1204,8 @@ mod tests {
             .map(|row| (row.name.as_str(), row))
             .collect();
 
-        // 日历内束列正常建模，跨窗束列由 Rust 固定为不可选。
-        // Calendar-contained bunches remain selectable while cross-window bunches are blocked.
+        // 日历内束列正常建模，跨相邻窗口的束列由 Rust 固定为不可选。
+        // Calendar-contained bunches remain selectable while adjacent-window crossings are blocked.
         assert!(!rows.contains_key("blocked_inside"));
         assert_eq!(
             rows["blocked_outside"].terms,

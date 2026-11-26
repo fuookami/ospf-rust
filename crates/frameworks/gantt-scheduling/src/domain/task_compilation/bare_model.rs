@@ -1487,7 +1487,7 @@ mod tests {
         problem.tasks[0].duration = 0.5;
         problem.tasks[0].deadline = Some(2.0);
         problem.resources.truncate(1);
-        problem.resources[0].availability = vec![(0.0, 1.0)];
+        problem.resources[0].availability = vec![(0.0, 1.0), (1.0, 2.0)];
         problem.precedence_relations.clear();
         let columns = vec![
             TaskCompilationColumn {
@@ -1512,8 +1512,8 @@ mod tests {
             .map(|row| (row.name.as_str(), row))
             .collect();
 
-        // 日历内列正常建模，跨窗列由 Rust 固定为不可选。
-        // Calendar-contained columns remain selectable while cross-window columns are blocked.
+        // 日历内任务列正常建模，跨相邻窗口的任务列由 Rust 固定为不可选。
+        // Calendar-contained task columns remain selectable while adjacent-window crossings are blocked.
         assert!(!rows.contains_key("blocked_inside"));
         assert_eq!(
             rows["blocked_outside"].terms,
