@@ -18,6 +18,7 @@ use super::map_index::MapIndex;
 use ospf_rust_base::Indices;
 use ospf_rust_base::collection_traits::Len;
 use ospf_rust_base::error::*;
+use std::collections::TryReserveError;
 use std::fmt::{Debug, Display, Formatter};
 use std::iter::FromIterator;
 use std::marker::PhantomData;
@@ -260,11 +261,16 @@ pub trait AbstractShape {
 }
 
 #[inline]
-fn write_standard_vector<S: AbstractShape + ?Sized>(
+fn write_standard_vector_with_offset_fn<S, F>(
     shape: &S,
     mut index: usize,
     vector: &mut S::VectorType,
-) -> Result<(), IndexCalculationError> {
+    mut offset_of: F,
+) -> Result<(), IndexCalculationError>
+where
+    S: AbstractShape + ?Sized,
+    F: FnMut(usize) -> Result<usize, IndexCalculationError>,
+{
     // 根据存储顺序决定遍历方向
     // Determine traversal direction based on storage order
     // RowMajor: 从高维到低维计算 (Calculate from high to low dimension)
@@ -272,20 +278,51 @@ fn write_standard_vector<S: AbstractShape + ?Sized>(
     match shape.storage_order() {
         crate::concept::StorageOrder::RowMajor => {
             for i in 0..shape.dimension() {
-                let offset = shape.offset_of_dimension(i)?;
+                let offset = offset_of(i)?;
                 vector[i] = index / offset;
                 index = index % offset;
             }
         }
         crate::concept::StorageOrder::ColumnMajor => {
             for i in (0..shape.dimension()).rev() {
-                let offset = shape.offset_of_dimension(i)?;
+                let offset = offset_of(i)?;
                 vector[i] = index / offset;
                 index = index % offset;
             }
         }
     }
     Ok(())
+}
+
+#[inline]
+fn write_standard_vector<S: AbstractShape + ?Sized>(
+    shape: &S,
+    index: usize,
+    vector: &mut S::VectorType,
+) -> Result<(), IndexCalculationError> {
+    write_standard_vector_with_offset_fn(shape, index, vector, |axis| {
+        shape
+            .offset_of_dimension(axis)
+            .map_err(IndexCalculationError::DimensionMismatching)
+    })
+}
+
+#[inline]
+fn write_standard_vector_from_offsets<S: AbstractShape + ?Sized>(
+    shape: &S,
+    index: usize,
+    vector: &mut S::VectorType,
+    offsets: &[usize],
+) -> Result<(), IndexCalculationError> {
+    if offsets.len() != shape.dimension() || vector.len() != shape.dimension() {
+        return Err(IndexCalculationError::DimensionMismatching(error! {
+            DimensionMismatchingError {
+                dimension: shape.dimension(),
+                vector_dimension: vector.len()
+            }
+        }));
+    }
+    write_standard_vector_with_offset_fn(shape, index, vector, |axis| Ok(offsets[axis]))
 }
 
 /// 形状索引迭代器 / Shape index iterator.
@@ -768,6 +805,29 @@ impl<C: DynShapeContainer, SO: StorageOrderTrait> DynShape<C, SO> {
     fn get_or_init_offsets_and_len(&self) -> &(<C as DynShapeContainer>::Type<usize>, usize) {
         self.offsets_and_len
             .get_or_init(|| self.storage_order.dyn_offsets(&self.shape))
+    }
+}
+
+impl<SO: StorageOrderTrait> DynShape<Vec, SO> {
+    /// 使用可恢复分配计算当前动态形状的步长和长度。
+    /// Compute offsets and length for this dynamic shape with fallible allocation.
+    pub fn try_offsets_and_len(&self) -> Result<(std::vec::Vec<usize>, usize), TryReserveError> {
+        self.storage_order.try_dyn_offsets(&self.shape)
+    }
+
+    /// 使用调用方提供且已经校验的步长缓冲写入坐标。
+    /// Write coordinates using caller-provided, already validated offset storage.
+    ///
+    /// `offsets` 和 `vector` 必须与形状维数一致；本地绑定先检查界限和容量。
+    /// `offsets` and `vector` must match the shape rank; the binding checks bounds and capacity
+    /// before calling this method.
+    pub fn vector_of_with_offsets(
+        &self,
+        index: usize,
+        offsets: &[usize],
+        vector: &mut std::vec::Vec<usize>,
+    ) -> Result<(), IndexCalculationError> {
+        write_standard_vector_from_offsets(self, index, vector, offsets)
     }
 }
 

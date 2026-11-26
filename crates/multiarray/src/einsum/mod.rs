@@ -63,7 +63,7 @@ pub use parser_host::{
 pub use tensor_expr::TensorExpr;
 pub use tensor_index_host::{
     TENSOR_INDEX_LOCAL_COUNT, TensorIndexHost, TensorIndexLocal, host_all_input_indices,
-    host_summation_indices,
+    host_num_operands, host_summation_indices, host_tensor_repr,
 };
 
 // ============================================================================

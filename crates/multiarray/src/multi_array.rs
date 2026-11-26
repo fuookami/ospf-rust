@@ -512,6 +512,12 @@ where
         MultiArrayEnumerateWithOrderIter::new(self, access_order)
     }
 
+    /// 取得数组拥有的元素缓冲，不复制数据。
+    /// Take the array's owned element storage without copying.
+    pub fn into_list(self) -> C {
+        self.list
+    }
+
     /// 按访问顺序展平为列表 / Flatten to a list with specified access order.
     pub fn flatten(&self, access_order: AccessOrder) -> std::vec::Vec<T>
     where

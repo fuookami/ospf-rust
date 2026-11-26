@@ -76,9 +76,13 @@ where
     pairwise_sum_with_start(values, true)
 }
 
-/// 按 NumPy `sum` 的单位元起点执行 pairwise 求和。
-/// Pairwise-sum from the additive identity, matching NumPy `sum`.
-fn pairwise_sum_from_zero<T>(values: &[T]) -> T
+/// 按 NumPy `sum` 的单位元起点对切片执行 pairwise 求和。
+/// Pairwise-sum a slice from the additive identity, matching NumPy `sum`.
+///
+/// 本入口供需要复用既有缓冲的绑定层使用，求和顺序与 `pairwise_sum_all` 相同。
+/// This entry lets bindings reuse existing storage while preserving the same
+/// summation order as `pairwise_sum_all`.
+pub fn pairwise_sum_from_zero<T>(values: &[T]) -> T
 where
     T: Clone + Zero + Add<Output = T>,
 {

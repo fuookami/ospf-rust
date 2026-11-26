@@ -18,6 +18,7 @@ use super::map_index::MapIndex;
 use ospf_rust_base::Indices;
 use ospf_rust_base::collection_traits::{Collection, Len};
 use std::alloc::Allocator;
+use std::collections::TryReserveError;
 use std::fmt::Debug;
 use std::iter::FromIterator;
 use std::mem;
@@ -76,6 +77,46 @@ pub trait StorageOrderTrait: Default {
     /// 返回偏移量向量和总元素数量的元组
     /// Returns a tuple of offset vector and total element count
     fn dyn_offsets<V: DynShapeVector>(&self, shape: &V) -> (V, usize);
+
+    /// 使用可恢复分配计算动态形状偏移量。
+    /// Calculate dynamic-shape offsets with fallible allocation.
+    ///
+    /// 本入口不改变原有 `dyn_offsets` 语义；调用方可在容量不足时返回结构化错误。
+    /// This entry preserves `dyn_offsets` semantics while allowing callers to return a
+    /// structured error when capacity is unavailable.
+    #[inline]
+    fn try_dyn_offsets(
+        &self,
+        shape: &[usize],
+    ) -> Result<(std::vec::Vec<usize>, usize), TryReserveError> {
+        let mut offsets = std::vec::Vec::new();
+        offsets.try_reserve_exact(shape.len())?;
+        offsets.resize(shape.len(), 0);
+        if shape.is_empty() {
+            return Ok((offsets, 1));
+        }
+
+        let mut len = 1usize;
+        match self.runtime_value() {
+            StorageOrder::RowMajor => {
+                offsets[shape.len() - 1] = 1;
+                for axis in (0..shape.len() - 1).rev() {
+                    offsets[axis] = offsets[axis + 1] * shape[axis + 1];
+                    len *= shape[axis + 1];
+                }
+                len *= shape[0];
+            }
+            StorageOrder::ColumnMajor => {
+                offsets[0] = 1;
+                for axis in 1..shape.len() {
+                    offsets[axis] = offsets[axis - 1] * shape[axis - 1];
+                    len *= shape[axis - 1];
+                }
+                len *= shape[shape.len() - 1];
+            }
+        }
+        Ok((offsets, len))
+    }
 
     /// 获取访问顺序
     /// Get the access order

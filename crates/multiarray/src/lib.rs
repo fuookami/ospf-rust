@@ -62,9 +62,10 @@ pub use block_multi_array::{
     BlockMultiArray4, BlockMultiArrayBuilder, BlockMultiArrayView, CTBlockMultiArrayBuilder,
 };
 
+pub use fallible_biguint::{FallibleBigInt, FallibleBigUint, FallibleBigUintCapacityError};
 pub use fast_sum::{
     FastCumSum, FastSum, SumError, pairwise_sum_all, pairwise_sum_axes, pairwise_sum_complex_all,
-    pairwise_sum_complex_axes,
+    pairwise_sum_complex_axes, pairwise_sum_from_zero,
 };
 pub use index_mapping_host::{
     HostAxisOffset, HostIndexOffset, map_host_axis_offsets, map_host_offset_index,
@@ -102,6 +103,7 @@ pub mod block_multi_array;
 pub mod data_frame;
 pub mod data_frame_host;
 pub mod einsum;
+pub mod fallible_biguint;
 pub mod fast_sum;
 pub mod index_mapping_host;
 pub mod index_traversal_host;
