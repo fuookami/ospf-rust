@@ -309,28 +309,52 @@ pub fn evaluate_scalar_function_with_decimal_precision(
             let Some(value) = arguments.first().copied() else {
                 return Ok(0.0);
             };
-            let factor = 10f64.powf(decimals);
-            let scaled = value * factor;
-            if scaled.is_nan() {
-                return Err(ScalarFunctionEvaluationError::NonFiniteRoundingInput(scaled));
+            if !value.is_finite() {
+                return Err(ScalarFunctionEvaluationError::NonFiniteRoundingInput(value));
             }
-            if scaled.is_infinite() {
-                return Err(ScalarFunctionEvaluationError::NonFiniteRoundingInput(scaled));
+            if decimals.fract() != 0.0 {
+                return Err(ScalarFunctionEvaluationError::InvalidDecimalCount(decimals));
             }
-            let decimal = BigDecimal::from_f64(scaled)
-                .ok_or(ScalarFunctionEvaluationError::DecimalQuantizationFailed(value))?;
-            let rounded = decimal.with_scale_round(0, RoundingMode::HalfEven);
-            let rounded = rounded
+            let scale = decimals as i64;
+            // 锚定最短可往返十进制表示（等价 Python `repr(float)`），再按逢五远离零定点，
+            // 使 1.005 得 1.01，而不是先浮点乘 100 得到 100.49999999999999。
+            // Anchor on the shortest round-trip decimal representation (Python
+            // `repr(float)`), then quantise half-away-from-zero, so 1.005 yields 1.01
+            // instead of scaling into 100.49999999999999 through float multiplication.
+            let text = format!("{}", value);
+            let decimal = text
+                .parse::<BigDecimal>()
+                .map_err(|_| ScalarFunctionEvaluationError::DecimalQuantizationFailed(value))?;
+            let rounded = decimal.with_scale_round(scale, RoundingMode::HalfUp);
+            rounded
                 .to_f64()
-                .ok_or(ScalarFunctionEvaluationError::DecimalQuantizationFailed(value))?;
-            Ok(rounded / factor)
+                .ok_or(ScalarFunctionEvaluationError::DecimalQuantizationFailed(value))
         }
         "SameAs" => {
             no_parameters(function, parameters)?;
             if arguments.len() < 2 {
                 return Ok(1.0);
             }
-            Ok(f64::from(arguments[0] == arguments[1]))
+            let left = arguments[0];
+            let right = arguments[1];
+            // 镜像 Python `math.isclose(rel_tol=1e-9, abs_tol=1e-12)`：完全相等（含同号无穷）
+            // 判同，NaN 与异号无穷判异，有限值按相对/绝对容差比较，浮点噪点不误判为不同。
+            // Mirror Python `math.isclose(rel_tol=1e-9, abs_tol=1e-12)`: exact equality
+            // (including same-signed infinities) matches, NaN and opposite infinities differ,
+            // and finite values compare against the relative/absolute tolerance so float
+            // noise does not make equal values differ.
+            if left == right {
+                return Ok(1.0);
+            }
+            if left.is_nan()
+                || right.is_nan()
+                || left.is_infinite()
+                || right.is_infinite()
+            {
+                return Ok(0.0);
+            }
+            let tolerance = (1e-9_f64 * left.abs().max(right.abs())).max(1e-12_f64);
+            Ok(f64::from((left - right).abs() <= tolerance))
         }
         "SatisfiedAmount" => {
             no_parameters(function, parameters)?;

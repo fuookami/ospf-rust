@@ -47,8 +47,8 @@ fn scalar_function_dispatch_preserves_public_python_semantics() {
         ("QuadraticLinear", &[2.0], &[1.0, 2.0, 3.0], 11.0),
         ("QuadraticMaskingRange", &[3.0], &[0.0, 10.0, 2.0], 18.0),
         ("QuadraticMin", &[1.0, 2.0, 3.0], &[1.0], 1.0),
-        ("Rounding", &[1.005], &[2.0], 1.0),
-        ("SameAs", &[0.1 + 0.2, 0.3], &[], 0.0),
+        ("Rounding", &[1.005], &[2.0], 1.01),
+        ("SameAs", &[0.1 + 0.2, 0.3], &[], 1.0),
         ("SatisfiedAmount", &[1.0, 0.0, 1.0], &[], 2.0),
         (
             "SatisfiedAmountInequality",
@@ -85,9 +85,9 @@ fn empty_arguments_and_builtin_min_max_nan_order_match_python() {
 }
 
 #[test]
-fn decimal_rounding_preserves_python_bankers_rounding() {
-    assert_eq!(evaluate("Rounding", &[2.5], &[0.0]), 2.0);
-    assert_eq!(evaluate("Rounding", &[-2.5], &[0.0]), -2.0);
+fn decimal_rounding_uses_half_away_from_zero_on_shortest_decimal() {
+    assert_eq!(evaluate("Rounding", &[2.5], &[0.0]), 3.0);
+    assert_eq!(evaluate("Rounding", &[-2.5], &[0.0]), -3.0);
     assert!(matches!(
         evaluate_scalar_function("Rounding", &[f64::NAN], &[0.0]),
         Err(ScalarFunctionEvaluationError::NonFiniteRoundingInput(value)) if value.is_nan()
@@ -99,7 +99,7 @@ fn decimal_rounding_preserves_python_bankers_rounding() {
 
     assert_eq!(
         evaluate_scalar_function_with_decimal_precision("Rounding", &[1.005], &[2.0], 6,).unwrap(),
-        1.0
+        1.01
     );
     assert_eq!(
         evaluate_scalar_function_with_decimal_precision("Rounding", &[1e100], &[0.0], 28,).unwrap(),
