@@ -226,6 +226,13 @@ fn check_report(report: &SolveReport<f64>, model: &LinearTriadModel) -> Result<(
     Ok(())
 }
 
+/// A positive reported MIP gap cannot be promoted by a backend's optimal label.
+/// 后端的最优标签不能覆盖已报告的正 MIP gap。
+fn has_no_positive_reported_gap(report: &SolveReport<f64>) -> bool {
+    report.statistics.absolute_gap.is_none_or(|gap| gap == 0.0)
+        && report.statistics.relative_gap.is_none_or(|gap| gap == 0.0)
+}
+
 fn run<V, L, W, E, F>(
     packing: PackingContext<V, L, W>,
     extension: E,
@@ -506,7 +513,8 @@ where
         && validation_error.is_none()
         && scope.default_rules
         && generated.complete
-        && report.is_optimal();
+        && report.is_optimal()
+        && has_no_positive_reported_gap(&report);
     let globally_infeasible = scope.default_rules
         && generated.complete
         && report.problem_status == ProblemStatus::Infeasible

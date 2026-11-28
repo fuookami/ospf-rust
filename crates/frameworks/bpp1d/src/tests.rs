@@ -1373,6 +1373,32 @@ mod application {
     }
 
     #[test]
+    fn positive_reported_gap_blocks_global_optimality_with_a_verified_report() {
+        let solved = Bpp1dMilp::solve(
+            context(),
+            Default::default(),
+            &SolveHandle::new(),
+            |model, _, _| {
+                let mut report = certified_report(model, ab_solution(model))?;
+                report.statistics.best_bound_value = Some(1.0);
+                report.statistics.absolute_gap = Some(1.0);
+                report.statistics.relative_gap = Some(0.5);
+                report.validate()?;
+                Ok(report)
+            },
+        )
+        .unwrap();
+
+        assert!(solved.report.is_optimal());
+        assert!(solved.candidate_complete);
+        assert!(solved.packing.is_some());
+        assert!(solved.validation_error.is_none());
+        assert_eq!(solved.report.statistics.absolute_gap, Some(1.0));
+        assert_eq!(solved.report.statistics.relative_gap, Some(0.5));
+        assert!(!solved.globally_optimal);
+    }
+
+    #[test]
     fn nonbinary_native_domain_fails_at_strict_backend_boundary_without_fallback() {
         let third = BigRational::new(1.into(), 3.into());
         let packing = PackingContext::new(
