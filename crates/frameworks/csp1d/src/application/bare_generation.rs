@@ -113,7 +113,7 @@ pub struct BareGenerationKnifePruning {
 impl BareGenerationKnifePruning {
     /// 判断当前刀数是否应剪枝 / Whether the current knife count should be pruned
     pub fn should_prune(&self, current_knife_count: &BigInt) -> bool {
-        self.max_knife_count > BigInt::zero() && current_knife_count > &self.max_knife_count
+        self.max_knife_count > BigInt::zero() && current_knife_count >= &self.max_knife_count
     }
 
     /// 计算剩余可用刀数 / Calculate the remaining available knives
@@ -662,7 +662,7 @@ fn search_dfs(
         let next_cuts = current_cuts.clone() + &quantity;
         if quantity > BigInt::zero()
             && constraints.max_knife_count > BigInt::zero()
-            && next_cuts > constraints.max_knife_count
+            && next_cuts >= constraints.max_knife_count
         {
             break;
         }
@@ -995,7 +995,7 @@ mod tests {
     }
 
     #[test]
-    fn dfs_keeps_the_knife_limit_inclusive_and_honors_depth() {
+    fn dfs_prunes_at_the_knife_limit_and_honors_depth() {
         let products = vec![product("p1", 20.0, 5)];
         let constraints = BareGenerationConstraints {
             max_knife_count: 5.into(),
@@ -1014,7 +1014,7 @@ mod tests {
         quantities.sort_unstable();
         assert_eq!(
             quantities,
-            vec![1.into(), 2.into(), 3.into(), 4.into(), 5.into()]
+            vec![1.into(), 2.into(), 3.into(), 4.into()]
         );
 
         let no_depth = BareGenerationConstraints {
@@ -1240,12 +1240,12 @@ mod tests {
     }
 
     #[test]
-    fn knife_pruning_accepts_exact_limits_and_arbitrary_precision() {
+    fn knife_pruning_prunes_exact_limits_and_preserves_arbitrary_precision() {
         let wide = BigInt::one() << 100usize;
         let pruning = BareGenerationKnifePruning {
             max_knife_count: wide.clone(),
         };
-        assert!(!pruning.should_prune(&wide));
+        assert!(pruning.should_prune(&wide));
         assert!(pruning.should_prune(&(&wide + BigInt::one())));
         assert_eq!(pruning.remaining_knives(&BigInt::zero()), wide);
         assert!(pruning.can_add_cuts(&(&wide - BigInt::one()), &BigInt::one()));
