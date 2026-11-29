@@ -116,6 +116,8 @@ pub struct FiniteBunchResource {
     pub capacity: FiniteBunchNumber,
     /// 可用时间窗；空表示不受限制 / Availability windows; empty means unrestricted.
     pub availability: Vec<(FiniteBunchNumber, FiniteBunchNumber)>,
+    /// 非重叠半开容量覆盖 / Non-overlapping half-open capacity overrides.
+    pub capacities: Vec<(FiniteBunchNumber, FiniteBunchNumber, FiniteBunchNumber)>,
 }
 
 /// 有限束成员之间的先后关系 / A precedence relation between finite bunch members.
@@ -238,6 +240,33 @@ fn nonnegative(value: &FiniteBunchNumber) -> bool {
     value.ordered() && value.compare(&FiniteBunchNumber::Integer(BigInt::zero())) != Ordering::Less
 }
 
+fn resource_capacity_during(
+    resource: &FiniteBunchResource,
+    start: &FiniteBunchNumber,
+    end: &FiniteBunchNumber,
+) -> FiniteBunchNumber {
+    if start.compare(end) != Ordering::Less {
+        return FiniteBunchNumber::Integer(BigInt::zero());
+    }
+    resource
+        .capacities
+        .iter()
+        .filter(|(override_start, override_end, _)| {
+            override_start.compare(end) == Ordering::Less
+                && start.compare(override_end) == Ordering::Less
+        })
+        .fold(
+            resource.capacity.clone(),
+            |capacity, (_, _, override_capacity)| {
+                if override_capacity.compare(&capacity) == Ordering::Less {
+                    override_capacity.clone()
+                } else {
+                    capacity
+                }
+            },
+        )
+}
+
 fn member_allowed(
     task: &FiniteBunchTask,
     resources: &[FiniteBunchResource],
@@ -250,13 +279,25 @@ fn member_allowed(
         && start.compare(&task.earliest_start) != Ordering::Less
         && end.compare(&task.deadline) != Ordering::Greater
         && end.compare(horizon) != Ordering::Greater
-        && requirements.iter().all(|(index, _)| {
-            let windows = &resources[*index].availability;
-            windows.is_empty()
+        && requirements.iter().all(|(index, demand)| {
+            let resource = &resources[*index];
+            let windows = &resource.availability;
+            let available = windows.is_empty()
                 || windows.iter().any(|(window_start, window_end)| {
                     window_start.compare(start) != Ordering::Greater
                         && end.compare(window_end) != Ordering::Greater
-                })
+                });
+            available
+                && capacity_segments(resource, start, end).iter().all(
+                    |(segment_start, segment_end)| {
+                        ratio_order(
+                            demand,
+                            &resource_capacity_during(resource, segment_start, segment_end)
+                                .rational()
+                                .expect("validated finite capacity"),
+                        ) != Ordering::Greater
+                    },
+                )
         })
 }
 
@@ -335,6 +376,32 @@ pub(crate) fn prepare_finite_candidates(
         }) {
             return Err(FiniteBunchError::Invalid);
         }
+        let windows = resource.availability.iter().collect::<Vec<_>>();
+        let covers = |start: &FiniteBunchNumber, end: &FiniteBunchNumber| {
+            windows.is_empty()
+                || windows.iter().any(|(window_start, window_end)| {
+                    window_start.compare(start) != Ordering::Greater
+                        && end.compare(window_end) != Ordering::Greater
+                })
+        };
+        let mut previous_end = None;
+        for (start, end, capacity) in &resource.capacities {
+            if !start.finite()
+                || !end.finite()
+                || !capacity.finite()
+                || !nonnegative(capacity)
+                || start.compare(end) != Ordering::Less
+                || previous_end
+                    .as_ref()
+                    .is_some_and(|previous| start.compare(previous) == Ordering::Less)
+            {
+                return Err(FiniteBunchError::Invalid);
+            }
+            if !covers(start, end) {
+                return Err(FiniteBunchError::Invalid);
+            }
+            previous_end = Some(end.clone());
+        }
     }
     for relation in &problem.precedences {
         if !tasks.contains_key(relation.predecessor.as_str())
@@ -369,7 +436,12 @@ pub(crate) fn prepare_finite_candidates(
         windows_per_resource: problem
             .resources
             .iter()
-            .map(|resource| resource.availability.len())
+            .map(|resource| {
+                resource
+                    .availability
+                    .len()
+                    .saturating_add(resource.capacities.len())
+            })
             .collect(),
         precedence_count: problem.precedences.len(),
     };
@@ -738,9 +810,45 @@ fn event_points(prepared: &PreparedFiniteBunch) -> Vec<FiniteBunchNumber> {
         })
         .map(|member| member.start.clone())
         .collect::<Vec<_>>();
+    points.extend(prepared.problem.resources.iter().flat_map(|resource| {
+        resource
+            .capacities
+            .iter()
+            .flat_map(|(start, end, _)| [start.clone(), end.clone()])
+    }));
     points.sort_by(FiniteBunchNumber::compare);
     points.dedup_by(|left, right| left.compare(right) == Ordering::Equal);
     points
+}
+
+fn capacity_segments(
+    resource: &FiniteBunchResource,
+    start: &FiniteBunchNumber,
+    end: &FiniteBunchNumber,
+) -> Vec<(FiniteBunchNumber, FiniteBunchNumber)> {
+    if start.compare(end) != Ordering::Less {
+        return Vec::new();
+    }
+    let mut points = vec![start.clone()];
+    points.extend(
+        resource
+            .capacities
+            .iter()
+            .flat_map(|(override_start, override_end, _)| {
+                [override_start.clone(), override_end.clone()]
+            })
+            .filter(|point| {
+                start.compare(point) == Ordering::Less && point.compare(end) == Ordering::Less
+            }),
+    );
+    points.push(end.clone());
+    points.sort_by(FiniteBunchNumber::compare);
+    points.dedup_by(|left, right| left.compare(right) == Ordering::Equal);
+    points
+        .iter()
+        .cloned()
+        .zip(points.iter().skip(1).cloned())
+        .collect()
 }
 
 /// 生成有限束列模型结构，不改变通用排程模型 / Compile a finite-bunch structure without modifying the general scheduling model.
@@ -820,7 +928,20 @@ pub fn compile_finite_bunch(prepared: &PreparedFiniteBunch) -> FiniteBunchStruct
                     terms: terms.into_iter().collect(),
                     relation: ConstraintRelation::LessEqual,
                     rhs: resource
-                        .capacity
+                        .capacities
+                        .iter()
+                        .filter(|(start, end, _)| {
+                            start.compare(point) != Ordering::Greater
+                                && point.compare(end) == Ordering::Less
+                        })
+                        .map(|(_, _, capacity)| capacity)
+                        .fold(resource.capacity.clone(), |capacity, override_capacity| {
+                            if override_capacity.compare(&capacity) == Ordering::Less {
+                                override_capacity.clone()
+                            } else {
+                                capacity
+                            }
+                        })
                         .rational()
                         .expect("validated finite capacity"),
                 });
@@ -942,27 +1063,53 @@ pub fn validate_finite_bunch_selection(
     }
     for point in event_points(prepared) {
         for (resource_index, resource) in prepared.problem.resources.iter().enumerate() {
-            let mut total = BigRational::zero();
+            let mut segments = Vec::new();
             for (member, chosen) in prepared.members.iter().zip(&chosen) {
                 if *chosen && member_active(member, &point) {
-                    for (_, amount) in member
-                        .requirements
-                        .iter()
-                        .filter(|(index, _)| *index == resource_index)
+                    for (segment_start, segment_end) in
+                        capacity_segments(resource, &member.start, &member.end)
                     {
-                        total += amount;
+                        segments.push((
+                            segment_start,
+                            segment_end,
+                            member
+                                .requirements
+                                .iter()
+                                .filter(|(index, _)| *index == resource_index)
+                                .map(|(_, amount)| amount.clone())
+                                .sum::<BigRational>(),
+                        ));
                     }
                 }
             }
-            if ratio_order(
-                &total,
-                &resource
-                    .capacity
-                    .rational()
-                    .expect("validated finite capacity"),
-            ) == Ordering::Greater
+            let mut boundaries = segments
+                .iter()
+                .flat_map(|(start, end, _)| [start.clone(), end.clone()])
+                .collect::<Vec<_>>();
+            boundaries.sort_by(FiniteBunchNumber::compare);
+            boundaries.dedup_by(|left, right| left.compare(right) == Ordering::Equal);
+            for (segment_start, segment_end) in boundaries
+                .iter()
+                .cloned()
+                .zip(boundaries.iter().skip(1).cloned())
             {
-                return Err(FiniteBunchError::InvalidSelection);
+                let total = segments
+                    .iter()
+                    .filter(|(start, end, _)| {
+                        start.compare(&segment_start) != Ordering::Greater
+                            && segment_end.compare(end) != Ordering::Greater
+                    })
+                    .map(|(_, _, amount)| amount.clone())
+                    .sum::<BigRational>();
+                if ratio_order(
+                    &total,
+                    &resource_capacity_during(resource, &segment_start, &segment_end)
+                        .rational()
+                        .expect("validated finite capacity"),
+                ) == Ordering::Greater
+                {
+                    return Err(FiniteBunchError::InvalidSelection);
+                }
             }
         }
     }
@@ -1074,11 +1221,13 @@ mod tests {
                     key: "r".into(),
                     capacity: int(2),
                     availability: vec![(int(0), float(0.3)), (float(0.3), int(1))],
+                    capacities: Vec::new(),
                 },
                 FiniteBunchResource {
                     key: "s".into(),
                     capacity: int(2),
                     availability: Vec::new(),
+                    capacities: Vec::new(),
                 },
             ],
             precedences: vec![FiniteBunchPrecedence {
@@ -1260,6 +1409,85 @@ mod tests {
                 .iter()
                 .any(|row| row.name == "finite_link_1_1")
         );
+    }
+
+    #[test]
+    fn capacity_overrides_change_finite_rhs_and_require_every_member_segment() {
+        let mut input = problem();
+        input.tasks.truncate(1);
+        input.tasks[0].duration = int(2);
+        input.tasks[0].deadline = int(3);
+        input.tasks[0].requirements = vec![("r".into(), int(1))];
+        input.resources.truncate(1);
+        input.resources[0].capacity = int(2);
+        input.resources[0].availability.clear();
+        input.resources[0].capacities = vec![(int(0), int(1), int(1))];
+        input.precedences.clear();
+        input.horizon = int(3);
+        let columns = vec![column("crosses-reduced-capacity", "r", vec![("a", int(0))])];
+
+        let prepared = prepare_finite_bunch(input, columns, 500_000).unwrap();
+        assert_eq!(prepared.members[0].end, int(2));
+        assert_eq!(prepared.members[0].requirements, vec![(0, integer(1))]);
+        assert!(prepared.members[0].allowed);
+        let structure = compile_finite_bunch(&prepared);
+        assert!(structure.rows.iter().any(|row| {
+            row.name == "finite_capacity_0_0"
+                && row.rhs == integer(1)
+                && row.terms == vec![(0, integer(1))]
+        }));
+        assert!(structure.rows.iter().any(|row| {
+            row.name == "finite_capacity_0_1"
+                && row.rhs == integer(2)
+                && row.terms == vec![(0, integer(1))]
+        }));
+    }
+
+    #[test]
+    fn finite_member_itself_must_fit_each_capacity_segment() {
+        let mut input = problem();
+        input.tasks.truncate(1);
+        input.tasks[0].duration = int(2);
+        input.tasks[0].deadline = int(3);
+        input.tasks[0].requirements = vec![("r".into(), int(2))];
+        input.resources.truncate(1);
+        input.resources[0].capacity = int(2);
+        input.resources[0].availability.clear();
+        input.resources[0].capacities = vec![(int(0), int(1), int(1))];
+        input.precedences.clear();
+        let columns = vec![column("blocked", "r", vec![("a", int(0))])];
+
+        let prepared = prepare_finite_bunch(input, columns, 500_000).unwrap();
+
+        assert!(!prepared.members[0].allowed);
+        assert_eq!(
+            validate_finite_bunch_selection(&prepared, &[true]),
+            Err(FiniteBunchError::InvalidSelection)
+        );
+    }
+
+    #[test]
+    fn finite_selection_rejects_joint_load_above_a_capacity_override() {
+        let mut input = problem();
+        input.tasks.truncate(1);
+        input.tasks[0].duration = int(1);
+        input.tasks[0].requirements = vec![("r".into(), int(1))];
+        input.resources.truncate(1);
+        input.resources[0].capacity = int(2);
+        input.resources[0].availability.clear();
+        input.resources[0].capacities = vec![(int(0), int(1), int(1))];
+        input.precedences.clear();
+        let columns = vec![
+            column("first", "r", vec![("a", int(0))]),
+            column("second", "r", vec![("a", int(0))]),
+        ];
+        let prepared = prepare_finite_bunch(input, columns, 500_000).unwrap();
+
+        assert_eq!(
+            validate_finite_bunch_selection(&prepared, &[true, true]),
+            Err(FiniteBunchError::InvalidSelection)
+        );
+        assert!(validate_finite_bunch_selection(&prepared, &[true, false]).is_ok());
     }
 
     #[test]

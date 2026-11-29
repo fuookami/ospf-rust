@@ -701,6 +701,7 @@ mod tests {
                 resource_key: "r1".into(),
                 capacity: 2.0,
                 availability: Vec::new(),
+                capacities: Vec::new(),
             }],
             precedence_relations: Vec::new(),
             time_horizon: Some(10.0),

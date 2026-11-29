@@ -284,6 +284,8 @@ pub struct BareResource {
     pub capacity: f64,
     /// 可执行业务时间窗；空表示全天可用 / Business availability windows; empty means unrestricted.
     pub availability: Vec<(f64, f64)>,
+    /// 非重叠半开容量覆盖 / Non-overlapping half-open capacity overrides.
+    pub capacities: Vec<(f64, f64, f64)>,
 }
 
 impl BareResource {
@@ -294,6 +296,61 @@ impl BareResource {
                 .availability
                 .iter()
                 .any(|(window_start, window_end)| *window_start <= start && end <= *window_end)
+    }
+
+    /// 指定时刻的有效容量 / Effective capacity at a time point.
+    pub fn capacity_at(&self, time_point: f64) -> f64 {
+        self.capacities
+            .iter()
+            .find(|(start, end, _)| *start <= time_point && time_point < *end)
+            .map_or(self.capacity, |(_, _, capacity)| *capacity)
+    }
+
+    /// 指定半开窗口内的最小有效容量 / Minimum effective capacity over a half-open window.
+    ///
+    /// 容量覆盖边界由调用方加入事件集，因此窗口内部容量恒定。无覆盖时返回默认容量；
+    /// 空窗口没有可重叠的覆盖，因此同样返回默认容量。
+    /// Override boundaries are caller-supplied events, so capacity is constant inside a
+    /// window. Return the default when uncovered; an empty window has no overlapping
+    /// override and therefore also returns the default.
+    pub fn capacity_during(&self, start: f64, end: f64) -> f64 {
+        let mut capacity = self.capacity;
+        for (override_start, override_end, override_capacity) in &self.capacities {
+            if *override_start < end && start < *override_end {
+                capacity = capacity.min(*override_capacity);
+            }
+        }
+        capacity
+    }
+
+    /// 指定半开窗口内的容量事件边界 / Capacity-event boundaries inside a half-open window.
+    pub fn capacity_event_points(&self, start: f64, end: f64) -> Vec<f64> {
+        self.capacities
+            .iter()
+            .flat_map(|(override_start, override_end, _)| [*override_start, *override_end])
+            .filter(|point| start < *point && *point < end)
+            .collect()
+    }
+
+    /// 指定半开窗口内的容量分段 / Capacity segments over a half-open window.
+    ///
+    /// 返回值覆盖整个非空窗口，且每段内的有效容量恒定。空窗口返回空列表。
+    /// The result covers the whole non-empty window and capacity is constant in
+    /// each segment. An empty window returns no segments.
+    pub fn capacity_segments(&self, start: f64, end: f64) -> Vec<(f64, f64)> {
+        if end <= start {
+            return Vec::new();
+        }
+        let mut points = vec![start];
+        points.extend(self.capacity_event_points(start, end));
+        points.push(end);
+        points.sort_by(f64::total_cmp);
+        points.dedup_by(|left, right| left.total_cmp(right).is_eq());
+        points
+            .iter()
+            .copied()
+            .zip(points.iter().copied().skip(1))
+            .collect()
     }
 }
 
@@ -394,6 +451,35 @@ impl BareSchedulingProblem {
                     )));
                 }
             }
+            let mut previous_end = f64::NEG_INFINITY;
+            for (start, end, capacity) in &resource.capacities {
+                if !start.is_finite()
+                    || !end.is_finite()
+                    || !capacity.is_finite()
+                    || *capacity < 0.0
+                    || start >= end
+                    || *start < previous_end
+                {
+                    return Err(BareCompilationError::invalid(format!(
+                        "资源容量覆盖必须有限、非负、有序且不重叠 / Resource capacity overrides must be finite, non-negative, ordered and non-overlapping: {}",
+                        resource.resource_key
+                    )));
+                }
+                if !resource.availability.is_empty()
+                    && !resource
+                        .availability
+                        .iter()
+                        .any(|(window_start, window_end)| {
+                            window_start <= start && end <= window_end
+                        })
+                {
+                    return Err(BareCompilationError::invalid(format!(
+                        "资源容量覆盖必须位于可用窗口内 / Resource capacity overrides must be inside availability windows: {}",
+                        resource.resource_key
+                    )));
+                }
+                previous_end = *end;
+            }
         }
 
         for task in &self.tasks {
@@ -459,6 +545,13 @@ impl BareSchedulingProblem {
         self.resources
             .iter()
             .any(|resource| resource.resource_key == resource_key)
+    }
+
+    /// 按业务键查找首个资源 / Find the first resource by business key.
+    pub fn resource(&self, resource_key: &str) -> Option<&BareResource> {
+        self.resources
+            .iter()
+            .find(|resource| resource.resource_key == resource_key)
     }
 
     /// 按首次出现返回生效资源 / Return effective resources in first-seen order.
@@ -553,6 +646,7 @@ mod tests {
                 resource_key: "r".into(),
                 capacity: 3.0,
                 availability: Vec::new(),
+                capacities: Vec::new(),
             }],
             precedence_relations: Vec::new(),
             time_horizon: Some(10.0),
@@ -590,12 +684,62 @@ mod tests {
             resource_key: "r".into(),
             capacity: 9.0,
             availability: Vec::new(),
+            capacities: Vec::new(),
         });
 
         assert!(problem.validate().is_ok());
         let resources = problem.resources_by_first_key();
         assert_eq!(resources.len(), 1);
         assert_eq!(resources[0].capacity, 3.0);
+    }
+
+    #[test]
+    fn capacity_overrides_validate_and_query_half_open_windows() {
+        let mut resource = BareResource {
+            resource_key: "r".into(),
+            capacity: 2.0,
+            availability: Vec::new(),
+            capacities: vec![(0.0, 2.0, 1.0), (2.0, 4.0, 0.5)],
+        };
+        let problem = BareSchedulingProblem {
+            name: "capacity-overrides".into(),
+            tasks: vec![BareTask {
+                task_key: "t".into(),
+                duration: 1.0,
+                earliest_start: 0.0,
+                deadline: Some(4.0),
+                resource_requirements: vec![("r".into(), 1.0)],
+                resource_demand_totals: None,
+            }],
+            resources: vec![resource.clone()],
+            precedence_relations: Vec::new(),
+            time_horizon: Some(4.0),
+        };
+
+        assert!(problem.validate().is_ok());
+        assert_eq!(resource.capacity_at(0.0), 1.0);
+        assert_eq!(resource.capacity_at(2.0), 0.5);
+        assert_eq!(resource.capacity_at(4.0), 2.0);
+        assert_eq!(resource.capacity_during(0.0, 2.0), 1.0);
+        assert_eq!(resource.capacity_during(1.0, 3.0), 0.5);
+        assert_eq!(resource.capacity_during(4.0, 4.0), 2.0);
+
+        resource.capacities = vec![(0.0, 2.0, 1.0), (1.0, 3.0, 1.0)];
+        let mut invalid = problem;
+        invalid.resources[0] = resource;
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn capacity_overrides_must_be_inside_an_availability_window() {
+        let mut problem = problem();
+        problem.resources[0].availability = vec![(1.0, 3.0)];
+        problem.resources[0].capacities = vec![(0.0, 2.0, 1.0)];
+
+        assert!(problem.validate().is_err());
+
+        problem.resources[0].capacities = vec![(1.0, 2.0, 1.0)];
+        assert!(problem.validate().is_ok());
     }
 
     #[test]

@@ -347,11 +347,13 @@ mod tests {
                     key: "r".into(),
                     capacity: number(1),
                     availability: Vec::new(),
+                    capacities: Vec::new(),
                 },
                 FiniteBunchResource {
                     key: "s".into(),
                     capacity: number(1),
                     availability: Vec::new(),
+                    capacities: Vec::new(),
                 },
             ],
             precedences: Vec::new(),

@@ -18,6 +18,8 @@ pub struct BareResourceRecord {
     pub resource_key: String,
     pub capacity: f64,
     pub availability: Vec<(f64, f64)>,
+    /// 非重叠半开容量覆盖 / Non-overlapping half-open capacity overrides.
+    pub capacities: Vec<(f64, f64, f64)>,
 }
 
 /// 资源容量快照 / Resource-capacity snapshot.
@@ -219,9 +221,22 @@ pub fn available_during(availability: &[(f64, f64)], start: f64, end: f64) -> bo
 }
 
 /// 计算区间有效容量 / Compute effective capacity during an interval.
-pub fn effective_capacity(capacity: f64, availability: &[(f64, f64)], start: f64, end: f64) -> f64 {
+pub fn effective_capacity(
+    capacity: f64,
+    availability: &[(f64, f64)],
+    capacities: &[(f64, f64, f64)],
+    start: f64,
+    end: f64,
+) -> f64 {
     if available_during(availability, start, end) {
-        capacity
+        capacities
+            .iter()
+            .filter(|(override_start, override_end, _)| {
+                *override_start < end && start < *override_end
+            })
+            .fold(capacity, |effective, (_, _, override_capacity)| {
+                effective.min(*override_capacity)
+            })
     } else {
         0.0
     }
@@ -484,6 +499,8 @@ pub fn compute_utilization(
         resource_key: resource_key.to_owned(),
         time_range_start,
         time_range_end,
+        // 利用率快照沿用资源默认容量；覆盖容量只影响区间可行性。
+        // Utilization snapshots retain the default capacity; overrides only affect interval feasibility.
         total_capacity: resources[resource_index].capacity,
         used_capacity,
         peak_usage,
@@ -589,6 +606,7 @@ pub fn demand_evaluation(
                 let effective = effective_capacity(
                     resources[resource_index].capacity,
                     &resources[resource_index].availability,
+                    &resources[resource_index].capacities,
                     demand.time_window_start,
                     demand.time_window_end,
                 );
@@ -640,6 +658,7 @@ pub fn context_remaining_capacity(
         return effective_capacity(
             resources[resource_index].capacity,
             &resources[resource_index].availability,
+            &resources[resource_index].capacities,
             window_start,
             window_end,
         );
@@ -834,6 +853,7 @@ mod tests {
             resource_key: resource_key.to_owned(),
             capacity,
             availability: availability.to_vec(),
+            capacities: Vec::new(),
         }
     }
 
@@ -994,6 +1014,28 @@ mod tests {
         assert_eq!(utilization.used_capacity, 1.0);
         assert_eq!(utilization.time_range_start, 0.0);
         assert_eq!(utilization.time_range_end, 3.0);
+    }
+
+    #[test]
+    fn utilization_keeps_default_capacity_when_availability_and_overrides_exist() {
+        let mut scoped = resource("r", 8.0, &[(0.0, 2.0)]);
+        scoped.capacities = vec![(0.0, 1.0, 3.0)];
+        let resources = vec![scoped];
+        let demands = vec![demand("r", "t0", 4.0, 6.0, 2.0, true)];
+
+        let utilization = compute_utilization(&resources, &demands, "r");
+
+        assert_eq!(utilization.total_capacity, 8.0);
+        assert_eq!(
+            effective_capacity(
+                8.0,
+                &resources[0].availability,
+                &resources[0].capacities,
+                0.0,
+                1.0
+            ),
+            3.0
+        );
     }
 
     #[test]

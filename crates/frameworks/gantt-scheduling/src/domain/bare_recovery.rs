@@ -111,12 +111,65 @@ fn resource_utilizations(
                 resource_key: resource.resource_key.clone(),
                 time_range_start: 0.0,
                 time_range_end: makespan,
+                // 恢复 KPI 沿用资源默认容量；时变覆盖只约束排程可行性。
+                // Recovery KPIs retain the default capacity; time-varying overrides only constrain feasibility.
                 total_capacity: resource.capacity,
                 used_capacity,
                 peak_usage: used_capacity,
             }
         })
         .collect()
+}
+
+fn validate_schedule_capacity(
+    problem: &BareSchedulingProblem,
+    schedule: &[BareScheduleEntry],
+) -> Result<(), BareRecoveryError> {
+    for resource in problem.resources_by_first_key() {
+        let loads = schedule
+            .iter()
+            .filter(|entry| entry.assigned_resource == resource.resource_key)
+            .filter_map(|entry| {
+                let task = problem.task(&entry.task_key)?;
+                let demand = task.resource_demand(&entry.assigned_resource);
+                (demand != 0.0 && entry.end_time > entry.start_time).then_some((
+                    entry.start_time,
+                    entry.end_time,
+                    demand,
+                ))
+            })
+            .collect::<Vec<_>>();
+        let mut points = loads
+            .iter()
+            .flat_map(|(start, end, _)| [*start, *end])
+            .collect::<Vec<_>>();
+        points.extend(
+            resource
+                .capacities
+                .iter()
+                .flat_map(|(start, end, _)| [*start, *end]),
+        );
+        points.sort_by(f64::total_cmp);
+        points.dedup_by(|left, right| left.total_cmp(right).is_eq());
+
+        for (start, end) in points.iter().copied().zip(points.iter().copied().skip(1)) {
+            if end <= start {
+                continue;
+            }
+            let total = loads
+                .iter()
+                .filter(|(load_start, load_end, _)| *load_start <= start && end <= *load_end)
+                .map(|(_, _, demand)| *demand)
+                .sum::<f64>();
+            if total > resource.capacity_during(start, end) {
+                return Err(BareRecoveryError::application(format!(
+                    "已选排程超出资源容量 / Selected schedule exceeds resource capacity: {} during [{start}, {end})",
+                    resource.resource_key
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn recovery(
@@ -164,7 +217,8 @@ pub fn recover_task_from_values(
                 assigned_resource: assigned_resource.into(),
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    validate_schedule_capacity(problem, &schedule)?;
     Ok(recovery(problem, schedule))
 }
 
@@ -215,6 +269,7 @@ pub fn recover_task_from_columns(
             })
         })
         .collect::<Result<Vec<_>, BareRecoveryError>>()?;
+    validate_schedule_capacity(problem, &schedule)?;
     Ok(recovery(problem, schedule))
 }
 
@@ -296,7 +351,8 @@ pub fn recover_bunch_from_values(
                 assigned_resource: assigned_resource.into(),
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    validate_schedule_capacity(problem, &schedule)?;
     Ok(recovery(problem, schedule))
 }
 
@@ -337,7 +393,8 @@ pub fn recover_bunch_from_columns(
                     assigned_resource: assigned_resource.into(),
                 })
         })
-        .collect();
+        .collect::<Vec<_>>();
+    validate_schedule_capacity(problem, &schedule)?;
     Ok(recovery(problem, schedule))
 }
 
@@ -348,6 +405,7 @@ pub fn recover_metrics(
     makespan: f64,
 ) -> Result<BareScheduleRecovery, BareRecoveryError> {
     problem.validate()?;
+    validate_schedule_capacity(problem, schedule)?;
     Ok(BareScheduleRecovery {
         schedule: schedule.to_vec(),
         makespan,
@@ -390,11 +448,13 @@ mod tests {
                     resource_key: "worker".into(),
                     capacity: 5.0,
                     availability: Vec::new(),
+                    capacities: Vec::new(),
                 },
                 BareResource {
                     resource_key: "machine".into(),
                     capacity: 10.0,
                     availability: Vec::new(),
+                    capacities: Vec::new(),
                 },
             ],
             precedence_relations: Vec::new(),
@@ -609,5 +669,58 @@ mod tests {
 
         let nan_last = vec![nan_first[1].clone(), nan_first[0].clone()];
         assert_eq!(python_max_end(&nan_last), 2.0);
+    }
+
+    #[test]
+    fn recovery_rejects_aggregate_load_above_a_capacity_override() {
+        let mut input = problem();
+        input.tasks.truncate(2);
+        input.tasks[0].resource_requirements = vec![("worker".into(), 2.0)];
+        input.tasks[1].resource_requirements = vec![("worker".into(), 2.0)];
+        input.resources.truncate(1);
+        input.resources[0].capacity = 4.0;
+        input.resources[0].capacities = vec![(0.0, 2.0, 3.0)];
+        let schedule = vec![
+            BareScheduleEntry {
+                task_key: "first".into(),
+                start_time: 0.0,
+                end_time: 2.0,
+                assigned_resource: "worker".into(),
+            },
+            BareScheduleEntry {
+                task_key: "second".into(),
+                start_time: 0.0,
+                end_time: 2.0,
+                assigned_resource: "worker".into(),
+            },
+        ];
+
+        assert!(matches!(
+            recover_metrics(&input, &schedule, 2.0),
+            Err(BareRecoveryError::Application { .. })
+        ));
+
+        input.resources[0].capacities[0].2 = 4.0;
+        assert!(recover_metrics(&input, &schedule, 2.0).is_ok());
+    }
+
+    #[test]
+    fn recovery_metrics_keep_default_capacity_with_capacity_overrides() {
+        let mut input = problem();
+        input.tasks.truncate(1);
+        input.tasks[0].resource_requirements = vec![("worker".into(), 1.0)];
+        input.resources.truncate(1);
+        input.resources[0].capacity = 5.0;
+        input.resources[0].capacities = vec![(1.0, 2.0, 2.0)];
+        let schedule = vec![BareScheduleEntry {
+            task_key: "first".into(),
+            start_time: 0.0,
+            end_time: 2.0,
+            assigned_resource: "worker".into(),
+        }];
+
+        let recovered = recover_metrics(&input, &schedule, 3.0).unwrap();
+
+        assert_eq!(recovered.resource_utilizations[0].total_capacity, 5.0);
     }
 }

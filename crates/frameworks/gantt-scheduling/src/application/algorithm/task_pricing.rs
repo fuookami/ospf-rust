@@ -495,11 +495,13 @@ mod tests {
                     resource_key: "r0".into(),
                     capacity: 1.0,
                     availability: Vec::new(),
+                    capacities: Vec::new(),
                 },
                 BareResource {
                     resource_key: "r1".into(),
                     capacity: 1.0,
                     availability: Vec::new(),
+                    capacities: Vec::new(),
                 },
             ],
             precedence_relations: Vec::<BarePrecedence>::new(),

@@ -391,6 +391,16 @@ fn bunch_windows(
             points.push(deadline);
         }
     }
+    if let Some(resource) = problem
+        .resources_by_first_key()
+        .into_iter()
+        .find(|resource| resource.resource_key == resource_key)
+    {
+        for (override_start, override_end, _) in &resource.capacities {
+            points.push(*override_start);
+            points.push(*override_end);
+        }
+    }
     for column in active_columns {
         if column.resource_key != resource_key {
             continue;
@@ -431,12 +441,20 @@ fn member_is_allowed(
         && task
             .member_requirements(&column.resource_key)
             .iter()
-            .all(|(resource_key, _)| {
+            .all(|(resource_key, demand)| {
                 problem
                     .resources_by_first_key()
                     .into_iter()
                     .find(|resource| resource.resource_key == *resource_key)
-                    .is_some_and(|resource| resource.available_during(start_time, end_time))
+                    .is_some_and(|resource| {
+                        resource.available_during(start_time, end_time)
+                            && resource
+                                .capacity_segments(start_time, end_time)
+                                .into_iter()
+                                .all(|(segment_start, segment_end)| {
+                                    *demand <= resource.capacity_during(segment_start, segment_end)
+                                })
+                    })
             })
 }
 
@@ -483,7 +501,7 @@ pub fn compile_structure_with_policy(
                 ),
                 terms: BTreeMap::new(),
                 relation: ConstraintRelation::LessEqual,
-                rhs: resource.capacity,
+                rhs: resource.capacity_during(window_start, window_end),
             });
         }
         capacity_windows.insert(resource.resource_key.clone(), windows);
@@ -1034,6 +1052,7 @@ mod tests {
                 resource_key: "r1".into(),
                 capacity: 2.0,
                 availability: Vec::new(),
+                capacities: Vec::new(),
             }],
             precedence_relations: vec![BarePrecedence {
                 predecessor_key: "t1".into(),
@@ -1221,6 +1240,94 @@ mod tests {
     }
 
     #[test]
+    fn capacity_overrides_change_bunch_window_rhs_and_member_feasibility() {
+        let mut problem = problem();
+        problem.tasks.truncate(1);
+        problem.tasks[0].resource_requirements = vec![("r1".into(), 2.0)];
+        problem.tasks[0].duration = 1.0;
+        problem.tasks[0].deadline = Some(3.0);
+        problem.resources.truncate(1);
+        problem.resources[0].capacity = 2.0;
+        problem.resources[0].capacities = vec![(0.0, 1.0, 1.0)];
+        problem.precedence_relations.clear();
+        problem.time_horizon = Some(3.0);
+        let columns = vec![
+            BunchCompilationColumn {
+                bunch_key: "over-reduced-capacity".into(),
+                task_assignments: vec![("t1".into(), 0.0)],
+                resource_key: "r1".into(),
+                cost: 0.0,
+                reduced_cost: 0.0,
+            },
+            BunchCompilationColumn {
+                bunch_key: "default-capacity".into(),
+                task_assignments: vec![("t1".into(), 1.0)],
+                resource_key: "r1".into(),
+                cost: 1.0,
+                reduced_cost: 0.0,
+            },
+        ];
+
+        let structure = compile_structure(&problem, &columns).unwrap();
+        let rows: BTreeMap<_, _> = structure
+            .rows
+            .iter()
+            .map(|row| (row.name.as_str(), row))
+            .collect();
+
+        assert_eq!(rows["cap_r1_0_1"].rhs, 1.0);
+        assert_eq!(rows["cap_r1_1_2"].rhs, 2.0);
+        assert_eq!(rows["cap_r1_2_3"].rhs, 2.0);
+        assert!(rows.contains_key("blocked_over-reduced-capacity"));
+        assert!(!rows.contains_key("blocked_default-capacity"));
+    }
+
+    #[test]
+    fn capacity_override_checks_each_part_of_a_bunch_member() {
+        let mut problem = problem();
+        problem.tasks.truncate(1);
+        problem.tasks[0].resource_requirements = vec![("r1".into(), 1.0)];
+        problem.tasks[0].duration = 2.0;
+        problem.tasks[0].deadline = Some(4.0);
+        problem.resources.truncate(1);
+        problem.resources[0].capacity = 2.0;
+        problem.resources[0].capacities = vec![(0.0, 1.0, 0.5)];
+        problem.precedence_relations.clear();
+        problem.time_horizon = Some(4.0);
+        let columns = vec![
+            BunchCompilationColumn {
+                bunch_key: "crosses-reduced-capacity".into(),
+                task_assignments: vec![("t1".into(), 0.0)],
+                resource_key: "r1".into(),
+                cost: 0.0,
+                reduced_cost: 0.0,
+            },
+            BunchCompilationColumn {
+                bunch_key: "inside-reduced-capacity".into(),
+                task_assignments: vec![("t1".into(), 1.0)],
+                resource_key: "r1".into(),
+                cost: 1.0,
+                reduced_cost: 0.0,
+            },
+        ];
+
+        let structure = compile_structure(&problem, &columns).unwrap();
+
+        assert!(
+            structure
+                .rows
+                .iter()
+                .any(|row| row.name == "blocked_crosses-reduced-capacity")
+        );
+        assert!(
+            !structure
+                .rows
+                .iter()
+                .any(|row| row.name == "blocked_inside-reduced-capacity")
+        );
+    }
+
+    #[test]
     fn compile_structure_blocks_mixed_feasible_and_infeasible_members() {
         let mut problem = problem();
         problem.tasks[1].earliest_start = 4.0;
@@ -1394,11 +1501,13 @@ mod tests {
                 resource_key: "machine".into(),
                 capacity: 3.0,
                 availability: Vec::new(),
+                capacities: Vec::new(),
             },
             BareResource {
                 resource_key: "crew".into(),
                 capacity: 1.0,
                 availability: Vec::new(),
+                capacities: Vec::new(),
             },
         ];
         problem.precedence_relations.clear();
@@ -1537,6 +1646,7 @@ mod tests {
             resource_key: "r1".into(),
             capacity: 9.0,
             availability: Vec::new(),
+            capacities: Vec::new(),
         });
 
         let structure = compile_structure(&problem, &columns()).unwrap();
