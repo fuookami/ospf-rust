@@ -839,6 +839,27 @@ mod tests {
     }
 
     #[test]
+    fn capacity_calendar_preserves_the_lowest_override_across_availability_seams() {
+        let resource = BareResource {
+            resource_key: "r".into(),
+            capacity: 4.0,
+            availability: vec![(3.5, 5.5), (4.0, 8.0)],
+            capacities: vec![(4.0, 5.0, 5.0)],
+        };
+
+        assert_eq!(
+            resource.capacity_calendar(3.5, 9.5),
+            vec![
+                (3.5, 4.0, 4.0),
+                (4.0, 5.0, 4.0),
+                (5.0, 5.5, 4.0),
+                (5.5, 8.0, 4.0),
+                (8.0, 9.5, 0.0),
+            ]
+        );
+    }
+
+    #[test]
     fn windows_match_python_twelve_decimal_rounding() {
         assert_eq!(
             event_windows(vec![0.3, 0.3 + f64::EPSILON, 0.8, 0.8]),
