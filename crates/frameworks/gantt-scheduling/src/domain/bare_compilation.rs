@@ -352,6 +352,55 @@ impl BareResource {
             .zip(points.iter().copied().skip(1))
             .collect()
     }
+
+    /// 指定半开窗口内的完整容量日历 / Complete capacity calendar over a half-open window.
+    ///
+    /// 每个条目覆盖整个有限查询窗口。资源在可用窗口之外时容量为零；容量覆
+    /// 盖边界会切分条目，但相邻可用窗口不会合并。查询或日历边界非有限、空窗
+    /// 口及反向窗口返回空列表。
+    /// Each entry covers the finite query window. Capacity is zero outside the
+    /// availability windows; override boundaries split entries, while adjacent
+    /// availability windows are not merged. Non-finite boundaries, empty windows
+    /// and reversed windows return an empty list.
+    pub fn capacity_calendar(&self, start: f64, end: f64) -> Vec<(f64, f64, f64)> {
+        if !start.is_finite() || !end.is_finite() || end <= start {
+            return Vec::new();
+        }
+        let mut points = vec![start, end];
+        for (window_start, window_end) in &self.availability {
+            if !window_start.is_finite() || !window_end.is_finite() || window_start >= window_end {
+                continue;
+            }
+            for point in [*window_start, *window_end] {
+                if start < point && point < end {
+                    points.push(point);
+                }
+            }
+        }
+        points.extend(self.capacity_event_points(start, end));
+        points.sort_by(f64::total_cmp);
+        points.dedup_by(|left, right| left.total_cmp(right).is_eq());
+        points
+            .iter()
+            .copied()
+            .zip(points.iter().copied().skip(1))
+            .map(|(segment_start, segment_end)| {
+                let available = self.availability.is_empty()
+                    || self.availability.iter().any(|(window_start, window_end)| {
+                        window_start.is_finite()
+                            && window_end.is_finite()
+                            && *window_start <= segment_start
+                            && segment_end <= *window_end
+                    });
+                let capacity = if available {
+                    self.capacity_during(segment_start, segment_end)
+                } else {
+                    0.0
+                };
+                (segment_start, segment_end, capacity)
+            })
+            .collect()
+    }
 }
 
 /// 裸值优先关系 / Bare precedence relation.
@@ -740,6 +789,53 @@ mod tests {
 
         problem.resources[0].capacities = vec![(1.0, 2.0, 1.0)];
         assert!(problem.validate().is_ok());
+    }
+
+    #[test]
+    fn capacity_calendar_preserves_availability_gaps_and_override_boundaries() {
+        let resource = BareResource {
+            resource_key: "r".into(),
+            capacity: 10.0,
+            availability: vec![(0.0, 1.0), (2.0, 3.0)],
+            capacities: vec![(0.0, 0.5, 5.0), (2.0, 3.0, 6.0)],
+        };
+
+        assert_eq!(
+            resource.capacity_calendar(0.0, 3.0),
+            vec![
+                (0.0, 0.5, 5.0),
+                (0.5, 1.0, 10.0),
+                (1.0, 2.0, 0.0),
+                (2.0, 3.0, 6.0),
+            ]
+        );
+        assert_eq!(
+            resource.capacity_calendar(0.25, 2.5),
+            vec![
+                (0.25, 0.5, 5.0),
+                (0.5, 1.0, 10.0),
+                (1.0, 2.0, 0.0),
+                (2.0, 2.5, 6.0),
+            ]
+        );
+        assert!(resource.capacity_calendar(1.0, 1.0).is_empty());
+        assert!(resource.capacity_calendar(f64::NAN, 1.0).is_empty());
+        assert!(resource.capacity_calendar(0.0, f64::INFINITY).is_empty());
+    }
+
+    #[test]
+    fn capacity_calendar_does_not_merge_adjacent_availability_windows() {
+        let resource = BareResource {
+            resource_key: "r".into(),
+            capacity: 10.0,
+            availability: vec![(0.0, 1.0), (1.0, 2.0)],
+            capacities: Vec::new(),
+        };
+
+        assert_eq!(
+            resource.capacity_calendar(0.0, 2.0),
+            vec![(0.0, 1.0, 10.0), (1.0, 2.0, 10.0)]
+        );
     }
 
     #[test]
