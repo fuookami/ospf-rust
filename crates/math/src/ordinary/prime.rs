@@ -9,6 +9,8 @@ use std::vec::Vec;
 use num_bigint::BigUint;
 use num_traits::{ToPrimitive, Zero};
 
+const CONTROL_CHECK_INTERVAL: usize = 1_024;
+
 /// 素数缓存结构
 /// Prime number cache structure
 ///
@@ -213,45 +215,83 @@ pub fn is_prime_u64(num: u64) -> bool {
 /// 判断任意精度非负整数是否为素数。
 /// Check whether an arbitrary-precision nonnegative integer is prime.
 ///
+/// 带协作检查点的任意精度素性判断。
+/// Arbitrary-precision primality check with a cooperative checkpoint.
+///
+/// `checkpoint` is called before the computation and every fixed number of
+/// trial divisors. Its error is returned immediately, allowing the caller to
+/// stop a long exact computation without changing the mathematical decision.
+pub fn is_prime_biguint_with_control<E>(
+    num: &BigUint,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<bool, E> {
+    checkpoint()?;
+    if let Some(num) = num.to_u64() {
+        let result = is_prime_u64(num);
+        checkpoint()?;
+        return Ok(result);
+    }
+    if num % BigUint::from(2_u8) == BigUint::zero() {
+        return Ok(false);
+    }
+    let mut divisor = BigUint::from(3_u8);
+    let two = BigUint::from(2_u8);
+    let mut iterations = 0usize;
+    while &divisor * &divisor <= *num {
+        if iterations > 0 && iterations % CONTROL_CHECK_INTERVAL == 0 {
+            checkpoint()?;
+        }
+        if num % &divisor == BigUint::zero() {
+            return Ok(false);
+        }
+        divisor += &two;
+        iterations += 1;
+    }
+    checkpoint()?;
+    Ok(true)
+}
+
 /// 先用已证明覆盖 `u64` 的确定性见证集快速判断；超出 `u64` 后使用精确试除。
 /// 试除可能很慢，但不会把有限见证集当作任意位宽的证明。
 /// Proven witnesses provide a fast exact decision through `u64`; wider values
 /// use exact trial division. Trial division can be slow, but a finite witness
 /// set is never presented as a proof for arbitrary-width integers.
 pub fn is_prime_biguint(num: &BigUint) -> bool {
-    if let Some(num) = num.to_u64() {
-        return is_prime_u64(num);
+    is_prime_biguint_with_control(num, || Ok::<(), std::convert::Infallible>(()))
+        .unwrap_or_else(|never| match never {})
+}
+
+/// 带协作检查点的第 `n` 个素数搜索。
+/// Search for the nth prime with a cooperative checkpoint.
+pub fn nth_prime_with_control<E>(
+    n: usize,
+    mut checkpoint: impl FnMut() -> Result<(), E>,
+) -> Result<usize, E> {
+    checkpoint()?;
+    if n == 0 {
+        return Ok(1);
     }
-    if num % BigUint::from(2_u8) == BigUint::zero() {
-        return false;
-    }
-    let mut divisor = BigUint::from(3_u8);
-    let two = BigUint::from(2_u8);
-    while &divisor * &divisor <= *num {
-        if num % &divisor == BigUint::zero() {
-            return false;
+    let mut count = 0;
+    let mut candidate = 1;
+    while count < n {
+        candidate += 1;
+        if candidate % CONTROL_CHECK_INTERVAL == 0 {
+            checkpoint()?;
         }
-        divisor += &two;
+        if is_prime(candidate) {
+            count += 1;
+        }
     }
-    true
+    checkpoint()?;
+    Ok(candidate)
 }
 
 /// 返回第 `n` 个素数；非正索引按既有 Python 语义返回 1。
 /// Return the nth prime; a nonpositive index follows the existing Python
 /// behavior and returns 1.
 pub fn nth_prime(n: usize) -> usize {
-    if n == 0 {
-        return 1;
-    }
-    let mut count = 0;
-    let mut candidate = 1;
-    while count < n {
-        candidate += 1;
-        if is_prime(candidate) {
-            count += 1;
-        }
-    }
-    candidate
+    nth_prime_with_control(n, || Ok::<(), std::convert::Infallible>(()))
+        .unwrap_or_else(|never| match never {})
 }
 
 fn modular_power(mut base: u64, mut exponent: u64, modulus: u64) -> u64 {
@@ -430,6 +470,35 @@ mod tests {
         assert!(!is_prime_biguint(
             &(BigUint::from(4_294_967_291_u64) * BigUint::from(4_294_967_291_u64))
         ));
+    }
+
+    #[test]
+    fn cancellable_big_prime_check_stops_at_a_checkpoint() {
+        let mut calls = 0;
+        let result =
+            is_prime_biguint_with_control(&((BigUint::one() << 127_u32) - BigUint::one()), || {
+                calls += 1;
+                if calls == 2 {
+                    return Err("cancelled");
+                }
+                Ok(())
+            });
+        assert_eq!(result, Err("cancelled"));
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn cancellable_nth_prime_search_stops_at_a_checkpoint() {
+        let mut calls = 0;
+        let result = nth_prime_with_control(100_000, || {
+            calls += 1;
+            if calls == 2 {
+                return Err("cancelled");
+            }
+            Ok(())
+        });
+        assert_eq!(result, Err("cancelled"));
+        assert_eq!(calls, 2);
     }
 
     #[test]

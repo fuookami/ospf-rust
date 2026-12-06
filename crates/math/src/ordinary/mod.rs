@@ -27,7 +27,10 @@ pub use gcd::{
 
 pub use lcm::{lcm, lcm_bigint, lcm_by_factorization, lcm_i64, lcm_many, lcm_u64};
 
-pub use prime::{PrimeCache, get_primes, is_prime, is_prime_biguint, is_prime_u64, nth_prime};
+pub use prime::{
+    PrimeCache, get_primes, is_prime, is_prime_biguint, is_prime_biguint_with_control,
+    is_prime_u64, nth_prime, nth_prime_with_control,
+};
 
 pub use scale::{
     HostScaleEquality, HostScaleInequality, HostScaleRuntime, apply as scale_apply,
