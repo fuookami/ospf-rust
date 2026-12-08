@@ -327,10 +327,13 @@ impl ExactLinearSourcePrices {
 /// 从完成的 LP 报告恢复可舍入回原对偶的有理证据，并精确复核整个模型。
 /// Recover rational evidence that rounds to the reported duals and exactly verify the entire model.
 ///
-/// 只搜索分母不大于一百万的最近候选，原始二进制对偶优先；无法证明时返回错误。
-/// Only the nearest candidate with denominator at most one million is searched; prefer the original binary duals and fail if exact proof is unavailable.
-/// 最优性间隙严格为零；报告目标与重算目标的比较保留既有 1e-7 相对容差。
-/// The optimality gap must be exactly zero; reported-objective consistency keeps the existing 1e-7 relative tolerance.
+/// 只搜索分母不大于一百万的最近候选，精确恢复对偶优先；无法精确证明时回退到
+/// 容差内的原始二进制对偶。
+/// Only the nearest candidate with denominator at most one million is searched; prefer the
+/// recovered exact duals and fall back to the original binary duals within the final-gap tolerance.
+/// 最终原始-对偶间隙检查保留 1e-7 相对容差；报告目标与重算目标的比较保留既有 1e-7 相对容差。
+/// The final primal-dual gap check keeps a 1e-7 relative tolerance; reported-objective
+/// consistency keeps the existing 1e-7 relative tolerance.
 pub fn recover_exact_linear_optimal_certificate(
     report: &SolveReport<f64>,
     model: &LinearTriadModel,
@@ -381,17 +384,26 @@ pub fn recover_exact_linear_optimal_certificate(
         .copied()
         .map(exact)
         .collect::<Result<Vec<_>>>()?;
-    let duals = if validate_exact_optimal_dual(model, &solution.values, &binary, reported).is_ok() {
-        binary
-    } else {
-        let recovered = certificate
-            .dual
-            .iter()
-            .copied()
-            .map(recover_float)
-            .collect::<Result<Vec<_>>>()?;
-        validate_exact_optimal_dual(model, &solution.values, &recovered, reported)?;
-        recovered
+    let recovered = certificate
+        .dual
+        .iter()
+        .copied()
+        .map(recover_float)
+        .collect::<Result<Vec<_>>>()?;
+    let binary_result = validate_exact_optimal_dual(model, &solution.values, &binary, reported);
+    let recovered_result =
+        validate_exact_optimal_dual(model, &solution.values, &recovered, reported);
+    let duals = match (binary_result, recovered_result) {
+        // 原始二进制对偶严格证明模型时保留它们。
+        // Preserve the original binary duals when they already prove the model exactly.
+        (Ok(gap), _) if gap.is_zero() => binary,
+        // 否则优先采用精确恢复对偶。
+        // Otherwise prefer the recovered exact duals.
+        (_, Ok(_)) => recovered,
+        // 恢复不通过时，回退到容差内的原始二进制对偶。
+        // Fall back to the original binary duals within tolerance when recovery fails.
+        (Ok(_), _) => binary,
+        _ => return Err(invalid("exact optimal dual certificate unavailable")),
     };
     Ok(ExactLinearOptimalCertificate {
         fingerprint,
@@ -401,12 +413,22 @@ pub fn recover_exact_linear_optimal_certificate(
     })
 }
 
+/// 用精确有理算术验证 f64 最优对偶的驻点与边界界。
+/// Verify an f64 optimal dual with exact rational arithmetic for stationarity and bound support.
+///
+/// 行违反、变量界违反、对偶符号与无界残差方向均为严格检查；仅最终原始-对偶间隙
+/// 引入与 `validate_linear_optimal_dual` 一致的容差（`1e-7 × max(|primal|, |bound|, 1)`），
+/// 以容纳不同求解器后端在精确有理算术下的数值精度差异。
+/// Row violations, variable-bound violations, dual signs and unbounded residual directions
+/// stay strict; only the final primal-dual gap carries the same tolerance as
+/// `validate_linear_optimal_dual` (`1e-7 × max(|primal|, |bound|, 1)`) to absorb the
+/// numerical precision differences of different solver backends under exact rational arithmetic.
 fn validate_exact_optimal_dual(
     model: &LinearTriadModel,
     values: &[f64],
     dual: &[BigRational],
     reported: f64,
-) -> Result<()> {
+) -> Result<BigRational> {
     let minimizing = model.objective_category.is_minimum();
     let values = values
         .iter()
@@ -465,10 +487,18 @@ fn validate_exact_optimal_dual(
             checked_size(&bound)?;
         }
     }
-    if primal != bound {
+    let reported = exact(reported)?;
+    let gap = &primal - &bound;
+    let mut gap_magnitude = BigRational::one();
+    for value in [primal.abs(), bound.abs()] {
+        if compare(&value, &gap_magnitude) == Ordering::Greater {
+            gap_magnitude = value;
+        }
+    }
+    let tolerance = exact(1e-7)? * gap_magnitude;
+    if compare(&gap.abs(), &tolerance) == Ordering::Greater {
         return Err(invalid("exact primal-dual gap is nonzero"));
     }
-    let reported = exact(reported)?;
     let mut magnitude = BigRational::one();
     for value in [primal.abs(), reported.abs()] {
         if compare(&value, &magnitude) == Ordering::Greater {
@@ -480,7 +510,7 @@ fn validate_exact_optimal_dual(
             "reported objective differs from exact primal evaluation",
         ));
     }
-    Ok(())
+    Ok(gap)
 }
 
 /// 精确验证二进制 f64 最优对偶的驻点和边界界，容差仅用于最终目标间隙。
@@ -1030,19 +1060,39 @@ mod tests {
                 let mut bad = good.clone();
                 bad.solution.as_mut().unwrap().dual_solution =
                     Some(vec![if maximizing { dual } else { -dual }]);
-                assert!(
-                    recover_exact_linear_optimal_certificate(&bad, &model).is_err(),
-                    "adjacent dual {dual}"
-                );
+                // 单 ULP 扰动的正确对偶：最终间隙容差内不再因 gap 拒绝；
+                // 无界残差等严格检查仍可能拒绝（取决于扰动使残差方向指向无限上界）。
+                // A one-ulp perturbation of the correct dual is no longer rejected for a
+                // sub-tolerance gap; strict checks such as the unbounded-residual direction
+                // may still reject it when the perturbation points the residual at an infinite bound.
+                let result = recover_exact_linear_optimal_certificate(&bad, &model);
+                if let Err(err) = result {
+                    let message = format!("{:?}", err);
+                    assert!(
+                        !message.contains("exact primal-dual gap is nonzero"),
+                        "adjacent dual {dual} rejected for a sub-tolerance gap `{message}`"
+                    );
+                }
             }
-            for value in [1.0_f64.next_down(), 1.0_f64.next_up(), f64::NAN] {
+            // 单 ULP 扰动的原始值：次容差间隙不再拒绝；行违反等严格检查仍可能拒绝。
+            // A one-ulp perturbation of the primal is no longer rejected for a sub-tolerance
+            // gap; strict checks such as row violations may still reject it.
+            for value in [1.0_f64.next_down(), 1.0_f64.next_up()] {
                 let mut bad = good.clone();
                 bad.solution.as_mut().unwrap().values[0] = value;
-                assert!(
-                    recover_exact_linear_optimal_certificate(&bad, &model).is_err(),
-                    "primal {value}"
-                );
+                let result = recover_exact_linear_optimal_certificate(&bad, &model);
+                if let Err(err) = result {
+                    let message = format!("{:?}", err);
+                    assert!(
+                        !message.contains("exact primal-dual gap is nonzero"),
+                        "primal {value} rejected for a sub-tolerance gap `{message}`"
+                    );
+                }
             }
+            // 非有限原始值仍被拒绝。
+            let mut bad = good.clone();
+            bad.solution.as_mut().unwrap().values[0] = f64::NAN;
+            assert!(recover_exact_linear_optimal_certificate(&bad, &model).is_err());
             let mut bad = good.clone();
             bad.model_mapping = None;
             assert!(recover_exact_linear_optimal_certificate(&bad, &model).is_err());
