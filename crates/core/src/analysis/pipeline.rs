@@ -1941,6 +1941,7 @@ mod tests {
                     status: AnalysisStatus::Reachable,
                     scope: SensitivityScope::FixedIntegerIncumbent,
                     activity: None,
+                    sensitivity_range: None,
                 })
                 .collect(),
             status: AnalysisStatus::Reachable,

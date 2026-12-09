@@ -258,6 +258,54 @@ impl FixedIntegerLpModel {
     }
 }
 
+/// LP 后端可用时返回的有限 RHS 敏感性范围。
+/// A finite RHS range reported by an LP backend, when available.
+///
+/// 当前分析器不从求解器证书中派生该范围，一律返回 `None`，以免伪造后端并未
+/// 提供的数值结论；字段保留以便后端能力可用时无破坏地填充。
+/// The current analyzer does not derive this range from solver certificates and
+/// always reports `None`, rather than fabricating a conclusion the backend never
+/// provided; the field remains so a capable backend can populate it later
+/// without breaking the report shape.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SensitivityRange {
+    /// 已知时的范围下界 / Lower end of the valid range, if known.
+    pub lower: Option<f64>,
+    /// 已知时的范围上界 / Upper end of the valid range, if known.
+    pub upper: Option<f64>,
+}
+
+impl SensitivityRange {
+    /// 构造并校验敏感性范围 / Construct and validate a sensitivity range.
+    ///
+    /// 已知边界必须有限，且下界不得超过上界。
+    /// Known bounds must be finite, and the lower bound must not exceed the upper.
+    ///
+    /// # Errors / 错误
+    ///
+    /// 任一已知边界非有限或下界大于上界时返回错误。
+    /// Returns an error when a known bound is non-finite or lower exceeds upper.
+    pub fn new(lower: Option<f64>, upper: Option<f64>) -> Result<Self> {
+        if lower.is_some_and(|value| !value.is_finite())
+            || upper.is_some_and(|value| !value.is_finite())
+        {
+            return Err(invalid_sensitivity(
+                "sensitivity range bounds must be finite",
+            ));
+        }
+        if let (Some(lower), Some(upper)) = (lower, upper)
+            && lower > upper
+        {
+            return Err(invalid_sensitivity(
+                "sensitivity range lower bound must not exceed upper bound",
+            ));
+        }
+        Ok(Self { lower, upper })
+    }
+}
+
 /// 单条约束的局部灵敏度 / Local sensitivity for one constraint.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
@@ -275,6 +323,10 @@ pub struct LocalConstraintSensitivity {
     pub scope: SensitivityScope,
     /// 可选的当前活动性证据 / Optional current activity evidence.
     pub activity: Option<ConstraintActivity>,
+    /// 可选的有效 RHS 敏感性范围；当前分析器不派生该范围、始终为 `None`。
+    /// Optional valid RHS sensitivity range; the current analyzer never derives
+    /// it and always reports `None`.
+    pub sensitivity_range: Option<SensitivityRange>,
 }
 
 /// 固定整数 LP 局部有效性报告 / Fixed-integer LP local-effectiveness report.
@@ -300,6 +352,54 @@ pub struct LocalConstraintSensitivityReport {
     pub termination_reason: Option<TerminationReason>,
     /// 失败或降级原因 / Failure or downgrade reason.
     pub unavailable_reason: Option<String>,
+}
+
+/// 固定整数值投影与目标一致性校验 / Fixed-integer value projection and objective agreement.
+///
+/// 该投影只做投影、不做数值近似：基线解中的整数值原样传递给派生 LP。
+/// This projection only projects and never approximates: integer values from the
+/// baseline solution reach the derived LP unchanged.
+pub struct FixedIntegerProjection;
+
+impl FixedIntegerProjection {
+    /// 从基线解提取固定值 / Extract fixed values from a baseline solution.
+    ///
+    /// Args:
+    /// `values` 基线解的变量赋值 / The baseline solution's variable values.
+    ///
+    /// Returns:
+    /// 按变量 ID 编索引的固定值拷贝 / A copy of the fixed values keyed by
+    /// variable ID.
+    pub fn fixed_values(
+        values: &BTreeMap<StableVariableId, i64>,
+    ) -> BTreeMap<StableVariableId, i64> {
+        values.clone()
+    }
+
+    /// 派生 LP 目标与基线目标的一致性校验 / Whether a derived LP objective matches the baseline.
+    ///
+    /// 任一目标缺失时返回 `false`；否则以相对容差比较：
+    /// `|baseline - derived| <= tolerance * max(1, |baseline|)`。
+    /// Returns `false` when either objective is absent; otherwise compares with
+    /// the relative tolerance `|baseline - derived| <= tolerance * max(1, |baseline|)`.
+    ///
+    /// Args:
+    /// `baseline` 基线目标值 / The baseline objective value.
+    /// `derived` 派生目标值 / The derived objective value.
+    /// `tolerance` 相对容差 / The relative tolerance.
+    ///
+    /// Returns:
+    /// 两个目标值是否一致 / Whether the objective values agree.
+    pub fn objectives_agree(
+        baseline: Option<f64>,
+        derived: Option<f64>,
+        tolerance: f64,
+    ) -> bool {
+        let (Some(baseline), Some(derived)) = (baseline, derived) else {
+            return false;
+        };
+        (baseline - derived).abs() <= tolerance * baseline.abs().max(1.0)
+    }
 }
 
 impl LocalConstraintSensitivityReport {
@@ -599,6 +699,7 @@ impl FixedIntegerLpSensitivityAnalyzer {
                     },
                     scope: SensitivityScope::FixedIntegerIncumbent,
                     activity,
+                    sensitivity_range: None,
                 }
             })
             .collect();
@@ -724,6 +825,7 @@ impl FixedIntegerLpSensitivityAnalyzer {
                         local_effective: entry.local_effective,
                         status: entry.status,
                         scope: entry.scope,
+                        sensitivity_range: None,
                     })
                 })
                 .collect(),
@@ -812,6 +914,7 @@ fn cp_unsupported_report(
             status: AnalysisStatus::Unsupported,
             scope: SensitivityScope::FixedIntegerIncumbent,
             activity: None,
+            sensitivity_range: None,
         })
         .collect();
     LocalConstraintSensitivityReport {
@@ -1185,5 +1288,45 @@ mod tests {
             .analyze_cached(&DualSolver, &model, &[3.0, 4.0], &mut cache)
             .expect("cached analysis");
         assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn sensitivity_range_validates_bounds() {
+        // 已知边界必须有限且有序；未知边界允许缺失。
+        // Known bounds must be finite and ordered; unknown bounds may be absent.
+        assert!(SensitivityRange::new(Some(0.0), Some(1.0)).is_ok());
+        assert!(SensitivityRange::new(None, None).is_ok());
+        assert!(SensitivityRange::new(Some(f64::INFINITY), None).is_err());
+        assert!(SensitivityRange::new(None, Some(f64::NAN)).is_err());
+        assert!(SensitivityRange::new(Some(2.0), Some(1.0)).is_err());
+    }
+
+    #[test]
+    fn fixed_integer_projection_preserves_values_and_compares_objectives() {
+        // 投影原样保留整数值；目标一致性以相对容差判定，任一缺失即不一致。
+        // The projection preserves integer values unchanged; objective agreement
+        // uses the relative tolerance, and any absent objective disagrees.
+        let values = BTreeMap::from([(StableVariableId::from("x"), 3_i64)]);
+        assert_eq!(FixedIntegerProjection::fixed_values(&values), values);
+        assert!(FixedIntegerProjection::objectives_agree(
+            Some(100.0),
+            Some(100.0 + 1e-8),
+            1e-7
+        ));
+        assert!(!FixedIntegerProjection::objectives_agree(
+            Some(100.0),
+            Some(101.0),
+            1e-7
+        ));
+        assert!(!FixedIntegerProjection::objectives_agree(
+            None,
+            Some(100.0),
+            1e-7
+        ));
+        assert!(!FixedIntegerProjection::objectives_agree(
+            Some(100.0),
+            None,
+            1e-7
+        ));
     }
 }

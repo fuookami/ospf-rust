@@ -204,6 +204,7 @@ fn sensitivity_report_of(specs: &[FunnelSortCandidateSpec]) -> LocalConstraintSe
                 status: AnalysisStatus::Unknown,
                 scope: SensitivityScope::FixedIntegerIncumbent,
                 activity: None,
+                sensitivity_range: None,
             })
             .collect(),
         status: AnalysisStatus::Unknown,

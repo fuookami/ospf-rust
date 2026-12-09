@@ -134,6 +134,7 @@ fn local_of(spec: &LocalSensitivitySpec) -> Result<LocalConstraintSensitivity> {
         status: AnalysisStatus::Unknown,
         scope: SensitivityScope::FixedIntegerIncumbent,
         activity: None,
+        sensitivity_range: None,
     })
 }
 
@@ -227,6 +228,7 @@ fn local(id: &str, dual: Option<f64>) -> LocalConstraintSensitivity {
         status: AnalysisStatus::Unknown,
         scope: SensitivityScope::FixedIntegerIncumbent,
         activity: None,
+        sensitivity_range: None,
     }
 }
 

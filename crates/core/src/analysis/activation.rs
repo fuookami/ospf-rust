@@ -8,9 +8,9 @@
 //! fallback according to declared backend capability, and guarantees that any backend evidence
 //! can be remapped back to an original [`DiagnosticSource`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::model::constraint_programming::ConstraintProgrammingSnapshot;
+use crate::model::constraint_programming::{BooleanLiteral, ConstraintProgrammingSnapshot};
 use crate::solver::StableConstraintId;
 use crate::solver::constraint_programming::{
     ConstraintProgrammingAssumption, ConstraintProgrammingAssumptionId,
@@ -398,6 +398,41 @@ impl DiagnosticActivationSet {
     }
 }
 
+/// 把原始证据激活状态表达为后端布尔文字假设 / Express the activation state as backend Boolean literals.
+///
+/// 只有以原始约束为来源、且调用方提供了对应布尔文字的证据可以表达为假设；数值
+/// 约束必须通过移除约束的派生模型表达，因此这里刻意只处理约束来源，从而不会为
+/// 不可表达的约束伪造假设。结果按激活顺序去重。
+/// Only evidence sourced from an original constraint with a caller-supplied Boolean
+/// literal can be expressed as an assumption; numeric constraints must be expressed by
+/// deriving a model without them, so this deliberately handles only constraint sources
+/// and never fabricates an assumption for a constraint that cannot be expressed as one.
+/// The result is de-duplicated in activation order.
+///
+/// Args:
+/// `activations` 原始证据激活集合 / The original-evidence activation set.
+/// `literals` 按约束 ID 编索引的布尔文字 / Boolean literals keyed by constraint ID.
+///
+/// Returns:
+/// 后端布尔文字列表 / The backend Boolean literal list.
+pub fn assumptions_from_activations(
+    activations: &DiagnosticActivationSet,
+    literals: &BTreeMap<StableConstraintId, BooleanLiteral>,
+) -> Vec<BooleanLiteral> {
+    let mut result: Vec<BooleanLiteral> = Vec::new();
+    for source in activations.active_sources() {
+        let DiagnosticSource::Constraint { id } = &source else {
+            continue;
+        };
+        if let Some(literal) = literals.get(id)
+            && !result.contains(literal)
+        {
+            result.push(literal.clone());
+        }
+    }
+    result
+}
+
 fn lower_bound(domain: &crate::model::constraint_programming::IntegerDomain) -> Option<i64> {
     match domain {
         crate::model::constraint_programming::IntegerDomain::Range { lower, .. } => Some(*lower),
@@ -590,5 +625,47 @@ mod tests {
             ConflictExtractionTier::RepeatedSolving
         );
         assert!(!ConflictExtractionTier::select(&fallback).is_native());
+    }
+
+    #[test]
+    fn assumptions_from_activations_maps_only_active_constraint_literals() {
+        // 只有已激活的约束来源、且有文字映射时才产生假设；变量边界来源与
+        // 未激活的约束来源都不会伪造假设，重复文字只保留一次。
+        // Only an active constraint source with a mapped literal yields an
+        // assumption; variable-bound sources and inactive constraints never
+        // fabricate one, and a repeated literal is kept once.
+        let snapshot = snapshot();
+        let capacity_id = snapshot
+            .constraints
+            .iter()
+            .find(|constraint| constraint.name == "capacity")
+            .map(|constraint| constraint.id.clone())
+            .expect("capacity constraint");
+        let literal =
+            BooleanLiteral::positive(IntegerVariable::new("x"));
+        let literals = BTreeMap::from([(capacity_id.clone(), literal.clone())]);
+
+        let mut active = DiagnosticActivationSet::new();
+        active.insert(DiagnosticActivation::activate(
+            DiagnosticSource::Constraint { id: capacity_id.clone() },
+        ));
+        active.insert(DiagnosticActivation::activate(
+            DiagnosticSource::Constraint { id: capacity_id.clone() },
+        ));
+        active.insert(DiagnosticActivation::activate(
+            DiagnosticSource::VariableLowerBound {
+                variable_id: "x".into(),
+            },
+        ));
+        assert_eq!(
+            assumptions_from_activations(&active, &literals),
+            vec![literal]
+        );
+
+        let mut inactive = DiagnosticActivationSet::new();
+        inactive.insert(DiagnosticActivation::deactivate(
+            DiagnosticSource::Constraint { id: capacity_id },
+        ));
+        assert!(assumptions_from_activations(&inactive, &literals).is_empty());
     }
 }

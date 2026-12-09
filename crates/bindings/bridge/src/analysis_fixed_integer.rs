@@ -231,6 +231,7 @@ mod tests {
             status: AnalysisStatus::Reachable,
             scope: SensitivityScope::FixedIntegerIncumbent,
             activity: None,
+            sensitivity_range: None,
         };
         LocalConstraintSensitivityReport {
             schema_version: SCHEMA.to_owned(),
@@ -314,6 +315,7 @@ mod tests {
             status: AnalysisStatus::Reachable,
             scope: SensitivityScope::FixedIntegerIncumbent,
             activity: None,
+            sensitivity_range: None,
         });
         // 领域自己确实放行。 / The domain really does accept it.
         assert!(duplicated.validate().is_ok());

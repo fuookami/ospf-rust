@@ -11,6 +11,7 @@ pub mod activation;
 pub mod activity;
 pub mod conflict;
 pub mod correction;
+pub mod cp_backend;
 pub mod criticality;
 pub mod fixed_integer;
 pub mod multi_target;
@@ -23,7 +24,7 @@ mod fixture_contract;
 
 pub use activation::{
     ACTIVATION_REPORT_SCHEMA_VERSION, ActivationState, ConflictExtractionTier,
-    DiagnosticActivation, DiagnosticActivationSet,
+    DiagnosticActivation, DiagnosticActivationSet, assumptions_from_activations,
 };
 pub use activity::{
     ACTIVITY_REPORT_SCHEMA_VERSION, ActivityConfig, ActivityEvidence, ActivityGroupSummary,
@@ -41,6 +42,11 @@ pub use correction::{
     minimal_correction_set, relaxation_recommendations_from_conflict, weighted_correction_set,
     weighted_correction_sets_from_conflict,
 };
+pub use cp_backend::{
+    ConstraintPerturbationBackend, ConstraintPerturbationKind, ConstraintPerturbationRequest,
+    ConstraintPerturbationSolveResult, ConstraintProgrammingPerturbationBackend,
+    cp_report_is_proven_infeasible, cp_report_is_proven_optimal,
+};
 pub use criticality::{
     CriticalityKind, CriticalityObservation, CriticalityProfile, analyze_criticality_targets,
     build_criticality_profile,
@@ -48,8 +54,8 @@ pub use criticality::{
 pub use fixed_integer::{
     FIXED_INTEGER_LP_REPORT_SCHEMA_VERSION, FixedIntegerIncumbentScope, FixedIntegerLpModel,
     FixedIntegerLpScope, FixedIntegerLpSensitivityAnalyzer, FixedIntegerLpSensitivityCache,
-    FixedIntegerLpSensitivityConfig, LocalConstraintSensitivity, LocalConstraintSensitivityReport,
-    SensitivityScope, linear_constraint_ids,
+    FixedIntegerLpSensitivityConfig, FixedIntegerProjection, LocalConstraintSensitivity,
+    LocalConstraintSensitivityReport, SensitivityRange, SensitivityScope, linear_constraint_ids,
 };
 pub use multi_target::{
     MULTI_TARGET_ANALYSIS_REPORT_SCHEMA_VERSION, MultiTargetAnalysisOptions,

@@ -2634,6 +2634,7 @@ fn fixed_integer_lp_verify_entry_validates_config_and_projects_the_report() {
         status: AnalysisStatus::Reachable,
         scope: SensitivityScope::FixedIntegerIncumbent,
         activity: None,
+        sensitivity_range: None,
     };
     let report = || LocalConstraintSensitivityReport {
         schema_version: "1.0".to_owned(),
